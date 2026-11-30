@@ -3,15 +3,17 @@
 /**
  * A FIELD IS SHOWN WHERE ITS PLACEMENT SAYS, AND A TEMPLATE CAN PRINT IT ANYWHERE.
  *
- * An item field definition names where the product page shows it (#__alfa_item_fields.placement, FieldPlacement), one
- * of the product page places of ItemSurface where a field's values read well: under the title, the price or the short
- * description, in the description after its text, beside add to cart, in the buy box as a specification (the
+ * An informational item field names where the product page shows it (#__alfa_item_fields.placement, FieldPlacement),
+ * one of the product page places of ItemSurface where a field's values read well: under the title, the price or the
+ * short description, in the description after its text, beside add to cart, in the buy box as a specification (the
  * default), in the Specifications section, or nowhere by itself. The field's plugin asks the item view event for the
  * slot the placement names ($event->placement()); the product's fields reach the template by machine name
  * ($item->fields, ItemField), each with its label, the values the item carries and render(); the page sections
  * (PageSections) carry the Specifications table, and a field is a section of its own through a Field page section.
- * A field the customer chooses is in the buy form while the shop sells online, whatever its placement; in
- * catalogue-only mode its read-only list of values is drawn where its placement says (ReadOnlyFields).
+ * A field the customer chooses has no placement, whatever its definition stores: it is drawn in the buy form while
+ * the shop sells online, and in catalogue-only mode its values are a read-only row of the Specifications section
+ * (ReadOnlyFields). The item field form offers the setting for an informational field only, and shows a note on the
+ * form of a field the customer chooses.
  *
  *   [FP1] ★ the item's fields are keyed by machine name; each answers its label, its value and its placement.
  *   [FP2] ★ each informational field's surface lands in the slot its placement names, and in no other.
@@ -19,24 +21,32 @@
  *         and values elsewhere; a field not shown automatically still renders for an override.
  *   [FP4] ★ the page sections carry the Specifications table and a Field page section with its field's values, titled
  *         with the field's name.
- *   [FP5] ★ a field the customer chooses, placed under the title, draws its selector in the buy form while the shop
- *         sells online, and nowhere else.
- *   [FP6] ★ in catalogue-only mode its read-only list is drawn under the title and the buy form holds none of it;
- *         an informational field beside add to cart, or not shown automatically, keeps what its plugin drew.
+ *   [FP5] ★ a field the customer chooses draws its selector in the buy form while the shop sells online, and nowhere
+ *         else, whatever place its definition stores; it answers no placement, FieldPlacement::of() reads none for
+ *         it, and the item view event's placement() is its buy form.
+ *   [FP6] ★ in catalogue-only mode its read-only list is a row of the Specifications section, whatever place its
+ *         definition stores, and the buy form holds none of it; the page's Specifications section shows the row with
+ *         the field's values, which it does not list while the shop sells; an informational field beside add to
+ *         cart, or not shown automatically, keeps what its plugin drew there.
  *   [FP7] ★ the placements are the product page places in the form's order, each an ItemSurface slot; a save refuses a
  *         placement that is none of them (the section placement of an earlier build included), and an empty one is
  *         the default.
- *   [FP8] the Options switch back to selling online names how many published fields the customer chooses have a
- *         place outside the buy form, and links to them.
+ *   [FP8] ★ the item field form offers the placement only while the field is informational, and on the form of a field
+ *         the customer chooses shows a note instead, saying where it is shown and how values are shown anywhere
+ *         else; both carry their rule on the Informational only switch, so a change of the switch shows or hides
+ *         them at once.
+ *   [FP9] the Options switch back to selling online says nothing about the fields, though a published field the
+ *         customer chooses stores a place outside the buy form: that place is not read.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two categories; one published product of this run's own with a price and eight informational choice
  * fields, one per placement, each with one value the product carries as a specification, and a published Field page
  * section showing the field not shown automatically; another published product with two combinations of a size field
- * the customer chooses, placed under the title. All written inside the fixture transaction and rolled back: nothing
- * survives the run and no shop stock is read or moved. The fields and their values are made before a product is read:
- * the catalogue memoises what a product carries per request.
+ * the customer chooses, whose definition stores each place in turn, under the title between the arms. All written
+ * inside the fixture transaction and rolled back: nothing survives the run and no shop stock is read or moved. The
+ * fields and their values are made before a product is read, and the catalogue's memo of what a product carries is
+ * cleared before each read that follows a change of the size field.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/field-placement-suite.php
  *
@@ -61,6 +71,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemViewEvent;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\ItemField;
@@ -69,6 +80,7 @@ use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Helper\ReadOnlyFields;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
@@ -305,35 +317,99 @@ try {
     ], [true, $manual->label, true]);
     check('[FP4] the specifications come right after the description, the page section after them', array_search(PageSections::SPECIFICATIONS, array_keys($byKey), true) < array_search($sectionKey, array_keys($byKey), true), true);
 
-    // [FP5] while the shop sells online.
-    $selling = $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($variantItemId);
-    check('[FP5] fixture: the shop sells online and the size field is a variation of the product', [(bool) ($selling->sellsOnline ?? false), \in_array($sizeId, $selling->variant?->variantFieldIds ?? [], true)], [true, true]);
-    $drew = $slotsOf($selling, $sizeId);
-    check('[FP5] ★ a field the customer chooses, placed under the title, draws its selector in the buy form and nowhere else', [
-        \count($drew) === 1,
-        str_starts_with((string) ($drew[0] ?? ''), ItemSurface::BuyForm->value . ':item-'),
-    ], [true, true]);
+    // [FP5] while the shop sells online, whatever place the size field's definition stores.
+    $sizeName = (string) $db->setQuery('SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . $sizeId)->loadResult();
+    $stored = array_map(static fn (FieldPlacement $placement): string => $placement->value, FieldPlacement::cases());
 
-    // [FP6] in catalogue-only mode.
+    /** The size field's product as its page draws it, the field's definition storing the place given, in catalogue-only mode or not. */
+    $sized = static function (string $place, bool $catalogue) use ($db, $factory, $sizeId, $variantItemId): object {
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName('#__alfa_item_fields')
+            . ' SET ' . $db->quoteName('placement') . ' = ' . $db->quote($place)
+            . ' WHERE ' . $db->quoteName('id') . ' = ' . $sizeId,
+        )->execute();
+
+        $params = ComponentHelper::getParams('com_alfa');
+        $was = $params->get('catalogue_only', 0);
+        $params->set('catalogue_only', $catalogue ? 1 : 0);
+
+        try {
+            ItemFieldsHelper::clearCache();
+
+            return $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($variantItemId);
+        } finally {
+            $params->set('catalogue_only', $was);
+        }
+    };
+
+    $inBuyForm = [];
+
+    foreach ($stored as $place) {
+        $drew = $slotsOf($sized($place, false), $sizeId);
+        $inBuyForm[$place] = \count($drew) === 1 && str_starts_with((string) $drew[0], ItemSurface::BuyForm->value . ':item-');
+    }
+
+    $selling = $sized(FieldPlacement::Title->value, false);
+    $sizeEntry = $selling->fields[$sizeName] ?? null;
+
+    check('[FP5] fixture: the shop sells online and the size field is a variation of the product', [(bool) ($selling->sellsOnline ?? false), \in_array($sizeId, $selling->variant?->variantFieldIds ?? [], true)], [true, true]);
+    check('[FP5] ★ a field the customer chooses draws its selector in the buy form and nowhere else, whatever place its definition stores', $inBuyForm, array_fill_keys($stored, true));
+    check('[FP5] ★ its entry answers no placement, though its definition stores one under the title', [$sizeEntry instanceof ItemField, $sizeEntry?->placement], [true, null]);
+    check('[FP5] ★ FieldPlacement::of() reads none for a field the customer chooses, whatever it stores, and an informational field\'s as stored', [
+        array_map(static fn (string $place): ?FieldPlacement => FieldPlacement::of((object) ['informational' => 0, 'placement' => $place]), $stored),
+        array_map(static fn (string $place): ?FieldPlacement => FieldPlacement::of((object) ['informational' => 1, 'placement' => $place]), $stored),
+    ], [array_fill(0, \count($stored), null), FieldPlacement::cases()]);
+
+    /** The slots a plugin's placement() builder draws in, for the field definition given. */
+    $builderSlots = static function (object $definition) use ($selling): array {
+        $event = new ItemViewEvent('onItemView', ['subject' => $selling, 'method' => $definition, 'currentValue' => null, 'selections' => []]);
+        $event->placement()->setLayout('probe');
+
+        return array_keys($event->getSurfaces());
+    };
+
+    check('[FP5] ★ the item view event\'s placement() is the buy form for such a field, the slot of its placement for an informational one', [
+        $builderSlots((object) ['id' => $sizeId, 'informational' => 0, 'placement' => FieldPlacement::Title->value]),
+        $builderSlots((object) ['id' => $sizeId, 'informational' => 1, 'placement' => FieldPlacement::Title->value]),
+    ], [[ItemSurface::BuyForm->value], [ItemSurface::Title->value]]);
+
+    // [FP6] in catalogue-only mode, whatever place the size field's definition stores.
+    $listedAt = [];
+    $buyForms = [];
+
+    foreach ($stored as $place) {
+        $read = $sized($place, true);
+        $listedAt[$place] = $slotsOf($read, $sizeId);
+        $buyForms[$place] = $read->surfaces[ItemSurface::BuyForm->value] ?? [];
+    }
+
+    $catalogue = $sized(FieldPlacement::Title->value, true);
+    $catalogueSections = array_column(PageSections::collect($catalogue), null, 'key');
+    $sellingSections = array_column(PageSections::collect($selling), null, 'key');
+    $specifications = (string) ($catalogueSections[PageSections::SPECIFICATIONS]['body'] ?? '');
+
+    check('[FP6] fixture: the shop shows its catalogue only', (bool) ($catalogue->sellsOnline ?? true), false);
+    check('[FP6] ★ the size field\'s read-only list is a row of the Specifications section, whatever place its definition stores', $listedAt, array_fill_keys($stored, [ItemSurface::SpecificationsSection->value . ':' . ReadOnlyFields::LAYOUT]));
+    check('[FP6] ★ and the buy form holds none of it', $buyForms, array_fill_keys($stored, []));
+    check('[FP6] ★ the page\'s Specifications section shows the row, the field\'s name as its header and its values beside it', [
+        str_contains($specifications, '<table class="spec-table">'),
+        str_contains($specifications, '<th scope="row" class="spec-field-label item-field-readonly-name">'),
+        str_contains($specifications, 'Size S ' . $run) && str_contains($specifications, 'Size M ' . $run),
+    ], [true, true, true]);
+    check('[FP6] while the shop sells, the page\'s Specifications section does not list the field: its selector is in the buy form', str_contains((string) ($sellingSections[PageSections::SPECIFICATIONS]['body'] ?? ''), 'Size M ' . $run), false);
+    check('[FP6] the list names the field\'s values', str_contains($catalogue->fields[$sizeName]->render(), 'Size M ' . $run), true);
+
     $params = ComponentHelper::getParams('com_alfa');
     $wasCatalogue = $params->get('catalogue_only', 0);
     $params->set('catalogue_only', 1);
 
     try {
         ItemFieldsHelper::clearCache();
-        $catalogue = $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($variantItemId);
-        ItemFieldsHelper::clearCache();
         $catalogueSpecs = $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($itemId);
     } finally {
         $params->set('catalogue_only', $wasCatalogue);
     }
 
-    check('[FP6] fixture: the shop shows its catalogue only', (bool) ($catalogue->sellsOnline ?? true), false);
-    check('[FP6] ★ the size field\'s read-only list is drawn under the title, and the buy form holds none of it', [
-        $slotsOf($catalogue, $sizeId),
-        $catalogue->surfaces[ItemSurface::BuyForm->value] ?? [],
-    ], [[ItemSurface::Title->value . ':' . ReadOnlyFields::LAYOUT], []]);
-    check('[FP6] the list names the field\'s values', str_contains($catalogue->fields[(string) $db->setQuery('SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . $sizeId)->loadResult()]->render(), 'Size M ' . $run), true);
     check('[FP6] ★ an informational field beside add to cart, or not shown automatically, keeps what its plugin drew there', [
         $slotsOf($catalogueSpecs, $fields[FieldPlacement::NearAddToCart->value]['id']),
         $slotsOf($catalogueSpecs, $fields[FieldPlacement::Manual->value]['id']),
@@ -367,24 +443,37 @@ try {
     $table->placement = FieldPlacement::FullDescription->value;
     check('[FP7] a product page place is taken', $table->check(), true);
 
-    // [FP8] the Options switched back to selling online.
-    $outside = array_values(array_map(static fn (FieldPlacement $placement): string => $placement->value, array_filter(FieldPlacement::cases(), static fn (FieldPlacement $placement): bool => !$placement->inBuyForm())));
-    $count = (int) $db->setQuery(
-        'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_item_fields')
-        . ' WHERE ' . $db->quoteName('informational') . ' = 0 AND ' . $db->quoteName('state') . ' = 1'
-        . ' AND ' . $db->quoteName('placement') . ' IN (' . implode(', ', array_map([$db, 'quote'], $outside)) . ')',
-    )->loadResult();
-    $queued = \count($app->getMessageQueue());
-    (new \ReflectionMethod(ComponentOptions::class, 'sayFieldsBackInBuyForm'))->invoke(null);
-    $said = \array_slice($app->getMessageQueue(true), $queued);
-    $text = (string) ($said[0]['message'] ?? '');
+    // [FP8] the item field form.
+    $form = $factory->createModel('Itemfield', 'Administrator', ['ignore_request' => true])->getForm([], false);
+    $settingHtml = $form instanceof \Joomla\CMS\Form\Form ? $form->renderField('placement') : '';
+    $noteHtml = $form instanceof \Joomla\CMS\Form\Form ? $form->renderField('placement_note') : '';
+    $note = Text::_('COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE');
 
-    check('[FP8] fixture: the size field is among the published fields the customer chooses placed outside the buy form', $count >= 1, true);
-    check('[FP8] ★ the switch says how many (a number from two on), once, and links to the fields the customer chooses', [
-        \count($said),
-        $count === 1 || str_contains($text, (string) $count),
-        str_contains($text, 'view=itemfields') && str_contains($text, 'informational'),
-    ], [1, true, true]);
+    check('[FP8] fixture: the item field form loads', $form instanceof \Joomla\CMS\Form\Form, true);
+    check('[FP8] ★ the placement is offered while Informational only is Yes, and a note in its place while it is No', $form instanceof \Joomla\CMS\Form\Form ? [
+        $form->getFieldAttribute('placement', 'showon'),
+        $form->getFieldAttribute('placement_note', 'type'),
+        $form->getFieldAttribute('placement_note', 'showon'),
+        $form->getFieldAttribute('placement_note', 'description'),
+    ] : null, ['informational:1', 'note', 'informational:0', 'COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE']);
+    check('[FP8] ★ both are drawn with their rule on the switch, so a change of the switch shows or hides them at once', [
+        str_contains($settingHtml, '"field":"jform[informational]","values":["1"]'),
+        str_contains($noteHtml, '"field":"jform[informational]","values":["0"]'),
+    ], [true, true]);
+    check('[FP8] the note is drawn in words', [$note !== 'COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE', str_contains($noteHtml, $note)], [true, true]);
+
+    // [FP9] the Options switched back to selling online, the size field published and storing a place outside the buy
+    // form.
+    $db->setQuery(
+        'UPDATE ' . $db->quoteName('#__alfa_item_fields')
+        . ' SET ' . $db->quoteName('state') . ' = 1, ' . $db->quoteName('placement') . ' = ' . $db->quote(FieldPlacement::Title->value)
+        . ' WHERE ' . $db->quoteName('id') . ' = ' . $sizeId,
+    )->execute();
+    $queued = \count($app->getMessageQueue());
+    ComponentOptions::followStoredPages(before: ['catalogue_only' => 1], after: ['catalogue_only' => 0]);
+    $said = \array_slice($app->getMessageQueue(true), $queued);
+
+    check('[FP9] the switch back to selling online says nothing about the fields, the size field among them', $said, []);
 } finally {
     $fx->rollback();
 }
