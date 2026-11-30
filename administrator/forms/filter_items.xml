@@ -65,7 +65,7 @@
         />
 
         <!-- The products one discount rule reaches today, by the reach's own condition (RuleReach): the rule form's
-             Reach card links here, so its count and this list are the same set. -->
+             Reach list reads this filter, so its count and this list are the same set. -->
         <field name="discount"
                type="model"
                model="discounts"

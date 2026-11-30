@@ -8,46 +8,29 @@
  */
 
 /**
- * The counts of a saved discount rule's Reach card: how many published products its categories and manufacturers take
- * in (the product list narrowed to them), the products of its manufacturers its categories leave out, the rules it
- * stacks with on a product, each with the count, and the products of its scope it never reaches (excluded by the rule,
- * or on their own), with the moment it was counted. Rendered on the server for the card and its action
- * (DiscountController::reach()). Read only; counted from the rule as last saved by DiscountReach.
+ * A saved discount rule's stored reach check, in its form's card: the moment it was done, the products of its
+ * manufacturers its categories leave out, the rules it stacks with on a product, each with the count, and the products
+ * of its scope it never reaches (excluded by the rule, or on their own). Rendered on the server for the card and its
+ * action (DiscountController::reach()). Read only; checked from the rule as last saved by DiscountReach.
  *
  * @var array $displayData
- *   - array $reach What DiscountReach::of() answered.
+ *   - array $reach What DiscountReach::of() answered, or the job stored.
  */
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Service\Pricing\RulePeriod;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
 $reach = (array) $displayData['reach'];
 $e = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-$products = Text::plural('COM_ALFA_DISCOUNT_REACH_PRODUCTS', (int) $reach['reaches']);
 ?>
 <ul class="list-unstyled mb-0 small">
     <?php if ((string) ($reach['computed_at'] ?? '') !== '') : ?>
-        <li class="mb-2 text-muted"><?php echo $e(Text::sprintf('COM_ALFA_DISCOUNT_REACH_COUNTED_ON', HTMLHelper::_('date', (string) $reach['computed_at'], Text::_('DATE_FORMAT_LC5')))); ?></li>
+        <li class="mb-2 text-muted"><?php echo $e(Text::sprintf('COM_ALFA_DISCOUNT_REACH_CHECKED_ON', HTMLHelper::_('date', (string) $reach['computed_at'], Text::_('DATE_FORMAT_LC5')))); ?></li>
     <?php endif; ?>
-    <li class="mb-2">
-        <?php if ((int) $reach['reaches'] > 0) : ?>
-            <a href="<?php echo $e((string) $reach['url']); ?>"><?php echo $e($products); ?></a>
-        <?php else : ?>
-            <?php echo $e($products); ?>
-        <?php endif; ?>
-        <?php if (!$reach['published']) : ?>
-            <span class="d-block text-muted"><?php echo Text::_('COM_ALFA_DISCOUNT_REACH_UNPUBLISHED'); ?></span>
-        <?php elseif ($reach['period'] === RulePeriod::EXPIRED) : ?>
-            <span class="d-block text-muted"><?php echo Text::_('COM_ALFA_DISCOUNT_REACH_EXPIRED'); ?></span>
-        <?php elseif ($reach['period'] === RulePeriod::UPCOMING) : ?>
-            <span class="d-block text-muted"><?php echo Text::_('COM_ALFA_DISCOUNT_REACH_UPCOMING'); ?></span>
-        <?php endif; ?>
-    </li>
 
-    <?php if ($reach['outside'] !== null && (int) $reach['outside'] > 0) : ?>
+    <?php if (($reach['outside'] ?? null) !== null && (int) $reach['outside'] > 0) : ?>
         <li class="mb-2">
             <a href="<?php echo $e((string) $reach['outside_url']); ?>"><?php echo $e(Text::plural('COM_ALFA_DISCOUNT_REACH_OUTSIDE', (int) $reach['outside'])); ?></a>
         </li>

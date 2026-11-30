@@ -32,15 +32,19 @@
  *   [SC9] ★ the prices editor's preview of a variant's row (its Studio) takes the rules the variant takes, as the engine
  *         prices it: by its own switch as stored, or by the choice its Studio holds now; its after-discounts figure is
  *         what the shop charges the variant; a combination of another product, and an unknown choice, are refused.
- *   [RR1] ★ the reach the Reach card, the price check and the product list's rule filter count by (RuleReach) reads
- *         the rule's products: the rule naming one product reaches that one alone, its card says one, and the product
- *         list filtered to the rule lists it alone.
+ *   [SC11] ★ a rule naming a product under Products and under Except: products, and a rule naming a category under
+ *         Categories and under Except: categories, are saved, each with the one warning that names it and says the
+ *         exception wins; the reach leaves out the product, and the products of the category, and keeps the rest.
+ *   [RR1] ★ the reach the Reach list, the reach check, the price check and the product list's rule filter count by
+ *         (RuleReach) reads the rule's products: the rule naming one product reaches that one alone, its live Reach
+ *         count says one, and the product list filtered to the rule lists it alone.
  *   [RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes.
  *   [RR3] ★ the reach leaves out the product whose own switch takes it out of every rule.
  *   [RR4] ★ the reach follows the rule's new-products choice: its own days, and the shop's days at none and at ten.
  *   [RR5] ★ for every rule and product of the run the reach says what the engine applied, on the product side alone
  *         and for the anonymous visitor.
- *   [RR6] the card's stack counts name only rules that reach the same product (read when every rule is compared).
+ *   [RR6] the reach check's stack counts name only rules that reach the same product (read when every rule is
+ *         compared).
  *   [MG1] ★ a per-language key of a field the form does not translate is not recovered from the post, every other
  *         undeclared key still is; a discount saved with a stray alias_<lang> and foo_<lang> saves its name and
  *         gives its language table no column; a product saves its name and its alias per language.
@@ -373,11 +377,14 @@ try {
         }
     }
 
-    // The card of the rule naming one product, and the product list narrowed to that rule: each read on its own, so
-    // one that cannot be read in a command-line run says so and the other arms still stand.
+    // The live Reach count and the reach check of the rule naming one product, and the product list narrowed to that
+    // rule: each read on its own, so one that cannot be read in a command-line run says so and the other arms still
+    // stand.
     try {
-        $card = (new DiscountReach(db: $db))->of($d1);
-        $card = ['reaches' => $card['reaches'] ?? null, 'more' => $card['more'] ?? null, 'exclusions' => $card['exclusions'] ?? null,
+        $reachService = new DiscountReach(db: $db);
+        $reached = $reachService->reached($d1);
+        $card = $reachService->of($d1);
+        $card = ['reaches' => $reached['count'], 'more' => $card['more'] ?? null, 'exclusions' => $card['exclusions'] ?? null,
             'stacks' => array_column(array_values(array_filter($card['stacks'] ?? [], static fn (array $stack): bool => \in_array((int) $stack['id'], $mine, true))), 'count', 'id')];
     } catch (\Throwable $e) {
         $card = ['error' => \get_class($e) . ': ' . $e->getMessage()];
@@ -395,6 +402,33 @@ try {
     } catch (\Throwable $e) {
         $listed = ['error' => \get_class($e) . ': ' . $e->getMessage()];
     }
+
+    // [SC11] a product named in both lists of its kind, and a category named in both lists of its kind, each on a rule
+    // of its own: saved, warned by name, the exception wins. The category's rule names no products, so what it reaches
+    // is its categories' products alone. Saved after the card and the list above are read, so neither is among the
+    // rules they count.
+    $warningsOf = static function (array $rule) use ($app, $saveRule): array {
+        $app->getMessageQueue(true);
+        $id = $saveRule($rule);
+
+        return ['id' => $id, 'warnings' => array_values(array_map(
+            static fn (array $message): string => (string) $message['message'],
+            array_filter($app->getMessageQueue(true), static fn (array $message): bool => ($message['type'] ?? '') === 'warning'),
+        ))];
+    };
+    $warned = static fn (array $warnings, string $key): array => array_values(array_filter($warnings, static fn (string $warning): bool => str_starts_with($warning, (string) strstr(\Joomla\CMS\Language\Text::_($key), '%s', true))));
+    $byProducts = $warningsOf(['tag' => 'D5', 'value' => '3', 'categories' => [$catA], 'items' => [$pIn, $pOut], 'excluded_items' => [$pOut]]);
+    $byCategories = $warningsOf(['tag' => 'D6', 'value' => '3', 'categories' => [$catA, $catB], 'excluded_categories' => [$catB]]);
+    $clash = [
+        'saved' => [$byProducts['id'] > 0, $byCategories['id'] > 0],
+        'products' => $warned($byProducts['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS'),
+        'categories' => $warned($byCategories['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_CATEGORIES'),
+        'unwarned' => [\count($warned($byProducts['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_CATEGORIES')), \count($warned($byCategories['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS'))],
+        // The warning is markup: a name is in it as HTML text.
+        'category' => htmlspecialchars(MultilingualHelper::getTranslatedValue(id: $catB, tableName: '#__alfa_categories', primaryColumnName: 'id_category', field: 'name'), ENT_QUOTES, 'UTF-8'),
+        'reachProducts' => [$reaches($byProducts['id'], $pIn), $reaches($byProducts['id'], $pOut)],
+        'reachCategories' => [$reaches($byCategories['id'], $pIn), $reaches($byCategories['id'], $pCatExcl)],
+    ];
 
     // The shop's days: ten, then none.
     $params->set(NewProducts::PARAM_DAYS, 10);
@@ -546,7 +580,7 @@ try {
         'delete' => ['result' => $deleted, 'named' => str_contains($deleteError, 'DS disposable rule D1 ' . $run), 'kept' => $stillThere], 'edge' => $edge,
         'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
         'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule,
-        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale]];
+        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -582,7 +616,7 @@ if (isset($result['error'])) {
     $c = $result['counted'];
     $side = static fn (string $rule, string $key): array => array_map(static fn (array $row): bool => $row[$key], $c[$rule]);
     check('[RR1] ★ the rule naming one product reaches that product and no other of its category', [$c['d1']['in']['product'], $c['d1']['out']['product']], [true, false]);
-    check('[RR1] ★ its card says one published product, with none excluded', [$result['card']['reaches'] ?? $result['card'], $result['card']['exclusions'] ?? null], [1, ['by_rule' => 0, 'own' => 0]]);
+    check('[RR1] ★ its live Reach count says one published product, and its reach check none excluded', [$result['card']['reaches'] ?? $result['card'], $result['card']['exclusions'] ?? null], [1, ['by_rule' => 0, 'own' => 0]]);
     check('[RR1] ★ the product list filtered to the rule lists that product alone', $result['listed'], [$result['ids']['in']]);
     check('[RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes, and keeps the others',
         [$c['d2']['excl']['product'], $c['d2']['catexcl']['product'], $c['d2']['in']['product'], $c['d2']['out']['product']], [false, false, true, true]);
@@ -603,6 +637,16 @@ if (isset($result['error'])) {
     } else {
         check('[RR6] the rule naming one product stacks on it with the two rules that reach it, and not with the rule that leaves it out as new', $result['card']['stacks'], [$d2 => 1, $d4 => 1]);
     }
+
+    echo "\nthe same product or category in both lists\n";
+    $clash = $result['clash'];
+    $productWarning = $clash['products'][0] ?? '';
+    $categoryWarning = $clash['categories'][0] ?? '';
+    check('[SC11] ★ both rules are saved, each with the one warning of its kind', [$clash['saved'], \count($clash['products']), \count($clash['categories']), $clash['unwarned']], [[true, true], 1, 1, [0, 0]]);
+    check('[SC11] ★ the products warning names the product in both lists and not the one only under Products', [str_contains($productWarning, 'DS disposable out ' . $result['run']), str_contains($productWarning, 'DS disposable in ' . $result['run'])], [true, false]);
+    check('[SC11] ★ the categories warning names the category in both lists', $clash['category'] !== '' && str_contains($categoryWarning, $clash['category']), true);
+    check('[SC11] ★ the product exception wins: the rule reaches the product only under Products and not the product in both lists', $clash['reachProducts'], [true, false]);
+    check('[SC11] ★ the category exception wins: the rule reaches a product of the category only under Categories and not a product of the category in both lists', $clash['reachCategories'], [true, false]);
 
     echo "\nthe saved rule\n";
     check('[SC6] the saved rule answers ids for its products, its excluded products and its excluded categories, and its new-products choice', $result['saved'], ['items' => [], 'excluded_items' => [$pExcl], 'excluded_categories' => [$catB], 'new' => [0, 0]]);

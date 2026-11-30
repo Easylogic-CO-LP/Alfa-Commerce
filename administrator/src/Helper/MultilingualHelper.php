@@ -2693,6 +2693,12 @@ class MultilingualHelper
      * is empty (or whose lang row is missing entirely) is set to that source.
      * Existing non-empty translations are NEVER overwritten.
      *
+     * With $defaultOnly the source is the default language's value alone, and the
+     * default language is never filled from another: for the tables whose rows the
+     * storefront reads with the default language's fallback and whose language rows
+     * may hold an override of another record's text (a variant's of its product), a
+     * text written in another language only stays in that language.
+     *
      * Alias / slug fields ($aliasFields) take part too: an empty alias is
      * copied from a sibling language that HAS one; if no language has it, it is
      * left empty (never invented from the name). Because copying a slug into
@@ -2714,6 +2720,7 @@ class MultilingualHelper
      * @param int $offset Record offset into the main table (default 0).
      * @param int $limit Records per chunk; 0 = all in one pass.
      * @param string $mainPrimaryColumn PK of the main table (default 'id').
+     * @param bool $defaultOnly Whether the default language alone is the source.
      *
      * @return array ['written' => int, 'processed' => int, 'total' => int].
      *
@@ -2728,6 +2735,7 @@ class MultilingualHelper
         int $offset = 0,
         int $limit = 0,
         string $mainPrimaryColumn = 'id',
+        bool $defaultOnly = false,
     ): array {
         self::assertSafeIdentifier(name: $primaryColumnName, callerMethod: __METHOD__);
         self::assertSafeIdentifier(name: $mainPrimaryColumn, callerMethod: __METHOD__);
@@ -2778,6 +2786,9 @@ class MultilingualHelper
             return $result;
         }
 
+        // The languages a text is taken from, in priority order.
+        $sourceTables = $defaultOnly ? array_intersect_key($langTables, [$defaultTag => true]) : $langTables;
+
         // The chunk of record IDs to process (from the main table, by PK order).
         $idQuery = $db->getQuery(true)
             ->select($db->qn($mainPrimaryColumn))
@@ -2815,7 +2826,7 @@ class MultilingualHelper
             foreach ($fields as $field) {
                 // Source = first non-empty value in priority order.
                 $source = '';
-                foreach ($langTables as $langCode => $langTableName) {
+                foreach ($sourceTables as $langCode => $langTableName) {
                     $val = (string) ($data[$langCode][$id][$field] ?? '');
                     if ($val !== '') {
                         $source = $val;
