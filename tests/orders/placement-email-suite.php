@@ -193,9 +193,11 @@ $operatorId = (int) $db->setQuery(
     "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id LIMIT 1",
 )->loadResult();
 
-// The status the e-mail is owed for: one that tells the customer and e-mails no staff, else one that e-mails no staff,
-// else the initial status (said out loud: its staff may be written to while the e-mail is due for any runner).
-$staffOf = new \ReflectionMethod(EmailService::class, 'resolveAdminRecipientEmails');
+// The status the e-mail is owed for: one that tells the customer and names no staff recipient, else one that names no
+// staff recipient, else the initial status (said out loud: its staff may be written to while the e-mail is due for any
+// runner). A recipient that can no longer log in to the administrator is not written to, but the e-mail names it on the
+// order's history, so a status naming one is not taken while another names none.
+$noStaff = ['send' => [], 'skip' => []];
 $statuses = $db->setQuery(
     "SELECT id, notify_customer FROM `{$p}alfa_orders_statuses` WHERE state = 1 ORDER BY ordering, id",
 )->loadObjectList() ?: [];
@@ -203,7 +205,7 @@ $chosen = null;
 
 foreach ([true, false] as $wantsCustomer) {
     foreach ($statuses as $status) {
-        if ($staffOf->invoke(null, (int) $status->id) === [] && (!$wantsCustomer || (int) $status->notify_customer === 1)) {
+        if (EmailService::adminRecipients(statusId: (int) $status->id) === $noStaff && (!$wantsCustomer || (int) $status->notify_customer === 1)) {
             $chosen ??= $status;
         }
     }
@@ -217,9 +219,9 @@ if ($statusId <= 0 || $initial <= 0 || $operatorId <= 0) {
     exit(1);
 }
 
-// Who the status's e-mail is for: the customer when the status tells the customer, and its staff.
+// Who the status's e-mail is for: the customer when the status tells the customer, and the staff it is sent to.
 $tellsCustomer = (int) $db->setQuery("SELECT notify_customer FROM `{$p}alfa_orders_statuses` WHERE id = {$statusId}")->loadResult() === 1;
-$staff = $staffOf->invoke(null, $statusId);
+$staff = EmailService::adminRecipients(statusId: $statusId)['send'];
 $defaultTag = strtolower(str_replace('-', '_', (string) MultilingualHelper::getDefaultLanguageCode()));
 $hasTexts = (bool) $db->setQuery(
     "SELECT 1 FROM `{$p}alfa_orders_statuses_{$defaultTag}` WHERE id_orderstatus = {$statusId}"
@@ -433,9 +435,12 @@ try {
     $quiet = $write();
     $release(false);
     $quietEmail = $task($quiet, OrderPlacementEmail::NAME);
+    // The recipients it sends to: one that can no longer log in to the administrator is recorded as not sent, with no
+    // send for mail off to stop.
     $quietAttempts = array_values(array_filter(
         $quietEmail['history'] ?? [],
-        static fn (array $entry): bool => isset($entry['unit']) && ($entry['trigger'] ?? '') === 'request',
+        static fn (array $entry): bool => isset($entry['unit']) && ($entry['trigger'] ?? '') === 'request'
+            && !str_starts_with((string) $entry['unit'], EmailService::UNIT_SKIPPED),
     ));
     $check('[E8] with mail off nothing is left to the background', (int) ($quietEmail['background'] ?? -1), 0);
     $check('[E8] the e-mail ran in its request as before', [(string) ($quietEmail['last_trigger'] ?? ''), ($quietEmail['state'] ?? 'pending') !== 'pending'], ['request', true]);
