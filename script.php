@@ -3213,15 +3213,39 @@ class com_alfaInstallerScript extends InstallerScript
                 $tables[] = $previous;
             }
 
-            // The new tables, from this package's install SQL: one definition for a new shop and an updated one.
+            // The new tables, from this package's install SQL: one definition for a new shop and an updated one. The
+            // index's discount rules come after the index, whose rows their key names.
             $sql = (string) file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/install.mysql.utf8.sql');
+            $discounts = $db->replacePrefix('#__alfa_items_price_index_discounts');
+            $hadDiscounts = (bool) $db->setQuery(
+                'SELECT 1 FROM ' . $db->quoteName('information_schema.TABLES') . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($discounts),
+            )->loadResult();
 
-            foreach (['#__alfa_price_contexts', '#__alfa_items_price_index'] as $table) {
+            foreach (['#__alfa_price_contexts', '#__alfa_items_price_index', '#__alfa_items_price_index_discounts'] as $table) {
                 if (preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \(.*?\) ENGINE=[^;]*;/s', $sql, $match) !== 1) {
                     throw new \RuntimeException('the install SQL holds no definition of ' . $table);
                 }
 
                 $db->setQuery($match[0])->execute();
+            }
+
+            // An index already written without its discount rules: every item is written again in the background, so
+            // the storefront's discount filter finds the products each rule prices (until then it finds those
+            // written since). A build of the index writes them anyway.
+            if (!$hadDiscounts && !$oldShape && $service::buildStartedAt() === null
+                && (bool) $db->setQuery('SELECT 1 FROM ' . $db->quoteName($index), 0, 1)->loadResult()) {
+                $marked = \Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager::markAllForRebuild();
+                \Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob::enqueue();
+                $app->enqueueMessage($this->installerText(
+                    key:      'COM_ALFA_INSTALL_PRICE_INDEX_DISCOUNTS',
+                    fallback: 'Alfa Commerce %1$s records which discount rules give each price of the product list: %2$d items are written again in the background (Tools > Rebuild catalogue projections shows how far it is). Until then, a list narrowed to a discount rule shows the products written so far.',
+                    values:   [$this->packageVersion, $marked],
+                ));
+                self::maintenanceLog(
+                    line: sprintf('Update to %s: %s was created; %d items were marked for a rebuild of the price index.', self::SCHEMA_VERSION, $discounts, $marked),
+                    priority: \Joomla\CMS\Log\Log::INFO,
+                );
             }
 
             $this->priceIndexShape(db: $db);
