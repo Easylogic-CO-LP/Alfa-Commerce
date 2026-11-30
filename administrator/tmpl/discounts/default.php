@@ -108,6 +108,10 @@ $periodClass = static fn (object $item): string => match (RulePeriod::status(pub
                         <?php echo Text::_('COM_ALFA_DISCOUNTS_PERIOD'); ?>
                     </th>
 
+                    <th scope="col" class="text-center d-none d-md-table-cell">
+                        <?php echo Text::_('COM_ALFA_DISCOUNTS_FILTERABLE'); ?>
+                    </th>
+
                     <th scope="col" class="left">
                         <?php echo Text::_('COM_ALFA_DISCOUNTS_SHOW_TAG'); ?>
                     </th>
@@ -206,6 +210,15 @@ $periodClass = static fn (object $item): string => match (RulePeriod::status(pub
                                     <span class="<?php echo $badge; ?>"><?php echo $this->escape($periodText($item)); ?></span>
                                 <?php else : ?>
                                     <?php echo $this->escape($periodText($item)); ?>
+                                <?php endif; ?>
+                            </td>
+
+                            <?php // Whether the shop's filters offer the rule (its In the shop's filters switch). ?>
+                            <td class="text-center d-none d-md-table-cell">
+                                <?php if ((int) ($item->filterable ?? 1) === 1) : ?>
+                                    <span class="icon-check" aria-hidden="true"></span><span class="visually-hidden"><?php echo Text::_('JYES'); ?></span>
+                                <?php else : ?>
+                                    <span class="text-muted"><?php echo Text::_('JNO'); ?></span>
                                 <?php endif; ?>
                             </td>
 

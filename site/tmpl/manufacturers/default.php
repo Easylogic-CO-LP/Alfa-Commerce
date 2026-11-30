@@ -29,7 +29,9 @@ $wa->useStyle('com_alfa.list');
                 <div class="manufacturer-item list-item">
                     <a href="<?php echo $item->link; ?>">
                         <?php if (!empty($item->medias[0])): ?>
-                            <img src="<?php echo htmlspecialchars((string) $item->medias[0]->thumbnail_url, ENT_QUOTES, 'UTF-8'); ?>">
+                            <?php // The logo is this link's only content: it names the link and says whose it is, by its own
+                                  // description, else the manufacturer's name. ?>
+                            <img src="<?php echo htmlspecialchars((string) $item->medias[0]->thumbnail_url, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars(trim((string) ($item->medias[0]->alt ?? '')) ?: (string) ($item->name ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
                         <?php endif; ?>
                     </a>
 

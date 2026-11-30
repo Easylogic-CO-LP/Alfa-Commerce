@@ -114,7 +114,9 @@ final class MemoizedSearchProvider implements SearchProviderInterface
             // runs first, the handle-bearing answer stays the listing's own. Only for a
             // provider that can attribute: core's own providers (the word index's and the
             // live tables') never mint a handle, so their answer is the same with a context or
-            // without, and the two reads share one entry (no query more).
+            // without, and the two reads share one entry (no query more). The count a later
+            // page of the listing makes before its cards carries the cards' context at the
+            // start asked for, so on a page of the result the two share one entry (one call).
             $this->inner instanceof WordIndexProvider || $this->inner instanceof CatalogJoinProvider ? '-' : ($query->context?->key() ?? '-'),
             $query->keyword,
         ]);

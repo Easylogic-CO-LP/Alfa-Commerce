@@ -24,7 +24,9 @@ use Joomla\Registry\Registry;
  * CategoryHelper::getCategoryTree() is the tree the shop's navigation reads: published categories the visitor may see
  * (the catalogue access policy), names in the page's language, product counts that follow the visitor's group and the
  * stock, all cached by the component. CategoryHelper::getCategoryPath() names the branch of the visitor's category.
- * Nothing here queries a table.
+ * A module set to the featured categories only keeps, at the first level, the ones CategoryHelper::getChildren() reads
+ * as featured now (the catalogue module's tree reads its first level the same way), each with all the categories inside
+ * it. Nothing here queries a table.
  *
  * @since  2.3.0
  */
@@ -62,8 +64,22 @@ final class AlfaCategoriesHelper
         $counts = (int) $params->get('show_count', 0) === 1;
         $value = (string) $params->get('open', self::OPEN[0]);
         $openAll = (\in_array($value, self::OPEN, true) ? $value : self::OPEN[0]) === 'all';
+        $parent = max(0, (int) $params->get('parent', 0));
 
-        $tree = CategoryHelper::getCategoryTree(parentId: max(0, (int) $params->get('parent', 0)), maxDepth: $levels, includeCount: $counts);
+        $tree = CategoryHelper::getCategoryTree(parentId: $parent, maxDepth: $levels, includeCount: $counts);
+
+        // Only featured: the first level keeps the featured categories, read as they are now (the stored tree does not
+        // carry the flag), one statement over the parent's children.
+        if ((int) $params->get('featured', 0) === 1 && $tree !== []) {
+            $featured = [];
+
+            foreach (CategoryHelper::getChildren(parentIds: [$parent], featuredOnly: true)[$parent] ?? [] as $row) {
+                $featured[(int) $row->id] = true;
+            }
+
+            $tree = array_values(array_filter($tree, static fn (object $category): bool => isset($featured[(int) $category->id])));
+        }
+
         $branch = [];
 
         if ($currentId > 0) {

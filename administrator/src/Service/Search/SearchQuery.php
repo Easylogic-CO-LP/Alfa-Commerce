@@ -78,7 +78,10 @@ final class SearchQuery
         /**
          * THE READ THAT BACKS A RENDERED RESULT SET, or null for any other read
          * (a facet re-read, a type-ahead lookup, a programmatic read). A provider may mint
-         * a handle only for a query that carries one ({@see SearchResult::$eventId}).
+         * a handle only for a query that carries one ({@see SearchResult::$eventId}). A later
+         * page of the listing asks once, with its context, for its count and its cards; a start
+         * past the last page is asked a second time for the cards, with the last page's offset,
+         * and only that answer's handle is rendered.
          *
          * @since 2.2.0
          */

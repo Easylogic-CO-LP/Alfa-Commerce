@@ -112,6 +112,11 @@ class DiscountTable extends Table
         $this->new_products = $newProducts;
         $this->new_days = $newProducts === 2 ? (int) $this->new_days : 0;
 
+        // In the shop's filters unless set to 0: the column holds 1 or 0, and a rule written without the value is offered.
+        if ($this->hasField('filterable')) {
+            $this->filterable = $this->filterable === null || (string) $this->filterable === '' || (int) $this->filterable !== 0 ? 1 : 0;
+        }
+
         return true;
     }
 

@@ -90,6 +90,12 @@ class HtmlView extends BaseHtmlView
     protected string $sectionsMode = 'stacked';
 
     /**
+     * @var bool Whether the buy box draws the payment and shipping methods, in their frame (the menu item's choice,
+     *           else the Options'); a page section of a methods type draws its own block either way
+     */
+    protected bool $methodsShown = true;
+
+    /**
      * Display the view
      *
      * @param string $tpl Template name
@@ -188,6 +194,10 @@ class HtmlView extends BaseHtmlView
         } elseif (\in_array($sectionsMode, ['stacked', 'tabs', 'accordion'], true)) {
             $this->sectionsMode = $sectionsMode;
         }
+
+        // THE PAYMENT AND SHIPPING METHODS in the buy box: in their frame, or not at all, the menu item's choice (else
+        // the Options'). The buy-form reload draws the buy box again, so the same choice holds there.
+        $this->methodsShown = (string) $this->params->get('item_methods', 'frame') !== 'none';
 
         // Resolve price settings once for all items
         $this->priceSettings = PriceSettings::get();

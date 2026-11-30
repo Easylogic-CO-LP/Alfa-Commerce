@@ -697,3 +697,10 @@ ALTER TABLE `#__alfa_documents` ADD KEY `idx_number` (`number`) /** CAN FAIL **/
 ALTER TABLE `#__alfa_documents` ADD KEY `idx_number_formatted` (`number_formatted`) /** CAN FAIL **/;
 ALTER TABLE `#__alfa_documents` ADD KEY `idx_buyer_vat` (`buyer_vat_number`) /** CAN FAIL **/;
 ALTER TABLE `#__alfa_documents` ADD KEY `idx_buyer_name` (`buyer_name`(100)) /** CAN FAIL **/;
+
+-- A discount rule in the shop's filters
+
+-- Whether the shop's filters offer a discount rule: every rule a shop already has is offered, as before. The install
+-- SQL has the same column; script.php adds it where a site still lacks it.
+
+ALTER TABLE `#__alfa_discounts` ADD COLUMN `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the shop''s filters offer the rule (the Discount section of a filters panel, the listing''s bar); 0 = not offered there, though a menu item''s preset or the REST API''s filter[discount] may still name it' AFTER `new_days` /** CAN FAIL **/;

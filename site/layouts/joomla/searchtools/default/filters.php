@@ -38,7 +38,11 @@ $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
 ?>
 <?php if ($filters) : ?>
     <?php foreach ($filters as $fieldName => $field) : ?>
-        <?php if ($fieldName !== 'filter_search') : ?>
+        <?php // A filter the list holds but the bar does not show (a hidden field, such as a discount rule the shop's
+              // filters do not offer) is carried as it is, so a submit keeps it: no wrapper, no label. ?>
+        <?php if ($field->hidden) : ?>
+            <?php echo $field->input; ?>
+        <?php elseif ($fieldName !== 'filter_search') : ?>
             <?php $dataShowOn = ''; ?>
             <?php if ($field->showon) : ?>
                 <?php $wa->useScript('showon'); ?>

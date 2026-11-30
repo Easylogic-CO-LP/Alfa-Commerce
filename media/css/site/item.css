@@ -611,9 +611,10 @@
 }
 
 /* THE PAGE SECTIONS (layouts/item/sections.php through layouts/common/sections.php), under the gallery and the buy
-   box: the description, the specifications table, the shop's and the product's own sections, the fields placed in a
-   section of their own and the plugins' sections, one under the other, as tabs (the bar is tabs.css) or as an
-   accordion of native details. Only their look here, at the lowest specificity. */
+   box: the description, the specifications table, the shop's page sections that apply to the product (a text, a
+   payment or shipping methods block, a field's values), the product's own sections and the plugins' sections, one
+   under the other, as tabs (the bar is tabs.css) or as an accordion of native details. Only their look here, at the
+   lowest specificity. */
 :where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog) :where(.sections) {
     margin-top: 2rem;
 }

@@ -35,6 +35,10 @@
  *         catalogue-only mode; the rules are ticked as filter[discount][] (several read as OR), reset with the others,
  *         and the items model reads them as the listing's discount filter does. The panel's built-in sections are the
  *         same in every edition (the labels and New arrivals included).
+ *   [FS9] the two switches of the discount filter: a rule's own In the shop's filters (Yes by default), and the Options'
+ *         Discount filter (Show by default) that hides it everywhere; read by the items model alone, the facet reads only
+ *         the rules set to show and none while the Options hide it; the list's bar shows the rules that narrow the list
+ *         only when it may show every one of them, and otherwise carries them as one hidden value, drawn bare.
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
@@ -501,13 +505,36 @@ namespace {
 
     is_same('[FS8] its section is named in every language the module ships', array_keys(array_filter($strings, static fn (array $keys): bool => !isset($keys[FILTERS_PREFIX . 'FILTER_DISCOUNT'], $keys[FILTERS_PREFIX . 'SHOW_DISCOUNT_LABEL'], $keys[FILTERS_PREFIX . 'SHOW_DISCOUNT_DESC']))), []);
     is_same('[FS8] the panel\'s composer lists it by that name', str_contains((string) file_get_contents(FILTERS_MODULE . '/src/Section/FilterSections.php'), "'discount' => '" . FILTERS_PREFIX . "FILTER_DISCOUNT',"), true);
-    is_same('[FS8] ★ the items model reads the rules as the listing\'s discount filter does: without its own selection, from the rules the index recorded beside the visitor\'s row, published, one grouped count; none when no price is read; the customer\'s name first', [
-        (bool) preg_match('/public function getAvailableDiscounts\(bool \$withCounts = false\): array\s*\{\s*if \(!ShopMode::sellsOnline\(\) \|\| !\$this->pricesReadable\(\) \|\| PriceIndexSyncService::isBuilding\(\)\) \{\s*return \[\];\s*\}\s*\$model = \$this->createFilterSubModel\(\[\'filter\.discount\'\]\);/', $model),
+    is_same('[FS8] ★ the items model reads the rules as the listing\'s discount filter does: without its own selection, from the rules the index recorded beside the visitor\'s row, published and in the shop\'s filters, one grouped count; none when no price is read or the Options hide the filter; the customer\'s name first', [
+        (bool) preg_match('/public function getAvailableDiscounts\(bool \$withCounts = false\): array\s*\{\s*if \(!self::discountFilterShown\(\) \|\| !ShopMode::sellsOnline\(\) \|\| !\$this->pricesReadable\(\) \|\| PriceIndexSyncService::isBuilding\(\)\) \{\s*return \[\];\s*\}\s*\$model = \$this->createFilterSubModel\(\[\'filter\.discount\'\]\);/', $model),
         str_contains($model, "->join('INNER', \$db->quoteName(PriceIndexSyncService::DISCOUNTS_TABLE, 'pd') . ' ON ' . implode(' AND ', array_map(\$row, ['context_id', 'item_id', 'combination_id', 'valid_from'])))"),
-        str_contains($model, "' AND ' . \$db->quoteName('dr.state') . ' = 1')"),
+        str_contains($model, "' AND ' . \$db->quoteName('dr.state') . ' = 1 AND ' . \$db->quoteName('dr.filterable') . ' = 1')"),
         str_contains($model, "->select(\$db->quoteName('pd.discount_id') . ', COUNT(DISTINCT ' . \$db->quoteName('a.id') . ') AS ' . \$db->quoteName('cnt'))"),
         str_contains($model, "\$name = trim((string) (\$rule->name_customer ?? '')) ?: trim((string) (\$rule->name ?? ''));"),
     ], [true, true, true, true, true]);
+
+    // [FS9] The two switches of the discount filter: a rule's own, and the Options' that hides the filter everywhere.
+    $shown = (bool) preg_match('/private static function discountFilterShown\(\): bool\s*\{\s*return \(int\) ComponentHelper::getParams\(\'com_alfa\'\)->get\(\'discount_filter\', 1\) === 1;\s*\}/', $model);
+    $options = simplexml_load_string($core('administrator/config.xml', 'administrator/components/com_alfa/config.xml'));
+    $option = $options ? ($options->xpath('//fieldset[@name="general_catalog"]/field[@name="discount_filter"]')[0] ?? null) : null;
+    $discountForm = simplexml_load_string($core('administrator/forms/discount.xml', 'administrator/components/com_alfa/forms/discount.xml'));
+    $ruleSwitch = $discountForm ? ($discountForm->xpath('//field[@name="filterable"]')[0] ?? null) : null;
+    is_same('[FS9] ★ the Options offer Discount filter (Catalog, a Hide or Show switch, Show by default), read in one place: the items model, which reads no rule while it is hidden, whatever a filters module says', [
+        $option === null ? null : [(string) $option['type'], (string) $option['layout'], (string) $option['default'], array_map(static fn ($node): string => (string) $node, $option->xpath('option'))],
+        $shown,
+        substr_count($model, 'self::discountFilterShown()'), // the facet, the bar and the facet's own description
+        str_contains((string) file_get_contents($helperFile), 'discount_filter'),
+    ], [['radio', 'joomla.form.field.radio.switcher', '1', ['JHIDE', 'JSHOW']], true, 3, false]);
+    is_same('[FS9] ★ a rule\'s own switch, In the shop\'s filters (Yes by default, a whole number), and the facet reads only the rules set to it', [
+        $ruleSwitch === null ? null : [(string) $ruleSwitch['type'], (string) $ruleSwitch['layout'], (string) $ruleSwitch['default'], (string) $ruleSwitch['filter']],
+        str_contains($model, "\$db->quoteName('dr.filterable') . ' = 1')"),
+    ], [['radio', 'joomla.form.field.radio.switcher', '1', 'integer'], true]);
+    $bar = $core('site/layouts/joomla/searchtools/default/filters.php', 'components/com_alfa/layouts/joomla/searchtools/default/filters.php');
+    is_same('[FS9] ★ the list\'s bar shows the rules that narrow the list only while the Options show the filter and every one of them is in the shop\'s filters; otherwise it carries them unseen, as one hidden value, so a submit keeps the list a menu item made, and the bar draws a hidden filter bare', [
+        (bool) preg_match('/\} elseif \(self::discountFilterShown\(\) && \$this->offeredDiscounts\(\$discountIds\) === \$discountIds\) \{\s*\$form->setFieldAttribute\(\'discount\', \'only\', implode\(\',\', \$discountIds\), \'filter\'\);\s*\} else \{\s*foreach \(\[\'type\' => \'hidden\', \'layout\' => \'joomla\.form\.field\.hidden\', \'multiple\' => \'false\'\] as \$attribute => \$value\) \{\s*\$form->setFieldAttribute\(\'discount\', \$attribute, \$value, \'filter\'\);\s*\}\s*\$form->setValue\(\'discount\', \'filter\', implode\(\',\', \$discountIds\)\);/', $model),
+        (bool) preg_match("/->whereIn\(\\\$db->quoteName\('id'\), \\\$ids\)\s*->where\(\\\$db->quoteName\('filterable'\) \. ' = 1'\),/", $model),
+        (bool) preg_match('/<\?php if \(\$field->hidden\) : \?>\s*<\?php echo \$field->input; \?>\s*<\?php elseif \(\$fieldName !== \'filter_search\'\) : \?>/', $bar),
+    ], [true, true, true]);
 
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 

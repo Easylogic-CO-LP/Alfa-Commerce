@@ -172,6 +172,20 @@
                 <option value="1">JYES</option>
             </field>
 
+            <!-- The discount rule filter everywhere the shop shows filters: a filters module's Discount section and the
+                 list's bar. Hidden, no filter shows a rule, whatever a module or a rule says. -->
+            <field
+                    name="discount_filter"
+                    type="radio"
+                    default="1"
+                    layout="joomla.form.field.radio.switcher"
+                    label="COM_ALFA_CONFIG_DISCOUNT_FILTER"
+                    description="COM_ALFA_CONFIG_DISCOUNT_FILTER_DESC"
+            >
+                <option value="0">JHIDE</option>
+                <option value="1">JSHOW</option>
+            </field>
+
         </fieldset>
 
         <!-- Products: what makes a product new (NewProducts), for the storefront's label and the discount rules
@@ -1313,6 +1327,20 @@
                     label="COM_ALFA_LAYOUT_ITEM_CATEGORIES_LABEL"
                     description="COM_ALFA_CONFIG_LAYOUT_ITEM_CATEGORIES_DESC"
             />
+
+            <!-- The buy box's payment and shipping methods: in their frame, or not shown. A product page menu item may
+                 choose its own. -->
+            <field
+                    name="item_methods"
+                    type="list"
+                    default="frame"
+                    label="COM_ALFA_LAYOUT_ITEM_METHODS"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEM_METHODS_DESC"
+                    validate="options"
+            >
+                <option value="frame">COM_ALFA_LAYOUT_ITEM_METHODS_FRAME</option>
+                <option value="none">COM_ALFA_LAYOUT_ITEM_METHODS_NONE</option>
+            </field>
 
             <field
                     name="item_sections"
