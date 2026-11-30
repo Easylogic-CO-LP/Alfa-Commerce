@@ -33,6 +33,16 @@
     <config>
         <fields name="params">
             <fieldset name="basic">
+
+                <!-- The module's title in each language; Joomla's own title (at the top) is the hint and the
+                     title in a language left empty. -->
+                <field name="title_i18n"
+                       type="MultilingualText"
+                       addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                       hint_from="title"
+                       label="MOD_ALFAFILTERS_TITLE_I18N_LBL"
+                       description="MOD_ALFAFILTERS_TITLE_I18N_DESC"
+                />
                 <field type="note" name="general_note"
                        label="MOD_ALFAFILTERS_GENERAL_NOTE"
                        class="alert alert-info" />

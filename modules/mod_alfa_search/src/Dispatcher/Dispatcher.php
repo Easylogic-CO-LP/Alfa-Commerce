@@ -12,6 +12,7 @@ namespace Alfa\Module\AlfaSearch\Site\Dispatcher;
 
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\Router\Route;
+use Joomla\Registry\Registry;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;
@@ -24,6 +25,25 @@ use Joomla\CMS\Router\Route;
  */
 class Dispatcher extends AbstractModuleDispatcher
 {
+    /**
+     * The module, with its title in the page's language.
+     *
+     * @since  2.3.0
+     */
+    public function dispatch(): void
+    {
+        // The module's title in the page's language, when its Title per language has one there: Joomla's chrome prints
+        // the title once the module is drawn, and a language left empty keeps Joomla's own title.
+        $titles = (array) (new Registry($this->module->params))->get('title_i18n', []);
+        $title = $titles[strtolower(str_replace('-', '_', $this->app->getLanguage()->getTag()))] ?? '';
+
+        if (\is_string($title) && trim($title) !== '') {
+            $this->module->title = trim($title);
+        }
+
+        parent::dispatch();
+    }
+
     /**
      * Returns the layout data.
      *
