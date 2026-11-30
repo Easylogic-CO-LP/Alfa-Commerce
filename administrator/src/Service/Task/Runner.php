@@ -811,6 +811,8 @@ final class Runner
             Job\OutboundDeliveryJob::NAME => Job\OutboundDeliveryJob::class,
             // A card dispute's deadline, three days before it: the staff reminder.
             Job\DisputeRemindJob::NAME => Job\DisputeRemindJob::class,
+            // The names of the countries and regions in one content language, from the package or downloaded once.
+            Job\PlaceNamesJob::NAME => Job\PlaceNamesJob::class,
         ];
     }
 

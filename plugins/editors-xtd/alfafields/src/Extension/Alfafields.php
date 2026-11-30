@@ -12,6 +12,7 @@ namespace Alfa\Plugin\EditorsXtd\Alfafields\Extension;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
@@ -20,22 +21,27 @@ use Joomla\CMS\Event\Editor\EditorButtonsSetupEvent;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Plugin\CMSPlugin;
-use Joomla\CMS\Session\Session;
 use Joomla\Event\SubscriberInterface;
 use Throwable;
 
 /**
  * The editor button Product field: opens a modal of the shop's specification fields, and the field picked is put
- * where the editor's cursor is as {alfafield key}, which the content plugin plg_content_alfafields shows as the
- * product's values. As Joomla's own Fields button: the modal is a screen of the component in tmpl=component
- * (option=com_alfa&view=itemfields&layout=modal), whose rows send the token to the editor through Joomla's
- * modal-content-select script, and this plugin only builds the button.
+ * where the editor's cursor is as a token, which the content plugin plg_content_alfafields shows as a product's values.
+ * As Joomla's own Fields button: the modal is a screen of the component in tmpl=component, whose rows send the token
+ * to the editor through Joomla's modal-content-select script, and this plugin only builds the button.
+ *
+ * The token names the product the text shows the values of. In a product's own texts it is the page's product,
+ * {alfafield key}, and the modal shows that product's values beside each field. In a page section's body it is the
+ * product of each page the section is drawn on, {alfafield key}, and the modal offers to name one product instead. In
+ * any other text (a category's or a manufacturer's description, a Joomla article) there is no product of the page, so
+ * the button opens the products first: the one chosen is named by its number, {alfafield key item=12}, and the modal
+ * shows its values ({@see EditorModals}).
  *
  * The button is offered in the administrator where a text that runs the content plugins is written: a product's texts
  * (the product screen), a page section's body (its record on the Page sections screen), a category's and a
- * manufacturer's description (their screens) and a Joomla article. It is offered to a user who may open the modal:
- * Joomla's access to Alfa Commerce and Alfa Commerce's permission to view item fields, the permissions the modal's own
- * screen asks.
+ * manufacturer's description (their screens) and a Joomla article. It is offered to a user who may open its modals:
+ * Joomla's access to Alfa Commerce and Alfa Commerce's permission to view item fields, and in a text of no product the
+ * permission to view products too, the permissions the modals' own screens ask.
  *
  * @since  2.3.0
  */
@@ -126,14 +132,28 @@ final class Alfafields extends CMSPlugin implements SubscriberInterface
             return null;
         }
 
+        $screen = $this->screen();
+        $ownProduct = \in_array($screen, [EditorModals::PRODUCT_SCREEN, EditorModals::SECTION_SCREEN], true);
+
+        // A text of no product starts at the products, which its user must be able to open.
+        if (!$ownProduct && !AlfaHelper::mayOpenScreen(view: 'items', layout: 'modal', user: $user)) {
+            return null;
+        }
+
         $this->loadLanguage();
+
+        // On a product's own screen its texts show its values: the modal names it by the product being edited.
+        $link = match ($screen) {
+            EditorModals::PRODUCT_SCREEN => EditorModals::fields(screen: $screen, itemId: RequestScalar::int(input: $app->getInput(), name: 'id'), editor: $editorId),
+            EditorModals::SECTION_SCREEN => EditorModals::fields(screen: $screen, itemId: 0, editor: $editorId),
+            default => EditorModals::productsForFields(screen: $screen, editor: $editorId),
+        };
 
         return new Button(
             name: $this->_name,
             props: [
                 'action' => 'modal',
-                'link' => 'index.php?option=com_alfa&view=itemfields&layout=modal&tmpl=component&modal=1&editor=' . rawurlencode($editorId)
-                    . '&' . Session::getFormToken() . '=1',
+                'link' => $link,
                 'text' => Text::_('PLG_EDITORS-XTD_ALFAFIELDS_BUTTON'),
                 'icon' => 'list',
                 'iconSVG' => self::ICON_SVG,
@@ -151,8 +171,18 @@ final class Alfafields extends CMSPlugin implements SubscriberInterface
      */
     private function writesPreparedText(): bool
     {
+        return \in_array($this->screen(), self::SCREENS, true);
+    }
+
+    /**
+     * The screen being drawn, as option.view.
+     *
+     * @since  2.3.0
+     */
+    private function screen(): string
+    {
         $input = $this->getApplication()->getInput();
 
-        return \in_array(RequestScalar::cmd(input: $input, name: 'option') . '.' . RequestScalar::cmd(input: $input, name: 'view'), self::SCREENS, true);
+        return RequestScalar::cmd(input: $input, name: 'option') . '.' . RequestScalar::cmd(input: $input, name: 'view');
     }
 }

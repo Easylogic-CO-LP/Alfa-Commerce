@@ -60,6 +60,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PricingIntent;
 use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
 use Alfa\Component\Alfa\Site\Service\ShowOn\RuleEvaluator;
 use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
+use Closure;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -366,19 +367,22 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * The order the listing applies: the state's column and direction, except where the price index cannot give the
-     * visitor's prices (catalogue-only mode, or while the visitor's own prices are not in it yet,
+     * The order the listing applies: the state's column and direction (or the ones given), except where the price index
+     * cannot give the visitor's prices (catalogue-only mode, or while the visitor's own prices are not in it yet,
      * {@see self::pricesReadable()}): there a sort by a figure of the index (the price, the saving) falls back to the
      * listing's default order, or to the newest first when that default is a price-index sort too.
+     *
+     * @param string|null $column A sort column instead of the state's.
+     * @param string|null $direction Its direction.
      *
      * @return array{0: string, 1: string} The column and the direction.
      *
      * @since  2.3.0
      */
-    private function effectiveOrdering(): array
+    private function effectiveOrdering(?string $column = null, ?string $direction = null): array
     {
-        $column = (string) $this->state->get('list.ordering', 'id');
-        $direction = (string) $this->state->get('list.direction', 'DESC');
+        $column ??= (string) $this->state->get('list.ordering', 'id');
+        $direction ??= (string) $this->state->get('list.direction', 'DESC');
 
         if (!self::readsIndex(column: $column) || (ShopMode::sellsOnline() && $this->pricesReadable())) {
             return [$column, $direction];
@@ -399,6 +403,59 @@ class ItemsModel extends UrlListModel
     private static function readsIndex(string $column): bool
     {
         return $column === 'price' || str_starts_with($column, 'pf.');
+    }
+
+    /**
+     * The ORDER BY of a sort, the one rule every read of the listing sorts by: by a figure of the price index, a product
+     * with none for the visitor's set (no price, or a set not yet prepared) after every product that has one, in either
+     * direction, and those, and equal figures, by id; featured first, the featured products and then the others, each
+     * the newest first, so a page is the same page on every read; by any other column, that column alone.
+     *
+     * @param string $column The sort column, as {@see self::effectiveOrdering()} gives it.
+     * @param string $direction ASC or DESC.
+     * @param Closure(string): string $named How the read names a column of the sort: the listing's query names a.id,
+     *                                       name or pf.final_price as it has them, a read over the listing as its own
+     *                                       columns.
+     *
+     * @return list<array{0: string, 1: string}> The expressions and their directions, in order.
+     *
+     * @since  2.3.0
+     */
+    private function orderTerms(string $column, string $direction, Closure $named): array
+    {
+        $direction = strtoupper($direction) === 'DESC' ? 'DESC' : 'ASC';
+
+        if ($column === 'price' || $column === 'pf.price') {
+            $column = 'pf.final_price';
+        }
+
+        if (str_starts_with($column, 'pf.')) {
+            $figure = $named($column);
+
+            return [[$figure . ' IS NULL', 'ASC'], [$figure, $direction], [$named('a.id'), 'ASC']];
+        }
+
+        if ($column === 'a.featured' || $column === 'featured') {
+            return [[$named($column), $direction], [$named('a.id'), 'DESC']];
+        }
+
+        return [[$named($column), $direction]];
+    }
+
+    /**
+     * Whether a category's products include those of its subcategories (include_subcategories): the active menu
+     * item's choice over the Options' on the site, the Options' where the model is driven headlessly (the REST
+     * catalogue, the search service), which has no menu to merge.
+     *
+     * @since  2.3.0
+     */
+    private function includesSubcategories(): bool
+    {
+        $app = Factory::getApplication();
+
+        return (bool) (method_exists($app, 'getParams')
+            ? $app->getParams('com_alfa')->get('include_subcategories', 1)
+            : ComponentHelper::getParams('com_alfa')->get('include_subcategories', 1));
     }
 
     /**
@@ -1233,6 +1290,138 @@ class ItemsModel extends UrlListModel
     }
 
     /**
+     * The first products of each of these categories, each category in its own order, read together in one statement:
+     * what each category's page lists first to this visitor, read as the listing reads it (published and inside the
+     * publish window, what the visitor may see, the shop's stock rule, a subcategory's products when the shop includes
+     * them). A category lists by the order its listing options set (items_ordering), else the Options', else the
+     * listing's default; a sort by a price falls back as the listing's does where the visitor's prices cannot be read
+     * ({@see self::effectiveOrdering()}).
+     *
+     * The listing's own query of every product the categories list is the base, with the columns its sorts read; each
+     * product is paired with each category asked that holds it, itself or through a subcategory; a window numbers each
+     * category's products in that category's order ({@see self::orderTerms()}), equal ones the newest first, and the
+     * first $count of each are kept. One statement for every category asked, never a read per category.
+     *
+     * This model's state is set for the read: call it on a model kept for it.
+     *
+     * @param array<int, array<string, mixed>> $listOptions Category id => its listing options, decoded (list_options).
+     * @param int $count How many products of each category at most.
+     *
+     * @return array<int, list<int>> Category id => its product ids in its order; a category with none is absent.
+     *
+     * @since  2.3.0
+     */
+    public function firstOfCategories(array $listOptions, int $count): array
+    {
+        $categoryIds = array_values(array_filter(array_map('intval', array_keys($listOptions)), static fn (int $id): bool => $id > 0));
+
+        if ($categoryIds === [] || $count <= 0) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+
+        // Each category asked with the categories its page lists products from: itself, and its subcategories when the
+        // shop includes them, as the listing expands its category filter.
+        $pairs = [];
+
+        foreach ($categoryIds as $categoryId) {
+            $members = $this->includesSubcategories() ? array_merge([$categoryId], CategoryHelper::getDescendantIds($categoryId)) : [$categoryId];
+
+            foreach (array_unique(array_map('intval', $members)) as $member) {
+                $pairs[] = 'SELECT ' . $categoryId . ' AS ' . $db->quoteName('asked') . ', ' . $member . ' AS ' . $db->quoteName('member');
+            }
+        }
+
+        // The base: the listing's own read of the products the categories list, with the columns the sorts read. The
+        // price figures exist where the listing joins the price index, which it does while the shop sells online.
+        $priced = ShopMode::sellsOnline();
+        $this->setCategoryContext(categoryId: 0);
+        $this->setState('filter.category', $categoryIds);
+        $this->setState('list.select', implode(', ', array_merge(
+            [$db->quoteName('a.id'), $db->quoteName('a.ordering'), $db->quoteName('a.featured'), $db->quoteName('a.sku'), $db->quoteName('a.stock')],
+            $priced ? [
+                $db->quoteName('pf.final_price', 'price_final'),
+                $this->savingExpression() . ' AS ' . $db->quoteName('price_saving'),
+                $db->quoteName('pf.discount_percent', 'price_percent'),
+            ] : [],
+        )));
+        $base = $this->getListQuery();
+        $base->clear('order');
+
+        // The base's columns, by the sort columns the listing offers (its filter_fields): a column it does not offer is
+        // never asked, since parseFullordering() turns one into the listing's default.
+        $columns = [
+            'id' => 'id', 'a.id' => 'id', 'ordering' => 'ordering', 'a.ordering' => 'ordering',
+            'featured' => 'featured', 'a.featured' => 'featured', 'sku' => 'sku', 'a.sku' => 'sku',
+            'stock' => 'stock', 'a.stock' => 'stock', 'name' => 'name',
+            'pf.final_price' => 'price_final', 'pf.discount_amount' => 'price_saving', 'pf.discount_percent' => 'price_percent',
+        ];
+        $named = static fn (string $column): string => $db->quoteName('b.' . ($columns[$column] ?? 'id'));
+
+        // Each category's order, the categories of one order together: within a category's window only its own terms
+        // are not NULL.
+        $default = (string) ($this->getDefaults()['list']['fullordering'] ?? 'a.id DESC');
+        $orders = [];
+
+        foreach ($categoryIds as $categoryId) {
+            $asked = self::firstConfigured(((array) $listOptions[$categoryId])['items_ordering'] ?? null, ComponentHelper::getParams('com_alfa')->get('items_ordering')) ?? $default;
+            [$column, $direction] = $this->parseFullordering((string) $asked);
+            [$column, $direction] = $this->effectiveOrdering(column: (string) $column, direction: (string) $direction);
+            $terms = $this->orderTerms(column: $column, direction: $direction, named: $named);
+            $orders[serialize($terms)]['terms'] = $terms;
+            $orders[serialize($terms)]['ids'][] = $categoryId;
+        }
+
+        $window = [];
+
+        foreach ($orders as $order) {
+            foreach ($order['terms'] as [$expression, $direction]) {
+                $window[] = 'CASE WHEN ' . $db->quoteName('m.asked') . ' IN (' . implode(', ', $order['ids']) . ') THEN ' . $expression . ' END ' . $direction;
+            }
+        }
+
+        $window[] = $db->quoteName('b.id') . ' DESC';
+
+        // Every product of the categories asked, once for each category asked that holds it.
+        $membership = '(SELECT DISTINCT ' . $db->quoteName('pm.asked') . ', ' . $db->quoteName('ic.item_id')
+            . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'ic')
+            . ' INNER JOIN (' . implode(' UNION ALL ', $pairs) . ') AS ' . $db->quoteName('pm')
+            . ' ON ' . $db->quoteName('pm.member') . ' = ' . $db->quoteName('ic.category_id') . ')';
+
+        $ranked = $db->getQuery(true)
+            ->select([
+                $db->quoteName('m.asked'),
+                $db->quoteName('b.id'),
+                'ROW_NUMBER() OVER (PARTITION BY ' . $db->quoteName('m.asked') . ' ORDER BY ' . implode(', ', $window) . ') AS ' . $db->quoteName('rn'),
+            ])
+            ->from('(' . $base . ') AS ' . $db->quoteName('b'))
+            ->join('INNER', $membership . ' AS ' . $db->quoteName('m'), $db->quoteName('m.item_id') . ' = ' . $db->quoteName('b.id'));
+
+        $query = $db->getQuery(true)
+            ->select([$db->quoteName('r.asked'), $db->quoteName('r.id')])
+            ->from('(' . $ranked . ') AS ' . $db->quoteName('r'))
+            ->where($db->quoteName('r.rn') . ' <= ' . $count)
+            ->order($db->quoteName('r.asked') . ' ASC, ' . $db->quoteName('r.rn') . ' ASC');
+
+        // The base's bound values (its category filter's) go with its text into the statement that runs it.
+        $bounded = &$query->getBounded();
+
+        foreach ($base->getBounded() as $key => $parameter) {
+            $bounded[$key] = $parameter;
+        }
+
+        unset($bounded);
+        $first = [];
+
+        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+            $first[(int) $row->asked][] = (int) $row->id;
+        }
+
+        return $first;
+    }
+
+    /**
      * Lazy-load the price calculator.
      * @since  1.0.0
      */
@@ -1492,14 +1681,7 @@ class ItemsModel extends UrlListModel
         // Category filter
         $categoryId = $this->getState('filter.category_id');
         $filterCategories = $this->getState('filter.category', []);
-        // Menu item can override the global default (merged params include the active menu override).
-        // getParams() exists only on SiteApplication, and this model is also driven
-        // headlessly (API catalogue, search service) where there is no menu to merge
-        // - fall back to the component params so those callers do not fatal.
-        $app = \Joomla\CMS\Factory::getApplication();
-        $includeSubcategories = method_exists($app, 'getParams')
-            ? $app->getParams('com_alfa')->get('include_subcategories', 1)
-            : ComponentHelper::getParams('com_alfa')->get('include_subcategories', 1);
+        $includeSubcategories = $this->includesSubcategories();
 
         if (!empty($filterCategories)) {
             $categoryIds = array_map('intval', (array) $filterCategories);
@@ -1716,27 +1898,11 @@ class ItemsModel extends UrlListModel
             // the list is bounded by the engine's own candidate limit.
             $query->order('FIELD(' . $db->quoteName('a.id') . ',' . implode(',', $this->relevanceIds) . ')');
         } elseif ($orderCol && $orderDirn) {
-            if ($orderCol === 'price' || $orderCol === 'pf.price') {
-                $orderCol = 'pf.final_price';
-            }
+            // The listing names the columns as its query has them: the saving by its expression, any other by its name.
+            $named = fn (string $column): string => $column === 'pf.discount_amount' ? $this->savingExpression() : $db->quoteName($column);
 
-            // By a figure of the price index: a product with none for the visitor's
-            // set (no price, or a set not yet prepared) comes after every product
-            // that has one, in either direction; those, and equal figures, by id.
-            // The saving on the basis the visitor's card shows it.
-            if (str_starts_with($orderCol, 'pf.')) {
-                $figure = $orderCol === 'pf.discount_amount' ? $this->savingExpression() : $db->quoteName($orderCol);
-                $query->order($figure . ' IS NULL ASC');
-                $query->order($figure . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
-                $query->order($db->quoteName('a.id') . ' ASC');
-            } else {
-                $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
-
-                // Featured first: the featured products, then the others, each the newest first, so a page is the same
-                // page on every read.
-                if ($orderCol === 'a.featured' || $orderCol === 'featured') {
-                    $query->order($db->quoteName('a.id') . ' DESC');
-                }
+            foreach ($this->orderTerms(column: (string) $orderCol, direction: (string) $orderDirn, named: $named) as [$expression, $direction]) {
+                $query->order($expression . ' ' . $direction);
             }
         }
 
@@ -2380,8 +2546,9 @@ class ItemsModel extends UrlListModel
 
         $urlCategoryId = $this->categoryId ?: ($item->id_category_default ?? 0);
 
-        // A related product's card on a product page is drawn again from the levels it was drawn from: its own,
-        // its default category's, the Options (Items\HtmlView::cardsFor()).
+        // A card drawn outside a listing (a related product's on a product page, a product's a text names) is drawn
+        // again from the levels it was drawn from: its own, its default category's, the Options
+        // (Items\HtmlView::cardsFor()).
         $context = $this->getState('card.context') === 'related' ? '&context=related' : '';
 
         $item->reloadUrl = $this->buildRoute(

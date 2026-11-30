@@ -9,25 +9,27 @@
 
 namespace Alfa\Component\Alfa\Site\Service\Place;
 
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Collator;
 use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseInterface;
+use Throwable;
 
 defined('_JEXEC') or die;
 
 /**
- * The place hierarchy, read once per process (one request on the web).
+ * The place hierarchy, read for the places a request asks about and kept for the process (one request on the web).
  *
  * A DESTINATION IS A LINEAGE, NOT AN ID. A cost zone named for a country has
  * to match an order going to a city inside it, and a tax rule written for a
  * region has to match its towns, so every question about "where is this
  * going" is answered with the place AND its ancestors, nearest first.
  *
- * WHY THIS IS THE COMPONENT'S JOB. Walking the tree needs the whole
- * parent map, and reading it is one query whose cost must be paid once and
- * shared. When that walk lived in a general-purpose helper, every caller that
- * reached for it loaded the table behind its own back, and a carrier plugin
- * doing so recomputed a chain the cart had already resolved for the very
- * destination it had just been filtered by. Ownership lives here so that the
- * cost is paid once and the plugin API never has to mention it.
+ * BOUNDED READS. A shop holds every country and may hold the regions of many, so nothing here reads the whole table.
+ * A place's chain is read one level at a time, each read by the primary key and only for the places not known yet
+ * (prime()), so a question costs at most one read per level and the next question about the same places none. The
+ * places the storefront offers are read from the published countries down, one read per level on the parent and
+ * state key (offered()).
  *
  * ELIGIBLE FOR PRICING. The same read carries each place's state, so
  * eligible() answers whether a place may price a visitor: it and every place
@@ -48,53 +50,58 @@ defined('_JEXEC') or die;
  * the top of its chain, and countryOf() is the one way to read it with its
  * ISO 3166-1 codes.
  *
- * HOW LONG THE MAPS LIVE. The parent and state maps are statics, read once per
- * PHP process: on the web that is one request, so a publish, an unpublish or a
- * new parent is seen by the next request. A process that prices in a loop (the
- * price index writer, run by the command-line task runner for up to 25 seconds)
- * forgets them before each chunk it prices (forget()), so it prices with the
- * tree as the database holds it then.
+ * NAMES are per language, in the places' language tables (#__alfa_places_<language>): name(), names() and labels()
+ * answer in the language of the request, else the shop's default language, as every translated name of the shop.
+ *
+ * HOW LONG IT LIVES. What was read is kept for the PHP process: on the web that is one request, so a publish, an
+ * unpublish or a new parent is seen by the next request. A process that prices in a loop (the price index writer,
+ * run by the command-line task runner for up to 25 seconds) forgets it before each chunk it prices (forget()), so it
+ * prices with the tree as the database holds it then.
  *
  * @since  2.0.0
  */
 final class PlaceTree
 {
     /**
-     * The place -> parent map, loaded on first use and kept for the process
-     * (one request on the web).
+     * The deepest chain read: a country and at most seven levels inside it. A deeper or cyclic chain ends there.
      *
-     * @var array<int, int>|null
-     *
-     * @since  2.0.0
+     * @since  2.3.0
      */
-    private static ?array $parents = null;
+    public const DEPTH = 8;
 
     /**
-     * The place -> state map, read with the parents.
+     * The most ids one read names: the reads of a long list of places go in pieces of this size.
      *
-     * @var array<int, int>
-     *
-     * @since  2.2.0
+     * @since  2.3.0
      */
-    private static array $states = [];
+    private const IDS_PER_READ = 500;
 
     /**
-     * The place -> name map, read with the parents.
+     * The places read: id => [parent, state, code2, code3], false for an id that does not exist.
      *
-     * @var array<int, string>
+     * @var array<int, array{0: int, 1: int, 2: string, 3: string}|false>
      *
-     * @since  2.2.1
+     * @since  2.3.0
+     */
+    private static array $rows = [];
+
+    /**
+     * The names read, by language: language => id => name.
+     *
+     * @var array<string, array<int, string>>
+     *
+     * @since  2.3.0
      */
     private static array $names = [];
 
     /**
-     * The place -> [code2, code3] map, read with the parents.
+     * The places offered, by language: language => the list offered() answers.
      *
-     * @var array<int, array{0: string, 1: string}>
+     * @var array<string, list<object>>
      *
-     * @since  2.2.1
+     * @since  2.3.0
      */
-    private static array $codes = [];
+    private static array $offered = [];
 
     /**
      * A place and the places it belongs to, nearest first.
@@ -111,16 +118,16 @@ final class PlaceTree
             return [];
         }
 
-        $parents = self::parents();
+        self::prime(placeIds: [$placeId]);
         $places = [];
         $current = $placeId;
 
         // GUARDED AGAINST A CYCLE, not because the schema permits one but
         // because a corrupted parent_id would otherwise hang the request
         // rather than mis-price it, and a hang is the worse failure.
-        while ($current > 0 && isset($parents[$current]) && !\in_array($current, $places, true)) {
+        while ($current > 0 && (self::$rows[$current] ?? false) !== false && !\in_array($current, $places, true) && \count($places) < self::DEPTH) {
             $places[] = $current;
-            $current = (int) $parents[$current];
+            $current = self::$rows[$current][0];
         }
 
         return $places;
@@ -146,7 +153,7 @@ final class PlaceTree
         }
 
         foreach ($places as $place) {
-            if ((self::$states[$place] ?? 0) !== 1) {
+            if (self::$rows[$place][1] !== 1) {
                 return false;
             }
         }
@@ -164,9 +171,9 @@ final class PlaceTree
      * @api READ ONLY: the country a place belongs to, the place at the top of its chain, with its ISO 3166-1 codes in
      *      capitals, published or not; null for 0 or an id that does not exist. code2 and code3 are empty when the top
      *      place carries none (a chain cut from its country by a parent that no longer exists, or a top place stored
-     *      without codes), and a caller then has no country. The first call in a PHP process (one request on the web)
-     *      reads the place table once and keeps it: a place changed later in the same process may not be seen. A
-     *      failed read of the place table throws the database's exception; null only ever means no such place.
+     *      without codes), and a caller then has no country. What is read is kept for the PHP process (one request on
+     *      the web): a place changed later in the same process may not be seen. A failed read throws the database's
+     *      exception; null only ever means no such place.
      *
      * @param int $placeId The `#__alfa_places` id.
      *
@@ -184,11 +191,11 @@ final class PlaceTree
 
         $country = $places[array_key_last($places)];
 
-        return ['id' => $country, 'code2' => self::$codes[$country][0] ?? '', 'code3' => self::$codes[$country][1] ?? ''];
+        return ['id' => $country, 'code2' => self::$rows[$country][2], 'code3' => self::$rows[$country][3]];
     }
 
     /**
-     * Forget the parent, state, name and code maps: the next question reads the tree again.
+     * Forget everything read: the next question reads the places again.
      *
      * For a process that prices in a loop, before each round: a place published,
      * unpublished or moved under another parent meanwhile is then seen.
@@ -197,14 +204,14 @@ final class PlaceTree
      */
     public static function forget(): void
     {
-        self::$parents = null;
-        self::$states = [];
+        self::$rows = [];
         self::$names = [];
-        self::$codes = [];
+        self::$offered = [];
     }
 
     /**
-     * A place's name as stored, or null for a zero or unknown id (the cart page names the place it prices at).
+     * A place's name in the language of the request, or null for a zero or unknown id (the cart page names the place
+     * it prices at).
      *
      * @param int $placeId The `#__alfa_places` id.
      *
@@ -216,46 +223,317 @@ final class PlaceTree
             return null;
         }
 
-        self::parents();
-
-        return self::$names[$placeId] ?? null;
+        return self::names(placeIds: [$placeId])[$placeId] ?? null;
     }
 
     /**
-     * The parent map, loaded once.
+     * The names of places in the language of the request, else the shop's default language: id => name, for the ids
+     * that exist.
      *
-     * @return array<int, int>
+     * @param int[] $placeIds The places.
      *
-     * @since  2.0.0
+     * @return array<int, string>
+     *
+     * @since  2.3.0
      */
-    private static function parents(): array
+    public static function names(array $placeIds): array
     {
-        if (self::$parents !== null) {
-            return self::$parents;
+        $language = MultilingualHelper::getCurrentLanguageTag();
+        $known = &self::$names[$language];
+        $known ??= [];
+        $wanted = array_values(array_filter(
+            array_unique(array_map('intval', $placeIds)),
+            static fn (int $id): bool => $id > 0 && !\array_key_exists($id, $known),
+        ));
+
+        foreach (array_chunk($wanted, self::IDS_PER_READ) as $chunk) {
+            $records = MultilingualHelper::getRecordsByIds(
+                db:                self::db(),
+                ids:               $chunk,
+                table:             '#__alfa_places',
+                langTableBase:     '#__alfa_places',
+                langPrimaryColumn: 'id_place',
+                langFields:        ['name'],
+            );
+
+            foreach ($chunk as $id) {
+                $known[$id] = isset($records[$id]) ? (string) ($records[$id]['name'] ?? '') : null;
+            }
         }
 
-        $db = Factory::getContainer()->get('DatabaseDriver');
+        $out = [];
 
-        // A place with no parent stores 0 or NULL; both read as 0 here, because
-        // a NULL column would hand back the whole row as its parent. The state
-        // (eligible()), the name (name()) and the codes (countryOf()) ride on the same read.
-        $rows = $db->setQuery(
-            $db->getQuery(true)
-                ->select([
-                    $db->quoteName('id'),
-                    'COALESCE(' . $db->quoteName('parent_id') . ', 0) AS ' . $db->quoteName('parent_id'),
-                    $db->quoteName('state'),
-                    $db->quoteName('name'),
-                    $db->quoteName('code2'),
-                    $db->quoteName('code3'),
-                ])
-                ->from($db->quoteName('#__alfa_places')),
-        )->loadAssocList('id') ?: [];
+        foreach ($placeIds as $id) {
+            $id = (int) $id;
 
-        self::$states = array_map(static fn (array $row): int => (int) $row['state'], $rows);
-        self::$names = array_map(static fn (array $row): string => (string) $row['name'], $rows);
-        self::$codes = array_map(static fn (array $row): array => [strtoupper(trim((string) $row['code2'])), strtoupper(trim((string) $row['code3']))], $rows);
+            if (($known[$id] ?? null) !== null) {
+                $out[$id] = $known[$id];
+            }
+        }
 
-        return self::$parents = array_map(static fn (array $row): int => (int) $row['parent_id'], $rows);
+        return $out;
+    }
+
+    /**
+     * A place's label: its name followed by the names of the places above it, up to five ("Larisa, Thessaly,
+     * Greece"), in the language of the request. A place of any state is labelled, so a stored address keeps its label.
+     *
+     * @param int $placeId The `#__alfa_places` id.
+     *
+     * @return string The label, '' for a place that does not exist.
+     *
+     * @since  2.3.0
+     */
+    public static function label(int $placeId): string
+    {
+        return self::labels(placeIds: [$placeId])[$placeId] ?? '';
+    }
+
+    /**
+     * The labels of places ({@see self::label()}), read together: one read per level for the chains and one for the
+     * names.
+     *
+     * @param int[] $placeIds The places.
+     *
+     * @return array<int, string> id => label, '' for a place that does not exist.
+     *
+     * @since  2.3.0
+     */
+    public static function labels(array $placeIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $placeIds), static fn (int $id): bool => $id > 0)));
+        self::prime(placeIds: $ids);
+        $chains = [];
+        $named = [];
+
+        foreach ($ids as $id) {
+            $chains[$id] = \array_slice(self::placesFor(placeId: $id), 0, 5);
+            $named = [...$named, ...$chains[$id]];
+        }
+
+        $names = self::names(placeIds: $named);
+        $labels = [];
+
+        foreach ($ids as $id) {
+            $labels[$id] = implode(', ', array_map(static fn (int $place): string => $names[$place] ?? '', $chains[$id]));
+        }
+
+        return $labels;
+    }
+
+    /**
+     * Read the chains of these places, one read per level for those not read yet; a later question about any place of
+     * them, or above them, reads nothing.
+     *
+     * @param int[] $placeIds The places.
+     *
+     * @since  2.3.0
+     */
+    public static function prime(array $placeIds): void
+    {
+        $wanted = array_values(array_unique(array_filter(
+            array_map('intval', $placeIds),
+            static fn (int $id): bool => $id > 0 && !\array_key_exists($id, self::$rows),
+        )));
+
+        for ($level = 0; $wanted !== [] && $level < self::DEPTH; $level++) {
+            $parents = [];
+
+            foreach (array_chunk($wanted, self::IDS_PER_READ) as $chunk) {
+                foreach (self::read(where: 'id', ids: $chunk) as $id => $row) {
+                    if ($row[0] > 0 && !\array_key_exists($row[0], self::$rows)) {
+                        $parents[$row[0]] = $row[0];
+                    }
+                }
+
+                foreach ($chunk as $id) {
+                    self::$rows[$id] ??= false;
+                }
+            }
+
+            $wanted = array_values($parents);
+        }
+    }
+
+    /**
+     * The parent and state of these places and of every place above them, the tree CategoryPickerPolicy::placeReason()
+     * reads: one read per level for the places not read yet.
+     *
+     * @param int[] $placeIds The places.
+     *
+     * @return array<int, array{parent: int, state: int}> By id, for the places that exist.
+     *
+     * @since  2.3.0
+     */
+    public static function tree(array $placeIds): array
+    {
+        self::prime(placeIds: $placeIds);
+        $tree = [];
+
+        foreach ($placeIds as $id) {
+            foreach (self::placesFor(placeId: (int) $id) as $place) {
+                $tree[$place] = ['parent' => self::$rows[$place][0], 'state' => self::$rows[$place][1]];
+            }
+        }
+
+        return $tree;
+    }
+
+    /**
+     * Every country of the shop, whatever its state, by name in the language of the request: the places a place may
+     * sit directly inside, read on the parent and state key.
+     *
+     * @return list<object> Each with id, parent_id (0), depth (0), state and name.
+     *
+     * @since  2.3.0
+     */
+    public static function countries(): array
+    {
+        $rows = self::read(where: 'parent', ids: [0]);
+        $names = self::names(placeIds: array_keys($rows));
+        $collator = self::collator();
+        $ids = array_keys($rows);
+        usort($ids, static fn (int $a, int $b): int => ($collator?->compare($names[$a] ?? '', $names[$b] ?? '') ?: strcmp($names[$a] ?? '', $names[$b] ?? '')) ?: $a <=> $b);
+
+        return array_map(static fn (int $id): object => (object) ['id' => $id, 'parent_id' => 0, 'depth' => 0, 'state' => $rows[$id][1], 'name' => $names[$id] ?? ''], $ids);
+    }
+
+    /**
+     * The places the storefront offers, in tree order: each published country followed by the published places inside
+     * it, each level by name in the language of the request. A place under a place that is not published is not
+     * reached (the market rule of CategoryPickerPolicy). Read from the countries down, one read per level on the
+     * parent and state key, and kept for the request.
+     *
+     * @return list<object> Each with id, parent_id, depth (0 for a country) and name.
+     *
+     * @since  2.3.0
+     */
+    public static function offered(): array
+    {
+        $language = MultilingualHelper::getCurrentLanguageTag();
+
+        if (isset(self::$offered[$language])) {
+            return self::$offered[$language];
+        }
+
+        $children = [];
+        $level = [0];
+
+        for ($depth = 0; $level !== [] && $depth < self::DEPTH; $depth++) {
+            $next = [];
+
+            foreach (array_chunk($level, self::IDS_PER_READ) as $chunk) {
+                foreach (self::read(where: 'parent', ids: $chunk, published: true) as $id => $row) {
+                    $children[$row[0]][] = $id;
+                    $next[] = $id;
+                }
+            }
+
+            $level = $next;
+        }
+
+        $all = $children === [] ? [] : array_merge(...array_values($children));
+        $names = self::names(placeIds: $all);
+        $collator = self::collator();
+        $list = [];
+        $walk = static function (int $parent, int $depth, array $seen) use (&$walk, &$list, $children, $names, $collator): void {
+            $ids = $children[$parent] ?? [];
+            usort($ids, static fn (int $a, int $b): int => ($collator?->compare($names[$a] ?? '', $names[$b] ?? '') ?: strcmp($names[$a] ?? '', $names[$b] ?? '')) ?: $a <=> $b);
+
+            foreach ($ids as $id) {
+                if (isset($seen[$id])) {
+                    continue;
+                }
+
+                $list[] = (object) ['id' => $id, 'parent_id' => $parent, 'depth' => $depth, 'name' => $names[$id] ?? ''];
+                $walk($id, $depth + 1, $seen + [$id => true]);
+            }
+        };
+        $walk(0, 0, []);
+
+        return self::$offered[$language] = $list;
+    }
+
+    /**
+     * Read places by id, or the places inside these parents, and keep them.
+     *
+     * @param string $where 'id' or 'parent'.
+     * @param int[] $ids The ids, or the parents (0 for the countries).
+     * @param bool $published Only the published ones.
+     *
+     * @return array<int, array{0: int, 1: int, 2: string, 3: string}> id => [parent, state, code2, code3].
+     *
+     * @since  2.3.0
+     */
+    private static function read(string $where, array $ids, bool $published = false): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = self::db();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName(['id', 'parent_id', 'state', 'code2', 'code3']))
+            ->from($db->quoteName('#__alfa_places'));
+
+        if ($where === 'id') {
+            $query->whereIn($db->quoteName('id'), $ids);
+        } else {
+            // A place with no parent stores 0 or NULL; both are a country.
+            $roots = \in_array(0, $ids, true);
+            $inside = array_values(array_filter($ids, static fn (int $id): bool => $id > 0));
+            $conditions = $inside === [] ? [] : [$db->quoteName('parent_id') . ' IN (' . implode(',', $inside) . ')'];
+
+            if ($roots) {
+                $conditions[] = $db->quoteName('parent_id') . ' = 0';
+                $conditions[] = $db->quoteName('parent_id') . ' IS NULL';
+            }
+
+            $query->where('(' . implode(' OR ', $conditions) . ')');
+        }
+
+        if ($published) {
+            $query->where($db->quoteName('state') . ' = 1');
+        }
+
+        $rows = [];
+
+        foreach ($db->setQuery($query)->loadAssocList() ?: [] as $row) {
+            $id = (int) $row['id'];
+            $rows[$id] = self::$rows[$id] = [
+                (int) ($row['parent_id'] ?? 0),
+                (int) $row['state'],
+                strtoupper(trim((string) $row['code2'])),
+                strtoupper(trim((string) $row['code3'])),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The collator of the request's language, for the order of names; null when intl has none for it.
+     *
+     * @since  2.3.0
+     */
+    private static function collator(): ?Collator
+    {
+        try {
+            $collator = new Collator(str_replace('-', '_', Factory::getApplication()->getLanguage()->getTag()));
+        } catch (Throwable) {
+            return null;
+        }
+
+        return intl_is_failure($collator->getErrorCode()) ? null : $collator;
+    }
+
+    /**
+     * The connection.
+     *
+     * @since  2.3.0
+     */
+    private static function db(): DatabaseInterface
+    {
+        return Factory::getContainer()->get(DatabaseInterface::class);
     }
 }

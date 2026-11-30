@@ -253,6 +253,9 @@ class com_alfaInstallerScript extends InstallerScript
         ],
         '#__alfa_places' => [
             'subdivision_code' => ["varchar(6) DEFAULT NULL COMMENT 'The ISO 3166-2 code of a place below a country (GR-I, ES-CN); NULL for a country (its codes are code2 and code3) and for a place without one'", 'code3'],
+            'source_key' => ["varchar(40) DEFAULT NULL COMMENT 'The place''s key in the countries and regions list (GR, GR-I), never changed; NULL for a place the shop made'", 'modified_by'],
+            'source_retired' => ["date DEFAULT NULL COMMENT 'The day the shop learned the list no longer has the place; NULL while the list has it'", 'source_key'],
+            'source_record' => ["mediumtext DEFAULT NULL COMMENT 'JSON: what the list last gave the place (its English and Greek names, its codes, the name written in each content language), so a name or a code the shop changed is never written over'", 'source_retired'],
         ],
         '#__alfa_items' => [
             'opening_combination_id' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination the product''s listing card opens on (the card''s own rule over its published combinations and their stock verdicts); 0 = none. Kept by the inventory commands, the price index writer and the stock settings'", 'projection_dirty_at'],
@@ -417,6 +420,10 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_item_sections' => [
             'idx_item_ordering' => 'KEY `idx_item_ordering` (`item_id`, `ordering`)',
             'idx_page_section_id' => 'KEY `idx_page_section_id` (`page_section_id`)',
+        ],
+        '#__alfa_places' => [
+            'uq_source_key' => 'UNIQUE KEY `uq_source_key` (`source_key`)',
+            'idx_parent_state' => 'KEY `idx_parent_state` (`parent_id`, `state`)',
         ],
     ];
 
@@ -2202,10 +2209,6 @@ class com_alfaInstallerScript extends InstallerScript
         if ($type === 'update' && $this->versionBefore !== null && version_compare($this->versionBefore, '2.2.1', '<'))
         {
             $this->owePlaceRulesRebuild();
-
-            // The countries of ISO 3166-1: the rows the shop never changed corrected in place, the missing
-            // countries added unpublished, and what is left as it is named.
-            $this->correctPlacesSeed();
         }
 
         // The thumbnail box: a side stored below 500 is raised to 500; nothing else is changed or made.
@@ -2335,6 +2338,10 @@ class com_alfaInstallerScript extends InstallerScript
                 $app->enqueueMessage('Failed to sync language tables: ' . $e->getMessage(), 'error');
             }
         }
+
+        // 4b. The countries and regions list the package carries, applied to the places: every id and every name or
+        //     code the shop wrote kept; the names of another content language arrive in the background.
+        $this->importPlaces(steps: $steps);
 
         if ($type === 'update')
         {
@@ -2592,116 +2599,97 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * Bring the shop's countries to ISO 3166-1
-     * ({@see \Alfa\Component\Alfa\Administrator\Service\Place\PlaceSeed::correctOnUpdate()}): the country rows still
-     * exactly as an older seed shipped them are corrected in place, keeping their ids, and the ISO countries the
-     * shop has no country for are added, unpublished. Nothing the shop changed is changed: one message says what was
-     * corrected and added and how to add the places below Greece and Spain, and a warning names what was left as it is
-     * (the rows the shop changed, the rows that are not ISO countries, the development row Larisa, and the countries
-     * whose default currency is withdrawn or none). The maintenance log keeps the counts and the time taken. A failure is
-     * said, never a failed update.
+     * Apply the countries and regions list the package carries to the shop's places
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport::applyPackage()}): a new shop gets every
+     * country, Greece published, and the regions of Greece and Cyprus and Spain's places outside the EU VAT area,
+     * unpublished; a shop that updates has its names moved into the language tables, its places linked to the list by
+     * their codes, the names and codes it never changed brought to the list, and what the list adds, unpublished.
+     * Nothing is deleted, moved, published or hidden, and a name or a code the shop changed stays. One message says
+     * what was done; a warning names what was left as the shop has it. The redundant parent key of the places goes
+     * first, where the parent and state key is there. The maintenance log keeps the counts and the time taken. A
+     * failure is said, never a failed installation: the places are as they were, and the next installation applies the
+     * list.
+     *
+     * @param   \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps  $steps  The installation's steps.
      *
      * @return  void
-     * @since   2.2.1
+     * @since   2.3.0
      */
-    private function correctPlacesSeed(): void
+    private function importPlaces(\Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps $steps): void
     {
         $app = Factory::getApplication();
+        $db = Factory::getContainer()->get('DatabaseDriver');
         $started = hrtime(true);
 
         try
         {
-            $result = \Alfa\Component\Alfa\Administrator\Service\Place\PlaceSeed::correctOnUpdate(db: Factory::getContainer()->get('DatabaseDriver'));
+            $keys = array_map('strval', array_column($db->setQuery('SHOW KEYS FROM ' . $db->quoteName('#__alfa_places'))->loadAssocList() ?: [], 'Key_name'));
+
+            if (\in_array('idx_parent_id', $keys, true) && \in_array('idx_parent_state', $keys, true))
+            {
+                $db->setQuery('ALTER TABLE ' . $db->quoteName('#__alfa_places') . ' DROP KEY ' . $db->quoteName('idx_parent_id'))->execute();
+            }
+
+            $report = $steps->importPlaces();
         }
         catch (\Throwable $e)
         {
-            $app->enqueueMessage($this->installerText(
-                key:      'COM_ALFA_INSTALL_PLACES_SEED_FAILED',
-                fallback: 'Alfa Commerce %1$s could not bring the countries up to ISO 3166-1: %2$s The places are as they were.',
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_PLACES_FAILED',
+                fallback: 'Alfa Commerce %1$s could not apply the list of countries and regions: %2$s The places are as they were; install the package again.',
                 values:   [$this->packageVersion, $e->getMessage()],
-            ), 'warning');
+            );
+            $app->enqueueMessage($message, 'warning');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
 
             return;
         }
 
         $milliseconds = (int) round((hrtime(true) - $started) / 1e6);
-        $none = $this->installerText(key: 'COM_ALFA_INSTALL_PLACES_SEED_NONE', fallback: 'none', values: []);
+        $none = $this->installerText(key: 'COM_ALFA_INSTALL_PLACES_NONE', fallback: 'none', values: []);
         $named = static fn (array $names): string => $names === [] ? $none : implode(', ', $names);
 
         $app->enqueueMessage($this->installerText(
-            key:      'COM_ALFA_INSTALL_PLACES_SEED',
-            fallback: 'Alfa Commerce %1$s brought the countries up to ISO 3166-1. Corrected where the shop had not changed them, each keeping its number: %2$s. Added, unpublished: %3$s. The places inside Greece (its 13 regions and Mount Athos) and inside Spain (the Canary Islands, Ceuta and Melilla) are not added by the update: in Countries/States, select Greece or Spain and press Add subdivisions to add them, unpublished.',
-            values:   [
-                $this->packageVersion,
-                $named(array_merge(
-                    array_map(static fn (int $id, string $name): string => '#' . $id . ' ' . $name, array_keys($result['corrected']), $result['corrected']),
-                    array_map(fn (int $id, array $country): string => $this->installerText(
-                        key:      'COM_ALFA_INSTALL_PLACES_SEED_CURRENCY_SET',
-                        fallback: '#%1$s %2$s (default currency %3$s)',
-                        values:   [(string) $id, $country[0], $country[1]],
-                    ), array_keys($result['currencyCorrected']), $result['currencyCorrected']),
-                )),
-                $named(array_values($result['added'])),
-            ],
+            key:      'COM_ALFA_INSTALL_PLACES_IMPORTED',
+            fallback: 'Alfa Commerce %1$s applied the list of countries and regions %2$s (Unicode CLDR): %3$d places linked to the list, %4$d names written, added unpublished: %5$s. %6$d places are the shop\'s own and were not changed. Countries/Regions loads the regions of any other country.',
+            values:   [$this->packageVersion, $report['version'], $report['linked'], $report['named'], $named(array_values($report['added'])), $report['own']],
         ));
 
         $left = [];
 
-        if ($result['kept'] !== [] || $result['currencyKept'] !== [])
+        if ($report['kept'] !== [])
         {
             $left[] = $this->installerText(
-                key:      'COM_ALFA_INSTALL_PLACES_SEED_KEPT',
-                fallback: 'These countries were left as the shop changed them: %s.',
-                values:   [implode('; ', array_merge(
-                    array_map(
-                        fn (int $id, array $names): string => '#' . $id . ' ' . $names[0] . ' ' . $this->installerText(
-                            key:      'COM_ALFA_INSTALL_PLACES_SEED_KEPT_SHIPS',
-                            fallback: '(shipped as %s)',
-                            values:   [$names[1]],
-                        ),
-                        array_keys($result['kept']),
-                        $result['kept'],
-                    ),
-                    array_map(
-                        fn (int $id, array $country): string => $this->installerText(
-                            key:      'COM_ALFA_INSTALL_PLACES_SEED_KEPT_CURRENCY',
-                            fallback: '#%1$s %2$s (shipped with the default currency %3$s)',
-                            values:   [(string) $id, $country[0], $country[1]],
-                        ),
-                        array_keys($result['currencyKept']),
-                        $result['currencyKept'],
-                    ),
-                ))],
+                key:      'COM_ALFA_INSTALL_PLACES_KEPT',
+                fallback: 'These places keep the names the shop gave them; the list\'s names were not written over them: %s.',
+                values:   [implode(', ', array_map(static fn (int $id, string $name): string => '#' . $id . ' ' . $name, array_keys($report['kept']), $report['kept']))],
             );
         }
 
-        $larisa = \Alfa\Component\Alfa\Administrator\Service\Place\PlaceSeed::LARISA;
-        $invented = array_diff_key($result['noSuccessor'], [$larisa => true]);
-
-        if ($invented !== [])
+        if ($report['retired'] !== [])
         {
             $left[] = $this->installerText(
-                key:      'COM_ALFA_INSTALL_PLACES_SEED_NOT_ISO',
-                fallback: 'These rows are not ISO 3166-1 countries and were kept, since addresses, prices and rules may name them: %s. The Netherlands Antilles were dissolved in 2010 (now Bonaire, Sint Eustatius and Saba, Curaçao and Sint Maarten), the second East Timor is Timor-Leste, St. Eustatius is part of Bonaire, Sint Eustatius and Saba, and the Canary Islands are a part of Spain: move what names them to the country it belongs to (the Canary Islands to the place of that name inside Spain, once added), then unpublish them.',
-                values:   [implode(', ', array_map(static fn (int $id, string $name): string => '#' . $id . ' ' . $name, array_keys($invented), $invented))],
+                key:      'COM_ALFA_INSTALL_PLACES_RETIRED',
+                fallback: 'The list no longer has these places; they are kept as they are and marked retired in Countries/Regions: %s.',
+                values:   [implode(', ', array_map(static fn (int $id, string $name): string => '#' . $id . ' ' . $name, array_keys($report['retired']), $report['retired']))],
             );
         }
 
-        if (isset($result['noSuccessor'][$larisa]))
+        if ($report['ambiguous'] !== [])
         {
             $left[] = $this->installerText(
-                key:      'COM_ALFA_INSTALL_PLACES_SEED_LARISA',
-                fallback: 'The place #%1$d %2$s, inside Greece, came from Alfa Commerce\'s own test data and is no longer shipped. It was kept, since addresses, prices and rules may name it. Once Greece\'s regions are added, publish Thessaly and then move it under Thessaly, or unpublish it if the shop does not use it.',
-                values:   [(string) $larisa, $result['noSuccessor'][$larisa]],
+                key:      'COM_ALFA_INSTALL_PLACES_AMBIGUOUS',
+                fallback: 'More than one place of the shop has the code of these places of the list, so none of them was linked: %s. In Countries/Regions keep one with that code (give the others another code or delete them); the next installation links it.',
+                values:   [implode('; ', array_map(static fn (string $key, array $ids): string => $key . ' (#' . implode(', #', $ids) . ')', array_keys($report['ambiguous']), $report['ambiguous']))],
             );
         }
 
-        if ($result['currencies'] !== [])
+        if ($report['languages'] !== [])
         {
             $left[] = $this->installerText(
-                key:      'COM_ALFA_INSTALL_PLACES_SEED_CURRENCIES',
-                fallback: 'The default currency of these countries was left as it is, though the one shipped was withdrawn or missing; set it in Countries/States if the shop sells there: %s.',
-                values:   [implode(', ', array_map(static fn (array $country): string => $country[0] . ' (' . $country[1] . ')', $result['currencies']))],
+                key:      'COM_ALFA_INSTALL_PLACES_LANGUAGES',
+                fallback: 'The names in %s are downloaded once from cdn.alfacommerce.gr, in the background; until then those languages show the English names.',
+                values:   [implode(', ', $report['languages'])],
             );
         }
 
@@ -2711,10 +2699,11 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         self::maintenanceLog(
-            line:     'Update to ' . $this->packageVersion . ': the countries brought up to ISO 3166-1: ' . (\count($result['corrected']) + \count($result['currencyCorrected'])) . ' corrected, '
-                . \count($result['added']) . ' added, ' . (\count($result['kept']) + \count($result['currencyKept'])) . ' left as the shop changed them, '
-                . \count($result['noSuccessor']) . ' rows that are not countries kept, ' . \count($result['currencies'])
-                . ' default currencies left (' . $milliseconds . ' ms).',
+            line:     'Installation of ' . $this->packageVersion . ': the list of countries and regions ' . $report['version'] . ' applied: '
+                . ($report['converted'] ? 'names moved into the language tables, ' : '') . $report['linked'] . ' places linked, '
+                . $report['named'] . ' names written, ' . \count($report['added']) . ' places added, ' . \count($report['kept']) . ' kept as the shop named them, '
+                . \count($report['retired']) . ' retired, ' . \count($report['ambiguous']) . ' codes held by more than one place, ' . $report['own']
+                . ' places of the shop\'s own (' . $milliseconds . ' ms).',
             priority: \Joomla\CMS\Log\Log::INFO,
         );
     }

@@ -80,6 +80,54 @@ class ItemfieldsModel extends AlfaListModel
     }
 
     /**
+     * A product's specification values of these fields, as staff read them: each value's name in the administrator's
+     * language, else in the shop's default language, else its number, in the order the product lists them. One read for
+     * the fields of a page of the modal, saved values only.
+     *
+     * @param int $itemId The product.
+     * @param int[] $fieldIds The fields.
+     *
+     * @return array<int, list<string>> Field id => the names; a field the product carries no value of is absent.
+     *
+     * @since  2.3.0
+     */
+    public function productValues(int $itemId, array $fieldIds): array
+    {
+        $fieldIds = array_values(array_unique(array_filter(array_map('intval', $fieldIds), static fn (int $id): bool => $id > 0)));
+
+        if ($itemId <= 0 || $fieldIds === []) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select([$db->quoteName('i.value_id'), $db->quoteName('v.item_field_id')])
+            ->from($db->quoteName('#__alfa_item_info_values', 'i'))
+            ->join('INNER', $db->quoteName('#__alfa_item_field_values', 'v'), $db->quoteName('v.id') . ' = ' . $db->quoteName('i.value_id'))
+            ->where($db->quoteName('i.item_id') . ' = ' . $itemId)
+            ->where($db->quoteName('v.item_field_id') . ' IN (' . implode(', ', $fieldIds) . ')')
+            ->order($db->quoteName('i.ordering') . ' ASC, ' . $db->quoteName('i.value_id') . ' ASC');
+
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $query,
+            mainAlias:         'v',
+            mainPrimaryColumn: 'id',
+            langTableBase:     '#__alfa_item_field_values',
+            langPrimaryColumn: 'id_item_field_value',
+            fields:            ['name'],
+        );
+
+        $values = [];
+
+        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+            $name = trim((string) ($row->name ?? ''));
+            $values[(int) $row->item_field_id][] = $name !== '' ? $name : '#' . (int) $row->value_id;
+        }
+
+        return $values;
+    }
+
+    /**
      * Method to get a store id based on model configuration state.
      *
      * @param string $id A prefix for the store id.

@@ -134,6 +134,12 @@ $teardown = static function () use (&$owned, $db, $p, $since): void {
 
     $list = implode(',', $places);
     $db->setQuery("DELETE FROM `{$p}alfa_places` WHERE id IN ({$list})")->execute();
+
+    foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_places\\_%'")->loadColumn() as $table) {
+        if (preg_match('/^' . preg_quote($p, '/') . 'alfa_places_[a-z]{2,3}_[a-z]{2,3}$/', (string) $table) === 1) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName((string) $table) . " WHERE id_place IN ({$list})")->execute();
+        }
+    }
     // What the API's deletes of these places wrote to Joomla's action log as the run's user.
     $db->setQuery(
         "DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND user_id = " . (int) $owned['user']
@@ -144,11 +150,19 @@ $teardown = static function () use (&$owned, $db, $p, $since): void {
 register_shutdown_function($teardown);
 
 /** A trashed country of the run's own: its id and the label a refusal names it by. */
-$place = static function (string $label) use ($db, $run, &$owned): array {
+$place = static function (string $label) use ($db, $p, $run, &$owned): array {
     $name = $run . ' place ' . $label;
-    $row = (object) ['name' => $name, 'code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => -2, 'currency_id' => 0, 'ordering' => 0];
+    $row = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => -2, 'currency_id' => 0, 'ordering' => 0];
     $db->insertObject('#__alfa_places', $row, 'id');
     $owned['places'][] = (int) $row->id;
+
+    // Its name in every language table of the places: the refusal names it in the request's language.
+    foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_places\\_%'")->loadColumn() as $table) {
+        if (preg_match('/^' . preg_quote($p, '/') . 'alfa_places_[a-z]{2,3}_[a-z]{2,3}$/', (string) $table) === 1) {
+            $named = (object) ['id_place' => (int) $row->id, 'name' => $name];
+            $db->insertObject((string) $table, $named);
+        }
+    }
 
     return [(int) $row->id, '#' . (int) $row->id . ' ' . $name];
 };

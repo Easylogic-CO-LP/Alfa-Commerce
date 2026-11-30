@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
@@ -671,10 +672,9 @@ class AlfapricesField extends FormField
         $catalogue = self::catalogue();
         $places = [];
 
-        foreach ($catalogue['places'] as $id => $name) {
-            if (CategoryPickerPolicy::placeReason(id: $id, tree: $catalogue['placeTree']) === null) {
-                $places[$id] = $name;
-            }
+        // The places the storefront offers, read from the published countries down, never the whole table.
+        foreach (PlaceTree::offered() as $place) {
+            $places[(int) $place->id] = str_repeat('- ', (int) $place->depth) . $place->name;
         }
 
         $currencies = [];
@@ -730,15 +730,16 @@ class AlfapricesField extends FormField
             return array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0)));
         };
 
-        foreach ($held('country_id') as $id) {
-            if (isset($options['places'][$id])) {
-                continue;
-            }
+        // The held places not offered: their chains and names, read for them alone.
+        $notOffered = array_values(array_filter($held('country_id'), static fn (int $id): bool => !isset($options['places'][$id])));
+        $tree = $notOffered === [] ? [] : PlaceTree::tree(placeIds: $notOffered);
+        $names = $notOffered === [] ? [] : PlaceTree::names(placeIds: $notOffered);
 
-            $deleted = !isset($catalogue['places'][$id]);
+        foreach ($notOffered as $id) {
+            $deleted = !isset($tree[$id]);
             $options['places'][$id] = CategoryPickerPolicy::placeLabel(
-                text: $deleted ? '#' . $id : $catalogue['places'][$id],
-                reason: CategoryPickerPolicy::placeReason(id: $id, tree: $catalogue['placeTree']),
+                text: $deleted ? '#' . $id : ($names[$id] ?? '#' . $id),
+                reason: CategoryPickerPolicy::placeReason(id: $id, tree: $tree),
             );
             $options['placeNotes'][$id] = $deleted ? 'COM_ALFA_PRICE_PLACE_DELETED' : 'COM_ALFA_PRICE_PLACE_NOT_ELIGIBLE';
         }
@@ -767,10 +768,10 @@ class AlfapricesField extends FormField
     }
 
     /**
-     * Every place (its name and the tree of parents and states) and every
-     * currency (its text and state), read once per request.
+     * Every currency (its text and state), read once per request. The places are read by PlaceTree: the offered ones
+     * from the published countries down, a held one by its own chain.
      *
-     * @return array{places: array<int, string>, placeTree: array<int, array{parent: int, state: int}>, currencies: array<int, array{text: string, state: int}>}
+     * @return array{currencies: array<int, array{text: string, state: int}>}
      *
      * @since  2.2.0
      */
@@ -781,14 +782,7 @@ class AlfapricesField extends FormField
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $places = $db->setQuery('SELECT `id`, `name`, `parent_id`, `state` FROM `#__alfa_places` ORDER BY `name`')->loadAssocList() ?: [];
         $currencies = $db->setQuery('SELECT `id`, CONCAT(`name`, " (", `code`, ")") AS `text`, `state` FROM `#__alfa_currencies` ORDER BY `ordering`')->loadAssocList() ?: [];
-        $names = [];
-
-        foreach ($places as $place) {
-            $names[(int) $place['id']] = (string) $place['name'];
-        }
-
         $byId = [];
 
         foreach ($currencies as $currency) {
@@ -796,8 +790,6 @@ class AlfapricesField extends FormField
         }
 
         return self::$catalogue = [
-            'places' => $names,
-            'placeTree' => CategoryPickerPolicy::treeOf(rows: $places),
             'currencies' => $byId,
         ];
     }

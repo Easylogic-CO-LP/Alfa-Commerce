@@ -18,17 +18,23 @@
     <field name="below_country_note" type="note" showon="parent_id!:0" class="alert alert-info" description="COM_ALFA_FORM_NOTE_PLACE_BELOW_COUNTRY"/>
 
     <field name="parent_id"
-           type="categories"
-           model="places"
+           type="places"
            allStates="true"
-           showPath="false"
-           orderBy="id"
-           orderDir="desc"
            layout="joomla.form.field.list-fancy-select" label="COM_ALFA_FORM_LBL_PLACE_PARENT_ID">
       <option value="0">COM_ALFA_FROM_PLACE_NO_OPTION</option>
     </field>
 
-    <field name="name" size="400" filter="safehtml" type="text" required="true" translateLabel="true" label="COM_ALFA_FORM_LBL_PLACE_NAME" description="COM_ALFA_FORM_DESC_PLACE_NAME" hint="COM_ALFA_FORM_LBL_PLACE_NAME"/>
+    <field name="name" type="MultilingualText"
+           multilingual_table="#__alfa_places" multilingual_pk="id_place"
+           maxlength="255" filter="safehtml" required="true" translateLabel="true"
+           label="COM_ALFA_FORM_LBL_PLACE_NAME" description="COM_ALFA_FORM_DESC_PLACE_NAME" hint="COM_ALFA_FORM_LBL_PLACE_NAME"/>
+
+    <!-- The list's key and the day it dropped the place, written only by the import (PlaceImport): shown, never saved
+         from the form. -->
+    <field name="source_key" type="text" readonly="true" filter="unset" class="readonly"
+           label="COM_ALFA_FORM_LBL_PLACE_SOURCE_KEY" description="COM_ALFA_FORM_DESC_PLACE_SOURCE_KEY"/>
+    <field name="source_retired" type="text" readonly="true" filter="unset" class="readonly" showon="source_retired!:"
+           label="COM_ALFA_FORM_LBL_PLACE_SOURCE_RETIRED" description="COM_ALFA_FORM_DESC_PLACE_SOURCE_RETIRED"/>
 
     <field
             name="state"

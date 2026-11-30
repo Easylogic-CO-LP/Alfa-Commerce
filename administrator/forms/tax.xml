@@ -161,11 +161,7 @@
         -->
         <field
                 name="places"
-                type="categories"
-                model="places"
-                showPath="false"
-                orderBy="id"
-                orderDir="desc"
+                type="places"
                 required="false"
                 multiple="true"
                 label="COM_ALFA_FORM_TAX_PLACE_LBL"

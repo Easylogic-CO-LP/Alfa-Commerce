@@ -15,6 +15,18 @@
             <option value="">JOPTION_SELECT_PUBLISHED</option>
         </field>
 
+        <!-- Where a place comes from: the countries and regions list, the shop itself, or the list no longer has it. -->
+        <field name="source"
+               type="list"
+               label="COM_ALFA_PLACES_FILTER_SOURCE"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_PLACES_FILTER_SOURCE_SELECT</option>
+            <option value="list">COM_ALFA_PLACES_FILTER_SOURCE_LIST</option>
+            <option value="own">COM_ALFA_PLACES_FILTER_SOURCE_OWN</option>
+            <option value="retired">COM_ALFA_PLACES_FILTER_SOURCE_RETIRED</option>
+        </field>
+
         
 
     </fields>
@@ -29,7 +41,7 @@
                default="a.id DESC"
         >
             <option value="">JGLOBAL_SORT_BY</option>
-            <option value="a.id ASC">COM_ALFA_ID_ASC</option><option value="a.id DESC">COM_ALFA_ID_DESC</option><option value="a.ordering ASC">COM_ALFA_ORDERING_ASC</option><option value="a.ordering DESC">COM_ALFA_ORDERING_DESC</option><option value="a.name ASC">COM_ALFA_NAME_ASC</option><option value="a.name DESC">COM_ALFA_NAME_DESC</option><option value="a.state ASC">COM_ALFA_STATE_ASC</option><option value="a.state DESC">COM_ALFA_STATE_DESC</option><option value="a.code2 ASC">COM_ALFA_CODE2_ASC</option><option value="a.code2 DESC">COM_ALFA_CODE2_DESC</option><option value="a.code3 ASC">COM_ALFA_CODE3_ASC</option><option value="a.code3 DESC">COM_ALFA_CODE3_DESC</option>
+            <option value="a.id ASC">COM_ALFA_ID_ASC</option><option value="a.id DESC">COM_ALFA_ID_DESC</option><option value="a.ordering ASC">COM_ALFA_ORDERING_ASC</option><option value="a.ordering DESC">COM_ALFA_ORDERING_DESC</option><option value="name ASC">COM_ALFA_NAME_ASC</option><option value="name DESC">COM_ALFA_NAME_DESC</option><option value="a.state ASC">COM_ALFA_STATE_ASC</option><option value="a.state DESC">COM_ALFA_STATE_DESC</option><option value="a.code2 ASC">COM_ALFA_CODE2_ASC</option><option value="a.code2 DESC">COM_ALFA_CODE2_DESC</option><option value="a.code3 ASC">COM_ALFA_CODE3_ASC</option><option value="a.code3 DESC">COM_ALFA_CODE3_DESC</option>
 
         </field>
 
