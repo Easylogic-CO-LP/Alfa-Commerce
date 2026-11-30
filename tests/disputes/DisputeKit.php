@@ -1,0 +1,593 @@
+<?php
+
+/**
+ * TEST ONLY: what every card-dispute suite shares. Required first by each suite, it boots the administrator
+ * application as the suites of the release do (CLI session, com_alfa's language, the extension namespaces, the
+ * document, a Super User as the identity) and gives the suite its fixtures, its checks and its teardown.
+ *
+ * Every row a suite makes hangs off disposable orders and methods it creates; all are removed by their ids on every exit
+ * path (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, one-time keys), and the
+ * census of the tables the suites touch must read the same before and after; of the queue, the bells and the action
+ * log, which the shop writes meanwhile, none of the run's own rows may be left. No shop stock is used: orders are placed
+ * with deduct_stock off.
+ *
+ * The REST suites that share the kit also need harness/ApiCall.php and harness/ApiCallWorker.php, and an active Super
+ * User whose API token is on (or none yet: the call makes one for the run and removes it).
+ *
+ * Run against a real install, as the site user, from the site's root:
+ *
+ *   php administrator/components/com_alfa/tests/disputes/<name>-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or \define('_JEXEC', 1);
+\defined('JPATH_BASE') or \define('JPATH_BASE', getcwd());
+\defined('JDEBUG') or \define('JDEBUG', false);
+
+$_SERVER['HTTP_HOST'] = 'alfa.demosites.gr';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_SERVER['HTTPS'] = 'on';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+CliSessionRow::watch();
+
+use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeWriter;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
+use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Joomla\CMS\Extension\ExtensionHelper;
+use Joomla\CMS\Extension\PluginInterface;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\Registry\Registry;
+use Joomla\Session\SessionInterface;
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->createExtensionNamespaceMap();
+$app->loadDocument();
+
+\defined('JPATH_COMPONENT') or \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_SITE') or \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+\defined('JPATH_COMPONENT_ADMINISTRATOR') or \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+
+final class DisputeKit
+{
+    public int $pass = 0;
+
+    public int $fail = 0;
+
+    public \Joomla\Database\DatabaseDriver $db;
+
+    public string $p;
+
+    public string $run;
+
+    public User $super;
+
+    public Currency $currency;
+
+    public int $item = 0;
+
+    public int $member = 0;
+
+    public int $status = 0;
+
+    /** @var array{orders: list<int>, methods: list<int>, once: list<array{0: int, 1: string}>} */
+    public array $owned = ['orders' => [], 'methods' => [], 'once' => []];
+
+    /** @var array<string, int> */
+    private array $before = [];
+
+    /** @var array<string, int> */
+    private array $lastIds = [];
+
+    /** Whether the task engine's attention notice was up before the run. */
+    private bool $attentionBefore = false;
+
+    /** @var array{disputes: list<int>, payments: list<int>} The run's disputes and payments, as the teardown found them. */
+    private array $gone = ['disputes' => [], 'payments' => []];
+
+    private bool $torn = false;
+
+    private const TABLES = [
+        'alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_disputes', 'alfa_order_activity_log',
+        'alfa_notifications', 'alfa_tasks', 'alfa_payments', 'alfa_user_info', 'action_logs',
+    ];
+
+    public function __construct(public readonly string $name)
+    {
+        $app = Factory::getApplication();
+        $this->db = Factory::getContainer()->get('DatabaseDriver');
+        $this->p = $this->db->getPrefix();
+        $this->run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+        $superId = (int) $this->db->setQuery(
+            "SELECT u.id FROM `{$this->p}users` u JOIN `{$this->p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id",
+            0,
+            1,
+        )->loadResult();
+        $this->super = new User($superId);
+        $app->loadIdentity($this->super);
+        $this->currency = Currency::getDefault();
+        $this->member = $superId;
+        $this->item = (int) $this->db->setQuery(
+            "SELECT i.id FROM `{$this->p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$this->p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
+            0,
+            1,
+        )->loadResult();
+        $this->status = (int) $this->db->setQuery(
+            "SELECT id FROM `{$this->p}alfa_orders_statuses` WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
+               AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = '' AND grants_downloads = 0 AND requires_paid = 0 ORDER BY id",
+            0,
+            1,
+        )->loadResult();
+        $this->before = $this->census();
+        $this->lastIds = $this->lastIds();
+        $this->attentionBefore = (int) $this->db->setQuery("SELECT COUNT(*) FROM `{$this->p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
+        register_shutdown_function(fn () => $this->teardown());
+
+        echo $name, "\n", str_repeat('=', 70), "\n\n";
+
+        if ($superId <= 0 || $this->item <= 0 || $this->status <= 0) {
+            $this->check('[0] fixtures: a Super User, a priced product and a quiet status', [$superId > 0, $this->item > 0, $this->status > 0], [true, true, true]);
+            $this->finish();
+        }
+    }
+
+    public function check(string $label, mixed $got, mixed $want): void
+    {
+        if ($got === $want) {
+            $this->pass++;
+
+            return;
+        }
+
+        $this->fail++;
+        echo "  FAIL {$label}\n";
+        echo '    got  ', json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+        echo '    want ', json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+    }
+
+    /**
+     * The census, the teardown, the closing line and the exit code. The queue, the bells and the action log are written
+     * by the shop meanwhile, so their counts are not judged (BackgroundTables): the run's own rows in them are, by what
+     * names them.
+     */
+    public function finish(): never
+    {
+        $this->teardown();
+        $after = $this->census();
+        $judged = static fn (array $counts): array => array_filter($counts, static fn (string $table): bool => !BackgroundTables::owns(table: $table, prefix: ''), ARRAY_FILTER_USE_KEY);
+        $busy = BackgroundTables::movedLine(before: $this->before, after: $after, prefix: '');
+
+        if ($busy !== '') {
+            echo '  note [census] ', $busy, "\n";
+        }
+
+        $this->check('[census] every table holds what it held before the run', $judged($after), $judged($this->before));
+        $left = $this->leftOfRun();
+        $this->check('[census] nothing of the run is left in the queue, the bells or the action log', $left, []);
+
+        if ($left !== []) {
+            // What the run left: rows of the two queues written after the run began, read only, so the cause is named.
+            foreach (['alfa_tasks' => 'id, type, handler, subject_type, subject_id, scope_key, state', 'alfa_notifications' => 'id, dedup_key, url'] as $table => $columns) {
+                foreach ($this->db->setQuery("SELECT {$columns} FROM `{$this->p}{$table}` WHERE id > " . (int) ($this->lastIds[$table] ?? 0) . ' ORDER BY id')->loadAssocList() ?: [] as $row) {
+                    echo '    written in ', $table, ' since the run began: ', json_encode($row, JSON_UNESCAPED_SLASHES), "\n";
+                }
+            }
+        }
+
+        echo "\n{$this->name}: {$this->pass} passed, {$this->fail} failed\n";
+
+        exit($this->fail === 0 ? 0 : 1);
+    }
+
+    /**
+     * The run's own rows still in the tables the shop writes meanwhile, by what names them: the tasks about its orders
+     * and its disputes' reminders, the notices of its disputes, payments and orders, the action log rows of its
+     * orders' disputes.
+     *
+     * @return array<string, int> By table, only those that hold some.
+     */
+    private function leftOfRun(): array
+    {
+        $orders = array_values(array_unique(array_filter(array_map('intval', $this->owned['orders']))));
+
+        if ($orders === []) {
+            return [];
+        }
+
+        $db = $this->db;
+        $p = $this->p;
+        $list = implode(',', $orders);
+        $keys = array_map(static fn (int $id): string => $db->quote('order:' . $id), $orders);
+        $tasks = "(subject_type = 'order' AND subject_id IN ({$list}))";
+        $notices = 'url IN (' . implode(',', array_map(static fn (int $id): string => $db->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders)) . ')';
+
+        foreach ($this->gone['disputes'] as $id) {
+            $keys[] = $db->quote(DisputeLedger::NOTICE_PREFIX . $id);
+            $tasks .= " OR (type = 'job' AND handler = " . $db->quote(\Alfa\Component\Alfa\Administrator\Service\Task\Job\DisputeRemindJob::NAME)
+                . ' AND scope_key LIKE ' . $db->quote(\Alfa\Component\Alfa\Administrator\Service\Task\Job\DisputeRemindJob::NAME . ':' . $id . ':%') . ')';
+        }
+
+        foreach ($this->gone['payments'] as $id) {
+            $keys[] = $db->quote('payments.refund.reversed.' . $id);
+            $notices .= ' OR dedup_key LIKE ' . $db->quote(DisputeLedger::NOTICE_PREFIX . 'refused.' . $id . '.%');
+        }
+
+        return array_filter([
+            'alfa_tasks' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE {$tasks}")->loadResult(),
+            'alfa_notifications' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ") OR {$notices}")->loadResult(),
+            'action_logs' => (int) $db->setQuery(
+                "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND message_language_key LIKE 'COM_ALFA_ACTIONLOG_DISPUTE_%'",
+            )->loadResult(),
+        ]);
+    }
+
+    /** A disposable, unpublished standard method, its name in every language table. */
+    public function method(array $params = []): int
+    {
+        $method = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => json_encode($params), 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 0];
+        $this->db->insertObject('#__alfa_payments', $method, 'id');
+        $this->owned['methods'][] = FixtureIds::id('alfa_payments', (int) $method->id);
+
+        foreach ($this->languageTables() as $table) {
+            $name = (object) ['id_payment' => (int) $method->id, 'name' => 'Dispute suite ' . $this->run, 'description' => ''];
+            $this->db->insertObject('#__' . $table, $name);
+        }
+
+        return (int) $method->id;
+    }
+
+    /** A disposable order in the shop currency, its payment method given, placed without touching stock. */
+    public function order(int $methodId, float $total = 100.0): int
+    {
+        $made = OrderCreator::create(draft: [
+            'id_payment_method' => $methodId,
+            'id_user' => $this->member,
+            'customer_is_guest' => 0,
+            'customer_name' => 'Dispute suite ' . $this->run,
+            'customer_email' => 'dispute.suite.' . strtolower($this->run) . '@example.test',
+            'id_currency' => (int) $this->currency->getId(),
+            'conversion_rate' => 1.0,
+            'id_order_status' => $this->status,
+            'source' => 'backend',
+            'created_by' => 0,
+            'actor_name' => $this->name . ' ' . $this->run,
+            'deduct_stock' => false,
+            'lines' => [[
+                'id_item' => $this->item,
+                'quantity' => 1,
+                'unit_price_tax_excl' => $total,
+                'unit_price_tax_incl' => $total,
+                'total_price_tax_excl' => $total,
+                'total_price_tax_incl' => $total,
+            ]],
+        ]);
+        $this->owned['orders'][] = FixtureIds::id('alfa_orders', (int) $made->orderId);
+
+        return (int) $made->orderId;
+    }
+
+    /** A payment row of the order, through the ledger. */
+    public function pay(int $orderId, float $amount, int $methodId, string $status = 'completed'): int
+    {
+        return (int) PaymentLedger::create([
+            'id_order' => $orderId,
+            'payment_type' => 'payment',
+            'transaction_status' => $status,
+            'amount' => $amount,
+            'id_payment_method' => $methodId,
+            'transaction_id' => 'pay_' . $this->run . '_' . bin2hex(random_bytes(3)),
+            'note' => 'DS' . $this->run,
+        ]);
+    }
+
+    /** An order of 100.00 with a completed standard payment of the amount given: [order, payment, method]. */
+    public function paidOrder(float $amount = 100.0, float $total = 100.0): array
+    {
+        $method = $this->method();
+        $order = $this->order($method, $total);
+
+        return [$order, $this->pay($order, $amount, $method), $method];
+    }
+
+    public function money(float|string $amount): Money
+    {
+        return Money::of($amount, $this->currency);
+    }
+
+    public function code(): string
+    {
+        return $this->currency->getCode();
+    }
+
+    public function staff(): DisputeWriter
+    {
+        return DisputeWriter::staff(user: $this->super);
+    }
+
+    /** A test gateway: a payments plugin of the element given whose dispute() the suite calls as the plugin would. */
+    public function gateway(string $element = 'standard', bool $answers = false): PaymentsPlugin
+    {
+        $config = ['name' => $element, 'type' => 'alfa-payments', 'params' => new Registry()];
+
+        return $answers ? new DisputeKitAnsweringGateway($config) : new DisputeKitGateway($config);
+    }
+
+    /** Run a callable with the standard plugin swapped for another instance, then put it back. */
+    public function withStandard(PaymentsPlugin $stand, callable $act): mixed
+    {
+        $key = 'standard:alfa-payments';
+        $real = Factory::getApplication()->bootPlugin('standard', 'alfa-payments');
+        ExtensionHelper::$extensions[PluginInterface::class][$key] = $stand;
+
+        try {
+            return $act();
+        } finally {
+            ExtensionHelper::$extensions[PluginInterface::class][$key] = $real;
+        }
+    }
+
+    /** A record as stored, as an array, or null. */
+    public function record(int $id): ?array
+    {
+        $row = DisputeLedger::get(disputeId: $id);
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /** The money rows a case booked: [type, amount at the order's scale, reference], oldest first. */
+    public function rows(int $disputeId): array
+    {
+        return array_map(
+            fn (array $row): array => [(string) $row['payment_type'], $this->money((string) $row['amount'])->abs()->format(false), (string) $row['transaction_id']],
+            $this->db->setQuery("SELECT payment_type, amount, transaction_id FROM `{$this->p}alfa_order_payments` WHERE id_dispute = {$disputeId} ORDER BY id")->loadAssocList() ?: [],
+        );
+    }
+
+    /** The order's money as OrderFacts reads it. */
+    public function facts(int $orderId): array
+    {
+        $f = OrderFacts::forOrder($orderId);
+
+        return ['charged_back' => (float) ($f->charged_back ?? 0), 'still_held' => (float) $f->still_held, 'balance' => (float) $f->balance, 'is_paid' => (bool) $f->is_paid, 'payment_status' => (string) $f->payment_status];
+    }
+
+    /** A verdict as [kind, code]. */
+    public static function said(DisputeVerdict $verdict): array
+    {
+        return [$verdict->kind, $verdict->code];
+    }
+
+    /** The order's timeline events after a mark. */
+    public function events(int $orderId, int $after = 0): array
+    {
+        return array_map('strval', $this->db->setQuery("SELECT event FROM `{$this->p}alfa_order_activity_log` WHERE id_order = {$orderId} AND id > {$after} ORDER BY id")->loadColumn() ?: []);
+    }
+
+    public function mark(int $orderId): int
+    {
+        return (int) $this->db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$this->p}alfa_order_activity_log` WHERE id_order = {$orderId}")->loadResult();
+    }
+
+    /** The tasks of a handler written for an order. */
+    public function tasks(int $orderId, string $handler): array
+    {
+        return $this->db->setQuery("SELECT id, state, payload FROM `{$this->p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId} AND handler = " . $this->db->quote($handler) . ' ORDER BY id')->loadAssocList() ?: [];
+    }
+
+    public function notice(string $key): ?array
+    {
+        return $this->db->setQuery("SELECT severity, title_key, message_key FROM `{$this->p}alfa_notifications` WHERE dedup_key = " . $this->db->quote($key))->loadAssoc() ?: null;
+    }
+
+    /** Run a callable and answer its value, or what it threw as ['threw' => ...]. */
+    public static function attempt(callable $f): mixed
+    {
+        try {
+            return $f();
+        } catch (\Throwable $e) {
+            return ['threw' => $e::class . ': ' . $e->getMessage()];
+        }
+    }
+
+    /** @return array<string, int> The highest id of the two queues before the run. */
+    private function lastIds(): array
+    {
+        return [
+            'alfa_tasks' => (int) $this->db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$this->p}alfa_tasks`")->loadResult(),
+            'alfa_notifications' => (int) $this->db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$this->p}alfa_notifications`")->loadResult(),
+        ];
+    }
+
+        /** @return array<string, int> */
+    private function census(): array
+    {
+        $counts = [];
+
+        foreach (self::TABLES as $table) {
+            $counts[$table] = (int) $this->db->setQuery("SELECT COUNT(*) FROM `{$this->p}{$table}`")->loadResult();
+        }
+
+        return $counts;
+    }
+
+    /** @return list<string> */
+    private function languageTables(): array
+    {
+        return array_values(array_filter(['alfa_payments_en_gb', 'alfa_payments_el_gr'], fn (string $table): bool => (string) $this->db->setQuery("SHOW TABLES LIKE '{$this->p}{$table}'")->loadResult() !== ''));
+    }
+
+    public function teardown(): void
+    {
+        if ($this->torn) {
+            return;
+        }
+
+        $this->torn = true;
+        $db = $this->db;
+        $p = $this->p;
+        $exec = static function (string $sql) use ($db): void {
+            try {
+                $db->setQuery($sql)->execute();
+            } catch (\Throwable $e) {
+                echo '  teardown: ', $e->getMessage(), "\n";
+            }
+        };
+
+        try {
+            $property = new \ReflectionProperty(\Joomla\Database\DatabaseDriver::class, 'transactionDepth');
+
+            for ($guard = 0; $guard < 8 && (int) $property->getValue($db) > 0; $guard++) {
+                $db->transactionRollback(true);
+            }
+        } catch (\Throwable $e) {
+            echo '  teardown: rollback: ', $e->getMessage(), "\n";
+        }
+
+        $orders = array_values(array_unique(array_filter(array_map('intval', $this->owned['orders']))));
+
+        if ($orders !== []) {
+            $list = implode(',', $orders);
+            $disputes = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->loadColumn() ?: []);
+            $payments = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: []);
+            $this->gone = ['disputes' => $disputes, 'payments' => $payments];
+            $keys = [];
+
+            foreach ($disputes as $id) {
+                $keys[] = $db->quote(DisputeLedger::NOTICE_PREFIX . $id);
+            }
+
+            foreach ($payments as $id) {
+                $keys[] = $db->quote('payments.refund.reversed.' . $id);
+            }
+
+            foreach ($orders as $id) {
+                $keys[] = $db->quote('order:' . $id);
+            }
+
+            $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ')');
+
+            foreach ($payments as $id) {
+                $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote(DisputeLedger::NOTICE_PREFIX . 'refused.' . $id . '.%'));
+            }
+
+            $exec("DELETE FROM `{$p}alfa_notifications` WHERE url IN (" . implode(',', array_map(static fn (int $id): string => $db->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders)) . ')');
+            $exec("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND message_language_key LIKE 'COM_ALFA_ACTIONLOG_DISPUTE_%'");
+            $exec("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})");
+
+            foreach (['alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
+                $exec("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})");
+            }
+
+            $exec("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})");
+
+            // The task engine's attention notice the run's failed e-mail raised: it was not up before the run.
+            if (!$this->attentionBefore) {
+                $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'");
+            }
+
+            // The deadline reminders of the run's disputes: jobs scoped by the dispute, not about the order.
+            foreach ($disputes as $id) {
+                $exec("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND handler = " . $db->quote(\Alfa\Component\Alfa\Administrator\Service\Task\Job\DisputeRemindJob::NAME)
+                    . ' AND scope_key LIKE ' . $db->quote(\Alfa\Component\Alfa\Administrator\Service\Task\Job\DisputeRemindJob::NAME . ':' . $id . ':%'));
+            }
+
+            if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
+                $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})");
+            }
+
+            $addresses = array_map('intval', $db->setQuery("SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list}) UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})")->loadColumn() ?: []);
+            $exec("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");
+            $addresses = array_values(array_filter($addresses));
+
+            if ($addresses !== []) {
+                $exec("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')');
+            }
+        }
+
+        foreach ($this->owned['methods'] as $id) {
+            foreach ($this->languageTables() as $table) {
+                $exec("DELETE FROM `{$p}{$table}` WHERE id_payment = " . (int) $id);
+            }
+
+            $exec("DELETE FROM `{$p}alfa_payments` WHERE id = " . (int) $id);
+        }
+
+        foreach ($this->owned['once'] as [$userId, $hash]) {
+            $exec("DELETE FROM `{$p}alfa_action_once` WHERE id_user = " . (int) $userId . ' AND key_hash = ' . $db->quote($hash));
+        }
+    }
+}
+
+/** A test gateway: dispute() as its own plugin calls it. */
+class DisputeKitGateway extends PaymentsPlugin
+{
+    public function word(int $paymentId, string $reference): DisputeLedger
+    {
+        return $this->dispute(paymentId: $paymentId, reference: $reference);
+    }
+
+    public function onCartView($event): void
+    {
+    }
+
+    public function onItemView($event): void
+    {
+    }
+
+    public function onOrderProcessView($event): void
+    {
+    }
+
+    public function onOrderCompleteView($event): void
+    {
+    }
+}
+
+/** A test gateway with the two dispute handlers: Ask again applies the provider's open word, Accept applies lost. */
+final class DisputeKitAnsweringGateway extends DisputeKitGateway
+{
+    /** @var list<string> */
+    public array $asked = [];
+
+    public function onAlfaDisputeRefresh(\Alfa\Component\Alfa\Administrator\Event\Payments\DisputeRefreshEvent $event): void
+    {
+        $this->asked[] = 'refresh:' . $event->getReference();
+        $event->setVerdict($this->dispute(paymentId: $event->getPaymentId(), reference: $event->getReference())->note(text: 'Read again at the provider')->save());
+    }
+
+    public function onAlfaDisputeAccept(\Alfa\Component\Alfa\Administrator\Event\Payments\DisputeAcceptEvent $event): void
+    {
+        $this->asked[] = 'accept:' . $event->getReference();
+        $event->setVerdict($this->dispute(paymentId: $event->getPaymentId(), reference: $event->getReference())->lost()->save());
+    }
+}
