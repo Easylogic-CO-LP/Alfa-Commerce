@@ -3004,12 +3004,17 @@ class ShipmentLedger
      *
      * Scoped to the order: a line belonging to another order is ignored.
      *
+     * A shipping plugin's lines are judged by its parcel's method as a parcel an operator adds or moves is: a line in a
+     * category the method does not deliver, or whose product's or variant's own shipping list leaves the method out,
+     * refuses the call with the same sentence, and nothing is written. Core's create() and update() judge their lines
+     * before they call here.
+     *
      * @param int $shipmentId Shipment PK
      * @param int $orderId Order PK (security scope)
      * @param array $items List of line PKs, a [linePK => quantity] map, or
      *                     the published API body's [{id_order_item, quantity}] list
      * @param string $writer The shipping plugin assigning (ShipmentsPlugin::assignShipmentItems()): only a
-     *                       parcel recorded as its own; '' for staff and for core.
+     *                       parcel recorded as its own, only lines its method may carry; '' for staff and for core.
      *
      * @return bool True on success
      *
@@ -3022,14 +3027,15 @@ class ShipmentLedger
             return false;
         }
 
-        // A shipping plugin assigns lines only to its own parcels.
+        // A shipping plugin assigns lines only to its own parcels, and only lines its parcel's method may carry.
         $parcel = $writer !== '' ? self::getRaw($shipmentId) : null;
-        $notTheirs = $writer === '' ? null : ($parcel === null
+        $refusal = $writer === '' ? null : ($parcel === null
             ? Text::sprintf('COM_ALFA_SHIPMENT_NOT_FOUND', $shipmentId)
-            : self::writerRefusal(stored: $parcel, data: [], writer: $writer));
+            : self::writerRefusal(stored: $parcel, data: [], writer: $writer)
+                ?? self::methodRefusal(orderId: $orderId, methodId: (int) $parcel->id_shipment_method, items: $items));
 
-        if ($notTheirs !== null) {
-            self::warn(message: $notTheirs, context: 'assignItems()');
+        if ($refusal !== null) {
+            self::warn(message: $refusal, context: 'assignItems()');
             return false;
         }
 

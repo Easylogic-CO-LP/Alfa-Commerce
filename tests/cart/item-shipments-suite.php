@@ -47,15 +47,20 @@
  *         list is its variant's own, else its product's (ItemShipments::ofOrderLines()); a parcel by a method a line's
  *         list leaves out is refused, naming the method and the line, and nothing is written; a line whose list takes
  *         the method, or that has no list, is not refused for it.
+ *   [IS17] ★ a shipping plugin giving its own parcel lines (ShipmentsPlugin::assignShipmentItems()) is judged as an
+ *         operator's parcel is: lines a list leaves out, or in a category the method does not deliver, are refused
+ *         with the sentence an operator's parcel is refused with, naming the method and the line, and the parcel keeps
+ *         what it held; lines whose lists and categories take the method are given to it.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two published carriers of this run's own, admitted to everyone (the wildcard row on each scope), three
- * published, priced products that do not track stock, one product with three variant rows, and two carts of this
- * run's own, all written inside the fixture transaction and rolled back. Nothing survives the run and no shop stock
- * is read or moved. The carriers are made before the first question about methods: the method set is read once per
- * process. The carts are opened as an operator placement, which keeps the scoped list without asking the carriers
- * for a price (the lists are the question here, not a quote).
+ * published, priced products that do not track stock, one product with three variant rows, two carts of this run's
+ * own and, for [IS17], a category of this run, a carrier that does not deliver it and a product in it, all written
+ * inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The
+ * first two carriers are made before the first question about methods: the method set is read once per process. The
+ * carts are opened as an operator placement, which keeps the scoped list without asking the carriers for a price (the
+ * lists are the question here, not a quote).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-shipments-suite.php
  *
@@ -78,7 +83,9 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Event\Shipments\CalculateShippingCostEvent;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
@@ -678,6 +685,94 @@ try {
             check('[IS16] ★ nothing of a refused parcel is written', $parcels['rows'], 0);
             check('[IS16] ★ a parcel whose lines\' lists take its method, or that have none, is not refused for them',
                 [$parcels['taken'][0]['byList'], $parcels['taken'][1]['byList']], [false, false]);
+        }
+
+        // [IS17] a shipping plugin giving lines to its own parcels, on lines of the same order no parcel holds yet: a
+        // carrier that does not deliver a category of this run beside B, and a product in that category.
+        $given = ['error' => $parcels['error'] === null ? null : 'the order of [IS16] was not made'];
+
+        try {
+            if ($given['error'] === null) {
+                // The shipping plugin base with nothing of a carrier but its element: the carriers' type, so their
+                // parcels are its own.
+                $shippingPlugin = new class (['name' => 'standard', 'type' => 'alfa-shipments', 'params' => '{}']) extends ShipmentsPlugin {
+                    public function onCalculateShippingCost(CalculateShippingCostEvent $event): void
+                    {
+                    }
+
+                    public function onCartView($event): void
+                    {
+                    }
+
+                    public function onItemView($event): void
+                    {
+                    }
+
+                    public function give(int $shipmentId, int $orderId, array $itemIds): bool
+                    {
+                        return $this->assignShipmentItems($shipmentId, $orderId, $itemIds);
+                    }
+                };
+
+                $category = (object) ['parent_id' => 0, 'state' => 1, 'modified' => gmdate('Y-m-d H:i:s')];
+                $db->insertObject('#__alfa_categories', $category, 'id');
+                $c = $carrier('C');
+                $db->setQuery("INSERT INTO `{$p}alfa_shipment_excluded_categories` (shipment_id, category_id) VALUES ({$c}, " . (int) $category->id . ')')->execute();
+                $inCategory = $product();
+                $db->setQuery("INSERT INTO `{$p}alfa_items_categories` (item_id, category_id) VALUES ({$inCategory}, " . (int) $category->id . ')')->execute();
+
+                $giveA = $line($onlyA, null, 'IS give A ' . $run);
+                $giveOwn = $line($variants, $own, 'IS give own ' . $run);
+                $giveAny = $line($any, null, 'IS give any ' . $run);
+                $giveEvery = $line($variants, $every, 'IS give every ' . $run);
+                $giveCategory = $line($inCategory, null, 'IS give category ' . $run);
+                $parcelB = (int) ShipmentLedger::create(['id_order' => $parcelOrder, 'id_shipment_method' => $b, 'status' => ShipmentLedger::STATUS_PENDING]);
+                $parcelC = (int) ShipmentLedger::create(['id_order' => $parcelOrder, 'id_shipment_method' => $c, 'status' => ShipmentLedger::STATUS_PENDING]);
+                $app->getMessageQueue(true);
+
+                /** The plugin gives its parcel lines: what came back, what the operator was told, the lines it holds after. */
+                $give = static function (int $parcelId, array $lines) use ($app, $shippingPlugin, $parcelOrder): array {
+                    $done = $shippingPlugin->give($parcelId, $parcelOrder, $lines);
+                    $holds = array_keys(ShipmentLedger::getItemQuantities($parcelId));
+                    sort($holds);
+
+                    return ['done' => $done, 'told' => array_column($app->getMessageQueue(true), 'message'), 'holds' => $holds];
+                };
+                $categorySentence = htmlspecialchars(Text::sprintf('COM_ALFA_SHIPMENT_CATEGORY_REFUSED', $methodName($c), 'IS give category ' . $run), ENT_QUOTES, 'UTF-8');
+
+                $given['parcels'] = [$parcelB > 0, $parcelC > 0];
+                $given['taken'] = [$give($parcelB, [$giveOwn, $giveAny]), $give($parcelC, [$giveEvery])];
+                $given['byList'] = $give($parcelB, [$giveOwn, $giveAny, $giveA]);
+                $given['byCategory'] = $give($parcelC, [$giveEvery, $giveCategory]);
+                $given['sentences'] = [$refusal($b, 'IS give A ' . $run), $categorySentence];
+                // An operator's parcel of the same line by the same method: the sentence the plugin's call was refused with.
+                $given['operator'] = $parcel($c, [$giveCategory]);
+                $given['expected'] = [[$giveOwn, $giveAny], [$giveEvery]];
+                sort($given['expected'][0]);
+            }
+        } catch (\Throwable $thrown) {
+            $given['error'] = \get_class($thrown) . ': ' . $thrown->getMessage() . ' @ ' . basename($thrown->getFile()) . ':' . $thrown->getLine();
+        }
+
+        if ($given['error'] !== null) {
+            check('[IS17] a shipping plugin\'s lines are judged', $given['error'], null);
+        } else {
+            check('[IS17] fixture: a parcel of each carrier, made by an operator with no lines', $given['parcels'], [true, true]);
+            check('[IS17] ★ lines whose lists and categories take the method are given to the plugin\'s parcel',
+                [
+                    [$given['taken'][0]['done'], $given['taken'][0]['holds']],
+                    [$given['taken'][1]['done'], $given['taken'][1]['holds']],
+                ],
+                [[true, $given['expected'][0]], [true, $given['expected'][1]]]);
+            check('[IS17] ★ a line its list leaves out refuses the call with the sentence naming the method and the line; the parcel keeps what it held',
+                [$given['byList']['done'], \in_array($given['sentences'][0], $given['byList']['told'], true), $given['byList']['holds']],
+                [false, true, $given['expected'][0]]);
+            check('[IS17] ★ a line in a category the method does not deliver refuses the call with the categories\' sentence; the parcel keeps what it held',
+                [$given['byCategory']['done'], \in_array($given['sentences'][1], $given['byCategory']['told'], true), $given['byCategory']['holds']],
+                [false, true, $given['expected'][1]]);
+            check('[IS17] ★ an operator\'s parcel of that line by that method is refused with the same sentence',
+                [$given['operator']['written'], \in_array($given['sentences'][1], $given['operator']['told'], true)],
+                [false, true]);
         }
     } finally {
         $app->getMessageQueue(true);
