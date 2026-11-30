@@ -1,0 +1,312 @@
+<?php
+
+/**
+ * A PRODUCT'S SPECIFICATION VALUES IN A TEXT: {alfafield KEY} AND {alfafield KEY item=ID}.
+ *
+ * The content plugin Content - Alfa Commerce Fields (plg_content_alfafields) replaces a token in a text that runs
+ * Joomla's content plugins with the values a product carries for the informational field whose machine name the token
+ * gives, as the product's specifications list them. On a product page (the context com_alfa.item, the product view)
+ * a token without item= names the page's product; with item= it names that product in any text. A token whose field
+ * the product has no value of, whose product the visitor cannot open or that names no product prints nothing. The
+ * values of a text's products come in one read, never one per token. Every arm runs the real path: the text through
+ * HTMLHelper::_('content.prepare') with the plugin as installed and enabled.
+ *
+ *   [AF1] ★ own product: on its page, a token without item= shows the page's product's values in the product's order,
+ *         joined as the specifications join them, in the plugin's layout; a key is read without regard to case and a
+ *         name is escaped.
+ *   [AF2] ★ item=ID: in an article, a token shows the product it names; an unpublished product, a product restricted to
+ *         another group and a product that does not exist print nothing.
+ *   [AF3] ★ unknown key: a key no field has, the key of a field that is not a specification, a token without item=
+ *         outside a product page, and a product page's token on another view print nothing; a text without a token is
+ *         left as it is.
+ *   [AF4] ★ many tokens, one query: forty tokens naming five products and three keys read the specification values in
+ *         one statement; the same text again reads none.
+ *   [AF5] the display limit: the products a text names beyond the first Alfafields::PRODUCTS_PER_TEXT print nothing
+ *         and are not read; the page's product is not counted and still shows.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *
+ * Fixtures: one published category, four products of this run's own (two published, one unpublished, one published
+ * and restricted to the Super Users group) and three choice fields scoped to the category, two of them informational,
+ * with the specification values the products carry; all written inside the fixture transaction and rolled back.
+ * Nothing survives the run and no shop stock is read or moved. The visitor is a guest.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/content/alfafields-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+define('JPATH_BASE', getcwd());
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
+use Alfa\Component\Alfa\Site\Service\Catalog\SpecificationValues;
+use Alfa\Plugin\Content\Alfafields\Extension\Alfafields;
+use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Factory;
+use Joomla\CMS\HTML\HTMLHelper;
+use Joomla\CMS\Plugin\PluginHelper;
+use Joomla\CMS\Session\Session;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Database\Monitor\DebugMonitor;
+use Joomla\Session\SessionInterface;
+
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+CliSessionRow::watch();
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(SiteApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->createExtensionNamespaceMap();
+$app->loadDocument();
+$app->getLanguage()->load('com_alfa', JPATH_SITE);
+
+\defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
+\defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+
+if (!PluginHelper::isEnabled('content', 'alfafields')) {
+    fwrite(STDERR, "Content - Alfa Commerce Fields (plg_content_alfafields) is not installed and enabled on this site.\n");
+    exit(2);
+}
+
+$db = $container->get('DatabaseDriver');
+$p = $db->getPrefix();
+$conf = $app->getConfig();
+$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
+    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
+    'database' => $conf->get('db'), 'prefix' => $p,
+]);
+
+$pass = 0;
+$fail = 0;
+
+function check(string $what, $got, $want): void
+{
+    global $pass, $fail;
+
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
+}
+
+echo "A product's specification values in a text\n", str_repeat('=', 70), "\n";
+
+/** Every table's row count, on the second connection. */
+$census = static function () use ($oracle, $p): array {
+    $out = [];
+
+    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
+        if (str_contains($table, 'session')) {
+            continue;
+        }
+
+        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
+    }
+
+    return $out;
+};
+
+/** The request of a page: the product view of a product, or another view. */
+$onPage = static function (string $option, string $view, int $id) use ($app): void {
+    $input = $app->getInput();
+    $input->set('option', $option);
+    $input->set('view', $view);
+    $input->set('id', $id);
+};
+
+/** A text as the content plugins leave it, in a context, with nothing remembered from an earlier arm. */
+$prepare = static function (string $text, string $context, bool $fresh = true): string {
+    if ($fresh) {
+        SpecificationValues::forget();
+    }
+
+    return (string) HTMLHelper::_('content.prepare', $text, '', $context);
+};
+
+/** The statements a call runs that read the products' specification values. */
+$reads = static function (callable $call) use ($db): array {
+    $monitor = new DebugMonitor();
+    $db->setMonitor($monitor);
+
+    try {
+        $result = $call();
+    } finally {
+        $db->setMonitor(null);
+    }
+
+    return [$result, \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => str_contains($sql, 'alfa_item_info_values')))];
+};
+
+$span = static fn (string $html): string => '<span class="spec-field-values">' . $html . '</span>';
+
+$before = $census();
+$run = bin2hex(random_bytes(3));
+$fx = new InventoryFixtures(db: $db, token: 'AF' . $run);
+$fx->begin();
+
+try {
+    $category = $fx->category(state: 1);
+    $own = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
+    $other = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
+    $hidden = $fx->item(columns: ['state' => 0, 'manage_stock' => 0, 'id_category_default' => $category]);
+    $restricted = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
+    $fx->restrictToGroup(itemId: $restricted, groupId: $fx->superUserGroupId());
+
+    $colour = $fx->choiceField(values: ['Red', 'Blue'], categoryId: $category);
+    $size = $fx->choiceField(values: ['XL & XXL'], categoryId: $category);
+    $material = $fx->choiceField(values: ['Wool'], categoryId: $category);
+
+    // Colour and size are specifications; material stays a field the buyer answers.
+    $db->setQuery(
+        'UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 1'
+        . ' WHERE ' . $db->quoteName('id') . ' IN (' . (int) $colour['field_id'] . ', ' . (int) $size['field_id'] . ')',
+    )->execute();
+
+    $carry = static function (int $itemId, array $valueIds) use ($db): void {
+        foreach (array_values($valueIds) as $ordering => $valueId) {
+            $db->setQuery(
+                'INSERT INTO ' . $db->quoteName('#__alfa_item_info_values') . ' (' . implode(', ', $db->quoteName(['item_id', 'value_id', 'ordering'])) . ')'
+                . ' VALUES (' . $itemId . ', ' . (int) $valueId . ', ' . $ordering . ')',
+            )->execute();
+        }
+    };
+
+    $carry($own, [$colour['values']['Red'], $colour['values']['Blue'], $size['values']['XL & XXL'], $material['values']['Wool']]);
+    $carry($other, [$colour['values']['Blue']]);
+    $carry($hidden, [$colour['values']['Red']]);
+    $carry($restricted, [$colour['values']['Red']]);
+
+    $keyOf = static fn (array $field): string => (string) $db->setQuery(
+        'SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $field['field_id'],
+    )->loadResult();
+    $colourKey = $keyOf($colour);
+    $sizeKey = $keyOf($size);
+    $materialKey = $keyOf($material);
+    $missing = (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) + 1000 FROM ' . $db->quoteName('#__alfa_items'))->loadResult();
+
+    // The fields and values exist before any product is read: the catalogue keeps what a product carries per request.
+    ItemFieldsHelper::clearCache();
+
+    // [AF1] The page's own product.
+    $onPage('com_alfa', 'item', $own);
+    check(
+        '[AF1] ★ on its page, a token without item= shows the product\'s values in its order, joined as its specifications join them',
+        $prepare('<p>Colour: {alfafield ' . $colourKey . '}.</p>', 'com_alfa.item'),
+        '<p>Colour: ' . $span('Red, Blue') . '.</p>',
+    );
+    check(
+        '[AF1] ★ the key is read without regard to letter case, and a value\'s name is escaped',
+        $prepare('{alfafield ' . strtoupper($sizeKey) . '}', 'com_alfa.item'),
+        $span('XL &amp; XXL'),
+    );
+
+    // [AF2] item=ID anywhere.
+    $onPage('com_content', 'article', 1);
+    check(
+        '[AF2] ★ in an article, item= shows the product it names',
+        $prepare('A {alfafield ' . $colourKey . ' item=' . $other . '} B {alfafield ' . $colourKey . ' item=' . $own . '}', 'com_content.article'),
+        'A ' . $span('Blue') . ' B ' . $span('Red, Blue'),
+    );
+    check(
+        '[AF2] ★ an unpublished product, a product restricted to another group and a product that does not exist print nothing',
+        $prepare('[{alfafield ' . $colourKey . ' item=' . $hidden . '}|{alfafield ' . $colourKey . ' item=' . $restricted . '}|{alfafield ' . $colourKey . ' item=' . $missing . '}]', 'com_content.article'),
+        '[||]',
+    );
+
+    // [AF3] Unknown keys and tokens that name no product.
+    $onPage('com_alfa', 'item', $own);
+    check(
+        '[AF3] ★ a key no field has and the key of a field that is not a specification print nothing',
+        $prepare('[{alfafield no-such-key-' . $run . '}|{alfafield ' . $materialKey . '}]', 'com_alfa.item'),
+        '[|]',
+    );
+    $onPage('com_content', 'article', 1);
+    check(
+        '[AF3] ★ a token without item= outside a product page prints nothing',
+        $prepare('[{alfafield ' . $colourKey . '}]', 'com_content.article'),
+        '[]',
+    );
+    $onPage('com_alfa', 'items', 0);
+    check(
+        '[AF3] a product page\'s token drawn on another view names no product',
+        $prepare('[{alfafield ' . $colourKey . '}]', 'com_alfa.item'),
+        '[]',
+    );
+    check('[AF3] a text without a token is left as it is', $prepare('<p>{alfafields ' . $colourKey . '} stays.</p>', 'com_content.article'), '<p>{alfafields ' . $colourKey . '} stays.</p>');
+
+    // [AF4] Many tokens, one query.
+    $onPage('com_content', 'article', 1);
+    $products = [$own, $other, $hidden, $restricted, $missing];
+    $keys = [$colourKey, $sizeKey, 'no-such-key-' . $run];
+    $text = '';
+
+    for ($i = 0; $i < 40; $i++) {
+        $text .= '{alfafield ' . $keys[$i % 3] . ' item=' . $products[$i % 5] . '}|';
+    }
+
+    [$first, $firstReads] = $reads(static fn (): string => $prepare($text, 'com_content.article'));
+    [$again, $againReads] = $reads(static fn (): string => $prepare($text, 'com_content.article', false));
+    check('[AF4] ★ forty tokens naming five products and three keys read the specification values in one statement', $firstReads, 1);
+    check('[AF4] ★ the same text again reads none, and reads the same', [$againReads, $again], [0, $first]);
+    // The first fifteen tokens name each pair of a key and a product once: only the product's own values show.
+    check(
+        '[AF4] and each token shows its own product\'s values, or nothing',
+        \array_slice(explode('|', $first), 0, 15),
+        [$span('Red, Blue'), '', '', '', '', '', $span('Blue'), '', '', '', $span('XL &amp; XXL'), '', '', '', ''],
+    );
+
+    // [AF5] The display limit.
+    $onPage('com_alfa', 'item', $own);
+    $text = '';
+
+    for ($i = 1; $i <= Alfafields::PRODUCTS_PER_TEXT; $i++) {
+        $text .= '{alfafield ' . $colourKey . ' item=' . ($missing + $i) . '}';
+    }
+
+    [$limited, $limitedReads] = $reads(static fn (): string => $prepare($text . '[{alfafield ' . $colourKey . ' item=' . $other . '}|{alfafield ' . $colourKey . '}]', 'com_alfa.item'));
+    check('[AF5] a product named beyond the display limit prints nothing; the page\'s own product still shows', $limited, '[|' . $span('Red, Blue') . ']');
+    check('[AF5] the products of the text are still read in one statement', $limitedReads, 1);
+} finally {
+    $fx->rollback();
+}
+
+$after = $census();
+$moved = [];
+
+foreach ($before as $key => $count) {
+    if (($after[$key] ?? null) !== $count) {
+        $moved[$key] = [$count, $after[$key] ?? null];
+    }
+}
+
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+
+echo "\nalfafield tokens: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);

@@ -116,6 +116,9 @@
 
         <plugin group="alfa-item-fields" plugin="choice"/>
 
+        <!-- A product's specification values inside a text the shop writes: {alfafield colour}. -->
+        <plugin group="content" plugin="alfafields"/>
+
         <!--
             NO SEARCH ENGINE IS BUNDLED, deliberately.
 
