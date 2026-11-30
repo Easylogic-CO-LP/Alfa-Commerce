@@ -397,7 +397,10 @@ final class ItemListPrices
         }
 
         if (!$low->equals($high)) {
-            return ItemPriceFigure::range(low: $low, high: $high, unpriced: $unpriced, quantity: $quantity);
+            // A sale on some of the variants: the range says it, never which of its ends it moved.
+            $sale = array_filter($priced, static fn (PriceResult $result): bool => $result->isReduced() && $result->getBasePriceWithTax()->greaterThan($result->getPrice())) !== [];
+
+            return ItemPriceFigure::range(low: $low, high: $high, unpriced: $unpriced, quantity: $quantity, sale: $sale);
         }
 
         return ItemPriceFigure::price(price: $low, from: self::saleFrom(results: $priced), unpriced: $unpriced, quantity: $quantity);

@@ -15,9 +15,11 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Joomla\CMS\Language\Text;
 
 /**
- * A product's price as the items list shows it (ItemListPrices): one figure, "39,00 (sale, from 50,00)", "12,40 to
- * 28,00" for variants priced differently, "no price", or, past the list's display bound, how many different prices its
- * variants have ("34 different prices"). A product whose minimum is more than one piece says so under its figure. A
+ * A product's price as the items list shows it (ItemListPrices): one figure; on sale, the price before the sale struck
+ * through, then the price paid ("50,00 39,00", the first struck); "12,40 to 28,00" for variants priced differently,
+ * with a small sale mark when some of them are on sale; "no price"; or, past the list's display bound, how many
+ * different prices its variants have ("34 different prices"). The word sale is said in words to screen readers (visually
+ * hidden) and in the title, never shown. A product whose minimum is more than one piece says so under its figure. A
  * product past the page's work bound (ItemListPrices::PAGE_PRODUCTS) is not worked out: its cell is a plain "Price" link
  * into its window. With the window's address it is a link that opens the product's price
  * window in the shared action frame (actions.js, data-action-frame-link); without it, plain text.
@@ -41,6 +43,12 @@ $url = (string) ($displayData['url'] ?? '');
 $esc = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 $amount = static fn ($money): string => $money->format(false);
 
+// A sale in words: what screen readers read in place of the struck figures, and the first line of the title.
+$sale = match (true) {
+    $figure->kind === ItemPriceFigure::PRICE && $figure->from !== null => $amount($figure->low) . ' ' . Text::sprintf('COM_ALFA_ITEMS_PRICE_SALE_FROM', $amount($figure->from)),
+    $figure->kind === ItemPriceFigure::RANGE && $figure->sale => Text::sprintf('COM_ALFA_ITEMS_PRICE_RANGE', $amount($figure->low), $amount($figure->high)) . ' ' . Text::_('COM_ALFA_ITEMS_PRICE_RANGE_SALE'),
+    default => '',
+};
 $hint = match ($figure->kind) {
     ItemPriceFigure::BEYOND => Text::sprintf('COM_ALFA_ITEMS_PRICE_BEYOND_HINT', ItemListPrices::VARIANT_PRICES),
     default => '',
@@ -49,6 +57,8 @@ $hint = match ($figure->kind) {
 if ($url !== '') {
     $hint = trim($hint . ' ' . Text::_('COM_ALFA_ITEMS_PRICE_CHANGE'));
 }
+
+$hint = implode("\n", array_filter([$sale, $hint], static fn (string $line): bool => $line !== ''));
 ?>
 <span class="item-price"<?php echo $cell ? ' data-inline-cell="price" data-id="' . $id . '"' : ''; ?>>
     <?php if ($url !== '') : ?>
@@ -58,11 +68,16 @@ if ($url !== '') {
     <?php else : ?>
         <span class="text-nowrap<?php echo \in_array($figure->kind, [ItemPriceFigure::NONE, ItemPriceFigure::BEYOND, ItemPriceFigure::DEFERRED], true) ? ' fst-italic text-muted' : ''; ?>"<?php echo $hint !== '' ? ' title="' . $esc($hint) . '"' : ''; ?>>
     <?php endif; ?>
-    <?php if ($figure->kind === ItemPriceFigure::PRICE) : ?>
+    <?php if ($figure->kind === ItemPriceFigure::PRICE && $figure->from !== null) : ?>
+        <del class="price-was" aria-hidden="true"><?php echo $esc($amount($figure->from)); ?></del>
+        <span class="price-now" aria-hidden="true"><?php echo $esc($amount($figure->low)); ?></span>
+        <span class="visually-hidden"><?php echo $esc($sale); ?></span>
+    <?php elseif ($figure->kind === ItemPriceFigure::PRICE) : ?>
         <?php echo $esc($amount($figure->low)); ?>
-        <?php if ($figure->from !== null) : ?>
-            <small class="text-muted"><?php echo $esc(Text::sprintf('COM_ALFA_ITEMS_PRICE_SALE_FROM', $amount($figure->from))); ?></small>
-        <?php endif; ?>
+    <?php elseif ($figure->kind === ItemPriceFigure::RANGE && $figure->sale) : ?>
+        <span aria-hidden="true"><?php echo $esc(Text::sprintf('COM_ALFA_ITEMS_PRICE_RANGE', $amount($figure->low), $amount($figure->high))); ?></span>
+        <span class="price-sale-mark" aria-hidden="true">%</span>
+        <span class="visually-hidden"><?php echo $esc($sale); ?></span>
     <?php elseif ($figure->kind === ItemPriceFigure::RANGE) : ?>
         <?php echo $esc(Text::sprintf('COM_ALFA_ITEMS_PRICE_RANGE', $amount($figure->low), $amount($figure->high))); ?>
     <?php elseif ($figure->kind === ItemPriceFigure::BEYOND) : ?>
