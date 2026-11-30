@@ -2690,8 +2690,8 @@ class com_alfaInstallerScript extends InstallerScript
         {
             $left[] = $this->installerText(
                 key:      'COM_ALFA_INSTALL_PLACES_LANGUAGES',
-                fallback: 'The names in %s are downloaded once from cdn.alfacommerce.gr, in the background (Background).',
-                values:   [implode(', ', $report['languages'])],
+                fallback: 'The names of the countries and regions in these languages are downloaded once from cdn.alfacommerce.gr, in the background (Background): %s.',
+                values:   [implode(', ', array_map(static fn (string $tag): string => \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::languageTitle(langCode: $tag), $report['languages']))],
             );
         }
 

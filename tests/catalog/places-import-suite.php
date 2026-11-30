@@ -46,6 +46,8 @@
  *         the other way: New on this list, with the country as the Parent Place (English, and Greek where installed).
  *   [PN1] ★ a content language's names: written where the list's text is still there, never over the shop's; a
  *         language that reads English gets the English name.
+ *   [PN2] ★ a content language is named by its title, never by its tag, and the Background screen says which language
+ *         a names job is about and which country a regions job is about.
  *   [PS1] ★ no file of the installed extension names the source of the list or its licence, nor a locale code of it.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
@@ -543,6 +545,21 @@ try {
     } else {
         echo "  note [PL5] the Greek sentences are not installed on this site: the Greek readings are not taken\n";
     }
+
+    // [PN2] languages by their titles, jobs by what they are about.
+    $tagged = [];
+
+    foreach (array_keys($languages) as $tag) {
+        $title = MultilingualHelper::languageTitle(langCode: $tag);
+        $covers = PlaceNamesJob::covers(scopeKey: PlaceNamesJob::scopeFor($tag));
+
+        if ($title === '' || str_contains($title, $tag) || !str_contains($covers, $title) || str_contains($covers, $tag) || str_contains($covers, (string) $languages[$tag])) {
+            $tagged[$tag] = [$title, $covers];
+        }
+    }
+
+    check('[PN2] ★ a content language is named by its title, never by its tag, and its names job says which language it is about', $tagged, []);
+    check('[PN2] ★ a regions job says which country it is about, by its name', str_contains(PlaceRegionsJob::covers(scopeKey: PlaceRegionsJob::scopeFor('QZ')), 'Qz Land'), true);
 
     // [PN1] a content language's names, from a file: written where the list's text is still there, never over the shop's.
     $firstSuffix = $suffixes[0];

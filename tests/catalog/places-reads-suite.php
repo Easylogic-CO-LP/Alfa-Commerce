@@ -20,6 +20,9 @@
  *         picker offers every country and never the place itself or a place inside it.
  *   [PR6] ★ the count a country row shows: every place inside the country at every level, published or not, one read
  *         per level on the parent key (it is among PR3's statements).
+ *   [PR7] ★ the list of places: a country's filter shows the places inside it, at every level (read as PR6 reads, among
+ *         PR3's statements); a search by the beginning of a region's code (its country's two letters and the hyphen)
+ *         finds its regions, a whole code finds its place, and two letters alone find the country, not its regions.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
  *
@@ -257,6 +260,7 @@ try {
     PlaceTree::countryOf($qxb);
     PlaceTree::prime([$qx, $qxa, $qxb]);
     $counted = PlaceTree::countInside([$qx]);
+    $insideQx = PlaceTree::inside($qx);
     $form = new Form('places-reads-' . $run);
     $form->load('<form><field name="places" type="places" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field" multiple="true"/><field name="parent_id" type="places" allStates="true" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"/><field name="id" type="hidden"/></form>');
     $form->bind(['id' => $qx, 'places' => [$qxb], 'parent_id' => 0]);
@@ -295,6 +299,29 @@ try {
 
     check('[PR3] ★ every statement on the places table narrows by a key it can use (' . $explained . ' explained)', [$explained > 0, $unkeyed], [true, []]);
     check('[PR6] ★ the count a country row shows: the two places inside it, the unpublished one too', $counted, [$qx => 2]);
+
+    // [PR7] the list of places: a country's filter, and a search by a code's beginning.
+    $listed = static function (array $filters) use ($app): array {
+        $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Places', 'Administrator', ['ignore_request' => true]);
+
+        foreach ($filters as $name => $value) {
+            $model->setState('filter.' . $name, $value);
+        }
+
+        $ids = array_map(static fn (object $item): int => (int) $item->id, $model->getItems() ?: []);
+        sort($ids);
+
+        return $ids;
+    };
+    $both = [$qxa, $qxb];
+    sort($both);
+    sort($insideQx);
+    check('[PR7] ★ a country\'s filter shows the places inside it, published or not',
+        [$insideQx, $listed(['country' => $qx])],
+        [$both, $both]);
+    check('[PR7] ★ the beginning of a region\'s code finds its regions, a whole code its place, two letters alone the country and not its regions',
+        [$listed(['search' => 'qx-']), $listed(['search' => 'QX-A']), \in_array($qx, $listed(['search' => 'QX']), true), array_intersect($both, $listed(['search' => 'QX']))],
+        [$both, [$qxa], true, []]);
 
     $values = array_map(static fn ($option): string => (string) (\is_object($option) ? $option->value : $option['value']), $picked);
     $texts = [];

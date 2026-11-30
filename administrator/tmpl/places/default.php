@@ -83,7 +83,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_NAME', 'name', $listDirn, $listOrder); ?>
 						</th>
 						<th class='left'>
-							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_CODE2', 'a.code2', $listDirn, $listOrder); ?>
+							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_ISO_CODE', 'a.code2', $listDirn, $listOrder); ?>
 						</th>
 						<th class='left'>
 							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_CODE3', 'a.code3', $listDirn, $listOrder); ?>
@@ -150,7 +150,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 									<span class="badge bg-secondary"><?php echo Text::_('COM_ALFA_PLACES_OWN'); ?></span>
 								<?php endif; ?>
 								<?php if (isset($this->countryRows[(int) $item->id])) : ?>
-									<?php echo LayoutHelper::render('places.country', ['i' => $i, 'canLoad' => $canCreate] + $this->countryRows[(int) $item->id], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+									<?php echo LayoutHelper::render('places.country', ['id' => (int) $item->id, 'i' => $i, 'canLoad' => $canCreate] + $this->countryRows[(int) $item->id], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 								<?php endif; ?>
 
 							</td>

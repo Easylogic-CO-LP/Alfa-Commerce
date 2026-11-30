@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<form>
+<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fields name="filter">
         <field name="search" type="text" description="COM_ALFA_SEARCH_FILTER_SUBMIT"
                label="COM_ALFA_FILTER_SEARCH_LABEL"
@@ -25,6 +25,17 @@
             <option value="list">COM_ALFA_PLACES_FILTER_SOURCE_LIST</option>
             <option value="own">COM_ALFA_PLACES_FILTER_SOURCE_OWN</option>
             <option value="retired">COM_ALFA_PLACES_FILTER_SOURCE_RETIRED</option>
+        </field>
+
+        <!-- The places inside one country, at every level: what a country row's count of regions opens. -->
+        <field name="country"
+               type="places"
+               countries="true"
+               label="COM_ALFA_PLACES_FILTER_COUNTRY"
+               layout="joomla.form.field.list-fancy-select"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_PLACES_FILTER_COUNTRY_SELECT</option>
         </field>
 
         

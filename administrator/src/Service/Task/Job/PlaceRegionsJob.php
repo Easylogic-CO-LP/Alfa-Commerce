@@ -24,9 +24,11 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskFailure;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettleListener;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use DateTimeImmutable;
 use DateTimeZone;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseDriver;
 
 /**
@@ -67,6 +69,30 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
     public static function scopeFor(string $country): string
     {
         return self::NAME . ':' . self::scope(country: $country);
+    }
+
+    /**
+     * What a country's job covers, as the Background screen says it: the regions of that country, by its name in the
+     * language of the page.
+     *
+     * @param string $scopeKey The job's scope key ({@see self::scopeFor()}).
+     *
+     * @since  2.3.0
+     */
+    public static function covers(string $scopeKey): string
+    {
+        $key = self::key(country: substr($scopeKey, \strlen(self::NAME) + 1));
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $id = (int) $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName(PlaceImport::TABLE))
+                ->where($db->quoteName('source_key') . ' = :key')
+                ->where($db->quoteName('parent_id') . ' = 0')
+                ->bind(':key', $key),
+        )->loadResult();
+
+        return Text::sprintf('COM_ALFA_TASKS_COVERS_PLACES_REGIONS', ($id > 0 ? PlaceTree::name(placeId: $id) : null) ?? $key);
     }
 
     /**

@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\AdminController;
@@ -112,8 +113,10 @@ class PlacesController extends AdminController
             }
         }
 
+        // The languages by their names, as Joomla shows them, never by their tags.
         if ($languages !== []) {
-            $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_NAMES_PENDING', implode(', ', array_unique($languages))));
+            $titles = array_map(static fn (string $tag): string => MultilingualHelper::languageTitle(langCode: $tag), array_values(array_unique($languages)));
+            $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_NAMES_PENDING', htmlspecialchars(implode(', ', $titles), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')));
         }
     }
 }

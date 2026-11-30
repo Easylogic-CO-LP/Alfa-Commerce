@@ -1066,6 +1066,38 @@ class MultilingualHelper
     }
 
     /**
+     * A content language by its name alone, as Joomla shows it to staff: its title in the Content Languages manager,
+     * without the tag a title may end with in brackets, else its native title. Never its tag, unless the site has no
+     * content language of that tag. Plain text.
+     *
+     * @param string $langCode The language, lower-snake ("el_gr") or Joomla's form ("el-GR").
+     *
+     * @since  2.3.0
+     */
+    public static function languageTitle(string $langCode): string
+    {
+        $tag = self::displayTag(tag: self::normaliseTag(tag: $langCode));
+        $db = self::getDb();
+        $row = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['title', 'title_native']))
+                ->from($db->quoteName('#__languages'))
+                ->where($db->quoteName('lang_code') . ' = :tag')
+                ->bind(':tag', $tag),
+        )->loadAssoc() ?: [];
+
+        foreach (['title', 'title_native'] as $column) {
+            $title = trim((string) preg_replace('/\s*\(\s*' . preg_quote($tag, '/') . '\s*\)\s*$/i', '', (string) ($row[$column] ?? '')));
+
+            if ($title !== '') {
+                return $title;
+            }
+        }
+
+        return $tag;
+    }
+
+    /**
      * Load all multilingual data for one record, keyed by lower-snake language code.
      *
      * Returns:  [ 'en_gb' => ['name' => '...', 'alias' => '...'], 'el_gr' => [...], ... ]

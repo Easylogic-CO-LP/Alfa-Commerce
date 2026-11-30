@@ -328,6 +328,8 @@ final class TaskStaff
                     ? 'COM_ALFA_TASKS_COVERS_THUMBNAILS_ALL' : 'COM_ALFA_TASKS_COVERS_THUMBNAILS_MISSING'),
                 str_starts_with($scope, Job\StockRepairJob::NAME . ':section:') => Text::sprintf('COM_ALFA_TASKS_COVERS_STOCK_REPAIR_SECTION', Text::_('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper(substr($scope, \strlen(Job\StockRepairJob::NAME . ':section:'))))),
                 str_starts_with($scope, Job\StockRepairJob::NAME . ':') => Text::_('COM_ALFA_TASKS_COVERS_STOCK_REPAIR'),
+                str_starts_with($scope, Job\PlaceNamesJob::NAME . ':') => Job\PlaceNamesJob::covers(scopeKey: $scope),
+                str_starts_with($scope, Job\PlaceRegionsJob::NAME . ':') => Job\PlaceRegionsJob::covers(scopeKey: $scope),
                 default => Text::_('COM_ALFA_TASKS_COVERS_SHOP'),
             };
         }
