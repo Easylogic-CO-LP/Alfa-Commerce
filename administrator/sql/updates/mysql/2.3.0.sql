@@ -478,9 +478,10 @@ ALTER TABLE `#__alfa_items` ADD COLUMN `created` datetime DEFAULT NULL COMMENT '
 
 -- Labels
 
--- The shop's labels are records (the Labels screen): a product ticks them, each in the corner the product chose or the
--- label's own; the product's own label and its choice for the automatic New label are kept on the product
--- (label_settings); a discount's sale tag gets the same corner. The install SQL has the same tables and columns; each
+-- The shop's labels are records (the Labels screen): a product ticks them, each in the corner and at the place of the
+-- product page the product chose or the label's own; the product's own labels and the New label's corner are kept on
+-- the product (label_settings), its choice for the automatic New label in a column of its own (new_label); a discount's
+-- sale tag gets the same corner. The install SQL has the same tables and columns; each
 -- statement runs again harmlessly. A shop that ran a build of this version before the labels became records holds
 -- #__alfa_item_labels in that build's shape (a label_key column): script.php drops it and this file's CREATE, run by
 -- the installation (createMissingTables()), makes it again.
@@ -524,7 +525,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
 
 ALTER TABLE `#__alfa_item_labels` ADD COLUMN `item_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place. The cards keep the label''s place' AFTER `corner` /** CAN FAIL **/;
 
-ALTER TABLE `#__alfa_items` ADD COLUMN `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own label (own: its name by language, colours, class, where it shows, its period) and its choice for the automatic New label (new: shown 0 or 1, corner); NULL = no own label and the New label as the shop shows it' AFTER `discount_rules` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_items` ADD COLUMN `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner' AFTER `discount_rules` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_items` ADD COLUMN `new_label` tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new by the days in the Options), 1 = always, 0 = never' AFTER `label_settings` /** CAN FAIL **/;
 
 ALTER TABLE `#__alfa_discounts` ADD COLUMN `tag_corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the badge sits in when its position is the image: top-left, top-right, bottom-left or bottom-right' AFTER `tag_class` /** CAN FAIL **/;
 

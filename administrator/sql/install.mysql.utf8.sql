@@ -1172,7 +1172,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   `weight` decimal(24,8) NOT NULL DEFAULT 0.00000000,
   `is_virtual` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Needs no shipping. Explicit flag, never inferred from weight/dimensions.',
   `discount_rules` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the discount rules apply; 0 = excluded from every discount rule, whatever the rules say',
-  `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own label (own: its name by language, colours, class, where it shows, its period) and its choice for the automatic New label (new: shown 0 or 1, corner); NULL = no own label and the New label as the shop shows it',
+  `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner',
+  `new_label` tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new by the days in the Options), 1 = always, 0 = never',
   `meta_data` text NOT NULL DEFAULT ('{}'),
   `layouts` text NOT NULL DEFAULT ('{}') COMMENT 'Layout overrides JSON {layout,card,images,manufacturers,categories}; empty key = inherit category/menu/global',
   `state` tinyint(1) DEFAULT 1 COMMENT 'Catalogue state: 1 published, 0 unpublished, 2 archived (removed from current commerce and kept as the stock identity of order history), -2 trashed',
@@ -1299,7 +1300,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_link_values` (
 -- The shop's labels (Labels, the Labels screen): a badge a product ticks on its Labels tab, with its name per language in
 -- the language tables, its colours, an extra class, where it shows on a card and on the product page, its corner of the
 -- image, and whether the storefront filters offer it. The order of the rows is the order the labels stand in on a
--- product. The automatic New label is set in the Options; a product's own label is kept on the product (label_settings).
+-- product. The automatic New label is set in the Options, and a product shows it as the shop, always or never (new_label);
+-- a product's own labels are kept on the product (label_settings).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_labels` (

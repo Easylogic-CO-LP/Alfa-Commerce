@@ -691,7 +691,7 @@ class ItemModel extends AlfaAdminModel
      */
     private function placeNewLabel(Form $form): void
     {
-        $name = 'new_label_show';
+        $name = ItemLabels::NEW_COLUMN;
 
         // A form the model already handed out keeps its line: it is not added twice.
         if ((string) $form->getFieldAttribute(name: $name, attribute: 'type') === '' || (string) $form->getFieldAttribute(name: $name, attribute: 'translateDescription') === 'false') {
@@ -806,10 +806,10 @@ class ItemModel extends AlfaAdminModel
             $item->related = RelatedItems::rows(db: $this->getDatabase(), itemId: (int) $item->id);
 
             // The product's labels (ItemLabels): the Labels tab's ticks with their choices (by label id: on, corner,
-            // item_slot), its choice for the New label and its own labels, each with its period (label_settings).
+            // item_slot), the New label's corner and its own labels, each with its period (label_settings). Its choice
+            // for the New label is a column of the row (new_label).
             $item->labels = ItemLabels::formValue(rows: ItemLabels::forItems(db: $this->getDatabase(), itemIds: [(int) $item->id])[(int) $item->id] ?? []);
             $labelSettings = ItemLabels::settingsOf($item->label_settings ?? null);
-            $item->new_label_show = $labelSettings['new']['show'];
             $item->new_label_corner = $labelSettings['new']['corner'];
             $item->own_labels = $labelSettings['own'];
 
@@ -1125,19 +1125,18 @@ class ItemModel extends AlfaAdminModel
         }
 
         // THE LABELS, judged before the transaction (ItemLabels): the labels the product ticks with their corners and
-        // places of the product page, and its own labels with its choice for the New label, which travel with the row
-        // as its label_settings column; an own label whose period ends before it starts is refused and nothing is
-        // saved. A write that posts no ticks leaves them as they are; one that posts none of the settings' fields
-        // leaves the column as it is.
+        // places of the product page, and its own labels with the New label's corner, which travel with the row as its
+        // label_settings column (the New label's choice is a column of the row, new_label); an own label whose period
+        // ends before it starts is refused and nothing is saved. A write that posts no ticks leaves them as they are;
+        // one that posts none of the settings' fields leaves the column as it is.
         $labelRows = \array_key_exists('labels', $data) ? ItemLabels::posted(labels: $data['labels']) : null;
-        $labelSettingsKeys = ['new_label_show', 'new_label_corner', 'own_labels'];
+        $labelSettingsKeys = ['new_label_corner', 'own_labels'];
 
         if (array_intersect_key($data, array_flip($labelSettingsKeys)) !== []) {
             // A write that posts some of the fields (a REST PATCH, a New label corner not offered) keeps the stored
             // values of the others.
             $stored = ItemLabels::settingsOf($pk > 0 && array_diff($labelSettingsKeys, array_keys($data)) !== [] ? ($this->getItem($pk)->label_settings ?? null) : null);
             $data[ItemLabels::SETTINGS_COLUMN] = ItemLabels::settingsPosted(
-                newShow:   \array_key_exists('new_label_show', $data) ? $data['new_label_show'] : $stored['new']['show'],
                 newCorner: \array_key_exists('new_label_corner', $data) ? $data['new_label_corner'] : $stored['new']['corner'],
                 own:       \array_key_exists('own_labels', $data) ? $data['own_labels'] : $stored['own'],
             );
@@ -1148,7 +1147,7 @@ class ItemModel extends AlfaAdminModel
             }
         }
 
-        unset($data['new_label_show'], $data['new_label_corner'], $data['own_labels']);
+        unset($data['new_label_corner'], $data['own_labels']);
 
         // A thumbnail the gallery names must be an image file of the media folders (MediaHelper::thumbnailRefusals()):
         // a save naming any other is refused before anything is written, from the form and the API alike, so the
@@ -4241,6 +4240,9 @@ class ItemModel extends AlfaAdminModel
         if (empty($table->stock_low) || $table->stock_low <= 0) {
             $table->stock_low = null;
         }
+
+        // The New label's choice: as the shop (NULL, the form's empty choice), always or never.
+        $table->{ItemLabels::NEW_COLUMN} = ItemLabels::newChoice($table->{ItemLabels::NEW_COLUMN} ?? null);
 
         if ($table->id == 0 && empty($table->created_by)) {
             $table->created_by = $user->id;

@@ -436,22 +436,23 @@
     </fieldset>
 
     <!-- The product's labels (ItemLabels): the shop's labels it ticks (#__alfa_item_labels, each in a corner and at a
-         place of the product page of its own when wanted), its choice for the automatic New label (as the shop, always
-         or never) and its own labels, each shown between its dates (both in label_settings). The New label's corner is
-         offered while the label sits in the image somewhere and names the corner it keeps (ItemModel::placeNewLabel()).
-         Its own tab (the edit template draws every fieldset beyond the core ones as one). -->
+         place of the product page of its own when wanted), its choice for the automatic New label (the row's new_label
+         column: empty as the shop, 1 always, 0 never), the New label's corner and its own labels, each shown between
+         its dates (both in label_settings). The New label's corner is offered while the label sits in the image
+         somewhere and names the corner it keeps (ItemModel::placeNewLabel()). Its own tab (the edit template draws
+         every fieldset beyond the core ones as one). -->
     <fieldset name="labels" label="COM_ALFA_TAB_ITEM_LABELS">
         <field name="labels" type="itemlabels" filter="array"
                label="COM_ALFA_FORM_LBL_ITEM_LABELS" description="COM_ALFA_FORM_DESC_ITEM_LABELS"/>
 
-        <field name="new_label_show" type="radio" class="btn-group" default="shop" validate="options"
+        <field name="new_label" type="radio" class="btn-group" default="" validate="options"
                label="COM_ALFA_FORM_LBL_ITEM_NEW_LABEL_SHOWN" description="COM_ALFA_FORM_DESC_ITEM_NEW_LABEL_SHOWN">
-            <option value="shop">COM_ALFA_ITEM_NEW_LABEL_SHOW_SHOP</option>
-            <option value="always">JYES</option>
-            <option value="never">JNO</option>
+            <option value="">COM_ALFA_ITEM_NEW_LABEL_SHOW_SHOP</option>
+            <option value="1">JYES</option>
+            <option value="0">JNO</option>
         </field>
 
-        <field name="new_label_corner" type="labelcorner" none="COM_ALFA_LABEL_CORNER_AS_LABEL" default="" showon="new_label_show!:never"
+        <field name="new_label_corner" type="labelcorner" none="COM_ALFA_LABEL_CORNER_AS_LABEL" default="" showon="new_label!:0"
                label="COM_ALFA_FORM_LBL_ITEM_NEW_LABEL_CORNER" description="COM_ALFA_FORM_DESC_ITEM_NEW_LABEL_CORNER"/>
 
         <field name="own_labels" type="subform" multiple="true"

@@ -22,10 +22,10 @@ use Joomla\Database\DatabaseInterface;
  *
  * The labels the product ticks are rows of `#__alfa_item_labels`: a row per label (#__alfa_labels), with a corner of
  * the image and a place on the product page of its own when they were chosen (NULL = the label's own). The product's
- * own labels and its choice for the automatic New label are the product's `label_settings` column, JSON:
- * {"new": {"show": "shop"|"always"|"never", "corner": ""}, "own": [{name by language, bg, color, class, list_show,
- * list_slot, item_show, item_slot, corner, publish_up, publish_down}, ...]}; NULL = no own label and the New label as
- * the shop shows it.
+ * own labels and the New label's corner on it are the product's `label_settings` column, JSON: {"new": {"corner": ""},
+ * "own": [{name by language, bg, color, class, list_show, list_slot, item_show, item_slot, corner, publish_up,
+ * publish_down}, ...]}; NULL = no own label and the New label in its own corner. Whether the product shows the automatic
+ * New label is a column of its own, `new_label`: NULL as the shop, {@see self::NEW_ALWAYS} or {@see self::NEW_NEVER}.
  *
  * The save asks {@see self::refusals()} before its transaction and writes the rows with {@see self::replace()} inside
  * it; the settings travel with the row as a column. The item delete removes a deleted product's rows with its other
@@ -44,32 +44,52 @@ final class ItemLabels
     public const TABLE = '#__alfa_item_labels';
 
     /**
-     * The product's column of its own labels and its New label choice.
+     * The product's column of its own labels and the New label's corner on it.
      *
      * @since  2.3.0
      */
     public const SETTINGS_COLUMN = 'label_settings';
 
     /**
-     * The New label shows on the product while it is new by the shop's days and start (Options).
+     * The product's column of its choice for the automatic New label: NULL as the shop (while the product is new by the
+     * shop's days and start, Options), {@see self::NEW_ALWAYS} or {@see self::NEW_NEVER}.
      *
      * @since  2.3.0
      */
-    public const NEW_SHOP = 'shop';
+    public const NEW_COLUMN = 'new_label';
 
     /**
      * The New label always shows on the product, whatever its age and the shop's days.
      *
      * @since  2.3.0
      */
-    public const NEW_ALWAYS = 'always';
+    public const NEW_ALWAYS = 1;
 
     /**
      * The New label never shows on the product.
      *
      * @since  2.3.0
      */
-    public const NEW_NEVER = 'never';
+    public const NEW_NEVER = 0;
+
+    /**
+     * A product's choice for the New label as stored: {@see self::NEW_ALWAYS}, {@see self::NEW_NEVER}, or NULL as the
+     * shop for an empty value and anything else.
+     *
+     * @param mixed $value The choice, as posted or stored.
+     *
+     * @since  2.3.0
+     */
+    public static function newChoice(mixed $value): ?int
+    {
+        $value = \is_scalar($value) ? trim((string) $value) : '';
+
+        return match ($value) {
+            (string) self::NEW_ALWAYS => self::NEW_ALWAYS,
+            (string) self::NEW_NEVER => self::NEW_NEVER,
+            default => null,
+        };
+    }
 
     /**
      * The choices a set of products made for their ticked labels, read in one query, by product id then by label id:
@@ -271,12 +291,12 @@ final class ItemLabels
     }
 
     /**
-     * The product's settings column decoded: its choice for the New label (show: shop, always or never; corner) and
-     * its own labels, in their order.
+     * The product's settings column decoded: the New label's corner on it ('' = the label's own) and its own labels, in
+     * their order.
      *
      * @param mixed $stored The column's value (JSON), or null.
      *
-     * @return array{new: array{show: string, corner: string}, own: list<array<string, mixed>>}
+     * @return array{new: array{corner: string}, own: list<array<string, mixed>>}
      *
      * @since  2.3.0
      */
@@ -288,17 +308,16 @@ final class ItemLabels
         $own = \is_array($decoded['own'] ?? null) && array_is_list($decoded['own']) ? $decoded['own'] : [];
 
         return [
-            'new' => ['show' => self::newShow($new['show'] ?? null), 'corner' => LabelCorner::tryFrom((string) ($new['corner'] ?? ''))?->value ?? ''],
+            'new' => ['corner' => LabelCorner::tryFrom((string) ($new['corner'] ?? ''))?->value ?? ''],
             'own' => array_values(array_filter($own, static fn (mixed $row): bool => \is_array($row))),
         ];
     }
 
     /**
-     * The settings column a save writes from what the product form posted: the New label's choice and the product's
-     * own labels, each with its period; NULL when both are as the shop has them (the New label as the shop shows it, in
-     * its own corner, and no own label). An own label without a name in any language is none.
+     * The settings column a save writes from what the product form posted: the New label's corner and the product's
+     * own labels, each with its period; NULL when both are as the shop has them (the New label in its own corner, no
+     * own label). An own label without a name in any language is none.
      *
-     * @param mixed $newShow Whether the New label shows on this product: shop, always or never.
      * @param mixed $newCorner The New label's corner on this product; '' = the label's own.
      * @param mixed $own The product's own labels, a list or the subform's map of rows: name (by language), bg, color,
      *                   class, list_show, list_slot, item_show, item_slot, corner, publish_up and publish_down (UTC,
@@ -308,14 +327,13 @@ final class ItemLabels
      *
      * @since  2.3.0
      */
-    public static function settingsPosted(mixed $newShow, mixed $newCorner, mixed $own): ?string
+    public static function settingsPosted(mixed $newCorner, mixed $own): ?string
     {
         $settings = [];
-        $show = self::newShow($newShow);
         $corner = \is_scalar($newCorner) ? (LabelCorner::tryFrom(trim((string) $newCorner))?->value ?? '') : '';
 
-        if ($show !== self::NEW_SHOP || $corner !== '') {
-            $settings['new'] = ['show' => $show, 'corner' => $corner];
+        if ($corner !== '') {
+            $settings['new'] = ['corner' => $corner];
         }
 
         $rows = [];
@@ -511,19 +529,5 @@ final class ItemLabels
                 ->whereIn($db->quoteName('item_id'), $itemIds)
                 ->whereIn($db->quoteName('label_id'), $labelIds),
         )->execute();
-    }
-
-    /**
-     * A product's choice for the New label: shop, always or never; anything else is the shop's.
-     *
-     * @param mixed $show The choice, as posted or stored.
-     *
-     * @since  2.3.0
-     */
-    private static function newShow(mixed $show): string
-    {
-        $show = \is_scalar($show) ? trim((string) $show) : '';
-
-        return \in_array($show, [self::NEW_ALWAYS, self::NEW_NEVER], true) ? $show : self::NEW_SHOP;
     }
 }
