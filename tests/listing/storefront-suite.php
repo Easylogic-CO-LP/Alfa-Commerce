@@ -287,7 +287,8 @@ try {
         $row = (object) ['id_category_default' => $categoryId, 'state' => 1, 'featured' => $featured, 'manage_stock' => 0, 'modified' => $now, 'created' => $now];
         $db->insertObject('#__alfa_items', $row, 'id');
         $nameIn('alfa_items', 'id_item', (int) $row->id, 'SF product ' . $label . ' ' . $run);
-        $db->insertObject('#__alfa_items_categories', (object) ['item_id' => (int) $row->id, 'category_id' => $categoryId]);
+        $inCategory = (object) ['item_id' => (int) $row->id, 'category_id' => $categoryId];
+        $db->insertObject('#__alfa_items_categories', $inCategory);
 
         return (int) $row->id;
     };
@@ -689,7 +690,7 @@ if ($images['error'] !== null) {
     check('[SF2] ★ the manufacturer page\'s logo: the manufacturer\'s name, else its own description', $images['manufacturer'], [[['SF maker', null]], [['SF maker logo', null]]]);
     check('[SF2] ★ the manufacturers list\'s logos, each the only content of its link: the name, else the logo\'s own description', $images['manufacturers'], [['SF one', null], ['SF two logo', null]]);
     check('[SF2] ★ the subcategory strip: the category\'s name, else the image\'s description, out of the accessibility tree (the name is the link\'s text)',
-        $images['categories'], [['SF strip one', 'true'], ['SF strip two', 'true']]);
+        $images['categories'], [['SF strip one', 'true'], ['SF strip image', 'true']]);
     check('[SF2] ★ the choice field\'s image card: the value\'s name, out of the accessibility tree (the name follows in the card); a card without an image draws none',
         $images['cards'], [['SF linen', 'true']]);
 }

@@ -1299,8 +1299,14 @@ class ItemsModel extends UrlListModel
         $this->resultAttribution = $attributed ? new ResultAttribution(order: $context->order, engine: $engine) : null;
 
         // Make the ShowOn-pruned selection effective before anything reads
-        // filter.fields: a facet hidden by a rule must not filter the results.
-        $this->resolveFacetShowon();
+        // filter.fields: a facet hidden by a rule must not filter the results. With no
+        // field value or group selected a rule has nothing to take out, so the facets
+        // are not read before the listing's own search (a reader of the facets resolves
+        // them itself, after it): their re-read of the search is then served the
+        // listing's answer, and a search engine is asked once for the page.
+        if (!empty($this->getState('filter.fields')) || !empty($this->getState('filter.groups'))) {
+            $this->resolveFacetShowon();
+        }
 
         // Select
         // Lightweight: category_ids / manufacturer_ids via the LEFT JOINs below.

@@ -62,6 +62,11 @@ final class MemoizedSearchProvider implements SearchProviderInterface
     /**
      * Return the memoised result, executing the inner provider only on a miss.
      *
+     * A RE-READ OF A RENDERED SEARCH IS THAT SEARCH'S ANSWER. A read without a context (a facet, a count of the panel)
+     * of a search this request has already answered for a rendered result set is served that answer's ids, without
+     * its handle: the provider is asked once for the page, and the handle stays the rendered read's own. A re-read that
+     * comes before any rendered read of its search asks the provider itself, with no context, as before.
+     *
      * @param SearchQuery $query The normalised search request.
      *
      *
@@ -69,7 +74,29 @@ final class MemoizedSearchProvider implements SearchProviderInterface
      */
     public function search(SearchQuery $query): SearchResult
     {
-        return self::$cache[$this->keyFor($query)] ??= $this->inner->search($query);
+        $key = $this->keyFor($query);
+
+        if (isset(self::$cache[$key])) {
+            return self::$cache[$key];
+        }
+
+        // Kept beside the answers, with the context '*', which no query's context spells (none, '-', or a context's
+        // key), so whatever empties the memo empties it too.
+        $rendered = $this->keyWith(query: $query, context: '*', intent: self::retrievalOf($query->intent));
+
+        if ($query->context === null && isset(self::$cache[$rendered])) {
+            $answer = self::$cache[$rendered];
+
+            return self::$cache[$key] = new SearchResult(entity: $answer->entity, ids: $answer->ids, limitApplied: $answer->limitApplied, partial: $answer->partial);
+        }
+
+        $result = $this->inner->search($query);
+
+        if ($query->context !== null && !isset(self::$cache[$rendered])) {
+            self::$cache[$rendered] = $result;
+        }
+
+        return self::$cache[$key] = $result;
     }
 
     /**
@@ -90,6 +117,43 @@ final class MemoizedSearchProvider implements SearchProviderInterface
      */
     private function keyFor(SearchQuery $query): string
     {
+        // THE RENDERED READ NEVER SHARES AN ENTRY WITH A RE-READ: a facet sub-model's read carries no context and the
+        // listing's does, so the handle-bearing answer stays the listing's own (a re-read after it is served its ids
+        // alone, search()). Only for a provider that can attribute: core's own providers (the word index's and the live
+        // tables') never mint a handle, so their answer is the same with a context or without, and the two reads share
+        // one entry (no query more). The count a later page of the listing makes before its cards carries the cards'
+        // context at the start asked for, so on a page of the result the two share one entry (one call).
+        return $this->keyWith(
+            query: $query,
+            context: $this->inner instanceof WordIndexProvider || $this->inner instanceof CatalogJoinProvider ? '-' : ($query->context?->key() ?? '-'),
+            intent: $query->intent->value,
+        );
+    }
+
+    /**
+     * What a search retrieves by, of its intent: an expressed search and its continuation (a later page, a facet's
+     * re-read) read the same candidates and differ only in what is recorded; a type-ahead or a system read keeps its own.
+     *
+     * @param SearchIntent $intent The query's intent.
+     *
+     * @since  2.3.0
+     */
+    private static function retrievalOf(SearchIntent $intent): string
+    {
+        return $intent === SearchIntent::CONTINUATION ? SearchIntent::SEARCH->value : $intent->value;
+    }
+
+    /**
+     * A key of the memo: every input of the query that can change the result, with the context and the intent given.
+     *
+     * @param SearchQuery $query The request being keyed.
+     * @param string $context The context part: a context's key, '-' for none, '*' for any.
+     * @param string $intent The intent part.
+     *
+     * @since  2.3.0
+     */
+    private function keyWith(SearchQuery $query, string $context, string $intent): string
+    {
         $groups = array_map('intval', $query->groups);
         sort($groups, SORT_NUMERIC);
 
@@ -108,16 +172,8 @@ final class MemoizedSearchProvider implements SearchProviderInterface
             $query->userId,
             implode(',', $groups),
             $query->entity->value,
-            $query->intent->value,
-            // THE RENDERED READ NEVER SHARES AN ENTRY WITH A RE-READ: a facet
-            // sub-model's read carries no context and the listing's does, so whichever
-            // runs first, the handle-bearing answer stays the listing's own. Only for a
-            // provider that can attribute: core's own providers (the word index's and the
-            // live tables') never mint a handle, so their answer is the same with a context or
-            // without, and the two reads share one entry (no query more). The count a later
-            // page of the listing makes before its cards carries the cards' context at the
-            // start asked for, so on a page of the result the two share one entry (one call).
-            $this->inner instanceof WordIndexProvider || $this->inner instanceof CatalogJoinProvider ? '-' : ($query->context?->key() ?? '-'),
+            $intent,
+            $context,
             $query->keyword,
         ]);
     }
