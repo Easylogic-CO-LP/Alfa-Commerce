@@ -26,6 +26,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
@@ -120,6 +121,8 @@ use Throwable;
  */
 class ItemModel extends AlfaAdminModel
 {
+    use HasFeaturedTrait;
+
     /**
      * What the last save of this model came to.
      *
@@ -2002,6 +2005,21 @@ class ItemModel extends AlfaAdminModel
         CategoryHelper::clearCache();
 
         return true;
+    }
+
+    /**
+     * A product featured or taken off the featured ones from the list changed a field of its own: it is marked changed
+     * (filter[changed_since]) in the transaction of the change, as its save marks it.
+     *
+     * @param int[] $ids The products whose flag changed.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    protected function featuredChanged(array $ids): void
+    {
+        CommerceChange::mark(db: $this->alfaDriver(), itemIds: $ids);
     }
 
     /**
@@ -4251,6 +4269,9 @@ class ItemModel extends AlfaAdminModel
 
         // The New label's choice: as the shop (NULL, the form's empty choice), always or never.
         $table->{ItemLabels::NEW_COLUMN} = ItemLabels::newChoice($table->{ItemLabels::NEW_COLUMN} ?? null);
+
+        // Featured or not: a REST write of false or null is not featured, never an empty value the column refuses.
+        $table->featured = (int) (bool) ($table->featured ?? 0);
 
         if ($table->id == 0 && empty($table->created_by)) {
             $table->created_by = $user->id;

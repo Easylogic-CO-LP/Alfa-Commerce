@@ -1129,6 +1129,10 @@ class AlfaHelper
         'archive' => 'edit.state',
         'trash' => 'edit.state',
         'report' => 'edit.state',
+        // The featured lists' star and toolbar actions (Controller\Traits\HasFeaturedTasks), as Joomla's lists of
+        // articles and contacts run them.
+        'featured' => 'edit.state',
+        'unfeatured' => 'edit.state',
         'saveorder' => 'edit.state',
         'saveorderajax' => 'edit.state',
         'reorder' => 'edit.state',

@@ -167,8 +167,8 @@ abstract class AlfaAdminModel extends AdminModel
     /**
      * May the current user change the state of records of this entity: its own section's
      * edit.state permission, never Joomla's core.edit.state. Publish, unpublish, archive, trash,
-     * reorder and save-order all reach this, and so does the state field of the edit form
-     * ({@see self::preprocessForm()}).
+     * reorder and save-order all reach this, so do featuring and unfeaturing ({@see Traits\HasFeaturedTrait}),
+     * and so do the state and featured fields of the edit form ({@see self::preprocessForm()}).
      *
      * @param object $record The record whose state would change.
      *
@@ -261,12 +261,17 @@ abstract class AlfaAdminModel extends AdminModel
         $values = \is_object($data) ? get_object_vars($data) : (array) $data;
         $isNew = empty($values['id']);
 
-        // Changing a record's state is a permission of its own. Without it the state is shown
-        // read-only and a posted value is dropped by the form filter before anything is saved;
-        // the edit screen and the API validate through this same form.
-        if ($form->getField('state') && !$this->canEditState($record ?? (object) $values)) {
-            $form->setFieldAttribute('state', 'disabled', 'true');
-            $form->setFieldAttribute('state', 'filter', 'unset');
+        // Changing a record's state is a permission of its own, and featuring a record is a change of
+        // state (the list's star asks it too). Without it the field is shown read-only and a posted
+        // value is dropped by the form filter before anything is saved; the edit screen and the API
+        // validate through this same form.
+        $stateFields = array_filter(['state', 'featured'], static fn (string $field): bool => (bool) $form->getField($field));
+
+        if ($stateFields !== [] && !$this->canEditState($record ?? (object) $values)) {
+            foreach ($stateFields as $stateField) {
+                $form->setFieldAttribute($stateField, 'disabled', 'true');
+                $form->setFieldAttribute($stateField, 'filter', 'unset');
+            }
         }
 
         // The edit screen's publish calendars follow the operator's language. The REST API has no screen: its publish
