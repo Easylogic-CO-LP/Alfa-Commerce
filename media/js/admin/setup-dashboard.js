@@ -121,7 +121,8 @@
 
     /**
      * While the card says the checklist's job is running, ask for the card again (the kept checklist, no new run),
-     * so the steps tick themselves off when the run ends.
+     * so the steps tick themselves off when the run ends; a job that waits for a start ahead (data-starts-in,
+     * milliseconds) is asked about from that start.
      */
     function follow() {
         var node = root();
@@ -139,7 +140,7 @@
             followTimer = null;
             followed++;
             requestCard(opts.cardUrl + '&follow=1', null);
-        }, FOLLOW_MS);
+        }, (Number(node.getAttribute('data-starts-in')) || 0) + FOLLOW_MS);
     }
 
     /**

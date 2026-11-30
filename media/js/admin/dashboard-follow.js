@@ -15,8 +15,9 @@
  * with the runs the new line names, so each tile shows its new result as its check ends and nothing else moves. It
  * stops when no run is left, when an answer is a refusal, and after data-cap milliseconds (the next page load follows
  * again). A run that waits for its start (data-starts-in milliseconds ahead) is first asked about at that moment, and
- * the cap counts from then. The runs are worked by the runner (the staff kick of the open page, the schedule), never by this script,
- * and it builds no markup.
+ * the cap counts from then; each line put in place is followed so, from its own data-starts-in, and a page shown again
+ * after it was hidden begins a new stretch. The runs are worked by the runner (the staff kick of the open page, the
+ * schedule), never by this script, and it builds no markup.
  */
 (() => {
     'use strict';
@@ -56,9 +57,11 @@
                 return;
             }
 
+            // Shown again: a new stretch of asking.
             const shown = () => {
                 if (visible()) {
                     document.removeEventListener('visibilitychange', shown);
+                    startedAt = Date.now();
                     ask();
                 }
             };
@@ -89,8 +92,12 @@
                     return;
                 }
 
+                // A run ended: what the server drew takes its place, and its line is followed from its own start.
                 if (reply.data.ended) {
                     place(reply.data);
+                    follow();
+
+                    return;
                 }
 
                 const next = line();
@@ -101,7 +108,8 @@
             .catch(() => later(5000));
     };
 
-    const start = () => {
+    // The line's runs followed: from the start of the first one that waits for it, else at once; the cap from then.
+    function follow() {
         const current = line();
 
         if (!current || (current.getAttribute('data-running') || '').trim() === '') {
@@ -111,11 +119,11 @@
         const wait = Number(current.getAttribute('data-starts-in')) || 0;
         startedAt = Date.now() + wait;
         later(wait + (Number(current.getAttribute('data-pause')) || 3000));
-    };
+    }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', start);
+        document.addEventListener('DOMContentLoaded', follow);
     } else {
-        start();
+        follow();
     }
 })();

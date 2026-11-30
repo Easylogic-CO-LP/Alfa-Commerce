@@ -426,8 +426,8 @@ final class TaskStaff
 
     /**
      * A job's progress in words for a list: "640 of 1500 (43%)"; before its total is known, what that means in its
-     * state (waiting, the progress shown once it starts; started, its work being counted); nothing once it ended with
-     * no total (its state says how).
+     * state (waiting for a start ahead, with when; waiting, the progress shown once it starts; started, its work being
+     * counted); nothing once it ended with no total (its state says how).
      *
      * @param array<string, mixed> $row The row.
      *
@@ -440,7 +440,9 @@ final class TaskStaff
         }
 
         return match ((string) $row['state']) {
-            Tasks::STATE_PENDING => StoredMoment::ahead(utc: (string) ($row['run_after'] ?? ''))
+            // A start is promised only to a job its owner can run: one whose extension is disabled or no longer declares
+            // it waits for that (waits), whatever its moment says.
+            Tasks::STATE_PENDING => (string) ($row['waits'] ?? '') === '' && StoredMoment::ahead(utc: (string) ($row['run_after'] ?? ''))
                 ? Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: (string) $row['run_after']))
                 : Text::_('COM_ALFA_TASKS_PROGRESS_WAITING'),
             Tasks::STATE_RUNNING => Text::_('COM_ALFA_TASKS_PROGRESS_COUNTING'),

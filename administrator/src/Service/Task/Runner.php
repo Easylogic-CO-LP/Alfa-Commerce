@@ -374,6 +374,25 @@ final class Runner
     }
 
     /**
+     * When an open administrator page asks for its next tick, in milliseconds: at once while work is due (0); a second
+     * after the start of a job that waits for one within the page's stretch (startsIn()), so the job is due when the
+     * tick comes; or never (null), and the page asks nothing.
+     *
+     * @param bool $remains Whether work is due now (remains()).
+     * @param int|null $startsIn In how many seconds the first waiting job starts (startsIn()); null for none.
+     *
+     * @since  2.3.0
+     */
+    public static function kickDelayMs(bool $remains, ?int $startsIn): ?int
+    {
+        return match (true) {
+            $remains => 0,
+            $startsIn === null => null,
+            default => ($startsIn + 1) * 1000,
+        };
+    }
+
+    /**
      * Whether any of the probes reads a row, in one statement; a failure answers false, logged.
      *
      * @param callable(DatabaseDriver): list<string> $probes The probes, each a SELECT of one column.

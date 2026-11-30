@@ -61,6 +61,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSe
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
@@ -192,12 +193,14 @@ $census = static function () use ($oracle, $censusTables): array {
     return $counts;
 };
 $openingCensus = $census();
+// When the run began: the delayed runs of the shop's checks its writes owe are withdrawn from then (DelayedRuns).
+$since = DelayedRuns::since(db: $oracle);
 $userInfoMark = (int) $oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$op}alfa_user_info`")->loadResult();
 
 // Teardown, registered before the first fixture.
 $state = ['torn' => false, 'orders' => [], 'items' => [], 'userinfo' => []];
 
-$sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMark): void {
+$sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMark, $since): void {
     try {
         while ($db->getConnection() && (int) $db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
             $db->transactionRollback();
@@ -275,12 +278,15 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMar
         });
     }
 
+    // The delayed runs of the shop's checks the run's writes owed and that have not started.
+    $group(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
+
     $state['torn'] = !$failed;
 };
 
 $verified = false;
 
-$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus): void {
+$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus, $since): void {
     if ($verified) {
         return;
     }
@@ -316,7 +322,9 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
     );
     $links = array_map(static fn (int $id): string => $oracle->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders);
     $ownRows = [
-        'alfa_tasks' => $orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult(),
+        // Its orders' tasks, and the delayed runs of the shop's checks its writes owed (DelayedRuns).
+        'alfa_tasks' => ($orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult())
+            + \count(DelayedRuns::left(db: $oracle, since: $since)),
         'alfa_notifications' => $orders === [] ? 0 : (int) $oracle->setQuery(
             "SELECT COUNT(*) FROM `{$op}alfa_notifications` WHERE dedup_key IN (" . implode(',', $notices) . ') OR url IN (' . implode(',', $links) . ')',
         )->loadResult(),

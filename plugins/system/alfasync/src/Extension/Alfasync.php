@@ -385,9 +385,11 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * one read of the remaining work (Runner::remains(): what is due, and a job another worker holds now); when work
      * remains, the registered script POSTs to the staff tick after the page has loaded, the session token in the body
      * (the address carries no token), and again after Runner::STAFF_REPEAT_MS for as long as the tick's answer says
-     * work remains and the page is shown, at most Runner::STAFF_REPEAT_CAP_SECONDS. An open staff page so keeps the
-     * work going: a job started from Tools runs to its end with no click. During maintenance it reads nothing and
-     * kicks nothing.
+     * work remains and the page is shown, at most Runner::STAFF_REPEAT_CAP_SECONDS. When nothing is due but a job
+     * starts within that stretch (Runner::startsIn()), the first tick waits for its start, and a tick that leaves
+     * nothing due says when the next waiting job starts, so the page asks again then (Runner::kickDelayMs()). An open
+     * staff page so keeps the work going: a job started from Tools runs to its end with no click. During maintenance it
+     * reads nothing and kicks nothing.
      *
      * @param HtmlDocument $document The page.
      *
@@ -401,16 +403,19 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         // Nothing to do now: a job that starts while the page stays open (a check gathering a burst of changes) has
         // the page ask at its start instead, so it runs on time with no cron.
-        $startsIn = Runner::remains() ? 0 : Runner::startsIn();
+        $remains = Runner::remains();
+        $delay = Runner::kickDelayMs(remains: $remains, startsIn: $remains ? null : Runner::startsIn());
 
-        if ($startsIn === null) {
+        if ($delay === null) {
             return;
         }
 
         $document->addScriptOptions('com_alfa.runner', [
-            'startInMs' => $startsIn > 0 ? ($startsIn + 1) * 1000 : 0,
+            'startInMs' => $delay,
             'url' => Uri::base(true) . '/index.php?option=com_alfa&task=runner.tick&format=raw', 'token' => Session::getFormToken(),
             'header' => RunnerTrigger::REMAINS_HEADER, 'pauseMs' => Runner::STAFF_REPEAT_MS, 'capMs' => Runner::STAFF_REPEAT_CAP_SECONDS * 1000,
+            // A tick that leaves nothing due but a job starting soon says when; the page asks again then.
+            'startsHeader' => RunnerTrigger::STARTS_HEADER,
             // The Dashboard's background-work card, drawn again after each tick while it is on the page.
             'cardUrl' => Uri::base(true) . '/index.php?option=com_alfa&task=tasks.backgroundCard',
         ]);

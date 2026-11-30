@@ -6,8 +6,9 @@
  * retry_after seconds (0 while the job advances, the endpoint's gap while it cannot be worked, with a line saying
  * why), and never sooner than a second after the last one began. Closing the page loses nothing: the job waits for
  * the next run. When the job ends, the sentence of its end shows, coloured by it, the bar turns solid in the same
- * colour, the job's report is printed, and the page loads itself again so the list shows the row as it ended. The
- * script fills the page's own elements; it builds no markup.
+ * colour, the job's report is printed, and the page loads itself again so the list shows the row as it ended. A card
+ * that names a start ahead (data-starts-in, milliseconds) asks first at that moment. The script fills the page's own
+ * elements; it builds no markup.
  */
 (function () {
     'use strict';
@@ -94,9 +95,10 @@
         }
 
         // A job that had already ended when the page was drawn is shown as it is: asking again would end again and
-        // load the page again, without end.
+        // load the page again, without end. One waiting for a start ahead is asked about from that start, so a page
+        // that only shows it never starts it early.
         if (!card.hasAttribute('data-job-ended')) {
-            step();
+            window.setTimeout(step, Number(card.getAttribute('data-starts-in')) || 0);
         }
     });
 })();

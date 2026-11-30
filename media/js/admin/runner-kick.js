@@ -22,6 +22,9 @@
  *
  * A page loaded while nothing was due but a job starts soon (options.startInMs: a check gathering a burst of changes
  * into one run) asks at that moment instead of at load, so the job starts on time with no cron and no other page load.
+ * A tick that leaves nothing due but another job starting soon says so (the options.startsHeader header, in
+ * milliseconds), and the page asks again at that moment: a new stretch, bounded as the first. Hidden meanwhile, the
+ * page waits; shown again after the moment, it asks at once.
  */
 (() => {
     'use strict';
@@ -34,8 +37,8 @@
 
     const pauseMs = Number(options.pauseMs) || 0;
     const capMs = Number(options.capMs) || 0;
-    // The moment the first tick is worth sending: now, or the start of a job that waits for it.
-    const firstAt = Date.now() + (Number(options.startInMs) || 0);
+    // The moment the next tick is worth sending: now, or the start of a job that waits for it.
+    let nextAt = Date.now() + (Number(options.startInMs) || 0);
     let startedAt = 0;
     let timer = 0;
     let inFlight = false;
@@ -100,6 +103,7 @@
 
         startedAt = startedAt || Date.now();
         inFlight = true;
+        let startsIn = 0;
         const body = new URLSearchParams();
         body.set(options.token, '1');
 
@@ -108,6 +112,7 @@
         })
             .then((response) => {
                 remains = response.status === 204 && response.headers.get(options.header) === '1';
+                startsIn = response.status === 204 && options.startsHeader ? Number(response.headers.get(options.startsHeader)) || 0 : 0;
             })
             .catch(() => {
                 remains = false;
@@ -115,6 +120,17 @@
             .then(refreshCard)
             .finally(() => {
                 inFlight = false;
+
+                // Nothing due, a job starting soon: a new stretch of asking begins at its start.
+                if (!remains && startsIn > 0 && !ended) {
+                    nextAt = Date.now() + startsIn;
+                    startedAt = 0;
+                    remains = true;
+                    begin();
+
+                    return;
+                }
+
                 ended = ended || !remains;
                 later();
             });
@@ -139,7 +155,7 @@
 
     // A tick now, or at the start a waiting job has when that is still ahead.
     function begin() {
-        const wait = firstAt - Date.now();
+        const wait = nextAt - Date.now();
 
         if (wait > 0) {
             timer = window.setTimeout(() => {

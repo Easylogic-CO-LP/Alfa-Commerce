@@ -57,8 +57,8 @@ final class AttentionStrip
 
     /**
      * The strip's rows for this viewer: each tile it may see whose result has something to act on, in the tiles' order,
-     * with its "Checked ..." line and its Check again (none while its check runs: the line says so instead); empty when
-     * no tile shows, which the card reads as no card.
+     * with its "Checked ..." line and its Check again (Check now while its check waits for a start ahead; none while it
+     * runs or is due: the line says so instead); empty when no tile shows, which the card reads as no card.
      *
      * @param list<AttentionTile> $tiles The tiles declared.
      *
@@ -89,13 +89,16 @@ final class AttentionStrip
             }
 
             $status = $statuses[$class];
-            $running = ($status['state'] ?? '') === StoredResult::STATE_RUNNING;
+            // A check whose job waits for a start ahead can be started now: the same action joins the waiting job,
+            // which makes it due now. One running, or due already, offers nothing.
+            $waiting = StoredResult::startsAt(status: $status) !== null;
+            $running = ($status['state'] ?? '') === StoredResult::STATE_RUNNING && !$waiting;
             $row['tile'] = $tile->key();
             $row['lines'] = self::firstLines(lines: $row['lines'], page: $row['url']);
             $row['when'] = self::when(status: $status);
             $row['action'] = $running ? [] : [
                 'url' => Route::_('index.php?option=com_alfa&task=dashboard.recheck&tile=' . rawurlencode($tile->key()), false),
-                'label' => Text::_('COM_ALFA_STORED_RECHECK'),
+                'label' => Text::_($waiting ? 'COM_ALFA_STORED_CHECK_NOW' : 'COM_ALFA_STORED_RECHECK'),
                 'return' => base64_encode(self::PAGE),
             ];
             $rows[] = $row;

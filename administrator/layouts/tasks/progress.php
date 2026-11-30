@@ -6,12 +6,15 @@
  * the bar says why the page waits). Closing the page loses nothing: the job waits for the next run. When the job
  * ends, one sentence says how, coloured by it, the job's report is printed here, and the page loads itself again so
  * the list below shows the row as it ended. The script fills this layout's elements. Its Back returns to the page the
- * job was started from when the address names one (return), else to the Background list.
+ * job was started from when the address names one (return), else to the Background list. A page that shows a job
+ * waiting for a start ahead (startsAt) says when it starts and follows it from that moment, so looking at it never
+ * starts it early; the job's own page (Process now) works it at once.
  *
  * Available $displayData:
  *   - job     (array|null) TaskStaff::job()
  *   - missing (bool)       &job named no job
  *   - id      (int)        the job asked for
+ *   - startsAt (string)    UTC, the start a waiting job waits for, to follow it from then; '' to work it now
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -24,6 +27,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Factory;
@@ -62,9 +66,12 @@ $ends = [
 ];
 $ended = $ends[$job['state']] ?? null;
 $report = implode(' ', (array) ($job['reportLines'] ?? []));
+// A job waiting for a start ahead, on a page that only shows it: followed from that start, a second after it.
+$startsAt = (string) ($displayData['startsAt'] ?? '');
+$startsIn = $ended === null && StoredMoment::ahead(utc: $startsAt) ? (StoredMoment::secondsUntil(utc: $startsAt) + 1) * 1000 : 0;
 ?>
 <div class="card mb-3" id="job-progress" data-job-progress<?php echo $ended === null ? '' : ' data-job-ended'; ?> data-id="<?php echo (int) $job['id']; ?>" data-token="<?php echo Session::getFormToken(); ?>"
-    data-url="<?php echo $e(Route::_('index.php?option=com_alfa&task=tasks.process', false)); ?>">
+    data-url="<?php echo $e(Route::_('index.php?option=com_alfa&task=tasks.process', false)); ?>" data-starts-in="<?php echo $startsIn; ?>">
     <div class="card-header">
         <?php echo Text::sprintf('COM_ALFA_TASKS_PROGRESS_TITLE', (int) $job['id'], $job['label'] !== '' ? Text::_($job['label']) : ''); ?>
     </div>
@@ -77,7 +84,7 @@ $report = implode(' ', (array) ($job['reportLines'] ?? []));
         <p class="mb-1">
             <?php // The state alone when the total is 0, else the state and how far the job is. ?>
             <?php $units = TaskStaff::unitsText(done: (int) $job['done'], total: (int) $job['total'], percent: (int) $job['percent']); ?>
-            <strong data-job-state><?php echo Text::_($key) === $key ? $e($job['state']) : Text::_($key); ?></strong><span data-job-units-line<?php echo $units === '' ? ' hidden' : ''; ?>>,
+            <strong data-job-state><?php echo $startsIn > 0 ? $e(Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: $startsAt))) : (Text::_($key) === $key ? $e($job['state']) : Text::_($key)); ?></strong><span data-job-units-line<?php echo $units === '' ? ' hidden' : ''; ?>>,
             <span data-job-units><?php echo $e($units); ?></span></span>
         </p>
         <p class="text-danger mb-1" data-job-error<?php echo $job['error'] === '' ? ' hidden' : ''; ?>><?php echo $e(Tasks::errorText($job['error'])); ?></p>

@@ -7,7 +7,8 @@
  * with what it does as its title. While any check runs the line counts the checks done instead and offers nothing,
  * and the page follows the runs (dashboard-follow.js), the tiles and this line drawn again in place as each ends. A
  * check whose job waits for a start ahead (a burst of changes gathered into one run) is not counted as running: its
- * tile says when it starts, and the page follows it from that moment (data-starts-in).
+ * tile says when it starts, and the page follows it from that moment (data-starts-in) when it comes within the stretch
+ * the page's kick asks for (Runner::STAFF_REPEAT_CAP_SECONDS); a later one is followed by the next page load.
  *
  * Available $displayData:
  *   - checks (array) DashboardChecks::statuses(): list of {label, status}
@@ -48,14 +49,13 @@ foreach ($checks as $check) {
 
     $startsAt = StoredResult::startsAt(status: $status);
 
-    if ($state === StoredResult::STATE_RUNNING) {
+    if ($state === StoredResult::STATE_RUNNING && $startsAt === null) {
+        $running++;
         $runs[] = (int) ($status['job']['id'] ?? 0);
-
-        if ($startsAt === null) {
-            $running++;
-        } else {
-            $firstStart = $firstStart === null ? $startsAt : min($firstStart, $startsAt);
-        }
+    } elseif ($startsAt !== null && StoredMoment::secondsUntil(utc: $startsAt) <= Runner::STAFF_REPEAT_CAP_SECONDS) {
+        // Followed from its start, which the page's kick asks for within its stretch; a later one, the next page load.
+        $runs[] = (int) ($status['job']['id'] ?? 0);
+        $firstStart = $firstStart === null ? $startsAt : min($firstStart, $startsAt);
     }
 
     if ($finished === '') {
