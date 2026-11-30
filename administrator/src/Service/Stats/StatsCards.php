@@ -155,9 +155,20 @@ final class StatsCards
      */
     public function trend(): array
     {
-        $stats = $this->stats;
-        $money = $stats->money();
-        $days = $stats->days();
+        return $this->trendOf(money: $this->stats->money());
+    }
+
+    /**
+     * The same card from the takings already read for this window: the Dashboard's kept figures
+     * ({@see DashboardFiguresStore}), so the card computes nothing while the page is served.
+     *
+     * @param array $money The window's takings, as DashboardStatsService::money() answers them.
+     *
+     * @since  2.3.0
+     */
+    public function trendOf(array $money): array
+    {
+        $days = $this->stats->days();
 
         // NOTHING HAPPENED IS NOT A TREND. `delta()` answers 0.0 both for "flat" and
         // for "there was no previous figure to divide by", so a shop that has never

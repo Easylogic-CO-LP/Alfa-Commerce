@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Joomla\CMS\Factory;
@@ -29,8 +30,9 @@ use Throwable;
  *
  * Nothing here is a second truth of an order: it is a dated reading of which orders were found, said as such where it
  * is shown. A write that can change an order's facts (a payment or a shipment row, a document issued, voided or
- * replaced, an order's lines, coupons or currency) marks it out of date once its transaction has committed, and owes a
- * run a few minutes later, so a burst of changes is judged by one run.
+ * replaced, an order's lines or coupons) marks it out of date once its transaction has committed, and owes a run a few
+ * minutes later, so a burst of changes is judged by one run; the Dashboard's figures, which read the same money, are
+ * marked with it.
  *
  * @since  2.3.0
  */
@@ -129,6 +131,8 @@ final class ReconciliationStore extends StoredResult
                 try {
                     self::markStale(db: $db);
                     self::owe(minutes: self::CHANGE_MINUTES);
+                    // The Dashboard's figures read the same money: out of date with it.
+                    DashboardFiguresStore::markStale(db: $db);
                 } catch (Throwable $e) {
                     Log::add('Reconciliation check: the change could not be marked: ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
                 }

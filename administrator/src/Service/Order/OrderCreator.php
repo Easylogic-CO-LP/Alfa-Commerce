@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
@@ -293,6 +294,8 @@ final class OrderCreator
             // The consumers of new orders are owed this one, written with it; they read it whole when it is sent.
             // The status the order opened in travels with the row: the consumer is told it, not the status of the moment it is sent.
             OutboundFeed::record(db: TransactionState::driver($db), topic: OutboundTopics::ORDER_CREATED, subjectId: $orderId, payload: (string) $statusId);
+            // The Dashboard's figures count the shop's orders: out of date once this order commits.
+            DashboardFiguresStore::markStaleAfterCommit(db: TransactionState::driver($db));
             // The lines' money is the order's, at the scale the order froze.
             $currency = OrderCurrency::of(orderId: $orderId);
             $lineIds = [];

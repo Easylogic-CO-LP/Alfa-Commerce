@@ -67,6 +67,19 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
             </button>
         </h1>
         <p class="dash-sub"><?php echo Text::_('COM_ALFA_DASHBOARD_SUB'); ?></p>
+        <?php // How old the figures every card reads are, and their Refresh: the job that computes them, due now. ?>
+        <?php echo LayoutHelper::render('stored.state', [
+            'status' => $this->figuresStatus,
+            'recheck' => Route::_('index.php?option=com_alfa&task=dashboard.refreshFigures'),
+            'compact' => true,
+            'words' => [
+                'never' => 'COM_ALFA_DASHBOARD_FIGURES_NEVER',
+                'running' => 'COM_ALFA_DASHBOARD_FIGURES_RUNNING',
+                'complete' => 'COM_ALFA_DASHBOARD_FIGURES_AS_OF',
+                'stale' => 'COM_ALFA_DASHBOARD_FIGURES_STALE',
+                'recheck' => 'COM_ALFA_DASHBOARD_FIGURES_REFRESH',
+            ],
+        ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
     </header>
 
     <?php echo $this->cardHtml; ?>
