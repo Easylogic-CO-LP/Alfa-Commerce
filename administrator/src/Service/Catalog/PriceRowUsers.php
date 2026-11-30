@@ -72,8 +72,9 @@ final class PriceRowUsers
     }
 
     /**
-     * The accounts whose name, username or e-mail holds the term, by name, at most a page of them; none for a term
-     * shorter than MIN_TERM.
+     * The accounts whose name, username or e-mail begins with the term, by name, at most a page of them; none for a term
+     * shorter than MIN_TERM. Each column is read on Joomla's own key of it, never a scan of every account: the first
+     * page of each, their union by name.
      *
      * @param string $term What was typed.
      *
@@ -90,21 +91,18 @@ final class PriceRowUsers
         }
 
         $db = Factory::getContainer()->get(DatabaseInterface::class);
-        $like = '%' . $db->escape($term, true) . '%';
+        $begins = $db->quote($db->escape($term, true) . '%');
+        $columns = implode(', ', $db->quoteName(['id', 'name', 'username']));
+        $order = ' ORDER BY ' . $db->quoteName('name') . ' ASC, ' . $db->quoteName('id') . ' ASC LIMIT ' . self::PAGE;
+        $parts = array_map(
+            static fn (string $column): string => '(SELECT ' . $columns . ' FROM ' . $db->quoteName('#__users')
+                . ' WHERE ' . $db->quoteName($column) . ' LIKE ' . $begins . $order . ')',
+            ['name', 'username', 'email'],
+        );
         $found = [];
 
         foreach ($db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName(['id', 'name', 'username']))
-                ->from($db->quoteName('#__users'))
-                ->where('(' . $db->quoteName('name') . ' LIKE :name OR ' . $db->quoteName('username') . ' LIKE :username OR '
-                    . $db->quoteName('email') . ' LIKE :email)')
-                ->bind(':name', $like)
-                ->bind(':username', $like)
-                ->bind(':email', $like)
-                ->order($db->quoteName('name') . ' ASC, ' . $db->quoteName('id') . ' ASC'),
-            0,
-            self::PAGE,
+            'SELECT ' . $columns . ' FROM (' . implode(' UNION ', $parts) . ') AS ' . $db->quoteName('found') . $order,
         )->loadObjectList() ?: [] as $user) {
             $found[] = ['value' => (string) (int) $user->id, 'text' => self::label(name: (string) $user->name, username: (string) $user->username)];
         }
