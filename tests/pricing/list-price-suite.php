@@ -4,9 +4,9 @@
  * THE PRODUCTS LIST SHOWS WHAT A VISITOR PAYS, AND ITS PRICE WINDOW CHANGES THE PRICES THROUGH THE ITEM SAVE.
  *
  * The Price column of the items list (ItemListPrices, layouts/prices/figure.php) shows one figure per product: what a
- * visitor who is not signed in pays for one piece, with tax, in the shop's default currency, the context of the
- * product's price card (AlfapricesField::anyContext()); with a sale, the price it was taken off; for variants priced
- * differently, the lowest to the highest; no price when none applies. It is read from the price rows by the shop's
+ * visitor who is not signed in pays a piece, with tax, in the shop's default currency (AlfapricesField::anyContext()),
+ * at the product's opening quantity as the shop's cards price it; with a sale, the price it was taken off; for variants
+ * priced differently, the lowest to the highest; no price when none applies. It is read from the price rows by the shop's
  * engine, never from the storefront's price index, once for each different price. A product whose published variants
  * have more than ItemListPrices::VARIANT_PRICES different prices is not summed up (display bound). A click opens the
  * price window (PriceWindow, layout prices), whose Save (item.savePrices) writes the product's price rows and its
@@ -48,6 +48,10 @@
  *   [LU2] ★ the search finds an account by its name, username or e-mail, and nothing for a term of one letter.
  *   [LU3] ★ the search answers a page at most (PriceRowUsers::PAGE, the REST lists' page size), by name.
  *   [LU4] the endpoint asks the form's token and the products' permission, and the copy of a row keeps its account.
+ *   [LQ1] ★ a product sold from several pieces is priced at its opening quantity, as the shop's cards and its price
+ *         index price it, not at one piece.
+ *   [LQ2] the opening quantity is the shop's catalogue rule (PricingIntent::catalog()); the cell says it only above one.
+ *   [LQ3] ★ a variant is priced at its product's opening quantity, in the list and in the window's list.
  *   [T1] every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: products of this run's own through the real item model, unpublished and excluded from every discount rule
@@ -89,6 +93,8 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
+use Alfa\Component\Alfa\Site\Service\Pricing\PricingIntent;
+use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
@@ -227,9 +233,9 @@ $posted = static fn (string $value, string $sale = '', string $saleType = ''): a
 /** What the item screen posts for each disposable product, to save it again as the screen does. */
 $posts = [];
 
-/** A disposable product: unpublished, excluded from every discount rule, with the price rows given. */
-$product = static function (string $tag, array $rows) use ($saveItem, $tags, $run, $category, &$posts): int {
-    $data = [
+/** A disposable product: unpublished, excluded from every discount rule, with the price rows and the fields given. */
+$product = static function (string $tag, array $rows, array $fields = []) use ($saveItem, $tags, $run, $category, &$posts): int {
+    $data = $fields + [
         'id' => 0, 'state' => 0, 'discount_rules' => '0',
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
         'prices' => $rows,
@@ -646,6 +652,49 @@ try {
         'page' => \count($page),
         'ordered' => ($page[0]['text'] ?? '') === 'LP disposable ' . $run . ' 1 (' . $prefix . '1)',
     ];
+
+    // [LQ1] [LQ2] [LQ3] a product sold from 3 pieces, with a price for 1 or 2 and a lower one from 3: priced at 3, as the
+    // shop's cards price it; and a variant of such a product, in the window's list.
+    $tier = static fn (string $value, string $from, string $to): array => ['quantity_start' => $from, 'quantity_end' => $to] + $posted($value);
+    $pTier = $product('tier', [$tier('10', '1', '2'), $tier('8', '3', '')], ['quantity_min' => '3']);
+    $pTierVariant = $product('tiervariant', [$posted('10')], ['quantity_min' => '3']);
+    $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state, ordering, default_on, manage_stock) VALUES ({$pTierVariant}, 'lp-tier', '', 1, 1, 1, 0)")->execute();
+    $vTier = (int) $db->insertid();
+
+    foreach ([['20', '1', '2'], ['18', '3', 'NULL']] as [$value, $from, $to]) {
+        $db->setQuery(
+            "INSERT INTO `{$p}alfa_items_prices` (item_id, combination_id, mode, value, override_type, currency_id, country_id, usergroup_id, user_id, quantity_start, quantity_end, state)"
+            . " VALUES ({$pTierVariant}, {$vTier}, 'price', {$value}, 'start', 0, 0, 0, 0, {$from}, {$to}, 1)",
+        )->execute();
+    }
+
+    PriceDataLoader::forgetLoaded();
+    $atQuantity = static function (int $itemId, int $quantity, int $combinationId = 0): ?string {
+        PriceDataLoader::forgetLoaded();
+        $priced = (new PriceCalculator())->calculate(
+            productIds: $itemId,
+            quantities: $quantity,
+            context: AlfapricesField::anyContext(),
+            selection: $combinationId > 0 ? new VariantSelection(combinationId: $combinationId) : null,
+        );
+
+        return $priced->isPriced() ? $priced->getPrice()->format(false) : null;
+    };
+    $tierPlan = ItemListPrices::plan(itemIds: [$pTier, $pOne]);
+    $tierFigures = ItemListPrices::forItems(itemIds: [$pTier, $pTierVariant, $pOne]);
+    $tierRow = $db->setQuery("SELECT id, quantity_min FROM `{$p}alfa_items` WHERE id = {$pTier}")->loadObject();
+    $result['opening'] = [
+        'tier' => [$tierFigures[$pTier]->kind, $tierFigures[$pTier]->low?->format(false), $tierFigures[$pTier]->quantity],
+        'tier_engine' => [$atQuantity($pTier, 3), $atQuantity($pTier, 1)],
+        'quantities' => [$tierPlan['quantities'][$pTier] ?? null, $tierPlan['quantities'][$pOne] ?? null],
+        'catalog_rule' => PricingIntent::catalog()->getQuantityForItem($tierRow),
+        'cells' => [
+            str_contains($figureLayout->render(['id' => $pTier, 'figure' => $tierFigures[$pTier], 'url' => '']), htmlspecialchars(Text::sprintf('COM_ALFA_ITEMS_PRICE_MINIMUM', 3), ENT_QUOTES, 'UTF-8')),
+            str_contains($figureLayout->render(['id' => $pOne, 'figure' => $tierFigures[$pOne], 'url' => '']), htmlspecialchars(Text::sprintf('COM_ALFA_ITEMS_PRICE_MINIMUM', 1), ENT_QUOTES, 'UTF-8')),
+        ],
+        'variant_list' => [$tierFigures[$pTierVariant]->low?->format(false), ItemListPrices::forVariants(itemId: $pTierVariant, combinationIds: [$vTier])[$vTier]->low?->format(false)],
+        'variant_engine' => $atQuantity($pTierVariant, 3, $vTier),
+    ];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()];
 } finally {
@@ -745,6 +794,15 @@ if (isset($result['error'])) {
     check('[LU2] ★ the search finds an account by its username, as value and text, and nothing for one letter',
         [$result['users']['search']['operator'], $result['users']['search']['shape'], $result['users']['search']['short']], [true, ['value', 'text'], []]);
     check('[LU3] ★ the page bound: of 101 accounts that match, the search answers 100, by name', [$result['users']['search']['page'], $result['users']['search']['ordered']], [PriceRowUsers::PAGE, true]);
+
+    echo "\nthe opening quantity\n";
+    check('[LQ1] ★ a product sold from 3 pieces is priced at 3, as the shop\'s cards price it: the price from 3, not the price of one',
+        [$result['opening']['tier'], $result['opening']['tier_engine'][0] !== $result['opening']['tier_engine'][1]],
+        [[ItemPriceFigure::PRICE, $result['opening']['tier_engine'][0], 3], true]);
+    check('[LQ2] the quantity is the shop\'s catalogue rule (its minimum), one for a product with none; the cell says it only above one',
+        [$result['opening']['quantities'], $result['opening']['catalog_rule'], $result['opening']['cells']], [[3, 1], 3, [true, false]]);
+    check('[LQ3] ★ a variant is priced at its product\'s opening quantity, in the list and in the window\'s list',
+        $result['opening']['variant_list'], [$result['opening']['variant_engine'], $result['opening']['variant_engine']]);
 }
 
 echo "\nthe sources\n";

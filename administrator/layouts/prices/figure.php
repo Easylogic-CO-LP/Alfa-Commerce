@@ -17,7 +17,7 @@ use Joomla\CMS\Language\Text;
 /**
  * A product's price as the items list shows it (ItemListPrices): one figure, "39,00 (sale, from 50,00)", "12,40 to
  * 28,00" for variants priced differently, "no price", or, past the list's display bound, how many different prices its
- * variants have ("34 different prices"). With the window's address it is a link that opens the product's price
+ * variants have ("34 different prices"). A product whose minimum is more than one piece says so under its figure. With the window's address it is a link that opens the product's price
  * window in the shared action frame (actions.js, data-action-frame-link); without it, plain text.
  *
  * The price window sends this same markup back to the list after a save, and the list puts it in place of the cell
@@ -72,6 +72,10 @@ if ($url !== '') {
         </a>
     <?php else : ?>
         </span>
+    <?php endif; ?>
+    <?php if (\in_array($figure->kind, [ItemPriceFigure::PRICE, ItemPriceFigure::RANGE], true) && $figure->quantity > 1) : ?>
+        <?php // A piece's price when the product's minimum is bought, as its card in the shop says it. ?>
+        <small class="d-block text-muted"><?php echo $esc(Text::sprintf('COM_ALFA_ITEMS_PRICE_MINIMUM', $figure->quantity)); ?></small>
     <?php endif; ?>
     <?php if ($figure->unpriced > 0) : ?>
         <?php // Some of the variants summed up sell at no price: the figure leaves them out and says so. ?>

@@ -330,7 +330,7 @@ class AlfapricesField extends FormField
     /**
      * The pricing context of an any-context price row, the one the product's price card shows its figures for: the
      * shop's default currency, no place, the anonymous visitor ({@see self::previewContext()}). The items list prices
-     * its Price column under it, so the list says what the card says.
+     * its Price column under it, each product at its opening quantity as the shop's cards price it.
      *
      * @since  2.3.0
      */

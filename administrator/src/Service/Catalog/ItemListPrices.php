@@ -16,14 +16,16 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
+use Alfa\Component\Alfa\Site\Service\Pricing\PricingIntent;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * The Price column of the items list and the variants' prices in the price window: what an anonymous visitor pays for
- * one piece, with tax, in the shop's default currency, the context the product's price card shows
- * ({@see AlfapricesField::anyContext()}). Read from the price rows by the shop's own engine, never from the storefront's
- * price index, so a save shows at once.
+ * The Price column of the items list and the variants' prices in the price window: what an anonymous visitor pays a
+ * piece, with tax, in the shop's default currency ({@see AlfapricesField::anyContext()}), at the product's opening
+ * quantity, its minimum, by the rule the shop's cards and its price index price a product at
+ * (PricingIntent::catalog()), so the list and the shop never differ. Read from the price rows by the shop's own engine,
+ * never from the storefront's price index, so a save shows at once.
  *
  * The units of a product are those the shop sells: the product itself when it has no published variant or a published
  * variant priced as the product (no price row of its own and no discount switch of its own), and each published
@@ -72,13 +74,13 @@ final class ItemListPrices
     public static function forItems(array $itemIds): array
     {
         $plan = self::plan(itemIds: $itemIds);
-        $results = self::price(units: $plan['units']);
+        $results = self::price(units: $plan['units'], quantities: $plan['quantities']);
         $figures = [];
 
         foreach (array_keys($plan['products']) as $itemId) {
             $figures[$itemId] = isset($plan['beyond'][$itemId])
                 ? ItemPriceFigure::beyond(prices: $plan['beyond'][$itemId])
-                : self::figure(results: $results[$itemId] ?? [], weights: $plan['weights'][$itemId] ?? []);
+                : self::figure(results: $results[$itemId] ?? [], weights: $plan['weights'][$itemId] ?? [], quantity: $plan['quantities'][$itemId] ?? 1);
         }
 
         return $figures;
@@ -87,27 +89,28 @@ final class ItemListPrices
     /**
      * What a page's figures are computed from, before anything is priced: for each product the units the engine prices
      * (0 for the product itself, else one variant for each different price of its published variants), how many
-     * variants each unit stands for, and the products past the display bound with their number of different prices,
-     * which are not priced at all.
+     * variants each unit stands for, the quantity it is priced at (its opening quantity), and the products past the
+     * display bound with their number of different prices, which are not priced at all.
      *
      * @api READ ONLY: the work the Price column of a list page asks of the pricing engine.
      *
      * @param int[] $itemIds The products.
      *
-     * @return array{products: array<int, true>, units: array<int, int[]>, weights: array<int, array<int, int>>, beyond: array<int, int>}
+     * @return array{products: array<int, true>, units: array<int, int[]>, weights: array<int, array<int, int>>, beyond: array<int, int>, quantities: array<int, int>}
      *
      * @since  2.3.0
      */
     public static function plan(array $itemIds): array
     {
         $itemIds = self::ids(ids: $itemIds);
-        $plan = ['products' => array_fill_keys($itemIds, true), 'units' => [], 'weights' => [], 'beyond' => []];
+        $plan = ['products' => array_fill_keys($itemIds, true), 'units' => [], 'weights' => [], 'beyond' => [], 'quantities' => []];
 
         if ($itemIds === []) {
             return $plan;
         }
 
         $variants = self::signatures(itemIds: $itemIds, combinationIds: null, publishedOnly: true);
+        $plan['quantities'] = self::openingQuantities(itemIds: $itemIds);
 
         foreach ($itemIds as $itemId) {
             $own = $variants[$itemId] ?? [];
@@ -182,11 +185,12 @@ final class ItemListPrices
             return [];
         }
 
-        $results = self::price(units: [$itemId => array_values(array_unique($unitOf))])[$itemId] ?? [];
+        $quantity = self::openingQuantities(itemIds: [$itemId])[$itemId] ?? 1;
+        $results = self::price(units: [$itemId => array_values(array_unique($unitOf))], quantities: [$itemId => $quantity])[$itemId] ?? [];
         $figures = [];
 
         foreach ($unitOf as $combinationId => $unit) {
-            $figures[$combinationId] = self::figure(results: [$unit => $results[$unit] ?? null], weights: [$unit => 1]);
+            $figures[$combinationId] = self::figure(results: [$unit => $results[$unit] ?? null], weights: [$unit => 1], quantity: $quantity);
         }
 
         return $figures;
@@ -262,21 +266,55 @@ final class ItemListPrices
     }
 
     /**
-     * Price units of some products in one batch, one piece each, under the price card's context.
+     * Price units of some products in one batch, each product's at its opening quantity, under the price card's context.
      *
      * @param array<int, int[]> $units Variant ids by product id, 0 for the product itself.
+     * @param array<int, int> $quantities The opening quantity of each product.
      *
      * @return array<int, array<int, PriceResult>> By product, then by unit.
      *
      * @since  2.3.0
      */
-    private static function price(array $units): array
+    private static function price(array $units, array $quantities): array
     {
         if ($units === []) {
             return [];
         }
 
-        return (new PriceCalculator())->calculateUnits(units: $units, quantities: 1, context: AlfapricesField::anyContext());
+        return (new PriceCalculator())->calculateUnits(
+            units: $units,
+            quantities: array_replace(array_fill_keys(array_keys($units), 1), array_intersect_key($quantities, $units)),
+            context: AlfapricesField::anyContext(),
+        );
+    }
+
+    /**
+     * The quantity each product opens with, its minimum, by the rule the shop's cards and its price index price it at
+     * (PricingIntent::catalog()): one read for all of them.
+     *
+     * @param int[] $itemIds The products.
+     *
+     * @return array<int, int> By product id, every id given.
+     *
+     * @since  2.3.0
+     */
+    private static function openingQuantities(array $itemIds): array
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'quantity_min']))
+                ->from($db->quoteName('#__alfa_items'))
+                ->whereIn($db->quoteName('id'), $itemIds),
+        )->loadObjectList('id') ?: [];
+        $intent = PricingIntent::catalog();
+        $quantities = [];
+
+        foreach ($itemIds as $itemId) {
+            $quantities[$itemId] = $intent->getQuantityForItem($rows[$itemId] ?? (object) ['id' => $itemId]);
+        }
+
+        return $quantities;
     }
 
     /**
@@ -285,10 +323,11 @@ final class ItemListPrices
      *
      * @param array<int, PriceResult|null> $results By unit.
      * @param array<int, int> $weights How many variants each unit stands for, by unit (0 for the product with no variant).
+     * @param int $quantity The quantity the units were priced at.
      *
      * @since  2.3.0
      */
-    private static function figure(array $results, array $weights): ItemPriceFigure
+    private static function figure(array $results, array $weights, int $quantity): ItemPriceFigure
     {
         $priced = [];
         $unpriced = 0;
@@ -319,10 +358,10 @@ final class ItemListPrices
         }
 
         if (!$low->equals($high)) {
-            return ItemPriceFigure::range(low: $low, high: $high, unpriced: $unpriced);
+            return ItemPriceFigure::range(low: $low, high: $high, unpriced: $unpriced, quantity: $quantity);
         }
 
-        return ItemPriceFigure::price(price: $low, from: self::saleFrom(results: $priced), unpriced: $unpriced);
+        return ItemPriceFigure::price(price: $low, from: self::saleFrom(results: $priced), unpriced: $unpriced, quantity: $quantity);
     }
 
     /**
