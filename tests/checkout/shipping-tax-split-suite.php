@@ -25,7 +25,9 @@
  *        choices, Proportional by default, and its Shipping taxes only under Fixed; the install SQL, the update file
  *        (an updated shop's methods at Fixed, a new method at Proportional) and script.php NEW_COLUMNS agree; no other
  *        path computes a shipping charge's tax.
- *   [T1]-[T3] every row the run wrote is gone and every table it can reach holds the rows it held.
+ *   [T1]-[T3] every row the run wrote is gone and every table it can reach holds the rows it held; of the task queue,
+ *        the bells and the price index, which the shop writes meanwhile (harness BackgroundTables), none of the run's
+ *        own rows is left.
  *
  * FIXTURES. The shipping methods live in this process's own copies of the method tables (tests/harness/ProcessSeam.php):
  * no visitor sees them and no shop method is written. The run's products (unpublished, no stock), orders, parcels and
@@ -58,6 +60,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureId
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
@@ -298,9 +301,36 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
     $moved = [];
 
     foreach ($openingCensus as $table => $before) {
-        if (($closing[$table] ?? -1) !== $before) {
+        if (($closing[$table] ?? -1) !== $before && !BackgroundTables::owns(table: $table, prefix: $op)) {
             $moved[$table] = ['before' => $before, 'after' => $closing[$table] ?? -1];
         }
+    }
+
+    // The task queue, the bells and the price index are written by the shop meanwhile: the run's own rows in them are
+    // counted instead, by its orders and its products.
+    $orders = $ids('orders');
+    $orderList = implode(',', $orders ?: [0]);
+    $notices = array_merge(
+        array_map(static fn (int $id): string => $oracle->quote('order:' . $id), $orders),
+        array_map(static fn (int $id): string => $oracle->quote('orders.activitylog.' . $id), $orders),
+    );
+    $links = array_map(static fn (int $id): string => $oracle->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders);
+    $ownRows = [
+        'alfa_tasks' => $orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult(),
+        'alfa_notifications' => $orders === [] ? 0 : (int) $oracle->setQuery(
+            "SELECT COUNT(*) FROM `{$op}alfa_notifications` WHERE dedup_key IN (" . implode(',', $notices) . ') OR url IN (' . implode(',', $links) . ')',
+        )->loadResult(),
+        'alfa_items_price_index' => $countIn('alfa_items_price_index', 'item_id', $ids('items')),
+    ];
+
+    foreach (array_filter($ownRows) as $table => $rows) {
+        $moved[$op . $table] = ['rows of the run' => $rows];
+    }
+
+    $busy = BackgroundTables::movedLine(before: $openingCensus, after: $closing, prefix: $op);
+
+    if ($busy !== '') {
+        echo "  note [T3] {$busy}\n";
     }
 
     sts_check('[T3] every table the run can reach holds exactly the rows it held, the real method tables included (' . \count($openingCensus) . ' tables)', [$moved, ProcessSeam::untouched()], [[], []]);
