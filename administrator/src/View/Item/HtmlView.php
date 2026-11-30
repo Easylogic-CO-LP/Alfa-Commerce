@@ -186,7 +186,9 @@ class HtmlView extends FormView
     /**
      * Preview: the product's storefront page, in a window over this screen or in a new tab, under one control. Only
      * a saved, published product has a page for the shopper, so the control is disabled until then; the save that
-     * publishes the product reloads the form with it enabled.
+     * publishes the product reloads the form with it enabled. The window is the shared modal (Alfa.openActionFrame,
+     * through the link's data-action-frame-link), with the Alfa loader while the page loads, 90vh tall, the page shown
+     * as the shopper sees it; without the modal's script the link opens the page itself.
      *
      * Disabled is the toolbar's own state: the disabled class on the button, the one the toolbar's web component sets
      * while a list button waits for a selection. The dropdown ignores a toggle that carries it.
@@ -208,14 +210,22 @@ class HtmlView extends FormView
 
         $childBar = $dropdown->getChildToolbar();
 
-        // The storefront page in Joomla's dialog: an iframe of the same site, which the site's frame policy allows.
-        $childBar->popupButton('preview-window', 'COM_ALFA_PREVIEW_IN_WINDOW')
-            ->popupType('iframe')
-            ->textHeader(Text::_('JGLOBAL_PREVIEW'))
+        // The storefront page in the shared modal: an iframe of the same site, which the site's frame policy allows.
+        if ($canPreview) {
+            $this->getDocument()->getWebAssetManager()
+                ->useScript('bootstrap.modal')
+                ->useScript('com_alfa.actions');
+        }
+
+        $childBar->linkButton('preview-window', 'COM_ALFA_PREVIEW_IN_WINDOW')
             ->url($url)
-            ->modalWidth('90vw')
-            ->modalHeight('90vh')
-            ->icon('icon-eye');
+            ->icon('icon-eye')
+            ->attributes([
+                'data-action-frame-link' => '',
+                'data-frame-title' => Text::_('JGLOBAL_PREVIEW'),
+                'data-frame-height' => '90vh',
+                'data-frame-plain' => '',
+            ]);
 
         $childBar->linkButton('preview-tab', 'COM_ALFA_PREVIEW_IN_NEW_TAB')
             ->url($url)

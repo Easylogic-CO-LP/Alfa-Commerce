@@ -204,7 +204,12 @@ Alfa.dressActionFrame = function (frame) {
     doc.head.appendChild(link);
 };
 
-Alfa.openActionFrame = function (url, title, fields) {
+// opts: { height, plain }. height is the frame's height (72vh unless given); plain
+// leaves the framed page as it is, without the admin dressing below: a storefront
+// page shown in the frame is not an admin screen.
+Alfa.openActionFrame = function (url, title, fields, opts) {
+    opts = opts || {};
+
     var modalEl = document.getElementById('action-frame-modal');
 
     if (!modalEl) {
@@ -234,6 +239,8 @@ Alfa.openActionFrame = function (url, title, fields) {
 
     var frame = modalEl.querySelector('.action-frame');
     frame.name = frame.name || 'action-frame';
+    frame.style.height = opts.height || '72vh';
+    frame.dataset.plain = opts.plain ? '1' : '';
 
     // The modal opens instantly but the frame is still fetching; without this the
     // merchant stares at an empty white box and clicks again. Bound once; the POST
@@ -273,7 +280,9 @@ Alfa.openActionFrame = function (url, title, fields) {
                 return;
             }
 
-            Alfa.dressActionFrame(frame);
+            if (frame.dataset.plain !== '1') {
+                Alfa.dressActionFrame(frame);
+            }
         });
     }
 
@@ -355,7 +364,9 @@ Alfa.openActionFrame = function (url, title, fields) {
 // to a full reload.
 /**
  * Links marked `data-action-frame-link` open in the action frame instead of
- * navigating.
+ * navigating. The link names the frame's title (`data-frame-title`), and may name
+ * its height (`data-frame-height`) and ask for the page as it is
+ * (`data-frame-plain`, for a storefront page).
  *
  * A product with no item fields has to send the merchant to the item fields to
  * create one, but a plain link would throw away everything typed into the
@@ -371,7 +382,10 @@ document.addEventListener('click', function (event) {
     }
 
     event.preventDefault();
-    Alfa.openActionFrame(link.getAttribute('href'), link.getAttribute('data-frame-title') || '');
+    Alfa.openActionFrame(link.getAttribute('href'), link.getAttribute('data-frame-title') || '', null, {
+        height: link.getAttribute('data-frame-height') || '',
+        plain: link.hasAttribute('data-frame-plain')
+    });
 });
 
 Alfa.actionReload = null;

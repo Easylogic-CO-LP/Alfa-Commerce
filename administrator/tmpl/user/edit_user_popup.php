@@ -17,6 +17,9 @@ use Joomla\CMS\Language\Text;
 if (!$this->linkedUser || !$this->editUrl) {
     return;
 }
+
+// The popup shows the Alfa loader while the account's form loads in it.
+$this->getDocument()->getWebAssetManager()->useScript('com_alfa.core-loader');
 ?>
 
 <?php // Name, username and email?>
@@ -66,13 +69,8 @@ echo HTMLHelper::_(
                   . '</button>',
     ],
     '<div style="position:relative;width:100%;height:80vh;">
-        <div id="joomlaUserLoader"
-             style="position:absolute;inset:0;display:flex;align-items:center;
-                    justify-content:center;background:#fff;z-index:10;">
-            <div class="spinner-border text-secondary" role="status">
-                <span class="visually-hidden">' . Text::_('COM_ALFA_LOADING') . '</span>
-            </div>
-        </div>
+        <alfa-core-loader id="joomlaUserLoader" inline size="140" hidden
+             style="position:absolute;inset:0;pointer-events:none"></alfa-core-loader>
         <iframe
             id="joomlaUserIframe"
             src=""
@@ -97,12 +95,12 @@ document.addEventListener('DOMContentLoaded', () => {
     let editFormLoaded = false;
 
     function showLoader() {
-        loader.style.display = 'flex';
+        loader.hidden = false;
         iframe.style.opacity = '0';
     }
 
     function hideLoader() {
-        loader.style.display = 'none';
+        loader.hidden = true;
         iframe.style.opacity = '1';
     }
 
