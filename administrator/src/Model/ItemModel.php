@@ -74,6 +74,8 @@ use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
+use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
+use Alfa\Component\Alfa\Site\Service\Catalog\LabelSlots;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -490,6 +492,7 @@ class ItemModel extends AlfaAdminModel
         $this->applyLowStockVisibility(form: $form);
         $this->applyStockActionGlobalLabel(form: $form);
         $this->showShopStockMessages(form: $form);
+        $this->placeNewLabel(form: $form);
         $this->showQuantityRulesExactly(form: $form);
 
         // Feature plugins (`alfa` group, imported at component boot) inject
@@ -633,6 +636,46 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
+     * States where the New label sits, as the Options set it, on the product's Labels tab.
+     *
+     * The label's places are the shop's (Options, General, Products), so the three choices name them under the field,
+     * and the corner is offered only while the label sits in the image somewhere, its first choice naming the corner
+     * it keeps. A product's corner stays stored while the field is not offered.
+     *
+     * @param Form $form The item form to adjust in place.
+     *
+     * @since  2.3.0
+     */
+    private function placeNewLabel(Form $form): void
+    {
+        $name = 'new_label_show';
+
+        // A form the model already handed out keeps its line: it is not added twice.
+        if ((string) $form->getFieldAttribute(name: $name, attribute: 'type') === '' || (string) $form->getFieldAttribute(name: $name, attribute: 'translateDescription') === 'false') {
+            return;
+        }
+
+        $label = Labels::newLabel();
+        $place = static fn (bool $shown, string $slot): string => $shown && LabelSlots::text($slot) !== ''
+            ? Text::_(LabelSlots::text($slot))
+            : Text::_('COM_ALFA_ITEM_LABELS_NOT_SHOWN');
+
+        $form->setFieldAttribute(name: $name, attribute: 'description', value: Text::_((string) $form->getFieldAttribute(name: $name, attribute: 'description'))
+            . '<span class="d-block">' . htmlspecialchars(Text::sprintf(
+                'COM_ALFA_ITEM_NEW_LABEL_PLACES',
+                $place($label->listShow, $label->slotFor(true)->value),
+                $place($label->itemShow, $label->slotFor(false)->value),
+            ), ENT_QUOTES, 'UTF-8') . '</span>');
+        $form->setFieldAttribute(name: $name, attribute: 'translateDescription', value: 'false');
+
+        if ($label->inImage()) {
+            $form->setFieldAttribute(name: 'new_label_corner', attribute: 'inherit', value: $label->corner->value);
+        } else {
+            $form->removeField(name: 'new_label_corner');
+        }
+    }
+
+    /**
      * Shows the quantity rules bound to the form exactly, without trailing zeros.
      *
      * The rules are stored as exact decimals with eight places, and the item keeps
@@ -719,15 +762,13 @@ class ItemModel extends AlfaAdminModel
             // The related products, in their order, as the Related tab's rows.
             $item->related = RelatedItems::rows(db: $this->getDatabase(), itemId: (int) $item->id);
 
-            // The product's labels (ItemLabels): the Labels tab's ticks with their corners (by label id: on, corner),
-            // its choice for the New label and its own label with its period (label_settings).
+            // The product's labels (ItemLabels): the Labels tab's ticks with their choices (by label id: on, corner,
+            // item_slot), its choice for the New label and its own labels, each with its period (label_settings).
             $item->labels = ItemLabels::formValue(rows: ItemLabels::forItems(db: $this->getDatabase(), itemIds: [(int) $item->id])[(int) $item->id] ?? []);
             $labelSettings = ItemLabels::settingsOf($item->label_settings ?? null);
-            $item->new_label_shown = $labelSettings['new']['shown'];
+            $item->new_label_show = $labelSettings['new']['show'];
             $item->new_label_corner = $labelSettings['new']['corner'];
-            $item->own_label = $labelSettings['own'] ?? [];
-            $item->own_label_from = (string) ($labelSettings['own']['publish_up'] ?? '');
-            $item->own_label_to = (string) ($labelSettings['own']['publish_down'] ?? '');
+            $item->own_labels = $labelSettings['own'];
 
             // The product's own page sections, as the Sections tab's rows.
             $item->sections = ItemSections::rows(db: $this->getDatabase(), itemId: (int) $item->id);
@@ -1040,22 +1081,22 @@ class ItemModel extends AlfaAdminModel
             return false;
         }
 
-        // THE LABELS, judged before the transaction (ItemLabels): the labels the product ticks with their corners, and
-        // its own label with its choice for the New label, which travel with the row as its label_settings column; an
-        // own label whose period ends before it starts is refused and nothing is saved. A write that posts no ticks
-        // leaves them as they are; one that posts none of the settings' fields leaves the column as it is.
-        $labelRows = \array_key_exists('labels', $data) ? ItemLabels::posted(labels: $data['labels'], corners: $data['label_corners'] ?? []) : null;
-        $labelSettingsKeys = ['new_label_shown', 'new_label_corner', 'own_label', 'own_label_from', 'own_label_to'];
+        // THE LABELS, judged before the transaction (ItemLabels): the labels the product ticks with their corners and
+        // places of the product page, and its own labels with its choice for the New label, which travel with the row
+        // as its label_settings column; an own label whose period ends before it starts is refused and nothing is
+        // saved. A write that posts no ticks leaves them as they are; one that posts none of the settings' fields
+        // leaves the column as it is.
+        $labelRows = \array_key_exists('labels', $data) ? ItemLabels::posted(labels: $data['labels']) : null;
+        $labelSettingsKeys = ['new_label_show', 'new_label_corner', 'own_labels'];
 
         if (array_intersect_key($data, array_flip($labelSettingsKeys)) !== []) {
-            // A write that posts some of the fields (a REST PATCH) keeps the stored values of the others.
+            // A write that posts some of the fields (a REST PATCH, a New label corner not offered) keeps the stored
+            // values of the others.
             $stored = ItemLabels::settingsOf($pk > 0 && array_diff($labelSettingsKeys, array_keys($data)) !== [] ? ($this->getItem($pk)->label_settings ?? null) : null);
             $data[ItemLabels::SETTINGS_COLUMN] = ItemLabels::settingsPosted(
-                newShown:  \array_key_exists('new_label_shown', $data) ? $data['new_label_shown'] : $stored['new']['shown'],
+                newShow:   \array_key_exists('new_label_show', $data) ? $data['new_label_show'] : $stored['new']['show'],
                 newCorner: \array_key_exists('new_label_corner', $data) ? $data['new_label_corner'] : $stored['new']['corner'],
-                own:       \array_key_exists('own_label', $data) ? $data['own_label'] : ($stored['own'] ?? []),
-                from:      \array_key_exists('own_label_from', $data) ? $data['own_label_from'] : ($stored['own']['publish_up'] ?? ''),
-                to:        \array_key_exists('own_label_to', $data) ? $data['own_label_to'] : ($stored['own']['publish_down'] ?? ''),
+                own:       \array_key_exists('own_labels', $data) ? $data['own_labels'] : $stored['own'],
             );
             $labelRefusals = ItemLabels::refusals(settings: $data[ItemLabels::SETTINGS_COLUMN]);
 
@@ -1064,7 +1105,7 @@ class ItemModel extends AlfaAdminModel
             }
         }
 
-        unset($data['label_corners'], $data['new_label_shown'], $data['new_label_corner'], $data['own_label'], $data['own_label_from'], $data['own_label_to']);
+        unset($data['new_label_show'], $data['new_label_corner'], $data['own_labels']);
 
         // A thumbnail the gallery names must be an image file of the media folders (MediaHelper::thumbnailRefusals()):
         // a save naming any other is refused before anything is written, from the form and the API alike, so the

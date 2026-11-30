@@ -54,7 +54,8 @@ final readonly class Label
     public const KIND_CUSTOM = 'custom';
 
     /**
-     * @param string $key What names the label: new, a predefined label's key, custom, or sale-<discount id>.
+     * @param string $key What names the label: new, a predefined label's id, custom-<n> for the product's n-th own
+     *                    label, or sale-<discount id>.
      * @param string $kind One of the KIND_ constants.
      * @param string $name The text shown, in the request's language.
      * @param string $bg The background colour (CSS); '' = the storefront's token.
@@ -161,6 +162,42 @@ final readonly class Label
             itemSlot: $this->itemSlot,
             corner: $corner,
         );
+    }
+
+    /**
+     * The same label at another place of the product page: a product's own choice over the label's. The card keeps the
+     * label's place.
+     *
+     * @param string $itemSlot The product page's slot (an ItemSurface value).
+     *
+     * @since  2.3.0
+     */
+    public function atItemSlot(string $itemSlot): self
+    {
+        return new self(
+            key: $this->key,
+            kind: $this->kind,
+            name: $this->name,
+            bg: $this->bg,
+            color: $this->color,
+            class: $this->class,
+            listShow: $this->listShow,
+            listSlot: $this->listSlot,
+            itemShow: $this->itemShow,
+            itemSlot: $itemSlot,
+            corner: $this->corner,
+        );
+    }
+
+    /**
+     * Whether the label sits in the image somewhere it shows: on a card or on the product page.
+     *
+     * @since  2.3.0
+     */
+    public function inImage(): bool
+    {
+        return ($this->listShow && $this->slotFor(true) === ItemListSurface::Image)
+            || ($this->itemShow && $this->slotFor(false) === ItemSurface::Image);
     }
 
     /**

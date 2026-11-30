@@ -1333,18 +1333,19 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
 --
 -- Table structure for table `#__alfa_item_labels`
 --
--- The labels a product ticks (ItemLabels): a row per label, with a corner of its own when one was chosen. The item
--- delete removes a deleted product's rows (ItemModel::delete()); the label delete removes a deleted label's rows
--- (LabelModel::delete()).
+-- The labels a product ticks (ItemLabels): a row per label, with a corner and a place of the product page of its own
+-- when they were chosen. The item delete removes a deleted product's rows (ItemModel::delete()); the label delete
+-- removes a deleted label's rows (LabelModel::delete()).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product',
   `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels) the product ticks',
   `corner` varchar(12) DEFAULT NULL COMMENT 'The corner of the image this product shows the label in: top-left, top-right, bottom-left or bottom-right; NULL = the label''s own corner',
+  `item_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place. The cards keep the label''s place',
   PRIMARY KEY (`item_id`, `label_id`),
   KEY `idx_label_id` (`label_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The labels a product ticks, each in a corner of its own when one was chosen';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The labels a product ticks, each in a corner and at a place of the product page of its own when chosen';
 
 --
 -- Table structure for table `#__alfa_item_sections`

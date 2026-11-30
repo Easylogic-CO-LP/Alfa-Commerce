@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A label's look and places (Label), kept inline as a subform's value: its text per language, its colours, an extra
-     class, whether and where it shows on a catalogue card and on the product page, and its corner of the image. The
-     subform of the New label (Options, Products) and of a product's own label (the product's Labels tab). The shop's
-     labels are records of their own (label.xml). -->
+     class, whether and where it shows on a catalogue card and on the product page, and its corner of the image, offered
+     only while the label sits in the image somewhere. The subform of the New label (Options, Products); a product's own
+     labels are rows of item_own_label.xml, the shop's labels records of their own (label.xml).
+
+     The corner's showon reads left to right, with no grouping: on cards and in the image there, or in the image on the
+     product page. A label hidden on the product page whose product page position was left at the image shows the
+     corner too; every label that sits in the image shows it. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <field name="name" type="MultilingualText" maxlength="100" filter="string"
            label="COM_ALFA_FORM_LBL_LABEL_NAME" description="COM_ALFA_FORM_DESC_LABEL_NAME"/>
@@ -34,6 +38,6 @@
     <field name="item_slot" type="labelslot" context="item" default="image" showon="item_show:1"
            label="COM_ALFA_FORM_LBL_LABEL_ITEM_SLOT" description="COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT"/>
 
-    <field name="corner" type="labelcorner" default="top-left"
+    <field name="corner" type="labelcorner" default="top-left" showon="list_show:1[AND]list_slot:image[OR]item_slot:image"
            label="COM_ALFA_FORM_LBL_LABEL_CORNER" description="COM_ALFA_FORM_DESC_LABEL_CORNER"/>
 </form>

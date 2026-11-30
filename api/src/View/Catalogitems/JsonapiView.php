@@ -26,7 +26,8 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  * the verdicts, which the site models have already computed per row.
  *
  * `labels` is the list of labels the storefront shows on the product (the product page's for the item, the card's for
- * the list), each {key, name, corner}, read only: the New label, the shop's labels the product ticks, its own label.
+ * the list), each {key, name, corner}, read only: the New label, the shop's labels the product ticks, its own labels
+ * (custom-1, custom-2 and so on, in the product's order).
  *
  * @since  2.0.0
  */
