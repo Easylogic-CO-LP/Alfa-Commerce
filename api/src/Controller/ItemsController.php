@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
@@ -467,6 +468,18 @@ class ItemsController extends ApiController
         // The item model's own rule: a stock figure counts only when the body names it.
         $data = AdminItemModel::withoutUnsentStock(data: $data, sent: array_keys($this->requestBody()));
 
+        // The labels as a read states them (ids, with the corners and the places of the product page chosen for some,
+        // by label id) in the shape of the item form's Labels tab, the only one its form keeps.
+        if (\array_key_exists('labels', $data)) {
+            $data['labels'] = ItemLabels::formValue(rows: ItemLabels::posted(
+                labels: $data['labels'],
+                corners: $data['label_corners'] ?? [],
+                itemSlots: $data['label_item_slots'] ?? [],
+            ));
+        }
+
+        unset($data['label_corners'], $data['label_item_slots']);
+
         // The graph's keys are the write's steps ({@see self::readGraph()}), never the item form's fields.
         foreach (self::GRAPH_KEYS as $key) {
             unset($data[$key]);
@@ -489,9 +502,30 @@ class ItemsController extends ApiController
     protected function refuseUnwrittenKeys(bool $update): void
     {
         $this->guardedRefuseUnwrittenKeys(update: $update);
+        $this->refuseLabelPlacesAlone(body: $this->requestBody());
         $this->refuseStockShapes(body: $this->requestBody());
         $this->pricesState = $this->sentPricesState(body: $this->requestBody(), update: $update);
         $this->readGraph(body: $this->requestBody());
+    }
+
+    /**
+     * Answer 422 when label_corners or label_item_slots come without labels: they place the labels a write sends, and
+     * a write that sends no labels keeps the product's as they are.
+     *
+     * @param array $body The request body.
+     *
+     * @throws Save When they do (422).
+     *
+     * @since  2.3.0
+     */
+    private function refuseLabelPlacesAlone(array $body): void
+    {
+        $alone = array_values(array_intersect(['label_corners', 'label_item_slots'], array_keys($body)));
+
+        if ($alone !== [] && !\array_key_exists('labels', $body)) {
+            throw new Save(implode(', ', $alone) . ': send them with labels, the ids of every label the product shows; they place'
+                . ' the labels sent there. Nothing was saved.', 422);
+        }
     }
 
     /**

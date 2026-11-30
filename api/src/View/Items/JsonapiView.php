@@ -74,6 +74,7 @@ class JsonApiView extends BaseApiView
         'manufacturers',
         'labels',
         'label_corners',
+        'label_item_slots',
         'shipments',
         'related',
         'medias',
@@ -171,12 +172,18 @@ class JsonApiView extends BaseApiView
             }, $item->options);
         }
 
-        // The labels the product ticks, as ids, and the corners it chose for some of them (label_corners, by label id):
-        // the shape a write sends; a label left out of label_corners sits in its own corner.
+        // The labels the product ticks, as ids, the corners it chose for some of them (label_corners) and the places of
+        // the product page (label_item_slots), each by label id: the shape a write sends; a label left out of either
+        // keeps the label's own.
         if (isset($item->labels) && \is_array($item->labels)) {
             $ticks = ItemLabels::posted(labels: $item->labels);
+            $chosen = static fn (string $key): object => (object) array_filter(
+                array_combine(array_map('strval', array_keys($ticks)), array_column($ticks, $key)),
+                static fn (?string $value): bool => $value !== null,
+            );
             $item->labels = array_map('intval', array_keys($ticks));
-            $item->label_corners = (object) array_filter(array_combine(array_map('strval', array_keys($ticks)), array_values($ticks)), static fn (?string $corner): bool => $corner !== null);
+            $item->label_corners = $chosen('corner');
+            $item->label_item_slots = $chosen('item_slot');
         }
 
         // The shipping methods the product ships with, by id; [] for every method. Read only: the item screen sets
