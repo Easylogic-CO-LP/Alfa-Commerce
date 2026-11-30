@@ -126,7 +126,7 @@
       <!-- The status an order moves to when its customer cancels it from their
            account (Site\Service\Order\CustomerCancel::target()). No row in the
            role: customers cannot cancel their orders. -->
-      <field name="is_customer_cancel" type="radio" default="0" filter="integer"
+      <field name="is_customer_cancel" type="radio" default="0" filter="integer" validate="options"
              layout="joomla.form.field.radio.switcher"
              label="COM_ALFA_FORM_LBL_ORDER_STATUS_IS_CUSTOMER_CANCEL"
              description="COM_ALFA_FORM_LBL_ORDER_STATUS_IS_CUSTOMER_CANCEL_DESC"
