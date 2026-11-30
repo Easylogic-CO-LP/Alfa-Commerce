@@ -248,6 +248,12 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_item_combinations' => [
             'discount_rules' => ["tinyint(1) DEFAULT NULL COMMENT 'NULL = as the product; 1 = the discount rules apply; 0 = excluded from every discount rule'", 'min_qty'],
         ],
+        '#__alfa_discount_items' => [
+            'combination_id' => ["int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule names; NULL for the whole product'", 'item_id'],
+        ],
+        '#__alfa_discount_excluded_items' => [
+            'combination_id' => ["int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule leaves out; NULL for the whole product'", 'item_id'],
+        ],
         '#__alfa_discounts' => [
             'new_products' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '0 = reaches new products; 1 = leaves out products new within the shop''s days (Options > General > Products); 2 = leaves out products new within new_days'", 'apply_before_tax'],
             'new_days' => ["int(11) NOT NULL DEFAULT 0 COMMENT 'The rule''s own days a product counts as new for, when new_products is 2; else 0'", 'new_products'],
@@ -311,6 +317,14 @@ class com_alfaInstallerScript extends InstallerScript
     private const NEW_KEYS = [
         '#__alfa_item_field_values' => [
             'uq_field_code' => 'UNIQUE KEY `uq_field_code` (`item_field_id`, `code`)',
+        ],
+        '#__alfa_discount_items' => [
+            'uq_rule_unit' => 'UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`)',
+            'idx_combination_id' => 'KEY `idx_combination_id` (`combination_id`)',
+        ],
+        '#__alfa_discount_excluded_items' => [
+            'uq_rule_unit' => 'UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`)',
+            'idx_combination_id' => 'KEY `idx_combination_id` (`combination_id`)',
         ],
         '#__alfa_tasks' => [
             'idx_rank_id' => 'KEY `idx_rank_id` (`rank`, `id`)',
@@ -853,6 +867,61 @@ class com_alfaInstallerScript extends InstallerScript
                 );
             } catch (\Throwable $e) {
                 $failed[] = $table . ': ' . implode(', ', array_keys($columns)) . ' (' . $e->getMessage() . ')';
+            }
+        }
+
+        if ($failed !== []) {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
+                values:   [$this->packageVersion, implode('; ', $failed)],
+            );
+            Factory::getApplication()->enqueueMessage($message, 'error');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
+        }
+    }
+
+    /**
+     * Key the two discount product pivots by a row id where a build of this version made them keyed by the rule and the
+     * product. A rule names a product whole or by its variants (combination_id, NULL for the whole product), so one
+     * product may stand in several rows of a rule; the row id is the key, and the unique key over the rule, the product
+     * and the variant ({@see self::NEW_KEYS}) keeps a variant row from being written twice. The rows are kept: each
+     * becomes the whole product it named. A table that has the row id, or no table, is left alone; one that refuses is
+     * named in an error and the maintenance log, and the next installation keys it.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function keyDiscountUnits(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $failed = [];
+
+        foreach (['#__alfa_discount_items', '#__alfa_discount_excluded_items'] as $name) {
+            $table = $db->replacePrefix($name);
+
+            try {
+                $columns = array_map('strval', $db->setQuery(
+                    'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                    . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                    . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table),
+                )->loadColumn() ?: []);
+
+                if ($columns === [] || \in_array('id', $columns, true)) {
+                    continue;
+                }
+
+                $db->setQuery(
+                    'ALTER TABLE ' . $db->quoteName($table) . ' DROP PRIMARY KEY,'
+                    . ' ADD COLUMN ' . $db->quoteName('id') . ' int(11) UNSIGNED NOT NULL AUTO_INCREMENT FIRST,'
+                    . ' ADD PRIMARY KEY (' . $db->quoteName('id') . ')',
+                )->execute();
+                self::maintenanceLog(
+                    line: sprintf('Update to %s: %s is keyed by a row id, so a rule can name a product whole or by its variants.', self::SCHEMA_VERSION, $table),
+                    priority: \Joomla\CMS\Log\Log::INFO,
+                );
+            } catch (\Throwable $e) {
+                $failed[] = $table . ': id (' . $e->getMessage() . ')';
             }
         }
 
@@ -1711,6 +1780,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->recreateItemLabels();
         $this->createMissingTables();
         $this->addMissingColumns();
+        $this->keyDiscountUnits();
         $this->addMissingKeys();
         $this->exactPriceValues();
         $this->wideMetaValues();

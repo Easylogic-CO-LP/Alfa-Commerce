@@ -517,30 +517,40 @@ CREATE TABLE IF NOT EXISTS `#__alfa_discount_users` (
 --
 -- Table structure for table `#__alfa_discount_items`
 --
--- The products a discount rule names: the rule reaches these alone, within its other scope parts. No row = every
--- product the other parts take in. Written by the discount's save; a product's delete removes its rows, refused while
--- a rule names no other product (RuleScopeGuard).
+-- The products a discount rule names, each whole (combination_id NULL) or one of its variants: the rule reaches these
+-- alone, within its other scope parts, a variant row that variant alone. No row = every product the other parts take
+-- in. Written by the discount's save; a product's delete removes its rows, refused while a rule names no other product
+-- (RuleScopeGuard); a variant's removal removes its rows, refused while a rule names nothing else (DiscountUnits).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_discount_items` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `discount_id` int(11) NOT NULL,
   `item_id` int(11) NOT NULL,
-  PRIMARY KEY (`discount_id`, `item_id`),
-  KEY `idx_item_id` (`item_id`)
+  `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule names; NULL for the whole product',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`),
+  KEY `idx_item_id` (`item_id`),
+  KEY `idx_combination_id` (`combination_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Table structure for table `#__alfa_discount_excluded_items`
 --
--- The products a discount rule never reaches, whatever its scope takes in. Written by the discount's save; a
--- product's delete removes its rows.
+-- The products a discount rule never reaches, whatever its scope takes in, each whole (combination_id NULL) or one of
+-- its variants: a variant row leaves that variant out and keeps the others. Written by the discount's save; a
+-- product's delete removes its rows, a variant's removal its variant rows.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_discount_excluded_items` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `discount_id` int(11) NOT NULL,
   `item_id` int(11) NOT NULL,
-  PRIMARY KEY (`discount_id`, `item_id`),
-  KEY `idx_item_id` (`item_id`)
+  `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule leaves out; NULL for the whole product',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`),
+  KEY `idx_item_id` (`item_id`),
+  KEY `idx_combination_id` (`combination_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --

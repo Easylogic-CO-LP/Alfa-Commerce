@@ -433,27 +433,36 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_shipments` (
 
 -- A discount rule's products
 
--- The products a discount rule names: the rule reaches these alone, within its categories and manufacturers; no row
--- is every product the other parts take in. The install SQL creates the same table; this runs again harmlessly.
+-- The products a discount rule names, each whole (combination_id NULL) or one of its variants: the rule reaches these
+-- alone, within its categories and manufacturers; no row is every product the other parts take in. The install SQL
+-- creates the same table; this runs again harmlessly.
 
 CREATE TABLE IF NOT EXISTS `#__alfa_discount_items` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `discount_id` int(11) NOT NULL,
   `item_id` int(11) NOT NULL,
-  PRIMARY KEY (`discount_id`, `item_id`),
-  KEY `idx_item_id` (`item_id`)
+  `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule names; NULL for the whole product',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`),
+  KEY `idx_item_id` (`item_id`),
+  KEY `idx_combination_id` (`combination_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- A discount rule's exclusions, and the product's own switch
 
--- The products and the categories a rule never reaches, whatever its scope takes in; and on the product the switch
--- that takes it out of every rule (its variants follow it unless they say otherwise). The install SQL has the same
--- tables and columns; each statement runs again harmlessly.
+-- The products (each whole or one of its variants) and the categories a rule never reaches, whatever its scope takes
+-- in; and on the product the switch that takes it out of every rule (its variants follow it unless they say
+-- otherwise). The install SQL has the same tables and columns; each statement runs again harmlessly.
 
 CREATE TABLE IF NOT EXISTS `#__alfa_discount_excluded_items` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `discount_id` int(11) NOT NULL,
   `item_id` int(11) NOT NULL,
-  PRIMARY KEY (`discount_id`, `item_id`),
-  KEY `idx_item_id` (`item_id`)
+  `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule leaves out; NULL for the whole product',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`),
+  KEY `idx_item_id` (`item_id`),
+  KEY `idx_combination_id` (`combination_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `#__alfa_discount_excluded_categories` (
