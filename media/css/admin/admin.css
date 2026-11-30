@@ -129,6 +129,28 @@
     align-self: stretch;
 }
 
+/* A product's price in the products list and in its price window (layouts/prices/figure.php): on sale, the price
+ * before the sale struck through and muted, then the price paid; a range whose variants are partly on sale carries a
+ * small mark. The word sale is for screen readers and the title alone. */
+:where(#alfa-app) .item-price .price-was {
+    margin-inline-end: 0.25em;
+    color: var(--secondary-color, #566370);
+    text-decoration: line-through;
+}
+
+:where(#alfa-app) .item-price .price-sale-mark {
+    display: inline-block;
+    margin-inline-start: 0.3em;
+    padding: 0 0.3em;
+    border-radius: var(--border-radius, 0.25rem);
+    background: var(--danger-bg-subtle, #f8d7da);
+    color: var(--danger-text-emphasis, #58151c);
+    font-size: 0.75em;
+    font-weight: 600;
+    line-height: 1.4;
+    vertical-align: 0.1em;
+}
+
 /* Sub-groups inside a single flow: the Logistics tab is one subject, so a rule
  * separates stock from shipping from purchase limits without fragmenting it
  * into competing boxes. The rules are spacer fields in forms/item.xml, so the

@@ -22,8 +22,12 @@
  *   [LP6] ★ the display bound: 20 different variant prices are summed up, from 20 engine units; 21 are not, and no
  *         unit of that product is priced.
  *   [LP7] ★ the bound counts different prices, not variants: 30 variants at one price are one engine unit.
- *   [LP8] the list's cell: the figure as a link into the price window, or as text for a user who may not change it.
+ *   [LP8] the list's cell: the figure as a link into the price window, or as text for a user who may not change it;
+ *         on sale, the price before the sale struck through, then the price paid, the word sale for screen readers
+ *         (visually hidden) and in the title alone.
  *   [LP9] the list draws the cell with the figure layout and loads the frame and the window's script.
+ *   [LP10] ★ a range whose variants are partly on sale: the range alone with a small sale mark, the sale said for
+ *         screen readers and in the title; a range with no sale carries none.
  *   [LW1] the window: up to 20 variants in the grid, editable, read on the stored prices' state.
  *   [LW2] a cell posts its variant's price under combination_price_cells, with the cell as it was drawn.
  *   [LW3] the product form's grid and the window draw the cell with the one layout and the one coefficient helper.
@@ -415,11 +419,16 @@ try {
         $variant($pSame, $n, [['price', '33', null, 'start', null]]);
     }
 
+    // [LP10] a range with one of its variants on sale: 10 taken down to 8, beside 22.
+    $pRangeSale = $product('rangesale', [$posted('20')]);
+    $variant($pRangeSale, 1, [['price', '10', '8', 'final', null]]);
+    $variant($pRangeSale, 2, [['price', '22', null, 'start', null]]);
+
     // [LW9] a variant with a custom discount of its own.
     $pDisc = $product('disc', [$posted('40')]);
     $vDisc = $variant($pDisc, 1, [['price', '30', '25', 'start', null]]);
 
-    echo 'fixture ids: alfa_items=' . implode(',', [$pOne, $pSale, $pNone, $pVar, $pPart, $pTwenty, $pTwentyOne, $pSame, $pDisc]) . " (inside the rolled-back transaction)\n";
+    echo 'fixture ids: alfa_items=' . implode(',', [$pOne, $pSale, $pNone, $pVar, $pPart, $pTwenty, $pTwentyOne, $pSame, $pRangeSale, $pDisc]) . " (inside the rolled-back transaction)\n";
 
     $page = ItemListPrices::forItems(itemIds: [$pOne, $pSale, $pNone, $pVar, $pPart, $pTwenty, $pTwentyOne, $pSame]);
     $plan = ItemListPrices::plan(itemIds: [$pOne, $pSale, $pNone, $pVar, $pPart, $pTwenty, $pTwentyOne, $pSame]);
@@ -458,12 +467,35 @@ try {
     $windowUrl = 'index.php?option=com_alfa&view=item&layout=prices&id=' . $pSale;
     $linked = $figureLayout->render(['id' => $pSale, 'figure' => $page[$pSale], 'name' => 'Lamp', 'url' => $windowUrl]);
     $plain = $figureLayout->render(['id' => $pNone, 'figure' => $page[$pNone], 'name' => 'Sample', 'url' => '']);
+    $escaped = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+    $saleWords = $result['sale']['low'] . ' ' . Text::sprintf('COM_ALFA_ITEMS_PRICE_SALE_FROM', $result['sale_from']);
+    // What a sighted reader sees: the markup without its visually hidden text and its attributes.
+    $seen = static fn (string $markup): string => trim((string) preg_replace('~\s+~', ' ', strip_tags((string) preg_replace('~<span class="visually-hidden">.*?</span>~s', '', $markup))));
     $result['cell'] = [
         'marked' => str_contains($linked, 'data-inline-cell="price" data-id="' . $pSale . '"'),
-        'link' => str_contains($linked, 'href="' . htmlspecialchars($windowUrl, ENT_QUOTES, 'UTF-8') . '"') && str_contains($linked, 'data-action-frame-link'),
-        'title' => str_contains($linked, 'data-frame-title="' . htmlspecialchars(Text::sprintf('COM_ALFA_PRICE_WINDOW_TITLE', 'Lamp'), ENT_QUOTES, 'UTF-8') . '"'),
-        'sale' => str_contains($linked, htmlspecialchars(Text::sprintf('COM_ALFA_ITEMS_PRICE_SALE_FROM', $result['sale_from']), ENT_QUOTES, 'UTF-8')),
+        'link' => str_contains($linked, 'href="' . $escaped($windowUrl) . '"') && str_contains($linked, 'data-action-frame-link'),
+        'title' => str_contains($linked, 'data-frame-title="' . $escaped(Text::sprintf('COM_ALFA_PRICE_WINDOW_TITLE', 'Lamp')) . '"'),
+        'struck' => (bool) preg_match('~<del class="price-was" aria-hidden="true">' . preg_quote($escaped($result['sale_from']), '~') . '</del>\s*<span class="price-now" aria-hidden="true">'
+            . preg_quote($escaped($result['sale']['low']), '~') . '</span>~', $linked),
+        'seen' => $seen($linked),
+        'heard' => str_contains($linked, '<span class="visually-hidden">' . $escaped($saleWords) . '</span>'),
+        'hovered' => str_contains($linked, 'title="' . $escaped($saleWords . "\n" . Text::_('COM_ALFA_ITEMS_PRICE_CHANGE')) . '"'),
         'plain_no_link' => !str_contains($plain, '<a ') && str_contains($plain, Text::_('COM_ALFA_ITEMS_PRICE_NONE')),
+    ];
+
+    // [LP10] the range with a variant on sale, and the range with none.
+    $rangeSale = $figureOf($pRangeSale);
+    $rangeWords = Text::sprintf('COM_ALFA_ITEMS_PRICE_RANGE', $shown($rangeSale->low), $shown($rangeSale->high));
+    $rangeLinked = $figureLayout->render(['id' => $pRangeSale, 'figure' => $rangeSale, 'name' => 'Range', 'url' => $windowUrl]);
+    $rangePlain = $figureLayout->render(['id' => $pVar, 'figure' => $page[$pVar], 'name' => 'Var', 'url' => $windowUrl]);
+    $result['range_sale'] = [
+        'figure' => [$rangeSale->kind, $shown($rangeSale->low), $shown($rangeSale->high), $rangeSale->sale, $rangeSale->from],
+        'engine' => $extremes([$charged($pRangeSale, (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_item_combinations` WHERE item_id = {$pRangeSale}")->loadResult()),
+            $charged($pRangeSale, (int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_item_combinations` WHERE item_id = {$pRangeSale}")->loadResult())]),
+        'seen' => $seen($rangeLinked),
+        'heard' => str_contains($rangeLinked, '<span class="visually-hidden">' . $escaped($rangeWords . ' ' . Text::_('COM_ALFA_ITEMS_PRICE_RANGE_SALE')) . '</span>'),
+        'hovered' => str_contains($rangeLinked, 'title="' . $escaped($rangeWords . ' ' . Text::_('COM_ALFA_ITEMS_PRICE_RANGE_SALE') . "\n" . Text::_('COM_ALFA_ITEMS_PRICE_CHANGE')) . '"'),
+        'none' => [$page[$pVar]->sale, str_contains($rangePlain, 'price-sale-mark'), str_contains($rangePlain, '<del')],
     ];
 
     // [LW1] the window of the product with three current variants: the grid, its cells posting the price cells.
@@ -787,6 +819,16 @@ if (isset($result['error'])) {
     check('[LP8] the cell is the list\'s price cell of the product, a link into its price window titled with its name, with the sale and its price',
         [$result['cell']['marked'], $result['cell']['link'], $result['cell']['title'], $result['cell']['sale']], [true, true, true, true]);
     check('[LP8] without the window\'s address (a user who may not change prices): text, no link', $result['cell']['plain_no_link'], true);
+    check('[LP8] ★ on sale: the price before the sale struck through, then the price paid; seen as the two figures alone',
+        [$result['cell']['struck'], $result['cell']['seen']], [true, $result['sale_from'] . ' ' . $result['sale']['low']]);
+    check('[LP8] ★ the word sale only for screen readers (visually hidden) and in the title, above the window\'s hint',
+        [$result['cell']['heard'], $result['cell']['hovered']], [true, true]);
+    check('[LP10] ★ a range with a variant on sale: the lowest to the highest the engine charges, marked as on sale, with no price it was taken off',
+        $result['range_sale']['figure'], [ItemPriceFigure::RANGE, $result['range_sale']['engine'][0], $result['range_sale']['engine'][1], true, null]);
+    check('[LP10] ★ seen as the range alone with a small sale mark; the sale for screen readers and in the title',
+        [$result['range_sale']['seen'], $result['range_sale']['heard'], $result['range_sale']['hovered']],
+        [Text::sprintf('COM_ALFA_ITEMS_PRICE_RANGE', $result['range_sale']['engine'][0], $result['range_sale']['engine'][1]) . ' %', true, true]);
+    check('[LP10] a range with no sale carries no mark and strikes nothing', $result['range_sale']['none'], [false, false, false]);
 
     echo "\nthe price window\n";
     check('[LW1] up to 20 variants: the grid of every current variant, editable, read on the stored prices\' state',
