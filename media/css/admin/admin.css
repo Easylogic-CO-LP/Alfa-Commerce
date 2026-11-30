@@ -165,6 +165,24 @@
     gap: 0 1.5rem;
 }
 
+/* The product's Labels tab (layouts/form/field/itemlabels.php): a label's corner counts only where the label sits in
+ * the image, on the cards (the row's data-card-image) or on the product page (the place chosen in the row). Elsewhere
+ * the row says so instead of a select that would change nothing, and follows the place select as it changes. The
+ * root class keeps the weight that out-weighs Atum's .form-select. */
+:where(#alfa-app) .product-labels .corner-select {
+    display: none;
+}
+
+:where(#alfa-app) .product-labels tr[data-card-image="1"] .corner-select,
+:where(#alfa-app) .product-labels tr:has(.position-select option[data-slot="image"]:checked) .corner-select {
+    display: block;
+}
+
+:where(#alfa-app) .product-labels tr[data-card-image="1"] .corner-none,
+:where(#alfa-app) .product-labels tr:has(.position-select option[data-slot="image"]:checked) .corner-none {
+    display: none;
+}
+
 /* Cart rule condition builder
    Scoped to the builder root so nothing leaks into the rest of the admin.
    The point of the layout is that a condition reads as one sentence:
