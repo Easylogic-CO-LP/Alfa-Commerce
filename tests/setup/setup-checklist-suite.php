@@ -31,7 +31,7 @@
  * SU3 to SU11 run inside one transaction that is rolled back; a census of the rows the run reaches is taken before and
  * after on a second connection: the checklist's kept rows and marks, its list of ignored steps, its jobs and its
  * notification, counted by their names, since the runner writes the rest of those tables meanwhile (harness
- * BackgroundTables).
+ * BackgroundTables). An arm that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/setup-checklist-suite.php
  *
@@ -436,6 +436,8 @@ try {
 
     $check('SU11 ★ no core step reads the request, the user, the session or the router', $read, []);
     $check('SU11 ★ the notification gives the administrator\'s address as it is, never routed', [str_contains($helper, 'Route::'), str_contains($helper, "'url' => 'index.php?option=com_alfa&view=dashboard'")], [false, true]);
+} catch (\Throwable $e) {
+    $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {
     $db->transactionRollback();
 }

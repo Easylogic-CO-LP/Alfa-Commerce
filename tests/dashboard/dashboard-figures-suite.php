@@ -19,8 +19,10 @@
  *        payment or a document (through the reconciliation mark);
  *   DF8  ★ Refresh twice queues one job.
  *
- * Everything runs inside one transaction that is rolled back; a census of the touched tables is taken before and
- * after on a second connection.
+ * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
+ * and after on a second connection: the figures' kept rows and marks and their jobs, counted by their names, since the
+ * runner writes the rest of those tables meanwhile (harness BackgroundTables), and the stock command the suite
+ * journals. An arm that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/dashboard/dashboard-figures-suite.php
  *
@@ -115,12 +117,17 @@ $oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
     'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
     'database' => $config->get('db'), 'prefix' => $p,
 ]);
-$tables = ['#__alfa_meta', '#__alfa_tasks', '#__alfa_inventory_operations'];
-$census = static function () use ($oracle, $tables): array {
+// The rows the run reaches, by their names: the tables hold the runner's other work too.
+$reached = [
+    'the figures\' kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'dashboard\\_figures.%'",
+    'their jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(DashboardFiguresJob::NAME),
+    'the stock command the suite journals' => "SELECT COUNT(*) FROM `#__alfa_inventory_operations` WHERE operation_id LIKE 'suite-%' AND command = 'suite'",
+];
+$census = static function () use ($oracle, $reached): array {
     $counts = [];
 
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
+    foreach ($reached as $what => $sql) {
+        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
     }
 
     return $counts;
@@ -279,12 +286,14 @@ try {
     $first = DashboardFiguresJob::enqueue();
     $second = DashboardFiguresJob::enqueue();
     $check('DF8 ★ running while a job waits; a second ask joins it', [$store->status()['state'], $second->id, $second->joined], [StoredResult::STATE_RUNNING, $first->id, true]);
+} catch (\Throwable $e) {
+    $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {
     $db->transactionRollback();
 }
 
 echo "census\n";
-$check('every table counted is as it was (second connection)', $census(), $before);
+$check('every row the run reaches is as it was (second connection)', $census(), $before);
 
 echo "\ndashboard figures: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
