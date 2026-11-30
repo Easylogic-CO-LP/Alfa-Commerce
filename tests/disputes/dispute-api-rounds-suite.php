@@ -41,7 +41,8 @@ $error = static fn (array $answer): array => [
     (string) ($answer['json']['errors'][0]['source']['pointer'] ?? ''),
 ];
 $block = static fn (array $answer): array => (array) ($answer['json']['data']['attributes']['disputes'] ?? []);
-$state = static fn (array $record): array => [(string) $record['state'], (int) $record['stage'], $record['evidence_sent_at']];
+// A record the API did not make reads as none: the arm fails beside the answers' statuses instead of stopping the run.
+$state = static fn (?array $record): array => $record === null ? [] : [(string) $record['state'], (int) $record['stage'], $record['evidence_sent_at']];
 
 // [R1]
 [$o1, $p1] = $k->paidOrder();
@@ -78,7 +79,15 @@ $k->check('[R2] "reopen" on a dispute that is not decided is refused; evidence w
 
 // [R3]
 [$o3, $p3] = $k->paidOrder();
-$id3 = (int) ($block($call('POST', "v1/alfa/orders/{$o3}/payments/{$p3}/disputes", ['state' => 'open', 'amount' => '30.00', 'currency' => $other, 'reason' => 'not_received']))[0]['id'] ?? 0);
+$recorded3 = $call('POST', "v1/alfa/orders/{$o3}/payments/{$p3}/disputes", ['state' => 'open', 'amount' => '30.00', 'currency' => $other, 'reason' => 'not_received']);
+$id3 = (int) ($block($recorded3)[0]['id'] ?? 0);
+
+// The forms are drawn from the record: without one there is nothing to judge, so the arm says why and the run ends.
+if ($id3 <= 0) {
+    $k->check('[R3] the dispute stated in another currency is recorded', $error($recorded3), [200, '', '']);
+    $k->finish();
+}
+
 $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Dispute', 'Administrator', ['ignore_request' => true]);
 $payment = PaymentLedger::get($p3);
 $dispute = (object) $k->record($id3);

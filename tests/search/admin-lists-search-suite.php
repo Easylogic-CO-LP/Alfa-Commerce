@@ -161,7 +161,9 @@ try {
 
         return $id;
     };
-    $shirt = $item('Cotton Qs' . $run . ' Shirt', 'QS' . strtoupper($run) . '-1', 1);
+    // The shirt's SKU begins with letters neither name holds: both names carry the word qs<run>, which a search for the
+    // SKU's beginning would otherwise find in the draft's name too.
+    $shirt = $item('Cotton Qs' . $run . ' Shirt', 'QC' . strtoupper($run) . '-1', 1);
     $draft = $item('Draft Qs' . $run, 'QD' . strtoupper($run), 0);
     $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$shirt}, " . $db->quote('qs' . $run) . ', ' . $db->quote('QV' . strtoupper($run) . '-RED') . ', 1)')->execute();
     (new WordIndexProjection())->syncItems([$shirt, $draft]);
@@ -170,7 +172,7 @@ try {
     $found = $listed('Items', 'shirt qs' . $run);
     $check('AL1 ★ a word anywhere in the name, with another', $found['ids'], [$shirt]);
     $check('AL1 ★ the beginning of a word', \in_array($shirt, $listed('Items', substr('qs' . $run, 0, 7))['ids'], true), true);
-    $check('AL1 ★ the SKU\'s beginning', $listed('Items', 'QS' . strtoupper($run))['ids'], [$shirt]);
+    $check('AL1 ★ the SKU\'s beginning', $listed('Items', 'QC' . strtoupper($run))['ids'], [$shirt]);
     $check('AL1 ★ a variant\'s SKU', $listed('Items', 'qv' . $run . '-red')['ids'], [$shirt]);
     $check('AL1 ★ an unpublished product', $listed('Items', 'draft qs' . $run)['ids'], [$draft]);
     $check('AL1 ★ id:N', $listed('Items', 'id:' . $shirt)['ids'], [$shirt]);
@@ -242,11 +244,12 @@ try {
     // AL5
     echo "AL5 stock movements\n";
     $combination = (int) $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$shirt}")->loadResult();
-    $db->setQuery("INSERT INTO `{$p}alfa_inventory_movements` (item_id, combination_id, qty_change, source_type, source_id) VALUES ({$shirt}, NULL, 1, " . $db->quote('qk' . $run) . ', 1)')->execute();
+    // The product's own unit is combination 0, as the stock ledger writes it: the column is never NULL.
+    $db->setQuery("INSERT INTO `{$p}alfa_inventory_movements` (item_id, combination_id, qty_change, source_type, source_id) VALUES ({$shirt}, 0, 1, " . $db->quote('qk' . $run) . ', 1)')->execute();
     $productMove = (int) $db->insertid();
     $db->setQuery("INSERT INTO `{$p}alfa_inventory_movements` (item_id, combination_id, qty_change, source_type, source_id) VALUES ({$shirt}, {$combination}, 1, 'adjustment', 1)")->execute();
     $variantMove = (int) $db->insertid();
-    $check('AL5 ★ the product\'s SKU through the search index', $listed('Inventorymovements', 'QS' . strtoupper($run) . '-1')['ids'], [$productMove, $variantMove]);
+    $check('AL5 ★ the product\'s SKU through the search index', $listed('Inventorymovements', 'QC' . strtoupper($run) . '-1')['ids'], [$productMove, $variantMove]);
     $check('AL5 ★ a variant\'s SKU', $listed('Inventorymovements', 'QV' . strtoupper($run))['ids'], [$variantMove]);
     $check('AL5 ★ the source type', $listed('Inventorymovements', 'qk' . $run)['ids'], [$productMove]);
     $check('AL5 ★ no leading wildcard', $listed('Inventorymovements', 'qk' . $run)['wildcard'], false);
