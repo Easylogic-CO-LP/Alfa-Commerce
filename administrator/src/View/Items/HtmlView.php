@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
@@ -94,6 +95,14 @@ class HtmlView extends BaseHtmlView
     public bool $pricesBounded = false;
 
     /**
+     * Whether the shop keeps stock at several enabled locations: a product without variants then opens its stock window
+     * from the Stock column, as one with variants does, and the inline stock editor is left to a shop with one.
+     *
+     * @since  2.3.0
+     */
+    public bool $stockPerLocation = false;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -126,6 +135,7 @@ class HtmlView extends BaseHtmlView
             $this->prepareReach();
         } else {
             $this->preparePrices();
+            $this->stockPerLocation = \count(LocationPolicy::enabledIds(db: Factory::getContainer()->get(DatabaseInterface::class))) > 1;
             $this->addToolbar();
         }
 

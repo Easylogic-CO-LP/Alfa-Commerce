@@ -1265,6 +1265,18 @@ class ItemModel extends AlfaAdminModel
             }
         }
 
+        // The variants' stock by location a screen posts alone on a shop with several locations (the stock window): judged
+        // by the variant's Edit window's own rule before anything is written.
+        $locationCells = $pk > 0 ? ItemFieldsAdminHelper::locationStockCells(payload: \is_array($data['combination_location_stock'] ?? null) ? $data['combination_location_stock'] : []) : [];
+
+        if ($locationCells !== []) {
+            $cellRefusals = ItemFieldsAdminHelper::locationStockRefusals(itemId: $pk, cells: $locationCells);
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: $cellRefusals);
+            }
+        }
+
         // The posted quantity rules, parsed exactly and normalised in $data.
         $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form);
 
@@ -1623,6 +1635,9 @@ class ItemModel extends AlfaAdminModel
 
                 // The variants' stock cells alone, judged before the transaction, through the stock ledger.
                 ItemFieldsAdminHelper::saveStockCells(itemId: $currentId, payload: $stockCells);
+
+                // The variants' stock by location alone, likewise, by the variant's Edit window's writer.
+                ItemFieldsAdminHelper::saveLocationStockCells(itemId: $currentId, cells: $locationCells);
             } catch (RuntimeException $combinationError) {
                 if ($levelLost()) {
                     throw $combinationError;

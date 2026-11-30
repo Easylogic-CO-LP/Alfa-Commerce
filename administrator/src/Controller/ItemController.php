@@ -37,6 +37,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -1662,9 +1663,10 @@ class ItemController extends FormController
 
     /**
      * The items list's stock window, Save: the product's own stock as the product form's stock field posts it (the
-     * plain figure, or the figure of each location, with the figures they were drawn with) and its variants' stock
-     * cells, written by the item save (ItemWriteService, the product form's model path: the stock adapter for the
-     * product's own stock, the grid's writer for the cells, one transaction). Every change is a stock instruction to the
+     * plain figure, or the figure of each location, with the figures they were drawn with) and its variants' stock, a
+     * cell each on a shop with one enabled location, a figure at each location on a shop with several, written by the
+     * item save (ItemWriteService, the product form's model path: the stock adapter for the product's own stock, the
+     * grid's writer for the cells, the variant's Edit window's writer for the figures by location, one transaction). Every change is a stock instruction to the
      * stock ledger (an adjustment converged to the figure typed), never a write of a stock column; a figure posted back
      * as it was drawn moves nothing. The checks are the product form's and the grid's. The window holds no check-out of
      * its own, as the list's other quick edits: a product another user holds checked out is refused. A save made on
@@ -1703,7 +1705,17 @@ class ItemController extends FormController
             'combination_stock_cells' => ItemFieldsAdminHelper::stockCells(
                 payload: \is_array($jform['combination_stock_cells'] ?? null) ? $jform['combination_stock_cells'] : [],
             ),
+            'combination_location_stock' => ItemFieldsAdminHelper::locationStockCells(
+                payload: \is_array($jform['combination_location_stock'] ?? null) ? $jform['combination_location_stock'] : [],
+            ),
         ];
+
+        // Work bound: never more figures than the window draws (StockWindow::CELLS).
+        if (\count($data['combination_stock_cells']) + ItemFieldsAdminHelper::locationStockFigures(cells: $data['combination_location_stock']) > StockWindow::CELLS) {
+            $this->setRedirect(Route::_($back, false), Text::sprintf('COM_ALFA_STOCK_WINDOW_TOO_MANY', StockWindow::CELLS), 'error');
+
+            return;
+        }
 
         // The product's own stock, as the product form's stock field posts it.
         foreach (self::STOCK_EDITOR_KEYS as $key) {
