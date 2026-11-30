@@ -48,7 +48,8 @@ class LabelTable extends Table
 
     /**
      * The row's contract for every writer, the form and the REST API alike: the corner is one of the four (top left
-     * for none), the colours and the class are trimmed, and a publishing period ends after it starts.
+     * for none), the colours and the class are trimmed, a place on the card or the page left empty is Not shown there
+     * and one never given is the image, and a publishing period ends after it starts.
      *
      * @return bool True when the row may be stored.
      *
@@ -66,7 +67,7 @@ class LabelTable extends Table
         $this->class = trim((string) ($this->class ?? ''));
 
         foreach (['list_slot', 'item_slot'] as $slot) {
-            $this->$slot = trim((string) ($this->$slot ?? '')) ?: 'image';
+            $this->$slot = trim((string) ($this->$slot ?? 'image'));
         }
 
         if (!PublishPeriod::endsAfterStart(start: $this->publish_up ?? null, end: $this->publish_down ?? null)) {
