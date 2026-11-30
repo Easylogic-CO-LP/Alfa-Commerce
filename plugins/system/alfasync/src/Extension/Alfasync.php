@@ -1054,8 +1054,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                     // The shop's search index holds the products' words per content language: a new build is asked
                     // when the languages changed, which its job reads.
                     WordIndex::requestBuild();
-                    // The countries and regions are named in a language just added: from the package, or downloaded
-                    // once, in the background; English until then.
+                    // The countries and regions are named in a language just added: its names are downloaded once,
+                    // in the background.
                     PlaceImport::oweNamesFor(suffixes: $added);
                 } catch (Throwable $e) {
                     $this->logError('handleContentSave', ErrorText::of($e), ['context' => $context]);

@@ -73,13 +73,6 @@
    "why": "the x the screen prints before a quantity (UI symbol)"
   },
   {
-   "file": "administrator/components/com_alfa/files/places/NOTICE.txt",
-   "rule": "R2",
-   "text": "Copyright © 2001–2026 Unicode, Inc.",
-   "class": "vendored",
-   "why": "the licence notice of the country and region names (Unicode CLDR), which the licence requires with every copy as published"
-  },
-  {
    "file": "administrator/components/com_alfa/src/Plugin/Plugin.php",
    "rule": "R6",
    "text": "*       'created_on' => ['>=', '2025-01-01'],",

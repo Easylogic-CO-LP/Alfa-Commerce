@@ -18,6 +18,8 @@
  *         name, in under a second.
  *   [PR5] the place picker offers the published places and a held place that is not, named with its state; the parent
  *         picker offers every country and never the place itself or a place inside it.
+ *   [PR6] ★ the count a country row shows: every place inside the country at every level, published or not, one read
+ *         per level on the parent key (it is among PR3's statements).
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
  *
@@ -254,6 +256,7 @@ try {
     PlaceTree::eligible($qxa);
     PlaceTree::countryOf($qxb);
     PlaceTree::prime([$qx, $qxa, $qxb]);
+    $counted = PlaceTree::countInside([$qx]);
     $form = new Form('places-reads-' . $run);
     $form->load('<form><field name="places" type="places" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field" multiple="true"/><field name="parent_id" type="places" allStates="true" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"/><field name="id" type="hidden"/></form>');
     $form->bind(['id' => $qx, 'places' => [$qxb], 'parent_id' => 0]);
@@ -291,6 +294,7 @@ try {
     }
 
     check('[PR3] ★ every statement on the places table narrows by a key it can use (' . $explained . ' explained)', [$explained > 0, $unkeyed], [true, []]);
+    check('[PR6] ★ the count a country row shows: the two places inside it, the unpublished one too', $counted, [$qx => 2]);
 
     $values = array_map(static fn ($option): string => (string) (\is_object($option) ? $option->value : $option['value']), $picked);
     $texts = [];

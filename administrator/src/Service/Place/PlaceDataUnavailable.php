@@ -39,14 +39,14 @@ final class PlaceDataUnavailable extends RuntimeException
     public const MISSING = 'missing';
 
     /**
-     * What was downloaded is not the file the package names.
+     * What was downloaded is not the file the list names.
      *
      * @since  2.3.0
      */
     public const WRONG_FILE = 'wrong_file';
 
     /**
-     * A file of the package is missing or not what its manifest says.
+     * A file of the list this installation carries is missing or not what its manifest says.
      *
      * @since  2.3.0
      */
@@ -81,5 +81,18 @@ final class PlaceDataUnavailable extends RuntimeException
     public static function textKey(string $kind): string
     {
         return 'COM_ALFA_PLACES_DATA_' . strtoupper(\in_array($kind, [self::UNREACHABLE, self::MISSING, self::WRONG_FILE, self::PACKAGE, self::NOT_LISTED], true) ? $kind : self::UNREACHABLE);
+    }
+
+    /**
+     * The language key of the sentence Load regions says for a country whose regions did not come: what happened, that
+     * nothing changed, and what to do, press again later or add the regions by hand with New.
+     *
+     * @param string $kind A kind other than NOT_LISTED.
+     *
+     * @since  2.3.0
+     */
+    public static function regionsTextKey(string $kind): string
+    {
+        return 'COM_ALFA_PLACES_REGIONS_FAILED_' . strtoupper(\in_array($kind, [self::UNREACHABLE, self::MISSING, self::WRONG_FILE, self::PACKAGE], true) ? $kind : self::UNREACHABLE);
     }
 }

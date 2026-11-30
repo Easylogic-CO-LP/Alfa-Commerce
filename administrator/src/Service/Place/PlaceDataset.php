@@ -11,25 +11,27 @@ namespace Alfa\Component\Alfa\Administrator\Service\Place;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Closure;
 use Joomla\CMS\Http\HttpFactory;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Version;
 use Throwable;
 
 /**
- * The countries and regions list this package carries, and the files of it that cdn.alfacommerce.gr serves.
+ * Alfa Commerce's countries and regions list: the part the package carries, and the files of it cdn.alfacommerce.gr
+ * serves.
  *
- * THE PACKAGE PART (files/places, built from Unicode CLDR by build/places/build.php): every country with its codes and
- * currency, the regions of the countries it carries whole (Greece, Cyprus) and Spain's places outside the EU VAT area,
- * their English and Greek names, and the manifest that names every file, here and on the CDN, with its size and
- * SHA-256. A package file is read only when it is exactly what the manifest says.
+ * THE PACKAGE PART (files/places): every country with its codes, its currency and its English name (places.json), and
+ * the manifest that names every file of the list, here and on the CDN, with its size and SHA-256. The package carries
+ * no region and no name in another language. A package file is read only when it is exactly what the manifest says.
  *
- * THE CDN FILES: the regions of every other country, one file a country, and the names in every other language, one
- * file a language. One is downloaded only when it is needed (staff load a country's regions; the shop has a content
- * language the package carries no names for) and is taken only when it is exactly the file the manifest names, as it
- * is served or once decompressed. A download that fails, or brings anything else, changes nothing
- * ({@see PlaceDataUnavailable}).
+ * THE CDN FILES: the regions of every country, one file a country, every country alike, with their English names; and
+ * the names of the countries and regions in each language Joomla offers, one file a language, named by its Joomla tag
+ * (el-GR). One is downloaded only when it is needed (staff load a country's regions; a content language other than
+ * English needs its names) and is taken only when it is exactly the file the manifest names, as it is served or once
+ * decompressed. A download that fails, or brings anything else, changes nothing ({@see PlaceDataUnavailable}). Every
+ * download, a click's or the background work's, goes through download() and is written in the background work's log.
  *
  * The CDN is never asked by a storefront request: the shop's places and their names live in its database.
  *
@@ -66,6 +68,16 @@ final class PlaceDataset
      * @since  2.3.0
      */
     private array $files = [];
+
+    /**
+     * The language files downloaded in this process, by their language: one download a language, however many
+     * countries a request loads.
+     *
+     * @var array<string, array<string, string>>
+     *
+     * @since  2.3.0
+     */
+    private array $languages = [];
 
     /**
      * @param string|null $folder The package part's folder; the installed component's when absent.
@@ -108,16 +120,17 @@ final class PlaceDataset
         $manifest = \is_string($bytes) ? json_decode($bytes, true) : null;
 
         if (!\is_array($manifest) || (int) ($manifest['schema'] ?? 0) !== self::SCHEMA || !\is_string($manifest['version'] ?? null)) {
-            throw new PlaceDataUnavailable('The list of countries and regions of this installation cannot be read (files/places/manifest.json): install the package again.', PlaceDataUnavailable::PACKAGE);
+            throw new PlaceDataUnavailable('The list of countries and regions of this installation cannot be read (files/places/manifest.json): install Alfa Commerce again.', PlaceDataUnavailable::PACKAGE);
         }
 
         return $this->files['manifest.json'] = $manifest;
     }
 
     /**
-     * Every country of the list, by key: its codes, numeric code, currency and the version that first carried it.
+     * Every country of the list, by key: its codes, numeric code, currency, the version that first carried it and its
+     * English name.
      *
-     * @return array<string, array{key: string, code2: string, code3: string, numeric: string, currency: string, since: string}>
+     * @return array<string, array{key: string, code2: string, code3: string, numeric: string, currency: string, since: string, name: string}>
      *
      * @since  2.3.0
      */
@@ -130,24 +143,6 @@ final class PlaceDataset
         }
 
         return $countries;
-    }
-
-    /**
-     * The places below a country the package carries, by key, parents first.
-     *
-     * @return array<string, array{key: string, parent: string, level: int, code: string, since: string}>
-     *
-     * @since  2.3.0
-     */
-    public function places(): array
-    {
-        $places = [];
-
-        foreach ((array) ($this->packageFile('places.json')['places'] ?? []) as $place) {
-            $places[(string) $place['key']] = $place;
-        }
-
-        return $places;
     }
 
     /**
@@ -169,32 +164,6 @@ final class PlaceDataset
     }
 
     /**
-     * The countries whose regions the package carries whole: loading them needs no download.
-     *
-     * @return string[]
-     *
-     * @since  2.3.0
-     */
-    public function whole(): array
-    {
-        return array_map(static fn (array $entry): string => (string) $entry['country'], (array) ($this->manifest()['whole'] ?? []));
-    }
-
-    /**
-     * The names the package carries in one of its languages (en, el), by key.
-     *
-     * @param string $language The list's language: en or el.
-     *
-     * @return array<string, string>
-     *
-     * @since  2.3.0
-     */
-    public function packageNames(string $language): array
-    {
-        return array_map('strval', (array) ($this->packageFile('names/' . $language . '.json')['names'] ?? []));
-    }
-
-    /**
      * How many places inside a country the list has; 0 for a country without regions.
      *
      * @param string $country The country's key.
@@ -203,36 +172,16 @@ final class PlaceDataset
      */
     public function regionCount(string $country): int
     {
-        if (\in_array($country, $this->whole(), true)) {
-            foreach ((array) ($this->manifest()['whole'] ?? []) as $entry) {
-                if ((string) $entry['country'] === $country) {
-                    return (int) $entry['places'];
-                }
-            }
-        }
-
         return (int) ($this->manifest()['regions'][$country]['places'] ?? 0);
     }
 
     /**
-     * Whether loading a country's regions needs a download.
+     * A country's places, downloaded, by key, parents first: each one's key, its parent's key, its level, its ISO 3166-2
+     * code, the version that first carried it and its English name.
      *
      * @param string $country The country's key.
      *
-     * @since  2.3.0
-     */
-    public function regionsNeedDownload(string $country): bool
-    {
-        return !\in_array($country, $this->whole(), true) && isset($this->manifest()['regions'][$country]);
-    }
-
-    /**
-     * A country's places with their English and Greek names: from the package for a country it carries whole, else
-     * downloaded.
-     *
-     * @param string $country The country's key.
-     *
-     * @return array{places: array<string, array{key: string, parent: string, level: int, code: string}>, names: array{en: array<string, string>, el: array<string, string>}}
+     * @return array<string, array{key: string, parent: string, level: int, code: string, since: string, name: string}>
      *
      * @throws PlaceDataUnavailable When the country has no regions in the list, or the download failed.
      *
@@ -240,12 +189,6 @@ final class PlaceDataset
      */
     public function regions(string $country): array
     {
-        if (\in_array($country, $this->whole(), true)) {
-            $places = array_filter($this->places(), static fn (array $place): bool => str_starts_with((string) $place['key'], $country . '-'));
-
-            return ['places' => $places, 'names' => ['en' => $this->packageNames('en'), 'el' => $this->packageNames('el')]];
-        }
-
         $entry = $this->manifest()['regions'][$country] ?? null;
 
         if (!\is_array($entry)) {
@@ -261,50 +204,55 @@ final class PlaceDataset
         $places = [];
 
         foreach ((array) ($data['places'] ?? []) as $place) {
-            $places[(string) $place['key']] = $place;
+            if (\is_array($place) && isset($place['key'], $place['parent'], $place['code'], $place['name'])) {
+                $places[(string) $place['key']] = [
+                    'key' => (string) $place['key'],
+                    'parent' => (string) $place['parent'],
+                    'level' => (int) ($place['level'] ?? 1),
+                    'code' => (string) $place['code'],
+                    'since' => (string) ($place['since'] ?? $this->version()),
+                    'name' => (string) $place['name'],
+                ];
+            }
         }
 
-        return [
-            'places' => $places,
-            'names' => [
-                'en' => array_map('strval', (array) ($data['names']['en'] ?? [])),
-                'el' => array_map('strval', (array) ($data['names']['el'] ?? [])),
-            ],
-        ];
+        return $places;
     }
 
     /**
-     * Where a content language's names come from: the package (its English or Greek), a file of the CDN, or nowhere
-     * (the list has no names in that language, and English stays).
+     * Where a content language's names come from: its file on the CDN (the file of its Joomla tag, else the file of its
+     * language alone: de-BE reads de-DE), or English, the package's, for English and for a language the list has no
+     * file for.
      *
      * @param string $tag A language tag or table suffix: el-GR, de_de.
      *
-     * @return array{kind: string, id: string} kind 'package' (id en or el), 'cdn' (id the file's language) or 'none'.
+     * @return array{kind: string, id: string} kind 'cdn' with the file's tag, or 'english' with ''.
      *
      * @since  2.3.0
      */
     public function languageSource(string $tag): array
     {
-        $suffix = MultilingualHelper::normaliseTag(tag: $tag);
-        $locales = (array) ($this->manifest()['locales'] ?? []);
-        $id = $locales[$suffix] ?? $locales[explode('_', $suffix)[0]] ?? null;
-        $packaged = array_map('strval', (array) ($this->manifest()['languages'] ?? []));
+        $wanted = strtolower(str_replace('_', '-', trim($tag)));
+        $files = [];
 
-        if (\is_string($id) && \in_array($id, $packaged, true)) {
-            return ['kind' => 'package', 'id' => $id];
+        foreach (array_keys((array) ($this->manifest()['names'] ?? [])) as $file) {
+            $files[strtolower((string) $file)] = (string) $file;
         }
 
-        if (\is_string($id) && isset($this->manifest()['names'][$id])) {
-            return ['kind' => 'cdn', 'id' => $id];
+        $base = explode('-', $wanted)[0];
+        $file = $files[$wanted] ?? (string) ($this->manifest()['bases'][$base] ?? '');
+
+        if ($base === 'en' || $file === '' || !isset($this->manifest()['names'][$file])) {
+            return ['kind' => 'english', 'id' => ''];
         }
 
-        return ['kind' => 'none', 'id' => ''];
+        return ['kind' => 'cdn', 'id' => $file];
     }
 
     /**
      * The names of a language file of the CDN, downloaded: key => name.
      *
-     * @param string $id The file's language ({@see self::languageSource()}).
+     * @param string $id The file's Joomla tag ({@see self::languageSource()}).
      *
      * @return array<string, string>
      *
@@ -314,6 +262,10 @@ final class PlaceDataset
      */
     public function languageNames(string $id): array
     {
+        if (isset($this->languages[$id])) {
+            return $this->languages[$id];
+        }
+
         $entry = $this->manifest()['names'][$id] ?? null;
 
         if (!\is_array($entry)) {
@@ -326,7 +278,7 @@ final class PlaceDataset
             throw new PlaceDataUnavailable(\sprintf('The file of the names in %s holds another language: nothing was changed.', $id), PlaceDataUnavailable::WRONG_FILE);
         }
 
-        return array_map('strval', (array) ($data['names'] ?? []));
+        return $this->languages[$id] = array_map('strval', (array) ($data['names'] ?? []));
     }
 
     /**
@@ -350,13 +302,13 @@ final class PlaceDataset
         $bytes = @file_get_contents($this->folder() . '/' . $path);
 
         if (!\is_array($entry) || !\is_string($bytes) || \strlen($bytes) !== (int) $entry['bytes'] || !hash_equals((string) $entry['sha256'], hash('sha256', $bytes))) {
-            throw new PlaceDataUnavailable(\sprintf('The file files/places/%s of this installation is not the one its list names: install the package again.', $path), PlaceDataUnavailable::PACKAGE);
+            throw new PlaceDataUnavailable(\sprintf('The file files/places/%s of this installation is not the one its list names: install Alfa Commerce again.', $path), PlaceDataUnavailable::PACKAGE);
         }
 
         $data = json_decode($bytes, true);
 
         if (!\is_array($data) || (int) ($data['schema'] ?? 0) !== self::SCHEMA || (string) ($data['version'] ?? '') !== $this->version()) {
-            throw new PlaceDataUnavailable(\sprintf('The file files/places/%s of this installation cannot be read: install the package again.', $path), PlaceDataUnavailable::PACKAGE);
+            throw new PlaceDataUnavailable(\sprintf('The file files/places/%s of this installation cannot be read: install Alfa Commerce again.', $path), PlaceDataUnavailable::PACKAGE);
         }
 
         return $this->files[$path] = $data;
@@ -364,7 +316,8 @@ final class PlaceDataset
 
     /**
      * Download a file of the CDN and decode it, when it is exactly the file the manifest names: as served (gzip) or
-     * decompressed by the transport.
+     * decompressed by the transport. Every download, whoever asked for it, is written in the background work's log,
+     * the ones that failed with the reason.
      *
      * @param array{file: string, bytes: int, sha256: string, json: int, json_sha256: string} $entry Its manifest entry.
      *
@@ -379,10 +332,38 @@ final class PlaceDataset
         $base = (string) ($this->manifest()['cdn'] ?? '');
         $file = (string) ($entry['file'] ?? '');
 
-        if (!str_starts_with($base, self::CDN_HOST) || preg_match('~^[a-z]+/[A-Za-z0-9_]+\.json\.gz$~', $file) !== 1) {
-            throw new PlaceDataUnavailable('The list of this installation names no file of cdn.alfacommerce.gr: install the package again.', PlaceDataUnavailable::PACKAGE);
+        if (!str_starts_with($base, self::CDN_HOST) || preg_match('~^[a-z]+/[A-Za-z0-9-]+\.json\.gz$~', $file) !== 1) {
+            throw new PlaceDataUnavailable('The list of this installation names no file of cdn.alfacommerce.gr: install Alfa Commerce again.', PlaceDataUnavailable::PACKAGE);
         }
 
+        try {
+            $data = $this->fetched(base: $base, file: $file, entry: $entry);
+        } catch (PlaceDataUnavailable $e) {
+            Tasks::log(entry: \sprintf('Countries and regions: %s%s was not downloaded: %s', $base, $file, $e->getMessage()), priority: Log::WARNING);
+
+            throw $e;
+        }
+
+        Tasks::log(entry: \sprintf('Countries and regions: %s%s downloaded (%d bytes).', $base, $file, (int) $entry['bytes']), priority: Log::INFO);
+
+        return $data;
+    }
+
+    /**
+     * A file of the CDN fetched and decoded, when it is exactly the file the manifest names.
+     *
+     * @param string $base The CDN folder of the list's version.
+     * @param string $file The file's path in it.
+     * @param array{file: string, bytes: int, sha256: string, json: int, json_sha256: string} $entry Its manifest entry.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws PlaceDataUnavailable When the fetch failed or brought another file.
+     *
+     * @since  2.3.0
+     */
+    private function fetched(string $base, string $file, array $entry): array
+    {
         try {
             $body = $this->fetch !== null ? (string) ($this->fetch)($base . $file) : $this->get(url: $base . $file, file: $file);
         } catch (PlaceDataUnavailable $e) {

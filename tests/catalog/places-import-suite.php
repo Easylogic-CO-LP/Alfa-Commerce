@@ -4,23 +4,26 @@
  * THE COUNTRIES AND REGIONS LIST IS APPLIED KEEPING EVERY ID AND EVERYTHING THE SHOP WROTE.
  *
  * PlaceImport applies a release of the list (PlaceDataset) to the shop's places: it links a row by its codes, never by
- * its name, gives it the list's names where they are still the list's, adds what the shop lacks unpublished, marks
- * what the list dropped as retired, and never deletes, moves, publishes or hides a place or touches one the shop made.
- * Load regions brings a country's regions, from the package for a country it carries whole and downloaded once for
- * another, taking only the exact file the manifest names.
+ * its name, gives it the list's names where they are still the list's, adds the countries the shop lacks unpublished
+ * and no region, marks what the list dropped as retired, and never deletes, moves, publishes or hides a place or
+ * touches one the shop made. Load regions brings a country's regions, every country alike, downloaded once, taking
+ * only the exact file the manifest names; a new version of the list brings a loaded country only what it added.
  *
- *   [PI0] the package's own list reads: its version, 250 countries, Greece and Cyprus carried whole, every file what
- *         the manifest says; a package file changed after the build is refused.
+ *   [PI0] the package's own list reads: its version, 250 countries with their English names, no region and no other
+ *         language; its manifest names the CDN files only by size and SHA-256, one per country with regions and one
+ *         per Joomla language, English excepted; a language reads its tag's file, else its language's, else English;
+ *         a package file changed after the build is refused.
  *   [PI1] ★ a country still named as the list names it keeps its id and its state and gets the list's key and its
- *         names in every content language.
+ *         English name in every content language.
  *   [PI2] ★ a country the shop renamed is linked by its code and keeps the shop's name in every language; what the list
  *         gave it is recorded.
- *   [PI3] ★ a country the shop lacks is added unpublished, with the list's codes and names; one the list carried before
- *         the version the shop applied is not added again (a place staff deleted stays deleted).
+ *   [PI3] ★ a country the shop lacks is added unpublished, with the list's codes and English name; one the list
+ *         carried before the version the shop applied is not added again (a place staff deleted stays deleted).
  *   [PI4] ★ a code two countries of the shop hold links neither and adds no third; the import names them.
  *   [PI5] ★ a place the shop made (no code of the list) is not touched.
- *   [PI6] ★ a region the package carries is linked by its code inside its country, its state and parent kept; one the
- *         shop lacks is added unpublished under it.
+ *   [PI6] ★ an update adds no region: a region of the shop stays as it is until its country is loaded; a region an
+ *         earlier installation wrote, still exactly so, takes its code as its key with no file, keeping its names,
+ *         state and parent, never the shop's own; one the shop renamed stays the shop's own.
  *   [PI7] ★ a later release: a name the list changed follows the list where the shop never changed it, and stays where
  *         the shop did; a code the list changed follows the list.
  *   [PI8] ★ a place the list no longer has is marked retired, kept with its names, state and parent; the release that
@@ -30,19 +33,26 @@
  *         retired and named so, its names, state and parent kept, never the shop's own; one the shop renamed stays the
  *         shop's own; a code of the list is never taken; later releases keep it retired.
  *   [PL1] ★ loading a country's regions downloads its file once, links the shop's own region by its code (keeping its
- *         name), adds the others unpublished under their parents; loading again adds nothing.
+ *         name), adds the others unpublished under their parents, named in English in every content language, notes
+ *         the country as loaded and owes every other content language its names; loading again adds nothing.
  *   [PL2] ★ a download that fails, that brings another file or that finds no file on the CDN (404) changes nothing and
  *         says which: no answer or a 5xx is a CDN that could not be reached, a 4xx a file not on it.
- *   [PL3] a country the package carries whole loads without a download; a region is not a country to load.
- *   [PN1] ★ a content language's names: written where the list's text is still there, never over the shop's.
+ *   [PL3] a region is not a country to load.
+ *   [PL4] ★ a new version of the list owes a loaded country its regions; loading them as a renewal adds what the
+ *         version brought, unpublished, never a region staff deleted since, and keeps the shop's own names.
+ *   [PL5] ★ every sentence Load regions says when a country's regions did not come says that nothing changed and names
+ *         the other way: New on this list, with the country as the Parent Place (English, and Greek where installed).
+ *   [PN1] ★ a content language's names: written where the list's text is still there, never over the shop's; a
+ *         language that reads English gets the English name.
+ *   [PS1] ★ no file of the installed extension names the source of the list or its licence, nor a locale code of it.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
  *
- * Fixtures: places of this run's own with the codes ISO keeps for users (QU to QZ), a list of the suite's own written
- * the way the build writes the package part, in a folder of the system's temporary directory removed at the end, its
- * downloads answered by the suite. Everything is written inside the fixture transaction and rolled back; the list's
- * meta rows and every real place the suite's list does not name (marked retired inside the transaction) roll back
- * with it.
+ * Fixtures: places of this run's own with the codes ISO keeps for users (QS to QZ), a list of the suite's own written
+ * the way the package and the CDN files are written, in a folder of the system's temporary directory removed at the
+ * end, its downloads answered by the suite. Everything is written inside the fixture transaction and rolled back; the
+ * list's meta rows, the background jobs it asks for and every real place the suite's list does not name (marked
+ * retired inside the transaction) roll back with it.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-import-suite.php
  *
@@ -71,6 +81,7 @@ use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
@@ -156,48 +167,48 @@ $run = bin2hex(random_bytes(3));
 $tmp = rtrim(sys_get_temp_dir(), '/') . '/alfa-places-suite-' . $run;
 
 /**
- * A list of the suite's own, written as the build writes the package part: its folder, and its CDN files by address.
+ * A list of the suite's own, written as the package and the CDN files are: its folder, and its CDN files by address.
+ *
+ * @param array<string, list<array>> $regions By country: its places, each with its English name.
+ * @param array<string, array<string, string>> $languages By Joomla tag: the names in that language.
  *
  * @return array{0: string, 1: array<string, string>}
  */
-$release = static function (string $version, array $countries, array $places, array $en, array $el, array $regions = [], array $whole = [], array $retired = []) use ($tmp): array {
+$release = static function (string $version, array $countries, array $regions = [], array $languages = [], array $retired = []) use ($tmp): array {
     $folder = $tmp . '/' . $version;
-    @mkdir($folder . '/names', 0775, true);
+    @mkdir($folder, 0775, true);
     $json = static fn (array $data): string => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $files = [
-        'places.json' => $json(['schema' => 1, 'version' => $version, 'countries' => $countries, 'places' => $places, 'retired' => $retired]),
-        'names/en.json' => $json(['schema' => 1, 'version' => $version, 'language' => 'en', 'names' => $en]),
-        'names/el.json' => $json(['schema' => 1, 'version' => $version, 'language' => 'el', 'names' => $el]),
-    ];
-    $package = [];
-
-    foreach ($files as $path => $bytes) {
-        file_put_contents($folder . '/' . $path, $bytes);
-        $package[$path] = ['bytes' => \strlen($bytes), 'sha256' => hash('sha256', $bytes)];
-    }
-
+    $places = $json(['schema' => 1, 'version' => $version, 'countries' => $countries, 'retired' => $retired]);
+    file_put_contents($folder . '/places.json', $places);
     $base = PlaceDataset::CDN_HOST . 'com_alfa/places/' . $version . '/';
     $cdn = [];
-    $entries = [];
-
-    foreach ($regions as $country => [$regionPlaces, $regionEn, $regionEl]) {
-        $body = $json(['schema' => 1, 'version' => $version, 'country' => $country, 'places' => $regionPlaces, 'names' => ['en' => $regionEn, 'el' => $regionEl]]);
+    $entries = ['regions' => [], 'names' => [], 'bases' => []];
+    $add = static function (string $file, string $body) use (&$cdn, $base): array {
         $gz = gzencode($body, 9);
-        $file = 'regions/' . $country . '.json.gz';
         $cdn[$base . $file] = $gz;
-        $entries[$country] = ['file' => $file, 'bytes' => \strlen($gz), 'sha256' => hash('sha256', $gz), 'json' => \strlen($body), 'json_sha256' => hash('sha256', $body), 'places' => \count($regionPlaces)];
+
+        return ['file' => $file, 'bytes' => \strlen($gz), 'sha256' => hash('sha256', $gz), 'json' => \strlen($body), 'json_sha256' => hash('sha256', $body)];
+    };
+
+    foreach ($regions as $country => $records) {
+        $entries['regions'][$country] = $add('regions/' . $country . '.json.gz', $json(['schema' => 1, 'version' => $version, 'country' => $country, 'places' => $records])) + ['places' => \count($records)];
+    }
+
+    foreach ($languages as $tag => $names) {
+        $entries['names'][$tag] = $add('names/' . $tag . '.json.gz', $json(['schema' => 1, 'version' => $version, 'language' => $tag, 'names' => $names])) + ['names' => \count($names)];
+        $entries['bases'][strtolower(explode('-', $tag)[0])] ??= $tag;
     }
 
     file_put_contents($folder . '/manifest.json', $json([
-        'schema' => 1, 'version' => $version, 'sources' => [], 'counts' => [], 'package' => $package, 'languages' => ['el', 'en'],
-        'whole' => $whole, 'cdn' => $base, 'regions' => $entries, 'names' => [], 'locales' => ['el' => 'el', 'en' => 'en'],
+        'schema' => 1, 'version' => $version, 'package' => ['places.json' => ['bytes' => \strlen($places), 'sha256' => hash('sha256', $places)]],
+        'cdn' => $base, 'regions' => $entries['regions'], 'names' => $entries['names'], 'bases' => $entries['bases'],
     ]));
 
     return [$folder, $cdn];
 };
 
-$country = static fn (string $key, string $since): array => ['key' => $key, 'code2' => $key, 'code3' => $key . 'A', 'numeric' => '999', 'currency' => '', 'since' => $since];
-$region = static fn (string $key, string $parent, int $level, string $code, string $since): array => ['key' => $key, 'parent' => $parent, 'level' => $level, 'code' => $code, 'since' => $since];
+$country = static fn (string $key, string $since, string $name, string $code3 = ''): array => ['key' => $key, 'code2' => $key, 'code3' => $code3 !== '' ? $code3 : $key . 'A', 'numeric' => '999', 'currency' => '', 'since' => $since, 'name' => $name];
+$region = static fn (string $key, string $parent, int $level, string $code, string $since, string $name): array => ['key' => $key, 'parent' => $parent, 'level' => $level, 'code' => $code, 'since' => $since, 'name' => $name];
 
 $before = $census();
 $fx = new InventoryFixtures(db: $db, token: 'PI' . $run);
@@ -207,27 +218,42 @@ try {
     // [PI0] the package's own list.
     $own = new PlaceDataset();
     $countriesOfPackage = $own->countries();
-    check('[PI0] the package\'s list reads: its version, 250 countries (ISO 3166-1 and Kosovo), Greece and Cyprus carried whole',
-        [$own->version() !== '', \count($countriesOfPackage), isset($countriesOfPackage['GR'], $countriesOfPackage['XK']), $own->whole(), $own->regionCount('GR'), $own->regionCount('ES') > 3],
-        [true, 250, true, ['CY', 'GR'], 14, true]);
+    $manifest = $own->manifest();
+    $named = array_filter($countriesOfPackage, static fn (array $record): bool => trim((string) ($record['name'] ?? '')) !== '');
+    check('[PI0] the package\'s list reads: its version, 250 countries, each with its English name',
+        [$own->version() !== '', \count($countriesOfPackage), \count($named)],
+        [true, 250, 250]);
+
+    $tags = array_keys((array) $manifest['names']);
+    $regionCountries = array_keys((array) $manifest['regions']);
+    check('[PI0] the package carries no region and no other language: its manifest names places.json and, by size and SHA-256 only, the CDN files',
+        [array_keys($manifest), array_keys((array) $manifest['package']), array_diff($regionCountries, array_keys($countriesOfPackage)), \count($tags) > 50, array_values(array_filter($tags, static fn (string $tag): bool => preg_match('/^[a-z]{2,3}-[A-Z]{2}$/', $tag) !== 1 || str_starts_with($tag, 'en-')))],
+        [['schema', 'version', 'package', 'cdn', 'regions', 'names', 'bases'], ['places.json'], [], true, []]);
+
+    $first = (string) ($tags[0] ?? '');
+    $base = strtolower(explode('-', $first)[0]);
+    check('[PI0] a language reads its tag\'s file, written either way, else its language\'s file, else English',
+        [$own->languageSource($first), $own->languageSource(strtolower(str_replace('-', '_', $first))), $own->languageSource($base . '-ZZ')['id'], $own->languageSource('en-GB'), $own->languageSource('zz-ZZ')],
+        [['kind' => 'cdn', 'id' => $first], ['kind' => 'cdn', 'id' => $first], (string) $manifest['bases'][$base], ['kind' => 'english', 'id' => ''], ['kind' => 'english', 'id' => '']]);
 
     $tampered = $tmp . '/tampered';
-    @mkdir($tampered . '/names', 0775, true);
+    @mkdir($tampered, 0775, true);
 
-    foreach (['manifest.json', 'places.json', 'names/en.json', 'names/el.json'] as $file) {
+    foreach (['manifest.json', 'places.json'] as $file) {
         copy(JPATH_ADMINISTRATOR . '/components/com_alfa/files/places/' . $file, $tampered . '/' . $file);
     }
 
-    file_put_contents($tampered . '/names/en.json', str_replace('"Greece"', '"Grease"', (string) file_get_contents($tampered . '/names/en.json')));
+    $firstName = (string) reset($named)['name'];
+    file_put_contents($tampered . '/places.json', str_replace('"' . $firstName . '"', '"' . $firstName . ' x"', (string) file_get_contents($tampered . '/places.json')));
     $refused = '';
 
     try {
-        (new PlaceDataset(folder: $tampered))->packageNames('en');
+        (new PlaceDataset(folder: $tampered))->countries();
     } catch (PlaceDataUnavailable $e) {
-        $refused = $e->getMessage();
+        $refused = $e->kind . ': ' . $e->getMessage();
     }
 
-    check('[PI0] a package file changed after the build is refused, and says to install the package again', [$refused !== '', str_contains($refused, 'install the package again')], [true, true]);
+    check('[PI0] a package file changed after the build is refused, and says to install Alfa Commerce again', [str_starts_with($refused, PlaceDataUnavailable::PACKAGE), str_contains($refused, 'install Alfa Commerce again')], [true, true]);
 
     $languages = MultilingualHelper::publishedLanguages();
     $suffixes = array_values($languages);
@@ -270,16 +296,8 @@ try {
         'SELECT id, COALESCE(parent_id, 0) AS parent_id, state, code2, code3, subdivision_code FROM ' . $db->quoteName('#__alfa_places') . ' WHERE source_key = ' . $db->quote($key),
     )->loadAssoc() ?: null;
 
-    /** What the list writes in each language: its Greek where the language's names are the Greek, else its English. */
-    $listed = static function (string $en, string $el) use ($languages): array {
-        $out = [];
-
-        foreach ($languages as $tag => $suffix) {
-            $out[$suffix] = str_starts_with($suffix, 'el_') ? $el : $en;
-        }
-
-        return $out;
-    };
+    /** What the list writes in each language until that language's names job ends: its English. */
+    $english = static fn (string $en): array => array_fill_keys($suffixes, $en);
 
     // The version the shop applied before the suite's list: so the "since" rule is read against a known version.
     $db->setQuery(
@@ -295,31 +313,27 @@ try {
     $d = $place(['code2' => 'QD', 'code3' => 'QDA', 'state' => 1], 'My own place ' . $run);
     $e = $place(['parent_id' => $a, 'subdivision_code' => 'QX-A'], 'Area A');
 
+    // Regions an earlier installation wrote: one still exactly so, one the shop renamed.
+    $seeded = $place(['parent_id' => $a, 'subdivision_code' => 'QX-S', 'state' => 1], 'Seeded S');
+    $seededRenamed = $place(['parent_id' => $a, 'subdivision_code' => 'QX-R'], 'Our R');
+    $earlierPlaces = [$seeded => ['Seeded S', 'QX-S', $a], $seededRenamed => ['Seeded R', 'QX-R', $a]];
+
     // Rows an earlier installation wrote that are no country of the list: one still exactly so, one the shop renamed;
     // and an entry naming a code of the list, which is never taken.
     $dropped = $place(['code2' => 'QT', 'code3' => 'QTA'], 'Old Qt');
     $renamed = $place(['code2' => 'QS', 'code3' => 'QSA'], 'Our Qs');
     $earlier = [$dropped => ['Old Qt', 'QT', 'QTA'], $renamed => ['Old Qs', 'QS', 'QSA'], $v1 => ['Qv one', 'QV', 'QVA']];
 
-    $en = ['QX' => 'Qx Land', 'QY' => 'Qy Land', 'QZ' => 'Qz Land', 'QV' => 'Qv Land', 'QW' => 'Qw Land', 'QX-A' => 'Area A', 'QX-B' => 'Area B'];
-    $el = ['QX' => 'Χώρα Qx', 'QY' => 'Χώρα Qy', 'QZ' => 'Χώρα Qz', 'QV' => 'Χώρα Qv', 'QW' => 'Χώρα Qw', 'QX-A' => 'Περιοχή Α', 'QX-B' => 'Περιοχή Β'];
-    $qzRegions = [
-        [$region('QZ-1', 'QZ', 1, 'QZ-1', '2099.1.1'), $region('QZ-12', 'QZ-1', 2, 'QZ-12', '2099.1.1')],
-        ['QZ-1' => 'Qz One', 'QZ-12' => 'Qz Twelve'],
-        ['QZ-1' => 'Qz Ένα', 'QZ-12' => 'Qz Δώδεκα'],
-    ];
-    [$folder1, $cdn1] = $release(
+    $qzRegions = [$region('QZ-1', 'QZ', 1, 'QZ-1', '2099.1.1', 'Qz One'), $region('QZ-12', 'QZ-1', 2, 'QZ-12', '2099.1.1', 'Qz Twelve')];
+    $qxRegions = [$region('QX-A', 'QX', 1, 'QX-A', '2099.1.1', 'Area A'), $region('QX-B', 'QX', 1, 'QX-B', '2099.1.1', 'Area B'), $region('QX-S', 'QX', 1, 'QX-S', '2099.1.1', 'Area S')];
+    [$folder1] = $release(
         version: '2099.1.1',
-        countries: [$country('QV', '2099.1.1'), $country('QW', '2000.1.1'), $country('QX', '2099.1.1'), $country('QY', '2099.1.1'), $country('QZ', '2099.1.1')],
-        places: [$region('QX-A', 'QX', 1, 'QX-A', '2099.1.1'), $region('QX-B', 'QX', 1, 'QX-B', '2099.1.1')],
-        en: $en,
-        el: $el,
-        regions: ['QZ' => $qzRegions],
-        whole: [['country' => 'QX', 'places' => 2]],
+        countries: [$country('QV', '2099.1.1', 'Qv Land'), $country('QW', '2000.1.1', 'Qw Land'), $country('QX', '2099.1.1', 'Qx Land'), $country('QY', '2099.1.1', 'Qy Land'), $country('QZ', '2099.1.1', 'Qz Land')],
+        regions: ['QX' => $qxRegions, 'QZ' => $qzRegions],
     );
 
     PlaceTree::forget();
-    $report = (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder1), earlierDropped: $earlier))->applyPackage();
+    $report = (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder1), earlierDropped: $earlier, earlierPlaces: $earlierPlaces))->applyPackage();
     PlaceTree::forget();
 
     $rowDropped = $rowOf($dropped);
@@ -331,20 +345,20 @@ try {
         [null, null, array_fill_keys($suffixes, 'Our Qs'), null]);
 
     $rowA = $rowOf($a);
-    check('[PI1] ★ a country named as the list names it keeps its id and its state, and gets the list\'s key and names in every language',
+    check('[PI1] ★ a country named as the list names it keeps its id and its state, and gets the list\'s key and English name in every language',
         [$rowA['source_key'] ?? null, (int) ($rowA['state'] ?? -1), (int) ($rowA['parent_id'] ?? -1), $namesOf($a)],
-        ['QX', 1, 0, $listed('Qx Land', 'Χώρα Qx')]);
+        ['QX', 1, 0, $english('Qx Land')]);
 
     $rowB = $rowOf($b);
     $recordB = json_decode((string) ($rowB['source_record'] ?? ''), true) ?: [];
-    check('[PI2] ★ a country the shop renamed is linked by its code and keeps the shop\'s name in every language; the list\'s names are recorded',
+    check('[PI2] ★ a country the shop renamed is linked by its code and keeps the shop\'s name in every language; the list\'s name is recorded',
         [$rowB['source_key'] ?? null, $namesOf($b), $recordB['list'] ?? null, \count(array_filter($report['kept'], static fn ($name, $id): bool => (int) $id === $b, ARRAY_FILTER_USE_BOTH))],
-        ['QY', array_fill_keys($suffixes, 'Our Qy'), ['en' => 'Qy Land', 'el' => 'Χώρα Qy'], 1]);
+        ['QY', array_fill_keys($suffixes, 'Our Qy'), ['en' => 'Qy Land'], 1]);
 
     $qz = $byKey('QZ');
-    check('[PI3] ★ a country the shop lacks is added unpublished, with the list\'s codes and names; one the list carried before the shop\'s version is not added',
+    check('[PI3] ★ a country the shop lacks is added unpublished, with the list\'s codes and English name; one the list carried before the shop\'s version is not added',
         [$qz !== null, (int) ($qz['state'] ?? -1), $qz['code2'] ?? null, $qz['code3'] ?? null, $qz === null ? [] : $namesOf((int) $qz['id']), $byKey('QW')],
-        [true, 0, 'QZ', 'QZA', $listed('Qz Land', 'Χώρα Qz'), null]);
+        [true, 0, 'QZ', 'QZA', $english('Qz Land'), null]);
 
     $qvRows = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_places') . " WHERE code2 = 'QV'")->loadResult();
     check('[PI4] ★ a code two countries of the shop hold links neither, adds no third, and the import names both',
@@ -354,49 +368,38 @@ try {
     check('[PI5] ★ a place the shop made is not touched', [$rowOf($d)['source_key'], (int) $rowOf($d)['state'], $namesOf($d)], [null, 1, array_fill_keys($suffixes, 'My own place ' . $run)]);
 
     $rowE = $rowOf($e);
-    $qxb = $byKey('QX-B');
-    check('[PI6] ★ a region the package carries is linked by its code inside its country, state and parent kept; one the shop lacks is added unpublished under it',
-        [$rowE['source_key'], (int) $rowE['state'], (int) $rowE['parent_id'], $qxb === null ? null : [(int) $qxb['parent_id'], (int) $qxb['state'], $qxb['subdivision_code']]],
-        ['QX-A', 0, $a, [$a, 0, 'QX-B']]);
+    $rowSeeded = $rowOf($seeded);
+    $recordSeeded = json_decode((string) ($rowSeeded['source_record'] ?? ''), true) ?: [];
+    check('[PI6] ★ an update adds no region, and a region of the shop stays as it is until its country is loaded',
+        [$byKey('QX-B'), $byKey('QZ-1'), $rowE['source_key'], (int) $rowE['parent_id'], array_values(array_filter(array_keys($report['added']), static fn (string $key): bool => str_contains($key, '-')))],
+        [null, null, null, $a, []]);
+    check('[PI6] ★ a region an earlier installation wrote, still exactly so, takes its code as its key with no file, its names, state and parent kept; one the shop renamed stays the shop\'s own',
+        [$rowSeeded['source_key'], $rowSeeded['source_retired'], (int) $rowSeeded['state'], (int) $rowSeeded['parent_id'], $namesOf($seeded), $recordSeeded['list'] ?? null, $rowOf($seededRenamed)['source_key'], $namesOf($seededRenamed)],
+        ['QX-S', null, 1, $a, array_fill_keys($suffixes, 'Seeded S'), ['en' => 'Seeded S'], null, array_fill_keys($suffixes, 'Our R')]);
 
     // The shop changes a name of QX in its last content language: the next release keeps it there.
     $editedSuffix = end($suffixes);
-    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places_' . $editedSuffix) . ' SET name = ' . $db->quote('Η δική μας Qx') . ' WHERE id_place = ' . $a)->execute();
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places_' . $editedSuffix) . ' SET name = ' . $db->quote('Our own Qx') . ' WHERE id_place = ' . $a)->execute();
     MultilingualHelper::forget('#__alfa_places', $a);
 
-    $en2 = ['QX' => 'Qx Republic', 'QZ' => 'Qz Land', 'QV' => 'Qv Land', 'QU' => 'Qu Land', 'QX-A' => 'Area A', 'QX-B' => 'Area B'];
-    $el2 = ['QX' => 'Δημοκρατία Qx', 'QZ' => 'Χώρα Qz', 'QV' => 'Χώρα Qv', 'QU' => 'Χώρα Qu', 'QX-A' => 'Περιοχή Α', 'QX-B' => 'Περιοχή Β'];
-    [$folder2] = $release(
-        version: '2099.1.2',
-        countries: [$country('QU', '2099.1.2'), $country('QV', '2099.1.1'), $country('QX', '2099.1.1'), $country('QZ', '2099.1.1')],
-        places: [$region('QX-A', 'QX', 1, 'QX-AA', '2099.1.1'), $region('QX-B', 'QX', 1, 'QX-B', '2099.1.1')],
-        en: $en2,
-        el: $el2,
-        whole: [['country' => 'QX', 'places' => 2]],
-    );
+    $countries2 = [$country('QU', '2099.1.2', 'Qu Land'), $country('QV', '2099.1.1', 'Qv Land'), $country('QX', '2099.1.1', 'Qx Republic', 'QXB'), $country('QZ', '2099.1.1', 'Qz Land')];
+    [$folder2] = $release(version: '2099.1.2', countries: $countries2, regions: ['QX' => $qxRegions, 'QZ' => $qzRegions]);
     (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder2)))->applyPackage();
     PlaceTree::forget();
 
-    $followed = $listed('Qx Republic', 'Δημοκρατία Qx');
-    $followed[$editedSuffix] = 'Η δική μας Qx';
+    $followed = $english('Qx Republic');
+    $followed[$editedSuffix] = 'Our own Qx';
     check('[PI7] ★ a later release: a name the list changed follows it where the shop never changed it and stays where the shop did; a code the list changed follows it',
-        [$namesOf($a), $rowOf($e)['subdivision_code'], $byKey('QU') !== null],
-        [$followed, 'QX-AA', true]);
+        [$namesOf($a), $rowOf($a)['code3'], $byKey('QU') !== null],
+        [$followed, 'QXB', true]);
 
     $rowB = $rowOf($b);
     check('[PI8] ★ a place the list no longer has is marked retired today and kept with its names, state and parent',
         [$rowB !== null, $rowB['source_retired'] ?? null, (int) ($rowB['state'] ?? -1), (int) ($rowB['parent_id'] ?? -1), $namesOf($b)],
         [true, gmdate('Y-m-d'), 0, 0, array_fill_keys($suffixes, 'Our Qy')]);
 
-    [$folder3] = $release(
-        version: '2099.1.3',
-        countries: [$country('QU', '2099.1.2'), $country('QV', '2099.1.1'), $country('QX', '2099.1.1'), $country('QY', '2099.1.1'), $country('QZ', '2099.1.1')],
-        places: [$region('QX-A', 'QX', 1, 'QX-AA', '2099.1.1'), $region('QX-B', 'QX', 1, 'QX-B', '2099.1.1')],
-        en: $en2 + ['QY' => 'Qy Land'],
-        el: $el2 + ['QY' => 'Χώρα Qy'],
-        regions: ['QZ' => $qzRegions],
-        whole: [['country' => 'QX', 'places' => 2]],
-    );
+    $countries3 = [...$countries2, $country('QY', '2099.1.1', 'Qy Land')];
+    [$folder3] = $release(version: '2099.1.3', countries: $countries3, regions: ['QX' => $qxRegions, 'QZ' => $qzRegions]);
     (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder3)))->applyPackage();
     check('[PI8] the release that has it again clears the mark', $rowOf($b)['source_retired'], null);
     check('[PI9] later releases keep the earlier row retired, with its key', [$rowOf($dropped)['source_key'], $rowOf($dropped)['source_retired']], ['QT', gmdate('Y-m-d')]);
@@ -404,28 +407,26 @@ try {
     // [PL1] Load regions: the shop's own region of QZ, then the download.
     $qzId = (int) $byKey('QZ')['id'];
     $shopRegion = $place(['parent_id' => $qzId, 'subdivision_code' => 'QZ-1'], 'Shop Qz one');
-    [$folder4, $cdn4] = $release(
-        version: '2099.1.4',
-        countries: [$country('QU', '2099.1.2'), $country('QV', '2099.1.1'), $country('QX', '2099.1.1'), $country('QY', '2099.1.1'), $country('QZ', '2099.1.1')],
-        places: [$region('QX-A', 'QX', 1, 'QX-AA', '2099.1.1'), $region('QX-B', 'QX', 1, 'QX-B', '2099.1.1')],
-        en: $en2 + ['QY' => 'Qy Land'],
-        el: $el2 + ['QY' => 'Χώρα Qy'],
-        regions: ['QZ' => $qzRegions],
-        whole: [['country' => 'QX', 'places' => 2]],
-    );
+    $otherTags = array_values(array_filter(array_keys($languages), static fn (string $tag): bool => !str_starts_with($tag, 'en-')));
+    [$folder4, $cdn4] = $release(version: '2099.1.4', countries: $countries3, regions: ['QX' => $qxRegions, 'QZ' => $qzRegions], languages: array_fill_keys($otherTags, ['QZ' => 'Qz in its language']));
     $calls = 0;
-    $served = static function (string $url) use ($cdn4, &$calls): string {
+    $served = static function (string $url) use (&$cdn4, &$calls): string {
         $calls++;
 
         return $cdn4[$url] ?? throw new RuntimeException('HTTP 404');
     };
     $loading = new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder4, fetch: $served));
-    $first = $loading->loadRegions(countryId: $qzId);
+    (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder4, fetch: $served)))->applyPackage();
+    $calls = 0;
+    $loaded = $loading->loadRegions(countryId: $qzId);
     PlaceTree::forget();
     $twelve = $byKey('QZ-12');
-    check('[PL1] ★ loading a country\'s regions downloads its file once, links the shop\'s own region by its code keeping its name, adds the other unpublished under its parent',
-        [$calls, $first['added'], $first['linked'], $rowOf($shopRegion)['source_key'], $namesOf($shopRegion), $twelve === null ? null : [(int) $twelve['parent_id'], (int) $twelve['state']], $twelve === null ? [] : $namesOf((int) $twelve['id'])],
-        [1, 1, 1, 'QZ-1', array_fill_keys($suffixes, 'Shop Qz one'), [$shopRegion, 0], $listed('Qz Twelve', 'Qz Δώδεκα')]);
+    check('[PL1] ★ loading a country\'s regions downloads its file once, links the shop\'s own region by its code keeping its name, adds the other unpublished under its parent, named in English in every language',
+        [$calls, $loaded['added'], $loaded['linked'], $rowOf($shopRegion)['source_key'], $namesOf($shopRegion), $twelve === null ? null : [(int) $twelve['parent_id'], (int) $twelve['state']], $twelve === null ? [] : $namesOf((int) $twelve['id'])],
+        [1, 1, 1, 'QZ-1', array_fill_keys($suffixes, 'Shop Qz one'), [$shopRegion, 0], $english('Qz Twelve')]);
+    check('[PL1] ★ the country is noted as loaded from this version, and every content language other than English is owed its names',
+        [$loading->regionsOwed(), $loaded['languages']],
+        [[], $otherTags]);
 
     $qzPlaces = static fn (): int => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_places') . " WHERE source_key LIKE 'QZ-%' OR id = " . $shopRegion)->loadResult();
     $again = $loading->loadRegions(countryId: $qzId);
@@ -456,12 +457,10 @@ try {
         }
     };
     check('[PL2] ★ an answer of the CDN: 200 is the file, 404 and any 4xx a file not on the CDN, a 5xx a CDN that could not be reached',
-        [$answer(200), $answer(404), $answer(403), $answer(500), $answer(503), PlaceDataUnavailable::textKey(PlaceDataUnavailable::MISSING)],
-        ['file:bytes', PlaceDataUnavailable::MISSING, PlaceDataUnavailable::MISSING, PlaceDataUnavailable::UNREACHABLE, PlaceDataUnavailable::UNREACHABLE, 'COM_ALFA_PLACES_DATA_MISSING']);
+        [$answer(200), $answer(404), $answer(403), $answer(500), $answer(503), PlaceDataUnavailable::textKey(PlaceDataUnavailable::MISSING), PlaceDataUnavailable::regionsTextKey(PlaceDataUnavailable::MISSING)],
+        ['file:bytes', PlaceDataUnavailable::MISSING, PlaceDataUnavailable::MISSING, PlaceDataUnavailable::UNREACHABLE, PlaceDataUnavailable::UNREACHABLE, 'COM_ALFA_PLACES_DATA_MISSING', 'COM_ALFA_PLACES_REGIONS_FAILED_MISSING']);
 
-    // [PL3] the package's own country, and a region.
-    $calls = 0;
-    $whole = $loading->loadRegions(countryId: $a);
+    // [PL3] a region.
     $notCountry = '';
 
     try {
@@ -470,30 +469,140 @@ try {
         $notCountry = $refusal->getMessage();
     }
 
-    check('[PL3] a country the package carries whole loads without a download; a region is not a country to load',
-        [$calls, $whole['downloaded'], $whole['added'], str_contains($notCountry, 'not a country of the list')],
-        [0, false, 0, true]);
+    check('[PL3] a region is not a country to load', str_contains($notCountry, 'not a country of the list'), true);
+
+    // [PL4] a new version: QZ-2 added by it, QZ-12 deleted by staff since the load.
+    $twelveId = (int) $byKey('QZ-12')['id'];
+    $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_places') . ' WHERE id = ' . $twelveId)->execute();
+    $qzRegions5 = [...$qzRegions, $region('QZ-2', 'QZ', 1, 'QZ-2', '2099.1.5', 'Qz Two')];
+    [$folder5, $cdn5] = $release(version: '2099.1.5', countries: $countries3, regions: ['QX' => $qxRegions, 'QZ' => $qzRegions5]);
+    $cdn4 = $cdn5;
+    $renewing = new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder5, fetch: $served));
+    $applied5 = $renewing->applyPackage();
+    $owedBefore = $renewing->regionsOwed();
+    $renewed = $renewing->loadRegions(countryId: $qzId, renewal: true);
+    PlaceTree::forget();
+    $two = $byKey('QZ-2');
+    check('[PL4] ★ a new version owes the loaded country its regions, named in the update\'s report',
+        [$owedBefore, $applied5['regions']],
+        [['QZ'], ['Qz Land']]);
+    check('[PL4] ★ the renewal adds what the version brought, unpublished, never a region staff deleted since, and keeps the shop\'s own names; the country is no longer owed',
+        [$renewed['added'], $two === null ? null : [(int) $two['parent_id'], (int) $two['state']], $byKey('QZ-12'), $namesOf($shopRegion), $renewing->regionsOwed()],
+        [1, [$qzId, 0], null, array_fill_keys($suffixes, 'Shop Qz one'), []]);
+
+    // [PL5] the sentences of a country whose regions did not come.
+    $kinds = [PlaceDataUnavailable::UNREACHABLE, PlaceDataUnavailable::MISSING, PlaceDataUnavailable::WRONG_FILE, PlaceDataUnavailable::PACKAGE];
+    $sentence = static fn (Language $language, string $key): string => sprintf($language->_($key), 'Qz Land', 'Qz Land');
+    $lacking = static function (Language $language, array $words) use ($kinds, $sentence): array {
+        $out = [];
+
+        foreach ([...array_map(static fn (string $kind): string => PlaceDataUnavailable::regionsTextKey($kind), $kinds), 'COM_ALFA_PLACES_REGIONS_NONE'] as $key) {
+            $text = $sentence($language, $key);
+
+            foreach ($words as $word) {
+                if (!str_contains($text, $word)) {
+                    $out[] = $key . ' lacks ' . $word;
+                }
+            }
+        }
+
+        return $out;
+    };
+    $englishLanguage = Language::getInstance('en-GB');
+    $englishLanguage->load('com_alfa', JPATH_ADMINISTRATOR);
+    check('[PL5] ★ every sentence of regions that did not come says that nothing changed, or nothing was added, and names New and the Parent Place, with the country',
+        $lacking($englishLanguage, ['nothing', 'New', 'Parent Place', 'Qz Land']),
+        []);
+
+    $greekLanguage = Language::getInstance('el-GR');
+    $greekLanguage->load('com_alfa', JPATH_ADMINISTRATOR, 'el-GR', false, false);
+
+    if ($greekLanguage->hasKey('COM_ALFA_PLACES_REGIONS_FAILED_MISSING')) {
+        check('[PL5] ★ the same in Greek: «Νέο» and «Γονική περιοχή», with the country', $lacking($greekLanguage, ['τίποτα', '«Νέο»', '«Γονική περιοχή»', 'Qz Land']), []);
+    } else {
+        echo "  note [PL5] the Greek sentences are not installed on this site: the Greek readings are not taken\n";
+    }
 
     // [PN1] a content language's names, from a file: written where the list's text is still there, never over the shop's.
     $firstSuffix = $suffixes[0];
-    $import = new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder4));
+    $import = new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder5));
     $shopText = $namesOf($b)[$firstSuffix];
-    $listText = $namesOf($a)[$firstSuffix];
     $done = 0;
+    $apply = static function (array $source, array $names) use ($import, $firstSuffix, &$done): void {
+        for ($after = 0, $guard = 0; $guard < 100; $guard++) {
+            $step = $import->applyLanguage(suffix: $firstSuffix, source: $source, names: $names, after: $after, limit: 500);
+            $done += $step['written'];
+            $after = $step['last'];
 
-    for ($after = 0, $guard = 0; $guard < 100; $guard++) {
-        $step = $import->applyLanguage(suffix: $firstSuffix, source: ['kind' => 'cdn', 'id' => 'qq'], names: ['QX' => 'Qx in qq', 'QY' => 'Qy in qq'], after: $after, limit: 500);
-        $done += $step['written'];
-        $after = $step['last'];
+            if (!$step['more']) {
+                break;
+            }
+        }
+    };
+    $apply(['kind' => 'cdn', 'id' => 'qq-QQ'], ['QX' => 'Qx in qq', 'QY' => 'Qy in qq', 'QZ-1' => 'Qz one in qq']);
+    check('[PN1] ★ a language\'s names are written where the list\'s text is still there and never over the shop\'s',
+        [$namesOf($a)[$firstSuffix], $namesOf($b)[$firstSuffix], $namesOf($shopRegion)[$firstSuffix], $done >= 1],
+        [$firstSuffix === $editedSuffix ? 'Our own Qx' : 'Qx in qq', $shopText, 'Shop Qz one', true]);
 
-        if (!$step['more']) {
-            break;
+    $apply(['kind' => 'english', 'id' => ''], []);
+    check('[PN1] a language that reads English gets the English name where the list\'s text is still there',
+        $namesOf($a)[$firstSuffix],
+        $firstSuffix === $editedSuffix ? 'Our own Qx' : 'Qx Republic');
+
+    // [PS1] the installed extension names no source of the list, no licence of it and no locale code of it. The words
+    // are encoded, so this file names them neither.
+    $words = array_map('base64_decode', [
+        'Lyg/PCFbQS1aYS16MC05K1wvXSljbGRyKD8hW0EtWmEtejAtOStcL10pL2k=',
+        'L3VuaWNvZGUsPyBpbmNcYi9p',
+        'L3VuaWNvZGUgbGljZW5bc2NdZS9p',
+        'L3VuaWNvZGUtM1wuMC9p',
+        'L3VuaWNvZGVcLm9yZy9p',
+        'L2NvbW1vbiBsb2NhbGUgZGF0YS9p',
+        'L3VuaWNvZGUgY29uc29ydGl1bS9p',
+    ]);
+    $locales = ['/\b[a-z]{2,3}_(?:Latn|Cyrl|Hant|Hans|Arab)\b/', '/\b[a-z]{2}_(?:419|001|150)\b/'];
+    $roots = [
+        JPATH_ADMINISTRATOR . '/components/com_alfa',
+        JPATH_SITE . '/components/com_alfa',
+        JPATH_API . '/components/com_alfa',
+        JPATH_ROOT . '/media/com_alfa',
+        ...(glob(JPATH_SITE . '/modules/mod_alfa*', GLOB_ONLYDIR) ?: []),
+        ...(glob(JPATH_ADMINISTRATOR . '/modules/mod_alfa*', GLOB_ONLYDIR) ?: []),
+        ...array_values(array_filter(glob(JPATH_PLUGINS . '/*/*', GLOB_ONLYDIR) ?: [], static fn (string $dir): bool => str_starts_with(basename(\dirname($dir)), 'alfa') || str_starts_with(basename($dir), 'alfa'))),
+    ];
+    $files = [
+        ...(glob(JPATH_ADMINISTRATOR . '/language/*/*alfa*.ini') ?: []),
+        ...(glob(JPATH_SITE . '/language/*/*alfa*.ini') ?: []),
+    ];
+
+    foreach ($roots as $root) {
+        if (!is_dir($root)) {
+            continue;
+        }
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $path = $file->getPathname();
+
+            if (!str_contains($path, '/vendor/') && !str_contains($path, '/node_modules/') && preg_match('/\.(php|ini|xml|json|js|mjs|css|txt|md|html|sql)$/i', $path) === 1 && $file->getSize() < 8_000_000) {
+                $files[] = $path;
+            }
         }
     }
 
-    check('[PN1] ★ a language\'s names are written where the list\'s text is still there and never over the shop\'s',
-        [$listText === ($firstSuffix === $editedSuffix ? 'Η δική μας Qx' : $listed('Qx Republic', 'Δημοκρατία Qx')[$firstSuffix]), $namesOf($a)[$firstSuffix], $namesOf($b)[$firstSuffix], $done >= 1],
-        [true, $firstSuffix === $editedSuffix ? 'Η δική μας Qx' : 'Qx in qq', $shopText, true]);
+    $mentions = [];
+
+    foreach ($files as $path) {
+        $text = (string) file_get_contents($path);
+        $ours = preg_match('/\.(php|ini|xml|json)$/i', $path) === 1;
+
+        foreach ([...$words, ...($ours ? $locales : [])] as $pattern) {
+            if (preg_match($pattern, $text, $match) === 1) {
+                $mentions[] = substr($path, \strlen(JPATH_ROOT) + 1) . ': ' . $match[0];
+            }
+        }
+    }
+
+    check('[PS1] ★ no file of the installed extension names the source of the list, its licence or a locale code of it (' . \count($files) . ' files read)', [\count($files) > 100, $mentions], [true, []]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . failureAt($e), 'readings');
 } finally {

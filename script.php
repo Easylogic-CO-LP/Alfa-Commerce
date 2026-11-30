@@ -2601,9 +2601,11 @@ class com_alfaInstallerScript extends InstallerScript
     /**
      * Apply the countries and regions list the package carries to the shop's places
      * ({@see \Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport::applyPackage()}): a new shop gets every
-     * country, Greece published, and the regions of Greece and Cyprus and Spain's places outside the EU VAT area,
-     * unpublished; a shop that updates has its names moved into the language tables, its places linked to the list by
-     * their codes, the names and codes it never changed brought to the list, and what the list adds, unpublished.
+     * country, unpublished but for the one a new shop always started with, and no region; a shop that updates has its
+     * names moved into the language tables, its places linked to the list by their codes, the names and codes it never
+     * changed brought to the list, and the countries the list adds, unpublished. Every content language other than
+     * English gets its names in the background, and a new version of the list reaches the regions staff loaded there
+     * too.
      * Nothing is deleted, moved, published or hidden, and a name or a code the shop changed stays. One message says
      * what was done; a warning names what was left as the shop has it. The redundant parent key of the places goes
      * first, where the parent and state key is there. The maintenance log keeps the counts and the time taken. A
@@ -2636,7 +2638,7 @@ class com_alfaInstallerScript extends InstallerScript
         {
             $message = $this->installerText(
                 key:      'COM_ALFA_INSTALL_PLACES_FAILED',
-                fallback: 'Alfa Commerce %1$s could not apply the list of countries and regions: %2$s The places are as they were; install the package again.',
+                fallback: 'Alfa Commerce %1$s could not apply the list of countries and regions: %2$s The places are as they were; install Alfa Commerce again.',
                 values:   [$this->packageVersion, $e->getMessage()],
             );
             $app->enqueueMessage($message, 'warning');
@@ -2651,7 +2653,7 @@ class com_alfaInstallerScript extends InstallerScript
 
         $app->enqueueMessage($this->installerText(
             key:      'COM_ALFA_INSTALL_PLACES_IMPORTED',
-            fallback: 'Alfa Commerce %1$s applied the list of countries and regions %2$s (Unicode CLDR): %3$d places linked to the list, %4$d names written, added unpublished: %5$s. %6$d places are the shop\'s own and were not changed. Countries/Regions loads the regions of any other country.',
+            fallback: 'Alfa Commerce %1$s applied the list of countries and regions %2$s: %3$d places linked to the list, %4$d names written, added unpublished: %5$s. %6$d places are the shop\'s own and were not changed. Countries/Regions loads the regions of any country.',
             values:   [$this->packageVersion, $report['version'], $report['linked'], $report['named'], $named(array_values($report['added'])), $report['own']],
         ));
 
@@ -2688,8 +2690,17 @@ class com_alfaInstallerScript extends InstallerScript
         {
             $left[] = $this->installerText(
                 key:      'COM_ALFA_INSTALL_PLACES_LANGUAGES',
-                fallback: 'The names in %s are downloaded once from cdn.alfacommerce.gr, in the background; until then those languages show the English names.',
+                fallback: 'The names in %s are downloaded once from cdn.alfacommerce.gr, in the background (Background).',
                 values:   [implode(', ', $report['languages'])],
+            );
+        }
+
+        if ($report['regions'] !== [])
+        {
+            $left[] = $this->installerText(
+                key:      'COM_ALFA_INSTALL_PLACES_REGIONS',
+                fallback: 'The regions of %s are brought to this version of the list in the background (Background): the regions it adds come unpublished, and the names and codes the shop changed stay.',
+                values:   [implode(', ', $report['regions'])],
             );
         }
 

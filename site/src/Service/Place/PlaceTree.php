@@ -455,6 +455,46 @@ final class PlaceTree
     }
 
     /**
+     * How many places sit inside each given place, at every level: id => count, 0 for none. One read per level, on the
+     * parent key, in pieces; a level deeper than DEPTH is not counted.
+     *
+     * @param int[] $placeIds The places (the countries of a page of the list).
+     *
+     * @return array<int, int>
+     *
+     * @since  2.3.0
+     */
+    public static function countInside(array $placeIds): array
+    {
+        $counts = array_fill_keys(array_values(array_unique(array_filter(array_map('intval', $placeIds)))), 0);
+        $topOf = array_combine(array_keys($counts), array_keys($counts));
+        $db = self::db();
+
+        for ($level = 0; $topOf !== [] && $level < self::DEPTH; $level++) {
+            $next = [];
+
+            foreach (array_chunk(array_keys($topOf), self::IDS_PER_READ) as $parents) {
+                $children = $db->setQuery(
+                    $db->getQuery(true)
+                        ->select($db->quoteName(['id', 'parent_id']))
+                        ->from($db->quoteName('#__alfa_places'))
+                        ->whereIn($db->quoteName('parent_id'), $parents),
+                )->loadAssocList() ?: [];
+
+                foreach ($children as $child) {
+                    $top = $topOf[(int) $child['parent_id']];
+                    $counts[$top]++;
+                    $next[(int) $child['id']] = $top;
+                }
+            }
+
+            $topOf = $next;
+        }
+
+        return $counts;
+    }
+
+    /**
      * Read places by id, or the places inside these parents, and keep them.
      *
      * @param string $where 'id' or 'parent'.

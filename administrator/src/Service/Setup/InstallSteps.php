@@ -316,9 +316,9 @@ final class InstallSteps
     }
 
     /**
-     * Apply the countries and regions list the package carries to the places
-     * ({@see PlaceImport::applyPackage()}): a new shop gets its countries and regions, a shop that updates keeps every
-     * id and every name or code it wrote. Run after the language tables are made.
+     * Apply the countries list the package carries to the places ({@see PlaceImport::applyPackage()}): a new shop gets
+     * its countries and no region, a shop that updates keeps every id and every name or code it wrote. Run after the
+     * language tables are made.
      *
      * @return array<string, mixed> What was done ({@see PlaceImport::applyPackage()}).
      *

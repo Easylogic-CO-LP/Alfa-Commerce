@@ -14,7 +14,6 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
@@ -23,21 +22,20 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobHandler;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * The names of the countries and regions in one content language, written into the shop's places: from the package
- * for English and Greek, from the language's file on cdn.alfacommerce.gr for any other, English where the list has
- * none in that language. One job a language, its scope the language; asked when the shop has a content language the
- * package names no place in (installation, update, a content language added), after staff load a country's regions,
+ * The names of the countries and regions in one content language, written into the shop's places: from the language's
+ * file on cdn.alfacommerce.gr, English where the list has no file or no name in that language. One job a language, its
+ * scope the language; asked for every content language other than English on installation and on an update that
+ * brings another version of the list, when the shop adds a content language, after staff load a country's regions,
  * and by Download names on the Countries/Regions screen.
  *
  * The first step downloads the file, when one is needed, and keeps in the checkpoint only the names of the places the
  * shop has; the next steps write them, a batch of places at a time ({@see PlaceImport::applyLanguage()}), never over a
  * name the shop changed. A download that fails changes nothing: the job ends, the failure is kept for the screen
- * ({@see PlaceImport::META_NAMES}) and the log, and the language keeps its English names until the next ask. Light;
- * its steps call cdn.alfacommerce.gr.
+ * ({@see PlaceImport::META_NAMES}), and the language keeps its English names until the next ask. Light; its steps call
+ * cdn.alfacommerce.gr.
  *
  * @since  2.3.0
  */
@@ -119,8 +117,6 @@ final class PlaceNamesJob implements JobHandler
                     $names = $this->ownNames(db: $db, names: $dataset->languageNames(id: $source['id']));
                 } catch (PlaceDataUnavailable $e) {
                     $import->recordLanguage(suffix: $suffix, entry: ['version' => $dataset->version(), 'source' => $source['id'], 'failed' => $e->kind, 'detail' => $e->getMessage()]);
-                    AlfaLog::register();
-                    Log::add(\sprintf('The names in %s were not downloaded: %s', (string) $tag, $e->getMessage()), Log::WARNING, 'com_alfa.places');
 
                     return new JobChunk(units: 1, checkpoint: null, finished: true, result: json_encode(['language' => $suffix, 'failed' => $e->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
                 }
@@ -137,7 +133,7 @@ final class PlaceNamesJob implements JobHandler
         }
 
         $source = (array) $state['source'];
-        $import->recordLanguage(suffix: $suffix, entry: ['version' => $dataset->version(), 'source' => (string) ($source['kind'] === 'none' ? 'en' : $source['id'])]);
+        $import->recordLanguage(suffix: $suffix, entry: ['version' => $dataset->version(), 'source' => (string) ($source['kind'] === 'cdn' ? $source['id'] : 'en')]);
 
         return new JobChunk(units: max(1, $units), checkpoint: null, finished: true, result: json_encode(['language' => $suffix, 'written' => $written], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }

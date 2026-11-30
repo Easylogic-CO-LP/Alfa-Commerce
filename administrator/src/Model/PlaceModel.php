@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
@@ -26,7 +27,6 @@ use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
 use RuntimeException;
@@ -533,16 +533,17 @@ class PlaceModel extends AlfaAdminModel
     /**
      * Load the regions of the chosen countries from the countries and regions list ({@see PlaceImport::loadRegions()}):
      * every place of the list inside a country that the shop lacks is added, unpublished, under its parent, and the
-     * ones it has keep their ids and every name or code the shop changed. Nothing is published. Greece and Cyprus need
-     * no connection; another country's regions are downloaded once from cdn.alfacommerce.gr, and a download that fails
-     * changes nothing and is said, with what to do.
+     * ones it has keep their ids and every name or code the shop changed. Nothing is published. Each country's regions
+     * are downloaded from cdn.alfacommerce.gr at once, through the list's one downloader; a download that fails changes
+     * nothing, and the answer says why, so the screen can say what to do.
      *
      * The answer, per chosen place: its name and the outcome, 'loaded' with the counts, 'none' (the list has no
-     * regions for it), 'not_country' (not a country of the list) or 'failed' with the reason.
+     * regions for it), 'not_country' (not a country of the list) or 'failed' with the kind of failure
+     * ({@see PlaceDataUnavailable}).
      *
      * @param int[] $pks The chosen places.
      *
-     * @return array<int, array{name: string, outcome: string, report?: array, reason?: string}> The outcome per place.
+     * @return array<int, array{name: string, outcome: string, report?: array, kind?: string}> The outcome per place.
      *
      * @throws RuntimeException When the user may not create places.
      *
@@ -554,10 +555,10 @@ class PlaceModel extends AlfaAdminModel
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_CREATE_RECORD_NOT_PERMITTED'));
         }
 
-        $import = new PlaceImport(db: $this->alfaDriver());
-        $dataset = new \Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset();
+        $dataset = new PlaceDataset();
+        $import = new PlaceImport(db: $this->alfaDriver(), dataset: $dataset);
         $summary = [];
-        $unreachable = null;
+        $unreachable = false;
         $ids = array_values(array_unique(array_filter(array_map('intval', $pks))));
         PlaceTree::prime(placeIds: $ids);
 
@@ -577,16 +578,24 @@ class PlaceModel extends AlfaAdminModel
                 continue;
             }
 
-            if ($dataset->regionCount(country: $key) === 0) {
+            try {
+                $listed = $dataset->regionCount(country: $key);
+            } catch (PlaceDataUnavailable $e) {
+                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'kind' => $e->kind];
+
+                continue;
+            }
+
+            if ($listed === 0) {
                 $summary[$pk] = ['name' => $name, 'outcome' => 'none'];
 
                 continue;
             }
 
-            // Once cdn.alfacommerce.gr could not be reached, the other countries that need it are not asked: one wait
-            // for a connection that is down, not one a country.
-            if ($unreachable !== null && $dataset->regionsNeedDownload(country: $key)) {
-                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'reason' => $unreachable];
+            // Once cdn.alfacommerce.gr could not be reached, the other countries are not asked: one wait for a
+            // connection that is down, not one a country.
+            if ($unreachable) {
+                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'kind' => PlaceDataUnavailable::UNREACHABLE];
 
                 continue;
             }
@@ -594,12 +603,10 @@ class PlaceModel extends AlfaAdminModel
             try {
                 $summary[$pk] = ['name' => $name, 'outcome' => 'loaded', 'report' => $import->loadRegions(countryId: $pk)];
             } catch (PlaceDataUnavailable $e) {
-                Log::add(\sprintf('The regions of %s were not loaded: %s', $name, $e->getMessage()), Log::WARNING, 'com_alfa.places');
-                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'reason' => Text::_(PlaceDataUnavailable::textKey($e->kind))];
-
-                if ($e->kind === PlaceDataUnavailable::UNREACHABLE) {
-                    $unreachable = $summary[$pk]['reason'];
-                }
+                $summary[$pk] = $e->kind === PlaceDataUnavailable::NOT_LISTED
+                    ? ['name' => $name, 'outcome' => 'none']
+                    : ['name' => $name, 'outcome' => 'failed', 'kind' => $e->kind];
+                $unreachable = $e->kind === PlaceDataUnavailable::UNREACHABLE;
             }
         }
 
