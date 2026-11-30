@@ -18,9 +18,10 @@ use Joomla\CMS\Form\Field\ListField;
 /**
  * Staff accounts a record names, as an order status's administrator recipients: an account picker searching as typed
  * the accounts not blocked that can log in to the administrator ({@see HasAccountSearchTrait}, AccountSearch::STAFF),
- * each named with its e-mail, where its mail goes. A held account blocked since is listed with "(blocked)" and one
- * deleted in Joomla as "#45 (deleted)": both stay selected, so saving the form unchanged keeps the list as it is
- * stored, and both say that nothing is sent to them.
+ * each named with its e-mail, where its mail goes. A held account blocked since is listed with "(blocked)", one that
+ * can no longer log in to the administrator with "(no administrator access)" and one deleted in Joomla as
+ * "#45 (deleted)": each stays selected, so saving the form unchanged keeps the list as it is stored, and each says that
+ * nothing is sent to it.
  *
  * @since  2.3.0
  */

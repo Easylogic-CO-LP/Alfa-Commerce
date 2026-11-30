@@ -108,8 +108,8 @@ final class AccountSearch
 
     /**
      * The name each account is shown by in a picker: its name, then its username; for the staff its e-mail too, where
-     * their mail goes, and a blocked account marked, since nothing is sent to it. An account that no longer exists is
-     * not answered.
+     * their mail goes, and an account marked that is blocked or can no longer log in to the administrator, since nothing
+     * is sent to it. An account that no longer exists is not answered.
      *
      * @param int[] $userIds The accounts.
      * @param string $audience self::ALL or self::STAFF: the picker's.
@@ -129,14 +129,23 @@ final class AccountSearch
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $labels = [];
 
-        foreach ($db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName(['id', 'name', 'username', 'email', 'block']))
-                ->from($db->quoteName('#__users'))
-                ->whereIn($db->quoteName('id'), $userIds),
-        )->loadObjectList() ?: [] as $user) {
+        $query = $db->getQuery(true)
+            ->select($db->quoteName(['u.id', 'u.name', 'u.username', 'u.email', 'u.block']))
+            ->from($db->quoteName('#__users', 'u'))
+            ->whereIn($db->quoteName('u.id'), $userIds);
+
+        if ($audience === self::STAFF) {
+            $query->select(self::staffCondition(db: $db, accountColumn: 'u.id') . ' AS ' . $db->quoteName('staff'));
+        }
+
+        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $user) {
             $label = self::label(user: $user, audience: $audience);
-            $labels[(int) $user->id] = $audience === self::STAFF && (int) $user->block !== 0 ? Text::sprintf('COM_ALFA_STAFF_USERS_BLOCKED', $label) : $label;
+            $labels[(int) $user->id] = match (true) {
+                $audience !== self::STAFF => $label,
+                (int) $user->block !== 0 => Text::sprintf('COM_ALFA_STAFF_USERS_BLOCKED', $label),
+                (int) $user->staff !== 1 => Text::sprintf('COM_ALFA_STAFF_USERS_NO_ADMIN', $label),
+                default => $label,
+            };
         }
 
         return $labels;
@@ -175,7 +184,7 @@ final class AccountSearch
 
         if ($audience === self::STAFF) {
             $query->where($db->quoteName('u.block') . ' = 0')
-                ->where(self::staffSql(db: $db));
+                ->where(self::staffCondition(db: $db, accountColumn: 'u.id'));
         }
 
         $found = [];
@@ -188,20 +197,22 @@ final class AccountSearch
     }
 
     /**
-     * Whether the account of the query (u) can log in to the administrator, as an SQL condition: Joomla's own reading
-     * of the root's core.admin (a Super User) and core.login.admin, where one of an account's groups (with the groups
-     * above it) that allows an action lets it in, unless one of them denies it (Rule::allow(), as Access::check() and
-     * User::authorise() read them). Each group is read once, by Joomla's cached rules: the work is the site's groups,
-     * never its accounts.
+     * Whether the account whose id a query's column holds can log in to the administrator, as an SQL condition: Joomla's
+     * own reading of the root's core.admin (a Super User) and core.login.admin, where one of an account's groups (with
+     * the groups above it) that allows an action lets it in, unless one of them denies it (Rule::allow(), as
+     * Access::check() and User::authorise() read them). The one staff test: the staff search, the recipients a picker
+     * holds, and who an order status's e-mail is sent to. Each group is read once, by Joomla's cached rules: the work is
+     * the site's groups, and the query's own rows, never the site's accounts.
      *
      * @param DatabaseInterface $db The database.
+     * @param string $accountColumn The account id column of the query it goes into, e.g. 'u.id'.
      *
      * @since  2.3.0
      */
-    private static function staffSql(DatabaseInterface $db): string
+    public static function staffCondition(DatabaseInterface $db, string $accountColumn): string
     {
         $member = static fn (string $alias, array $groups): string => 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__user_usergroup_map', $alias)
-            . ' WHERE ' . $db->quoteName($alias . '.user_id') . ' = ' . $db->quoteName('u.id')
+            . ' WHERE ' . $db->quoteName($alias . '.user_id') . ' = ' . $db->quoteName($accountColumn)
             . ' AND ' . $db->quoteName($alias . '.group_id') . ' IN (' . implode(',', $groups) . '))';
         $rules = Access::getAssetRules(1);
         $groups = UserGroupsHelper::getInstance()->getAll();
@@ -234,14 +245,14 @@ final class AccountSearch
     }
 
     /**
-     * An account as a picker names it.
+     * An account as a picker names it, and as an order status's e-mail names a recipient it did not send to.
      *
-     * @param object $user The account's id, name, username and e-mail.
-     * @param string $audience The picker's.
+     * @param object $user The account's name, username and e-mail.
+     * @param string $audience The picker's: self::ALL or self::STAFF.
      *
      * @since  2.3.0
      */
-    private static function label(object $user, string $audience): string
+    public static function label(object $user, string $audience): string
     {
         $name = (string) $user->name;
         $username = (string) $user->username;
