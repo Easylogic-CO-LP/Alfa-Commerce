@@ -220,6 +220,11 @@ $before = $census();
 $admin = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $site = JPATH_SITE . '/components/com_alfa';
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+
+// The administrator's forms are found from the start, as the administrator's models add them: the storefront listing
+// then puts its own forms ahead of them when it reads its filter form, and its filter_items is the one read, not the
+// Products list's of the same name.
+\Joomla\CMS\Form\Form::addFormPath($admin . '/forms');
 $operatorId = (int) $db->setQuery(
     "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id AND u.block = 0 WHERE m.group_id = 8 ORDER BY m.user_id",
     0,
@@ -423,6 +428,8 @@ try {
         };
 
         $options->set('discount_filter', 1);
+        $siteForm = $listing([])->getFilterForm();
+        $filter['siteForm'] = $siteForm ? $siteForm->getFieldAttribute('search', 'data-search-context', '', 'filter') : null;
         $filter['shown'] = [$bar([$r1]), $bar([$r2]), $bar([$r1, $r2]), $bar([])];
         $options->set('discount_filter', 0);
         $filter['hidden'] = [$bar([$r1]), $listing([])->getAvailableDiscounts(withCounts: true)];
@@ -542,6 +549,7 @@ if (isset($result['error'])) {
         check('[SF3] ★ a rule written without the switch is in the shop\'s filters; 0 takes it out, 1 and an empty value keep it in',
             $filter['table'], [[true, 1], [true, 0], [true, 1], [true, 1]]);
         check('[SF3] the rule\'s form offers the switch: a Joomla switch, Yes by default, a whole number', $filter['form'], ['radio', 'joomla.form.field.radio.switcher', '1', 'integer']);
+        check('[SF3] the listing\'s filter form read here is the storefront\'s (its search box searches the catalogue)', $filter['siteForm'], 'catalogue');
         check('[SF3] ★ the list\'s bar shows a rule that narrows the list while it is in the shop\'s filters; a rule taken out, or a pair with one taken out, is carried unseen as one value; no rule, no field',
             $filter['shown'], [['shown', (string) $r1], ['hidden', (string) $r2], ['hidden', $r1 . ',' . $r2], ['none']]);
         check('[SF3] ★ with the Options hiding the filter, the bar carries even a rule in the filters unseen, and the facet reads no rule at all',
