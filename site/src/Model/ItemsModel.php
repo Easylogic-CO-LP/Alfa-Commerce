@@ -28,8 +28,10 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
 use Alfa\Component\Alfa\Administrator\Service\Search\QueryNormalizer;
@@ -136,6 +138,39 @@ class ItemsModel extends UrlListModel
      * @since  2.0.0
      */
     private const TYPEAHEAD_CANDIDATE_LIMIT = 200;
+
+    /**
+     * The states a facet of the current result is read under: every filter the listing applies, which a facet
+     * sub-model copies ({@see self::createFilterSubModel()}) and a stored facet is keyed by ({@see self::getFacetKey()}).
+     *
+     * THE INTENT TRAVELS WITH THE SEARCH, and it is not optional here: a facet sub-model runs the SAME search the
+     * listing ran, and the intent selects retrieval WIDTH and the candidate cap, not merely whether analytics record it.
+     * Left unset, the sub-model declares nothing, the fail-closed default reads TYPEAHEAD, and the facets are then
+     * computed from a prefix-widened, tightly capped candidate set while the listing beside them used another: filter
+     * options that do not match the products shown.
+     *
+     * @var string[]
+     * @since  2.3.0
+     */
+    public const FACET_STATES = [
+        'filter.id',
+        'filter.search',
+        'search.intent',
+        'filter.category_id',
+        'filter.category',
+        'filter.manufacturer',
+        'filter.label',
+        'filter.discount',
+        'filter.fields',
+        'filter.groups',
+        'filter.price_min',
+        'filter.price_max',
+        'filter.on_sale',
+        'filter.new',
+        'filter.discount_amount_min',
+        'filter.discount_percent_min',
+        'filter.stock',
+    ];
 
     /**
      * Headroom added to the PROVEN pass bound in {@see self::resolveFacetShowon()}.
@@ -3061,6 +3096,141 @@ class ItemsModel extends UrlListModel
     }
 
     /**
+     * The discount rules the filters offer: the published rules that price at least one product of the current result
+     * now, under every other active filter (the discount facet drops its own selection, as the labels facet does), read
+     * as the listing's discount filter reads them: from the rules the price index recorded beside the visitor's own row
+     * ({@see PriceIndexSyncService::discountedSql()}), so a product whose own sale stands in for the rules counts for
+     * none. By id, in the order of the Discounts screen, each with the name the shopper reads (the customer's name when
+     * the rule has one): [id => ['id' => 14, 'name' => 'Black Friday', 'count' => 12]]; the count only when asked for.
+     * One grouped read over the result, the same index the listing reads, whatever the number of rules. None with no
+     * price read (catalogue only), while the index is built after an update or while the visitor's own prices are not
+     * in it yet: the listing's discount filter would match nothing then.
+     *
+     * @param bool $withCounts Whether each rule comes with how many products of the result it prices.
+     *
+     * @return array<int, array{id: int, name: string, count?: int}>
+     *
+     * @since  2.3.0
+     */
+    public function getAvailableDiscounts(bool $withCounts = false): array
+    {
+        if (!ShopMode::sellsOnline() || !$this->pricesReadable() || PriceIndexSyncService::isBuilding()) {
+            return [];
+        }
+
+        $model = $this->createFilterSubModel(['filter.discount']);
+        $db = $this->getDatabase();
+        $row = static fn (string $column): string => $db->quoteName('pd.' . $column) . ' = ' . $db->quoteName('pf.' . $column);
+
+        // The sub-model reads the visitor's index row of every product as pf; the rules it recorded join it.
+        $query = $model->getListQuery();
+        $query->clear('select')
+            ->clear('order')
+            ->clear('group')
+            ->join('INNER', $db->quoteName(PriceIndexSyncService::DISCOUNTS_TABLE, 'pd') . ' ON ' . implode(' AND ', array_map($row, ['context_id', 'item_id', 'combination_id', 'valid_from'])))
+            ->join('INNER', $db->quoteName('#__alfa_discounts', 'dr') . ' ON ' . $db->quoteName('dr.id') . ' = ' . $db->quoteName('pd.discount_id') . ' AND ' . $db->quoteName('dr.state') . ' = 1')
+            ->select($db->quoteName('pd.discount_id') . ', COUNT(DISTINCT ' . $db->quoteName('a.id') . ') AS ' . $db->quoteName('cnt'))
+            ->group($db->quoteName('pd.discount_id'));
+
+        // Same facet, asked more than once per render: memo by the built statement and the values bound to it.
+        static $cache = [];
+        $key = self::statementKey(query: $query);
+
+        if (!isset($cache[$key])) {
+            $cache[$key] = $db->setQuery($query)->loadAssocList('discount_id') ?: [];
+        }
+
+        if ($cache[$key] === []) {
+            return [];
+        }
+
+        // The rules' names in the page's language, the customer's name first (a column a shop that has saved no rule
+        // since the update has not yet reads empty), in the order of the Discounts screen.
+        $names = $db->getQuery(true)
+            ->select($db->quoteName(['d.id', 'd.ordering']))
+            ->from($db->quoteName('#__alfa_discounts', 'd'))
+            ->whereIn($db->quoteName('d.id'), array_map('intval', array_keys($cache[$key])))
+            ->order($db->quoteName('d.ordering') . ' ASC, ' . $db->quoteName('d.id') . ' ASC');
+
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $names,
+            mainAlias:         'd',
+            mainPrimaryColumn: 'id',
+            langTableBase:     '#__alfa_discounts',
+            langPrimaryColumn: 'id_discount',
+            fields:            ['name', 'name_customer'],
+        );
+
+        $out = [];
+
+        foreach ($db->setQuery($names)->loadObjectList() ?: [] as $rule) {
+            $id = (int) $rule->id;
+            $name = trim((string) ($rule->name_customer ?? '')) ?: trim((string) ($rule->name ?? ''));
+
+            $out[$id] = ['id' => $id, 'name' => $name] + ($withCounts ? ['count' => (int) $cache[$key][$id]['cnt']] : []);
+        }
+
+        return $out;
+    }
+
+    /**
+     * What the facets of the current result are read from, as one key: every filter state they are read under
+     * ({@see self::FACET_STATES}), and the context that changes their answer: the language, what the visitor may see
+     * (their access profile), the prices the visitor reads (the price index's context, whether their prices are in it,
+     * the index being built after an update), the stock settings, whether the shop sells online, and the shop's Options.
+     * Two requests with the same key are answered the same facets while the stamp ({@see self::getFacetStamp()}) is the
+     * same, so a figure stored from them is stored under this key and that stamp.
+     *
+     * @api READ ONLY: the key of the facets of the current result, for an extension that stores figures of them (the
+     *      filters modules do), served while getFacetStamp() is the one they were stored under.
+     *
+     * @since  2.3.0
+     */
+    public function getFacetKey(): string
+    {
+        $states = [];
+
+        foreach (self::FACET_STATES as $key) {
+            $states[$key] = $this->getState($key);
+        }
+
+        $sellsOnline = ShopMode::sellsOnline();
+        $readable = $sellsOnline && $this->pricesReadable();
+
+        return md5(serialize([
+            $states,
+            MultilingualHelper::getCurrentLanguageTag(),
+            (new CatalogAccessPolicy())->cacheKey(),
+            $sellsOnline,
+            $readable,
+            $readable ? PriceIndexSyncService::readContext(context: PriceContext::fromSession()) : null,
+            PriceIndexSyncService::isBuilding(),
+            (new StockVisibilityPolicy())->cacheKey(),
+            ComponentHelper::getParams('com_alfa')->toString(),
+        ]));
+    }
+
+    /**
+     * The numbers a figure stored from the facets is current under: the catalogue's revision, which moves after every
+     * committed change of the products, their prices, fields, labels, discount rules, categories and manufacturers
+     * ({@see CatalogueRevision}), and the inventory version, which moves after every stock command. A stored figure is
+     * served while both are the ones it was stored under; what moves neither (a publishing window opening as time
+     * passes) is bounded by the store's own age.
+     *
+     * @api READ ONLY: [the catalogue revision, the inventory version], for an extension that stores figures of the facets.
+     *
+     * @return array{0: int, 1: int}
+     *
+     * @since  2.3.0
+     */
+    public function getFacetStamp(): array
+    {
+        $db = $this->getDatabase();
+
+        return [CatalogueRevision::current(db: $db), InventoryAvailabilityService::inventoryVersion(db: $db)];
+    }
+
+    /**
      * The best sellers of the current result: the ids of the products the listing shows under the active filters
      * (category, manufacturers, labels and the rest), most units sold first, never more than asked for. The filters
      * and the listing's visibility apply BEFORE the ranking: the listing's own query is joined to the units sold per
@@ -4244,32 +4414,7 @@ class ItemsModel extends UrlListModel
         /** @var self $model */
         $model = $component->getMVCFactory()->createModel('Items', 'Site', ['ignore_request' => true]);
 
-        foreach ([
-            'filter.id',
-            'filter.search',
-            // THE INTENT TRAVELS WITH THE SEARCH, and it is not optional here: a facet
-            // sub-model runs the SAME search the listing ran, and the intent now selects
-            // retrieval WIDTH and the candidate cap, not merely whether analytics record
-            // it. Left unset, this model declares nothing, the fail-closed default reads
-            // TYPEAHEAD, and the facets are then computed from a prefix-widened, tightly
-            // capped candidate set while the listing beside them used another: filter
-            // options that do not match the products shown.
-            'search.intent',
-            'filter.category_id',
-            'filter.category',
-            'filter.manufacturer',
-            'filter.label',
-            'filter.discount',
-            'filter.fields',
-            'filter.groups',
-            'filter.price_min',
-            'filter.price_max',
-            'filter.on_sale',
-            'filter.new',
-            'filter.discount_amount_min',
-            'filter.discount_percent_min',
-            'filter.stock',
-        ] as $key) {
+        foreach (self::FACET_STATES as $key) {
             $model->setState($key, $this->getState($key));
         }
 

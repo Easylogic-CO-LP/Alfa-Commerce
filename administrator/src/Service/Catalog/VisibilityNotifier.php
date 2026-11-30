@@ -102,6 +102,8 @@ final class VisibilityNotifier
             return;
         }
 
+        CatalogueRevision::moved();
+
         try {
             $plugins = AlfaPluginHelper::get();
 

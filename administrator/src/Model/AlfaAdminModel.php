@@ -29,6 +29,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
@@ -473,6 +474,7 @@ abstract class AlfaAdminModel extends AdminModel
         if ($result) {
             SetupHelper::invalidateFor($this->alfaEntity);
             CardRegistry::invalidateFor($this->alfaEntity);
+            CatalogueRevision::changedFor($this->alfaEntity);
         }
 
         if (!$result || !$this->alfaDispatches(AdminAfterSaveEvent::NAME)) {
@@ -556,6 +558,7 @@ abstract class AlfaAdminModel extends AdminModel
         if ($result) {
             SetupHelper::invalidateFor($this->alfaEntity);
             CardRegistry::invalidateFor($this->alfaEntity);
+            CatalogueRevision::changedFor($this->alfaEntity);
         }
 
         if (!$result || !$this->alfaDispatches(AdminAfterDeleteEvent::NAME)) {
@@ -859,6 +862,7 @@ abstract class AlfaAdminModel extends AdminModel
         if ($result) {
             SetupHelper::invalidateFor($this->alfaEntity);
             CardRegistry::invalidateFor($this->alfaEntity);
+            CatalogueRevision::changedFor($this->alfaEntity);
         }
 
         return $result;
