@@ -6,8 +6,9 @@
  *
  * What this pins, on the rows the store keeps and on the handler:
  *
- *   IA1  ★ the job is core's, under its name, light, once a day, labelled for staff; the stores of every check share
- *        the states never, running, complete, failed and out of date;
+ *   IA1  ★ the job is core's, under its name, light, once a day, labelled for staff, and an ask that comes once its
+ *        run has started runs it once more from the start when that run ends; the stores of every check share the
+ *        states never, running, complete, failed and out of date;
  *   IA2  ★ never run: no result kept, the state is never, nothing to act on;
  *   IA3  ★ the job, run chunk by chunk in this process (three items a chunk, so every batch boundary is crossed), keeps
  *        the same findings, category by category and row by row in the reader's order, as the reader's audit of the
@@ -195,7 +196,7 @@ try {
     echo "IA1 the job and the states\n";
     $policy = Runner::handler(name: StockAuditJob::NAME)?->policy();
     $check('IA1 ★ the handler is core\'s, under its name, declared', [Runner::handler(name: StockAuditJob::NAME) instanceof StockAuditJob, \in_array(StockAuditJob::NAME, Runner::coreHandlerNames(), true)], [true, true]);
-    $check('IA1 ★ light, once a day, labelled', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 1440, 'COM_ALFA_TASKS_HANDLER_STOCK_AUDIT', false]);
+    $check('IA1 ★ light, once a day, labelled, one more run from the start for an ask that comes while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 1440, 'COM_ALFA_TASKS_HANDLER_STOCK_AUDIT', true]);
     $check('IA1 the states every stored result shares', [StockAuditStore::STATE_NEVER, StockAuditStore::STATE_RUNNING, StockAuditStore::STATE_COMPLETE, StockAuditStore::STATE_FAILED, StockAuditStore::STATE_STALE], ['never', 'running', 'complete', 'failed', 'stale']);
     $check('IA1 the store is a stored result of its own key', [$store instanceof StoredResult, StockAuditStore::key(), StockAuditStore::handler()], [true, 'stock_audit', StockAuditJob::NAME]);
 

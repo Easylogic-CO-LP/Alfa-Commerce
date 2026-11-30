@@ -4,7 +4,8 @@
  * THE STORE-SETUP CHECKLIST IS A STORED RESULT: ITS JOB JUDGES THE STEPS, EVERY PAGE READS WHAT IT KEPT, AND A PRODUCT
  * SAVE MARKS IT OUT OF DATE INSTEAD OF JUDGING IT AGAIN.
  *
- *   SU1  ★ the job is core's, under its name, light, every six hours, labelled for staff;
+ *   SU1  ★ the job is core's, under its name, light, every six hours, labelled for staff, and an ask that comes once
+ *        its run has started (a save it reads, Check again) runs it once more from the start when that run ends;
  *   SU2  ★ a product save marks the kept checklist out of date and owes a run five minutes later, unless a run is
  *        already waiting, which it joins (a burst of saves is judged once); a save of an entity no step reads writes
  *        nothing (run outside the transaction, the shop's own mark and jobs put back after); the checklist's finished
@@ -171,7 +172,7 @@ $waitingIds = static fn (): array => array_map('intval', $db->setQuery(
 echo "SU1 the job\n";
 $policy = Runner::handler(name: SetupChecklistJob::NAME)?->policy();
 $check('SU1 ★ the handler is core\'s, under its name, declared', [Runner::handler(name: SetupChecklistJob::NAME) instanceof SetupChecklistJob, \in_array(SetupChecklistJob::NAME, Runner::coreHandlerNames(), true)], [true, true]);
-$check('SU1 ★ light, every six hours, labelled, one run for asks that come while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 360, 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST', false]);
+$check('SU1 ★ light, every six hours, labelled, one more run from the start for an ask that comes while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 360, 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST', true]);
 
 // ── SU2: a product save, outside any transaction, put back after ─────────────
 echo "SU2 a product save marks it and owes a run later\n";
