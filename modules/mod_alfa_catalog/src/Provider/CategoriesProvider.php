@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaCatalog\Site\Provider;
 
+use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
@@ -166,7 +167,10 @@ final class CategoriesProvider implements ProviderInterface
                 'image' => (string) ($media->thumbnail_url ?? $media->url ?? ''),
                 // An image always says what it shows: its own description, else the category's name.
                 'alt' => trim((string) ($media->alt ?? '')) ?: $name,
-                'description' => !empty($query['description']) ? trim(strip_tags((string) ($row->desc ?? ''))) : '',
+                // Its description as plain text, its content plugins' tokens taken out: a card never shows one.
+                'description' => !empty($query['description'])
+                    ? trim(strip_tags(AlfaHelper::withoutPluginTokens(html: (string) ($row->desc ?? ''))))
+                    : '',
                 'count' => $counts ? (int) ($productCounts[$id] ?? 0) : null,
                 'current' => $id === $current,
                 'open' => isset($branch[$id]),

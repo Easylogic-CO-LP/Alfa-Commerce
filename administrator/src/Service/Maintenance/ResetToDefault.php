@@ -236,8 +236,9 @@ final class ResetToDefault
 
         ComponentOptions::forgetCachedRecords();
 
-        // Online sales back to their default: the stored pages follow, as after any write of the Options.
-        ComponentOptions::followOnlineSales(before: $storedBefore, after: $target);
+        // Online sales and the missing translation rule back to their defaults: the stored pages follow, as after any
+        // write of the Options.
+        ComponentOptions::followStoredPages(before: $storedBefore, after: $target);
 
         $groups = $before['groups'] === [] ? 0 : SyncHelper::applyDefaultPricesDisplay(db: $this->db, sourceParams: ComponentOptions::DEFAULTS);
         $rebuild = array_intersect($keys, self::PRICE_INDEX_KEYS) !== [];

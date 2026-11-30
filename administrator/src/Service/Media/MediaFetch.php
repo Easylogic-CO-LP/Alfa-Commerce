@@ -23,10 +23,11 @@ use Joomla\CMS\Factory;
  * into a file of this server's temporary folder, for the media upload path to store as it stores an upload.
  *
  * The guards, each before a byte is kept: http and https only; the host resolved and every address it resolves to
- * public, the connection made to the address vetted and no other, so a DNS answer that changes in between cannot point
- * inside (OutboundAddressGuard); a redirect followed only to an address vetted the same way, at most MAX_REDIRECTS of
- * them; the body cut off past the size Options, Images sets, and the whole fetch past its seconds; the file then judged
- * by its content, never by its name or the type the server states: an image of a type the shop takes, or nothing.
+ * public, the connection made to the address vetted and no other, through no proxy whatever the environment names, so
+ * a DNS answer that changes in between cannot point inside (OutboundAddressGuard); a redirect followed only to an
+ * address vetted the same way, at most MAX_REDIRECTS of them; the body cut off past the size Options, Images sets, and
+ * the whole fetch past its seconds; the file then judged by its content, never by its name or the type the server
+ * states: an image of a type the shop takes, or nothing.
  *
  * @api READ ONLY: fetch an image from an outside address with the guards above; the answer is a temporary file the
  *      caller stores and removes.
@@ -197,6 +198,9 @@ final class MediaFetch
         curl_setopt_array($handle, [
             CURLOPT_FILE => $out,
             CURLOPT_FOLLOWLOCATION => false,
+            // An empty proxy is curl's word for none: a proxy named in the environment would carry the request past
+            // the pinned address.
+            CURLOPT_PROXY => '',
             CURLOPT_CONNECTTIMEOUT_MS => (int) max(1, min($seconds, 10) * 1000),
             CURLOPT_TIMEOUT_MS => (int) max(1, $seconds * 1000),
             CURLOPT_PROTOCOLS => $https ? CURLPROTO_HTTPS : CURLPROTO_HTTP,

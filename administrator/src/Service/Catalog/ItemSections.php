@@ -12,22 +12,22 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
-use Joomla\Registry\Registry;
 
 /**
- * The sections of a product page the shop writes: the general sections of Options (product_sections, each with a
- * key, a title and a body per language, an ordering number and the categories it is limited to) and a product's own
- * sections (its Sections tab, rows of `#__alfa_item_sections` with their texts in the language tables
- * `#__alfa_item_sections_<lang>`, the way every translated record keeps its texts). A product's section that names a
- * general key replaces that general section on the product's page; one that names none is a section of its own. The
- * storefront reads both through {@see \Alfa\Component\Alfa\Site\Helper\PageSections}.
+ * A product's own sections of its page (its Sections tab): rows of `#__alfa_item_sections` with their texts in the
+ * language tables `#__alfa_item_sections_<lang>`, the way every translated record keeps its texts. A row that names a
+ * page section (the Page sections screen, {@see PageSectionRecords}) by its id replaces it on the product's page, in its
+ * place, with its own title and body where they are written and the page section's own where they are empty, or hides
+ * it on that page when its switch says so ({@see self::HIDDEN}); a row that names none is a section of its own, after
+ * the page sections. The rows keep the order of the tab, which the operator drags. The storefront reads them through
+ * {@see \Alfa\Component\Alfa\Site\Helper\PageSections}.
  *
  * The save asks {@see self::ensureSchema()} before its transaction (the language tables are DDL, which commits
  * implicitly) and writes {@see self::replace()} inside it; a deleted product's rows go with it
- * ({@see self::deleteFor()}).
+ * ({@see self::deleteFor()}), and so do the rows that replace a deleted page section ({@see self::deleteReplacing()}).
  *
  * @since  2.3.0
  */
@@ -56,63 +56,27 @@ final class ItemSections
     public const TEXTS = ['title', 'body'];
 
     /**
-     * The general sections of Options, each with its title and body in the request's language, its ordering number
-     * and the categories it is limited to ([] for every product), in the order they are listed. A row without a key
-     * is no section.
-     *
-     * @param Registry $params The component's Options.
-     *
-     * @return list<array{key: string, title: string, body: string, ordering: int, categories: list<int>}>
+     * The row's field that names the page section it replaces.
      *
      * @since  2.3.0
      */
-    public static function general(Registry $params): array
-    {
-        $out = [];
-
-        foreach ((array) $params->get('product_sections', []) as $row) {
-            $row = (array) $row;
-            $key = self::key((string) ($row['key'] ?? ''));
-
-            if ($key === '') {
-                continue;
-            }
-
-            $out[] = [
-                'key' => $key,
-                'title' => MultilingualHelper::resolveLangMap($row['title'] ?? ''),
-                'body' => MultilingualHelper::resolveLangMap($row['body'] ?? ''),
-                'ordering' => (int) ($row['ordering'] ?? 0),
-                'categories' => array_values(array_filter(array_map('intval', (array) ($row['categories'] ?? [])))),
-            ];
-        }
-
-        return $out;
-    }
+    public const REPLACES = 'page_section_id';
 
     /**
-     * A section key as the page uses it: lower-case letters, digits and hyphens, at most 64 characters; '' when
-     * nothing of it is left.
-     *
-     * @param string $key The key as typed or stored.
+     * The row's switch that hides the page section it replaces on the product's page (1), whatever its texts say.
      *
      * @since  2.3.0
      */
-    public static function key(string $key): string
-    {
-        $key = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower(trim($key))), '-');
-
-        return substr($key, 0, 64);
-    }
+    public const HIDDEN = 'hidden';
 
     /**
-     * A product's own sections as its Sections tab holds them: id, the general key it replaces ('' for none), its
-     * position, and its title and body as {language: text} maps, in position order.
+     * A product's own sections as its Sections tab holds them, in their order: id, the page section it replaces (0 for
+     * none), whether it hides that section, and its title and body as {language: text} maps.
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
      *
-     * @return list<array{id: int, section_key: string, position: int, title: array<string, string>, body: array<string, string>}>
+     * @return list<array{id: int, page_section_id: int, hidden: int, title: array<string, string>, body: array<string, string>}>
      *
      * @since  2.3.0
      */
@@ -124,10 +88,10 @@ final class ItemSections
 
         $rows = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'section_key', 'position']))
+                ->select($db->quoteName(['id', self::REPLACES, self::HIDDEN]))
                 ->from($db->quoteName(self::TABLE))
                 ->where($db->quoteName('item_id') . ' = :item')
-                ->order($db->quoteName('position') . ' ASC, ' . $db->quoteName('id') . ' ASC')
+                ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC')
                 ->bind(':item', $itemId, ParameterType::INTEGER),
         )->loadAssocList() ?: [];
 
@@ -144,7 +108,7 @@ final class ItemSections
 
         foreach ($rows as $row) {
             $id = (int) $row['id'];
-            $entry = ['id' => $id, 'section_key' => (string) $row['section_key'], 'position' => (int) $row['position'], 'title' => [], 'body' => []];
+            $entry = ['id' => $id, self::REPLACES => (int) $row[self::REPLACES], self::HIDDEN => (int) $row[self::HIDDEN], 'title' => [], 'body' => []];
 
             foreach ($texts[$id] ?? [] as $lang => $columns) {
                 $entry['title'][$lang] = (string) ($columns['title'] ?? '');
@@ -158,13 +122,14 @@ final class ItemSections
     }
 
     /**
-     * The rows a save carries, as the Sections tab posts them (a subform's rows, each with id, section_key,
-     * position and the {language: text} maps title and body). A row naming no general key with no text in any
-     * language is no section and is left out.
+     * The rows a save carries, as the Sections tab posts them (a subform's rows, each with id, page_section_id, hidden
+     * and the {language: text} maps title and body), in the order posted, which is the order of the rows on the tab. A
+     * row of its own with no text in any language is no section and is left out, and hides nothing; a row that replaces
+     * a page section is kept with no text, which shows that section's own title and body, or hides it with its switch.
      *
      * @param mixed $posted The save's `sections` value.
      *
-     * @return list<array{id: int, section_key: string, position: int, title: array<string, string>, body: array<string, string>}>
+     * @return list<array{id: int, page_section_id: int, hidden: int, ordering: int, title: array<string, string>, body: array<string, string>}>
      *
      * @since  2.3.0
      */
@@ -172,20 +137,20 @@ final class ItemSections
     {
         $out = [];
 
-        foreach ((array) $posted as $row) {
-            $row = (array) $row;
-            $key = self::key((string) ($row['section_key'] ?? ''));
+        foreach (self::list($posted) as $row) {
+            $replaces = max(0, (int) ($row[self::REPLACES] ?? 0));
             $title = self::texts($row['title'] ?? []);
             $body = self::texts($row['body'] ?? []);
 
-            if ($key === '' && trim(implode('', $title)) === '' && trim(strip_tags(implode('', $body))) === '') {
+            if ($replaces === 0 && trim(implode('', $title)) === '' && !self::hasContent($body)) {
                 continue;
             }
 
             $out[] = [
                 'id' => (int) ($row['id'] ?? 0),
-                'section_key' => $key,
-                'position' => (int) ($row['position'] ?? 0),
+                self::REPLACES => $replaces,
+                self::HIDDEN => $replaces > 0 && !empty($row[self::HIDDEN]) ? 1 : 0,
+                'ordering' => \count($out),
                 'title' => $title,
                 'body' => $body,
             ];
@@ -195,55 +160,94 @@ final class ItemSections
     }
 
     /**
-     * The rows of a posted list that the product page would never show for want of a title: a row with a body in
-     * some language and no title in the shop's default language, the one every other language falls back to. A
-     * product's row that names a general section of Options takes that section's title and needs none of its own.
+     * The rows of a posted list that the product page would never show for want of a title: a row of its own with a
+     * body in some language and no title in the shop's default language, the one every other language falls back to.
+     * A row that replaces a page section keeps that section's title and needs none of its own.
      *
-     * The storefront leaves a section without a title out (PageSections), so the forms refuse such a row at the
-     * save and name it, by its place in the list (1 for the first) and its key when it has one.
+     * The storefront leaves a section without a title out (PageSections), so the form refuses such a row at the save
+     * and names it by its place in the list (1 for the first).
      *
-     * @param mixed $posted The rows as a form posts them (a product's `sections`, the Options' `product_sections`).
-     * @param string $replaces The row's field naming the general section it replaces; '' for the general sections
-     *                         themselves, whose own key replaces nothing.
-     * @param string $keyField The row's field holding its key, named with the row.
+     * @param mixed $posted The rows as the form posts them (a product's `sections`).
      *
-     * @return list<array{row: int, key: string}>
+     * @return list<int> The places of the rows.
      *
      * @since  2.3.0
      */
-    public static function untitledRows(mixed $posted, string $replaces = '', string $keyField = 'key'): array
+    public static function untitledRows(mixed $posted): array
     {
-        if (\is_string($posted)) {
-            $posted = json_decode($posted, true);
-        }
-
         $default = MultilingualHelper::getDefaultLanguageTag();
-        $generalKeys = $replaces === ''
-            ? []
-            : array_column(self::general(ComponentHelper::getParams('com_alfa')), 'key');
         $untitled = [];
         $place = 0;
 
-        foreach ((array) $posted as $row) {
+        foreach (self::list($posted) as $row) {
             $place++;
-            $row = (array) $row;
+
+            if ((int) ($row[self::REPLACES] ?? 0) > 0) {
+                continue;
+            }
 
             if (trim(self::texts($row['title'] ?? [])[$default] ?? '') !== '') {
                 continue;
             }
 
-            if ($replaces !== '' && \in_array(self::key((string) ($row[$replaces] ?? '')), $generalKeys, true)) {
-                continue;
+            if (self::hasContent(self::texts($row['body'] ?? []))) {
+                $untitled[] = $place;
             }
-
-            if (!self::hasContent(self::texts($row['body'] ?? []))) {
-                continue;
-            }
-
-            $untitled[] = ['row' => $place, 'key' => self::key((string) ($row[$keyField] ?? ''))];
         }
 
         return $untitled;
+    }
+
+    /**
+     * The rows of a posted list that replace no section the product page has: a page section that does not exist, or
+     * one an earlier row of the list replaces already (the page shows one section in its place). Named by their place
+     * in the list (1 for the first).
+     *
+     * @param mixed $posted The rows as the form posts them.
+     *
+     * @return list<int> The places of the rows.
+     *
+     * @since  2.3.0
+     */
+    public static function refusedReplacements(mixed $posted): array
+    {
+        $rows = self::list($posted);
+        $named = array_values(array_unique(array_filter(array_map(
+            static fn (array $row): int => (int) ($row[self::REPLACES] ?? 0),
+            $rows,
+        ), static fn (int $id): bool => $id > 0)));
+
+        if ($named === []) {
+            return [];
+        }
+
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $existing = array_flip(array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName(PageSectionRecords::TABLE))
+                ->whereIn($db->quoteName('id'), $named),
+        )->loadColumn() ?: []));
+        $refused = [];
+        $seen = [];
+        $place = 0;
+
+        foreach ($rows as $row) {
+            $place++;
+            $id = (int) ($row[self::REPLACES] ?? 0);
+
+            if ($id <= 0) {
+                continue;
+            }
+
+            if (!isset($existing[$id]) || isset($seen[$id])) {
+                $refused[] = $place;
+            }
+
+            $seen[$id] = true;
+        }
+
+        return $refused;
     }
 
     /**
@@ -255,7 +259,7 @@ final class ItemSections
      *
      * @since  2.3.0
      */
-    private static function hasContent(array $body): bool
+    public static function hasContent(array $body): bool
     {
         foreach ($body as $html) {
             if (preg_match('/<(img|picture|video|audio|iframe|object|embed|svg)\b/i', $html) === 1) {
@@ -288,7 +292,7 @@ final class ItemSections
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
-     * @param list<array{id: int, section_key: string, position: int, title: array<string, string>, body: array<string, string>}> $rows The sections, as {@see self::posted()} gives them.
+     * @param list<array{id: int, page_section_id: int, hidden: int, ordering: int, title: array<string, string>, body: array<string, string>}> $rows The sections, as {@see self::posted()} gives them.
      *
      * @since  2.3.0
      */
@@ -309,29 +313,33 @@ final class ItemSections
 
         foreach ($rows as $row) {
             $id = \in_array((int) $row['id'], $existing, true) ? (int) $row['id'] : 0;
-            $key = (string) $row['section_key'];
-            $position = (int) $row['position'];
+            $replaces = (int) $row[self::REPLACES];
+            $hidden = $replaces > 0 ? (int) ($row[self::HIDDEN] ?? 0) : 0;
+            $ordering = (int) $row['ordering'];
 
             if ($id > 0) {
                 $db->setQuery(
                     $db->getQuery(true)
                         ->update($db->quoteName(self::TABLE))
-                        ->set($db->quoteName('section_key') . ' = :key')
-                        ->set($db->quoteName('position') . ' = :position')
+                        ->set($db->quoteName(self::REPLACES) . ' = :replaces')
+                        ->set($db->quoteName(self::HIDDEN) . ' = :hidden')
+                        ->set($db->quoteName('ordering') . ' = :ordering')
                         ->where($db->quoteName('id') . ' = :id')
-                        ->bind(':key', $key)
-                        ->bind(':position', $position, ParameterType::INTEGER)
+                        ->bind(':replaces', $replaces, ParameterType::INTEGER)
+                        ->bind(':hidden', $hidden, ParameterType::INTEGER)
+                        ->bind(':ordering', $ordering, ParameterType::INTEGER)
                         ->bind(':id', $id, ParameterType::INTEGER),
                 )->execute();
             } else {
                 $db->setQuery(
                     $db->getQuery(true)
                         ->insert($db->quoteName(self::TABLE))
-                        ->columns($db->quoteName(['item_id', 'section_key', 'position']))
-                        ->values(':item, :key, :position')
+                        ->columns($db->quoteName(['item_id', self::REPLACES, self::HIDDEN, 'ordering']))
+                        ->values(':item, :replaces, :hidden, :ordering')
                         ->bind(':item', $itemId, ParameterType::INTEGER)
-                        ->bind(':key', $key)
-                        ->bind(':position', $position, ParameterType::INTEGER),
+                        ->bind(':replaces', $replaces, ParameterType::INTEGER)
+                        ->bind(':hidden', $hidden, ParameterType::INTEGER)
+                        ->bind(':ordering', $ordering, ParameterType::INTEGER),
                 )->execute();
                 $id = (int) $db->insertid();
             }
@@ -356,16 +364,7 @@ final class ItemSections
             }
         }
 
-        $gone = array_values(array_diff($existing, $kept));
-
-        if ($gone !== []) {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName(self::TABLE))
-                    ->whereIn($db->quoteName('id'), $gone),
-            )->execute();
-            MultilingualHelper::deleteMultilingualData(ids: $gone, primaryColumnName: self::LANG_PK, tableName: self::TABLE);
-        }
+        self::remove(db: $db, ids: array_values(array_diff($existing, $kept)));
     }
 
     /**
@@ -378,34 +377,27 @@ final class ItemSections
      */
     public static function deleteFor(DatabaseInterface $db, array $itemIds): void
     {
-        $itemIds = array_values(array_filter(array_map('intval', $itemIds), static fn (int $id): bool => $id > 0));
-
-        if ($itemIds === []) {
-            return;
-        }
-
-        $ids = array_map('intval', $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName('id'))
-                ->from($db->quoteName(self::TABLE))
-                ->whereIn($db->quoteName('item_id'), $itemIds),
-        )->loadColumn() ?: []);
-
-        if ($ids === []) {
-            return;
-        }
-
-        $db->setQuery(
-            $db->getQuery(true)
-                ->delete($db->quoteName(self::TABLE))
-                ->whereIn($db->quoteName('id'), $ids),
-        )->execute();
-        MultilingualHelper::deleteMultilingualData(ids: $ids, primaryColumnName: self::LANG_PK, tableName: self::TABLE);
+        self::remove(db: $db, ids: self::idsWhere(db: $db, column: 'item_id', values: $itemIds));
     }
 
     /**
-     * A product's own sections for its page: id, section_key, position, and title and body in the request's
-     * language (the default language where it has none), in position order.
+     * Remove the products' sections that replace these page sections, with their texts: the page section delete's own
+     * statement. A section a product wrote in the place of one that is gone has no place left on its page.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param list<int> $pageSectionIds The deleted page sections.
+     *
+     * @since  2.3.0
+     */
+    public static function deleteReplacing(DatabaseInterface $db, array $pageSectionIds): void
+    {
+        self::remove(db: $db, ids: self::idsWhere(db: $db, column: self::REPLACES, values: $pageSectionIds));
+    }
+
+    /**
+     * A product's own sections for its page, in their order: id, the page section it replaces (0 for none), whether it
+     * hides that section, and its title and body in the request's language (the default language's where it has none:
+     * the title always, the body as the shop's Options say for a missing translation).
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
@@ -421,10 +413,10 @@ final class ItemSections
         }
 
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['s.id', 's.section_key', 's.position']))
+            ->select($db->quoteName(['s.id', 's.' . self::REPLACES, 's.' . self::HIDDEN, 's.ordering']))
             ->from($db->quoteName(self::TABLE, 's'))
             ->where($db->quoteName('s.item_id') . ' = :item')
-            ->order($db->quoteName('s.position') . ' ASC, ' . $db->quoteName('s.id') . ' ASC')
+            ->order($db->quoteName('s.ordering') . ' ASC, ' . $db->quoteName('s.id') . ' ASC')
             ->bind(':item', $itemId, ParameterType::INTEGER);
 
         MultilingualHelper::addMultilingualJoinToQuery(
@@ -437,6 +429,73 @@ final class ItemSections
         );
 
         return $db->setQuery($query)->loadObjectList() ?: [];
+    }
+
+    /**
+     * The ids of the rows whose column holds one of the values.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param string $column item_id or page_section_id.
+     * @param list<int> $values The values.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    private static function idsWhere(DatabaseInterface $db, string $column, array $values): array
+    {
+        $values = array_values(array_filter(array_map('intval', $values), static fn (int $id): bool => $id > 0));
+
+        if ($values === []) {
+            return [];
+        }
+
+        return array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName(self::TABLE))
+                ->whereIn($db->quoteName($column), $values),
+        )->loadColumn() ?: []);
+    }
+
+    /**
+     * Remove these rows with their texts.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param list<int> $ids The rows.
+     *
+     * @since  2.3.0
+     */
+    private static function remove(DatabaseInterface $db, array $ids): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $db->setQuery(
+            $db->getQuery(true)
+                ->delete($db->quoteName(self::TABLE))
+                ->whereIn($db->quoteName('id'), $ids),
+        )->execute();
+        MultilingualHelper::deleteMultilingualData(ids: $ids, primaryColumnName: self::LANG_PK, tableName: self::TABLE);
+    }
+
+    /**
+     * The posted rows as a list of arrays: a subform's rows, or their JSON.
+     *
+     * @param mixed $posted The posted value.
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @since  2.3.0
+     */
+    private static function list(mixed $posted): array
+    {
+        if (\is_string($posted)) {
+            $posted = json_decode($posted, true);
+        }
+
+        return array_values(array_map(static fn (mixed $row): array => (array) $row, array_filter((array) $posted, static fn (mixed $row): bool => \is_array($row) || \is_object($row))));
     }
 
     /**

@@ -50,6 +50,7 @@ class TaxesController extends ApiController
     {
         return [
             'categories',
+            'items',
             'manufacturers',
             'places',
             'users',

@@ -9,12 +9,17 @@
 
 namespace Alfa\Component\Alfa\Site\Service\Order;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxBreakdown;
 use Alfa\Component\Alfa\Site\Service\Summary\SummaryRow;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
+use Throwable;
 
 \defined('_JEXEC') or die;
 
@@ -27,8 +32,10 @@ use Joomla\CMS\Language\Text;
  * is the lines' total with the struck price before their catalogue discounts, the tax
  * row the tax inside the lines, the shipping row the carriage as charged with the
  * carrier's price struck when a shipping rule reduced it and Free when one took it
- * whole. No price is recomputed: every figure is a frozen amount of the order, or the
- * canonical order formula's figure over them (OrderTotalHelper::exactFromArrays()).
+ * whole, and under it, when the shipping is charged at several tax rates, its tax at
+ * each rate (ShippingTaxBreakdown). No price is recomputed: every figure is a frozen
+ * amount of the order, or the canonical order formula's figure over them
+ * (OrderTotalHelper::exactFromArrays()).
  * Rules take no remove control: the order holds no code any more.
  *
  * @since  2.2.0
@@ -41,7 +48,8 @@ final class OrderSummary
      *
      * @param object $breakdown The order's totals as exact decimal texts (OrderTotalHelper::exactFromArrays()).
      * @param object[] $lines The order's lines, each with its frozen discount_amount_tax_incl.
-     * @param object[] $shipments The order's active shipments, each with its shipping_cost_tax_incl.
+     * @param object[] $shipments The order's active shipments, each with its shipping_cost_tax_incl, shipping_cost_tax_excl,
+     *                           shipping_tax_rate and shipping_tax_parts.
      * @param object[] $rules The order's frozen cart rules, in the order they were applied.
      * @param object[] $contributions The order's frozen contributions, in their sort order.
      * @param Currency $currency The order's currency at its frozen scale.
@@ -119,6 +127,26 @@ final class OrderSummary
             was: $benefit ? $carrier : null,
             free: $benefit && $charged->isZero(),
         );
+
+        // Shipping charged at several tax rates (a charge split by the goods' rates, or parcels at different rates):
+        // its tax at each rate, on the net charged there, from what the parcels froze. Rows the parcels cannot state
+        // are left out and logged: the order's page still shows its money.
+        try {
+            $byRate = ShippingTaxBreakdown::charged(parcels: $shipments, charged: $charged);
+        } catch (Throwable $e) {
+            Log::add('Order summary: the shipping tax per rate was left out: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
+            $byRate = [];
+        }
+
+        if (\count($byRate) > 1) {
+            foreach ($byRate as $part) {
+                $rows[] = new SummaryRow(
+                    type: SummaryRow::SHIPPING_TAX,
+                    label: Text::sprintf('COM_ALFA_ORDER_SUMMARY_SHIPPING_TAX_PART', AlfaHelper::percentDisplay(value: $part['rate']), $part['net']->format()),
+                    amount: $part['tax'],
+                );
+            }
+        }
 
         foreach ($contributions as $contribution) {
             $rows[] = new SummaryRow(

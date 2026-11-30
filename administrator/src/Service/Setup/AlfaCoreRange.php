@@ -192,12 +192,17 @@ final class AlfaCoreRange
     }
 
     /**
-     * The range in words for the logs and the installer: "2.1 to 2.1", "2.2 and later".
+     * The range in words for the logs and the installer: "2.3", "2.2 to 2.3", "2.2 and later". A range of one line
+     * names that line once.
      *
      * @since  2.2.1
      */
     public function describe(): string
     {
-        return $this->max === null ? $this->min . ' and later' : $this->min . ' to ' . $this->max;
+        return match (true) {
+            $this->max === null => $this->min . ' and later',
+            $this->max === $this->min => $this->min,
+            default => $this->min . ' to ' . $this->max,
+        };
     }
 }

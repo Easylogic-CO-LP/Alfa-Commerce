@@ -86,7 +86,8 @@ class CatalogitemsController extends ApiController
             $this->modelState->set('filter.manufacturer', [RequestScalar::member($apiFilterInfo, 'manufacturer', 'INT', 'filter')]);
         }
 
-        // New arrivals: filter[new]=1 lists only the products the shop counts as new (NewProducts).
+        // New arrivals: filter[new]=1 lists only the products that count as new (NewProducts: each product's own
+        // choice, else the shop's days).
         if (\array_key_exists('new', $apiFilterInfo)) {
             $this->modelState->set('filter.new', (int) (bool) RequestScalar::member($apiFilterInfo, 'new', 'INT', 'filter'));
         }

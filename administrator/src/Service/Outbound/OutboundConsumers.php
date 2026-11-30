@@ -23,6 +23,8 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskRetention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
+use DateTimeImmutable;
+use DateTimeZone;
 use DomainException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -55,6 +57,13 @@ final class OutboundConsumers
     public const NOTICE = 'alfa.outbound.dead:';
 
     /**
+     * The prefix of the notice of a webhook whose address answered a redirect: the consumer's id follows.
+     *
+     * @since  2.3.0
+     */
+    public const FAULT_NOTICE = 'alfa.outbound.fault:';
+
+    /**
      * The most changes given up one Retry puts back: a batch size, the rows one statement of the shop's own clean-up
      * changes ({@see TaskRetention::BATCH}), so a consumer with many keeps the request short. Retry says when more
      * remain, and the next Retry puts back the next ones.
@@ -69,6 +78,18 @@ final class OutboundConsumers
      * @since  2.3.0
      */
     public const URL = 'index.php?option=com_alfa&view=outbound';
+
+    /** A change given up, put back in the queue. @since 2.3.0 */
+    public const ROW_BACK = 'back';
+
+    /** A change given up, discarded instead of put back: a newer change tells what it would. @since 2.3.0 */
+    public const ROW_OVERTAKEN = 'overtaken';
+
+    /** A change that waited out a backoff or a hold, due now. @since 2.3.0 */
+    public const ROW_DUE = 'due';
+
+    /** A change in no state to try again: sent, discarded, or due already. @since 2.3.0 */
+    public const ROW_NOT_WAITING = 'not_waiting';
 
     /**
      * The connection, as the driver whose transaction levels Alfa keeps.
@@ -145,7 +166,7 @@ final class OutboundConsumers
         $rows = [];
 
         foreach ($db->setQuery(
-            'SELECT ' . implode(', ', $db->quoteName(['id', 'kind', 'plugin', 'name', 'url', 'topics', 'state', 'last_attempt_at', 'last_ok', 'last_result']))
+            'SELECT ' . implode(', ', $db->quoteName(['id', 'kind', 'plugin', 'name', 'url', 'topics', 'state', 'last_attempt_at', 'last_ok', 'last_result', 'last_duration_ms', 'fault_status', 'fault_location']))
             . ' FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' ORDER BY ' . $db->quoteName('name') . ', ' . $db->quoteName('id'),
         )->loadObjectList() ?: [] as $consumer) {
             $id = (int) $consumer->id;
@@ -162,6 +183,9 @@ final class OutboundConsumers
                 'lastAttemptAt' => $consumer->last_attempt_at === null ? '' : (string) $consumer->last_attempt_at,
                 'lastOk' => $consumer->last_ok === null ? null : (int) $consumer->last_ok === 1,
                 'lastResult' => (string) $consumer->last_result,
+                'lastDurationMs' => $consumer->last_duration_ms === null ? null : (int) $consumer->last_duration_ms,
+                'faultStatus' => $consumer->fault_status === null ? null : (int) $consumer->fault_status,
+                'faultLocation' => (string) $consumer->fault_location,
             ];
         }
 
@@ -170,12 +194,7 @@ final class OutboundConsumers
 
     /**
      * Put a consumer's changes given up back in the queue, their attempts reset, the oldest first and at most
-     * {@see self::RETRY_BATCH} at a time. A stock or price change whose unit already waits again is covered by the
-     * waiting one and is discarded instead, and of several changes given up for one unit the oldest is put back and
-     * the others are discarded, as one waiting change tells the unit's value when it is sent.
-     *
-     * Three statements over the batch, in one transaction: the changes covered by a waiting one discarded, the later
-     * changes of a unit discarded, the rest put back.
+     * {@see self::RETRY_BATCH} at a time, by the rules of {@see self::putBack()}.
      *
      * @param int $id The consumer.
      *
@@ -193,14 +212,6 @@ final class OutboundConsumers
         self::existing(id: $id);
         $table = $db->quoteName(OutboundFeed::DELIVERIES);
         $dead = $db->quote(OutboundDelivery::STATE_DEAD);
-        $discarded = $db->quote(OutboundDelivery::STATE_DISCARDED);
-        $merged = implode(', ', array_map([$db, 'quote'], OutboundTopics::MERGED));
-        $sameUnit = implode(' AND ', array_map(
-            static fn (string $column): string => $db->quoteName('o.' . $column) . ' = ' . $db->quoteName('d.' . $column),
-            ['consumer_id', 'topic', 'subject_id', 'unit_id'],
-        ));
-        $back = 0;
-        $overtaken = 0;
         $db->transactionStart(true);
 
         try {
@@ -209,50 +220,7 @@ final class OutboundConsumers
                 . ' WHERE ' . $db->quoteName('consumer_id') . ' = ' . $id . ' AND ' . $db->quoteName('state') . ' = ' . $dead
                 . ' ORDER BY ' . $db->quoteName('id') . ' LIMIT ' . self::RETRY_BATCH . ' FOR UPDATE',
             )->loadColumn() ?: []);
-
-            if ($ids !== []) {
-                $batch = $db->quoteName('d.id') . ' IN (' . implode(',', $ids) . ') AND ' . $db->quoteName('d.state') . ' = ' . $dead;
-
-                // A stock or price change whose unit waits again: the waiting change tells the unit's value.
-                $db->setQuery(
-                    'UPDATE ' . $table . ' AS ' . $db->quoteName('d') . ' INNER JOIN ' . $table . ' AS ' . $db->quoteName('o')
-                    . ' ON ' . $sameUnit . ' AND ' . $db->quoteName('o.pending') . ' = 1'
-                    . ' SET ' . $db->quoteName('d.state') . ' = ' . $discarded
-                    . ' WHERE ' . $batch . ' AND ' . $db->quoteName('d.topic') . ' IN (' . $merged . ')',
-                )->execute();
-
-                // A later stock or price change of a unit with an older one given up: the older one is put back.
-                $db->setQuery(
-                    'UPDATE ' . $table . ' AS ' . $db->quoteName('d') . ' INNER JOIN ' . $table . ' AS ' . $db->quoteName('o')
-                    . ' ON ' . $sameUnit . ' AND ' . $db->quoteName('o.state') . ' = ' . $dead . ' AND ' . $db->quoteName('o.id') . ' < ' . $db->quoteName('d.id')
-                    . ' SET ' . $db->quoteName('d.state') . ' = ' . $discarded
-                    . ' WHERE ' . $batch . ' AND ' . $db->quoteName('d.topic') . ' IN (' . $merged . ')',
-                )->execute();
-                $overtaken += (int) $db->getAffectedRows();
-
-                // An order's change overtaken: a later change of the same order was delivered since, so an older state
-                // must not arrive after a newer one.
-                $orders = implode(', ', array_map([$db, 'quote'], OutboundTopics::ORDERS));
-                $db->setQuery(
-                    'UPDATE ' . $table . ' AS ' . $db->quoteName('d') . ' INNER JOIN ' . $table . ' AS ' . $db->quoteName('o')
-                    . ' ON ' . $db->quoteName('o.consumer_id') . ' = ' . $db->quoteName('d.consumer_id') . ' AND ' . $db->quoteName('o.subject_id') . ' = ' . $db->quoteName('d.subject_id')
-                    . ' AND ' . $db->quoteName('o.topic') . ' IN (' . $orders . ') AND ' . $db->quoteName('o.state') . ' = ' . $db->quote(OutboundDelivery::STATE_SENT)
-                    . ' AND ' . $db->quoteName('o.id') . ' > ' . $db->quoteName('d.id')
-                    . ' SET ' . $db->quoteName('d.state') . ' = ' . $discarded . ', ' . $db->quoteName('d.last_error') . ' = ' . $db->quote('COM_ALFA_OUTBOUND_REASON_OVERTAKEN')
-                    . ' WHERE ' . $batch . ' AND ' . $db->quoteName('d.topic') . ' IN (' . $orders . ')',
-                )->execute();
-                $overtaken += (int) $db->getAffectedRows();
-
-                $db->setQuery(
-                    'UPDATE ' . $table . ' AS ' . $db->quoteName('d')
-                    . ' SET ' . $db->quoteName('d.state') . ' = ' . $db->quote(OutboundDelivery::STATE_PENDING)
-                    . ', ' . $db->quoteName('d.pending') . ' = CASE WHEN ' . $db->quoteName('d.topic') . ' IN (' . $merged . ') THEN 1 ELSE NULL END'
-                    . ', ' . $db->quoteName('d.attempts') . ' = 0, ' . $db->quoteName('d.next_attempt_at') . ' = NULL, '
-                    . $db->quoteName('d.dead_at') . ' = NULL, ' . $db->quoteName('d.last_error') . ' = ' . $db->quote('')
-                    . ' WHERE ' . $batch,
-                )->execute();
-                $back = (int) $db->getAffectedRows();
-            }
+            $put = self::putBack(db: $db, ids: $ids);
 
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
@@ -269,7 +237,152 @@ final class OutboundConsumers
 
         self::syncNotice(consumerId: $id);
 
-        return ['back' => $back, 'overtaken' => $overtaken, 'more' => $more];
+        return $put + ['more' => $more];
+    }
+
+    /**
+     * Try one change again now, from its row: a change given up is put back in the queue as Retry puts back a
+     * consumer's ({@see self::putBack()}, its attempts reset, discarded instead when it is overtaken); a change that
+     * waits out a backoff or a hold is made due now, its attempts kept, with the later changes of its order that wait
+     * with it. A change in any other state is left as it is.
+     *
+     * @param int $rowId The delivery row.
+     *
+     * @return array{outcome: string, consumer: int} One of self::ROW_BACK, ROW_OVERTAKEN, ROW_DUE or ROW_NOT_WAITING,
+     *                                               and the row's consumer.
+     *
+     * @throws DomainException When there is no such row.
+     *
+     * @since  2.3.0
+     */
+    public static function retryRow(int $rowId): array
+    {
+        $db = self::db();
+        $table = $db->quoteName(OutboundFeed::DELIVERIES);
+        $db->transactionStart(true);
+
+        try {
+            $row = $db->setQuery(
+                'SELECT ' . implode(', ', $db->quoteName(['id', 'consumer_id', 'topic', 'subject_id', 'state'])) . ', '
+                . $db->quoteName('next_attempt_at') . ' > UTC_TIMESTAMP(6) AS ' . $db->quoteName('waits')
+                . ' FROM ' . $table . ' WHERE ' . $db->quoteName('id') . ' = ' . $rowId . ' FOR UPDATE',
+            )->loadObject();
+
+            if ($row === null) {
+                throw new DomainException('No delivery row #' . $rowId . '.');
+            }
+
+            $outcome = self::ROW_NOT_WAITING;
+
+            if ((string) $row->state === OutboundDelivery::STATE_DEAD) {
+                $outcome = self::putBack(db: $db, ids: [$rowId])['back'] === 1 ? self::ROW_BACK : self::ROW_OVERTAKEN;
+            } elseif ((string) $row->state === OutboundDelivery::STATE_PENDING && (int) $row->waits === 1) {
+                $db->setQuery('UPDATE ' . $table . ' SET ' . $db->quoteName('next_attempt_at') . ' = NULL WHERE ' . $db->quoteName('id') . ' = ' . $rowId)->execute();
+
+                // The order's later changes waited to the same moment: they are due with it, and go after it.
+                if (\in_array((string) $row->topic, OutboundTopics::ORDERS, true)) {
+                    $db->setQuery(
+                        'UPDATE ' . $table . ' SET ' . $db->quoteName('next_attempt_at') . ' = NULL'
+                        . ' WHERE ' . $db->quoteName('consumer_id') . ' = ' . (int) $row->consumer_id
+                        . ' AND ' . $db->quoteName('subject_id') . ' = ' . (int) $row->subject_id
+                        . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(OutboundDelivery::STATE_PENDING)
+                        . ' AND ' . $db->quoteName('id') . ' > ' . $rowId
+                        . ' AND ' . $db->quoteName('topic') . ' IN (' . implode(', ', array_map([$db, 'quote'], OutboundTopics::ORDERS)) . ')',
+                    )->execute();
+                }
+
+                $outcome = self::ROW_DUE;
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        self::syncNotice(consumerId: (int) $row->consumer_id);
+
+        return ['outcome' => $outcome, 'consumer' => (int) $row->consumer_id];
+    }
+
+    /**
+     * Put changes given up back in the queue, inside the caller's transaction, with their rows locked: their attempts
+     * reset, due at once. A stock or price change whose unit already waits again is covered by the waiting one and is
+     * discarded instead, and of several changes given up for one unit among them the oldest is put back and the others
+     * are discarded, as one waiting change tells the unit's value when it is sent. An order's change is discarded when
+     * a later change of the order was delivered since, so an older state never arrives after a newer one. Four
+     * statements over the rows: the changes covered by a waiting one discarded, the later changes of a unit discarded,
+     * the order's changes overtaken discarded, the rest put back.
+     *
+     * @param DatabaseDriver $db The connection, in a transaction.
+     * @param list<int> $ids The rows, each given up.
+     *
+     * @return array{back: int, overtaken: int} The changes put back, and the ones discarded as overtaken.
+     *
+     * @since  2.3.0
+     */
+    private static function putBack(DatabaseDriver $db, array $ids): array
+    {
+        if ($ids === []) {
+            return ['back' => 0, 'overtaken' => 0];
+        }
+
+        $table = $db->quoteName(OutboundFeed::DELIVERIES);
+        $dead = $db->quote(OutboundDelivery::STATE_DEAD);
+        $discarded = $db->quote(OutboundDelivery::STATE_DISCARDED);
+        $reason = $db->quote('COM_ALFA_OUTBOUND_REASON_OVERTAKEN');
+        $merged = implode(', ', array_map([$db, 'quote'], OutboundTopics::MERGED));
+        $orders = implode(', ', array_map([$db, 'quote'], OutboundTopics::ORDERS));
+        $list = implode(',', array_map('intval', $ids));
+        $batch = $db->quoteName('d.id') . ' IN (' . $list . ') AND ' . $db->quoteName('d.state') . ' = ' . $dead;
+        $sameUnit = implode(' AND ', array_map(
+            static fn (string $column): string => $db->quoteName('o.' . $column) . ' = ' . $db->quoteName('d.' . $column),
+            ['consumer_id', 'topic', 'subject_id', 'unit_id'],
+        ));
+        $overtaken = 0;
+
+        // A stock or price change whose unit waits again: the waiting change tells the unit's value.
+        $db->setQuery(
+            'UPDATE ' . $table . ' AS ' . $db->quoteName('d') . ' INNER JOIN ' . $table . ' AS ' . $db->quoteName('o')
+            . ' ON ' . $sameUnit . ' AND ' . $db->quoteName('o.pending') . ' = 1'
+            . ' SET ' . $db->quoteName('d.state') . ' = ' . $discarded . ', ' . $db->quoteName('d.last_error') . ' = ' . $reason
+            . ' WHERE ' . $batch . ' AND ' . $db->quoteName('d.topic') . ' IN (' . $merged . ')',
+        )->execute();
+        $overtaken += (int) $db->getAffectedRows();
+
+        // A later stock or price change of a unit with an older one given up among the rows: the older one is put back.
+        $db->setQuery(
+            'UPDATE ' . $table . ' AS ' . $db->quoteName('d') . ' INNER JOIN ' . $table . ' AS ' . $db->quoteName('o')
+            . ' ON ' . $sameUnit . ' AND ' . $db->quoteName('o.state') . ' = ' . $dead . ' AND ' . $db->quoteName('o.id') . ' < ' . $db->quoteName('d.id')
+            . ' AND ' . $db->quoteName('o.id') . ' IN (' . $list . ')'
+            . ' SET ' . $db->quoteName('d.state') . ' = ' . $discarded . ', ' . $db->quoteName('d.last_error') . ' = ' . $reason
+            . ' WHERE ' . $batch . ' AND ' . $db->quoteName('d.topic') . ' IN (' . $merged . ')',
+        )->execute();
+        $overtaken += (int) $db->getAffectedRows();
+
+        // An order's change overtaken: a later change of the same order was delivered since, so an older state must not
+        // arrive after a newer one.
+        $db->setQuery(
+            'UPDATE ' . $table . ' AS ' . $db->quoteName('d') . ' INNER JOIN ' . $table . ' AS ' . $db->quoteName('o')
+            . ' ON ' . $db->quoteName('o.consumer_id') . ' = ' . $db->quoteName('d.consumer_id') . ' AND ' . $db->quoteName('o.subject_id') . ' = ' . $db->quoteName('d.subject_id')
+            . ' AND ' . $db->quoteName('o.topic') . ' IN (' . $orders . ') AND ' . $db->quoteName('o.state') . ' = ' . $db->quote(OutboundDelivery::STATE_SENT)
+            . ' AND ' . $db->quoteName('o.id') . ' > ' . $db->quoteName('d.id')
+            . ' SET ' . $db->quoteName('d.state') . ' = ' . $discarded . ', ' . $db->quoteName('d.last_error') . ' = ' . $reason
+            . ' WHERE ' . $batch . ' AND ' . $db->quoteName('d.topic') . ' IN (' . $orders . ')',
+        )->execute();
+        $overtaken += (int) $db->getAffectedRows();
+
+        $db->setQuery(
+            'UPDATE ' . $table . ' AS ' . $db->quoteName('d')
+            . ' SET ' . $db->quoteName('d.state') . ' = ' . $db->quote(OutboundDelivery::STATE_PENDING)
+            . ', ' . $db->quoteName('d.pending') . ' = CASE WHEN ' . $db->quoteName('d.topic') . ' IN (' . $merged . ') THEN 1 ELSE NULL END'
+            . ', ' . $db->quoteName('d.attempts') . ' = 0, ' . $db->quoteName('d.next_attempt_at') . ' = NULL, '
+            . $db->quoteName('d.dead_at') . ' = NULL, ' . $db->quoteName('d.last_error') . ' = ' . $db->quote('')
+            . ' WHERE ' . $batch,
+        )->execute();
+
+        return ['back' => (int) $db->getAffectedRows(), 'overtaken' => $overtaken];
     }
 
     /**
@@ -430,23 +543,166 @@ final class OutboundConsumers
     }
 
     /**
-     * Note a consumer's last attempt and what it answered.
+     * Note a consumer's last attempt, what it answered and how long it took.
      *
      * @param int $id The consumer.
      * @param bool $ok Whether it was taken.
      * @param string $result The answer, or why it failed.
+     * @param int|null $took Milliseconds the request or the hand-over took; null when nothing was sent.
      *
      * @since  2.3.0
      */
-    public static function noteAttempt(int $id, bool $ok, string $result): void
+    public static function noteAttempt(int $id, bool $ok, string $result, ?int $took): void
     {
         $db = self::db();
         $result = substr($result, 0, 500);
         $db->setQuery(
             $db->getQuery(true)->setQuery(
                 'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('last_attempt_at') . ' = UTC_TIMESTAMP(6), '
-                . $db->quoteName('last_ok') . ' = ' . ($ok ? 1 : 0) . ', ' . $db->quoteName('last_result') . ' = :result WHERE ' . $db->quoteName('id') . ' = ' . $id,
+                . $db->quoteName('last_ok') . ' = ' . ($ok ? 1 : 0) . ', ' . $db->quoteName('last_result') . ' = :result, '
+                . $db->quoteName('last_duration_ms') . ' = ' . ($took === null ? 'NULL' : max(0, $took)) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id,
             )->bind(':result', $result),
+        )->execute();
+    }
+
+    /**
+     * Keep a webhook's new secret, sealed. With the overlap, the secret it replaces (when one is kept sealed) keeps
+     * signing alongside it for {@see WebhookSignature::OVERLAP_HOURS} hours, so the receiver can switch without losing a
+     * request; a secret replaced again within the overlap drops the oldest, so at most two sign. Without it (a webhook
+     * just made), no previous secret is kept.
+     *
+     * @param int $id The webhook.
+     * @param string $kept The new secret, sealed ({@see WebhookSecretVault::seal()}).
+     * @param bool $overlap Whether the secret it replaces keeps signing for the overlap.
+     *
+     * @since  2.3.0
+     */
+    public static function replaceSecret(int $id, string $kept, bool $overlap): void
+    {
+        $db = self::db();
+        $keeps = $overlap ? $db->quoteName('secret') . ' LIKE ' . $db->quote(WebhookSecretVault::PREFIX . '%') : '0';
+
+        // In this order: the previous secret and its end are read from the secret before it is replaced.
+        $db->setQuery(
+            $db->getQuery(true)->setQuery(
+                'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET '
+                . $db->quoteName('previous_secret') . ' = CASE WHEN ' . $keeps . ' THEN ' . $db->quoteName('secret') . ' ELSE ' . $db->quote('') . ' END, '
+                . $db->quoteName('previous_until') . ' = CASE WHEN ' . $keeps . ' THEN UTC_TIMESTAMP(6) + INTERVAL ' . WebhookSignature::OVERLAP_HOURS . ' HOUR ELSE NULL END, '
+                . $db->quoteName('secret') . ' = :kept WHERE ' . $db->quoteName('id') . ' = ' . $id,
+            )->bind(':kept', $kept),
+        )->execute();
+    }
+
+    /**
+     * Whether a webhook's previous secret still signs alongside its secret: one is kept and its overlap has not ended.
+     *
+     * @param object $consumer The webhook's row.
+     *
+     * @since  2.3.0
+     */
+    public static function overlaps(object $consumer): bool
+    {
+        $until = (string) ($consumer->previous_until ?? '');
+
+        return (string) ($consumer->previous_secret ?? '') !== '' && $until !== ''
+            && new DateTimeImmutable($until, new DateTimeZone('UTC')) > new DateTimeImmutable('now', new DateTimeZone('UTC'));
+    }
+
+    /**
+     * Forget the previous secrets whose overlap has ended: what the runner's retention pass does, one statement.
+     *
+     * @since  2.3.0
+     */
+    public static function forgetPreviousSecrets(): void
+    {
+        $db = self::db();
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('previous_secret') . ' = ' . $db->quote('')
+            . ', ' . $db->quoteName('previous_until') . ' = NULL WHERE ' . $db->quoteName('previous_until') . ' <= UTC_TIMESTAMP(6)',
+        )->execute();
+    }
+
+    /**
+     * Mark a webhook with the redirect its address answered: nothing is sent to it until staff save it or a test is
+     * taken ({@see self::clearFault()}), and a notice names the status and the Location, which is never followed.
+     *
+     * @param int $id The webhook.
+     * @param int $status The 3xx status.
+     * @param string $location The Location the answer named, '' when none.
+     *
+     * @since  2.3.0
+     */
+    public static function noteFault(int $id, int $status, string $location): void
+    {
+        $db = self::db();
+        $location = substr($location, 0, 2048);
+        $db->setQuery(
+            $db->getQuery(true)->setQuery(
+                'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('fault_status') . ' = ' . $status
+                . ', ' . $db->quoteName('fault_location') . ' = :location WHERE ' . $db->quoteName('id') . ' = ' . $id,
+            )->bind(':location', $location),
+        )->execute();
+
+        try {
+            $name = (string) (self::find(id: $id)->name ?? '');
+            NotificationHelper::push(
+                self::FAULT_NOTICE . $id,
+                NotificationText::of('COM_ALFA_NOTIFY_OUTBOUND_FAULT_TITLE', $name),
+                [
+                    'group' => NotificationHelper::GROUP_GENERAL,
+                    'severity' => 'warning',
+                    'message' => NotificationText::of('COM_ALFA_NOTIFY_OUTBOUND_FAULT_MSG', $name, $status, $location !== '' ? $location : '-'),
+                    'dismissible' => false,
+                    'url' => self::URL,
+                    'view' => ['action' => 'alfa.tools', 'asset' => 'com_alfa'],
+                    'link' => ['action' => 'alfa.tools', 'asset' => 'com_alfa'],
+                ],
+            );
+        } catch (Throwable $e) {
+            Log::add('Outgoing notifications: the notice of webhook #' . $id . '\'s address could not be raised: ' . ErrorText::of($e), Log::WARNING, OutboundFeed::LOG);
+        }
+    }
+
+    /**
+     * Clear a webhook's redirect fault, when staff save it or a test is taken: its waiting changes are sent again.
+     *
+     * @param int $id The webhook.
+     *
+     * @since  2.3.0
+     */
+    public static function clearFault(int $id): void
+    {
+        $db = self::db();
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('fault_status') . ' = NULL, '
+            . $db->quoteName('fault_location') . ' = ' . $db->quote('') . ' WHERE ' . $db->quoteName('id') . ' = ' . $id
+            . ' AND ' . $db->quoteName('fault_status') . ' IS NOT NULL',
+        )->execute();
+
+        try {
+            if (NotificationHelper::isOpen(dedupKey: self::FAULT_NOTICE . $id)) {
+                NotificationHelper::clear(dedupKey: self::FAULT_NOTICE . $id);
+            }
+        } catch (Throwable $e) {
+            Log::add('Outgoing notifications: the notice of webhook #' . $id . '\'s address could not be cleared: ' . ErrorText::of($e), Log::WARNING, OutboundFeed::LOG);
+        }
+    }
+
+    /**
+     * Lower a webhook's batch size, as a 413 asks: never raised here, and never below one change.
+     *
+     * @param int $id The consumer.
+     * @param int $size The most changes a request carries from now on.
+     *
+     * @since  2.3.0
+     */
+    public static function lowerBatch(int $id, int $size): void
+    {
+        $db = self::db();
+        $size = max(1, $size);
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('batch_size') . ' = ' . $size
+            . ' WHERE ' . $db->quoteName('id') . ' = ' . $id . ' AND ' . $db->quoteName('batch_size') . ' > ' . $size,
         )->execute();
     }
 
@@ -502,7 +758,8 @@ final class OutboundConsumers
      * @param OutboundDelivery $delivery The delivery that posts it.
      *
      * @return array{ok: bool, result: string} Whether a 2xx came back, and the answer or the refusal (a language key
-     *                                         for a refused address).
+     *                                         for a refused address or a secret that cannot be opened, the class of
+     *                                         anything else that stopped it, which the log names).
      *
      * @throws DomainException When there is no such webhook.
      *
@@ -517,17 +774,35 @@ final class OutboundConsumers
         }
 
         $body = OutboundDelivery::body(changes: [['id' => 0, 'topic' => OutboundTopics::PING, 'occurred_at' => gmdate('Y-m-d\TH:i:s.000000\Z')]]);
+        $took = null;
 
         try {
+            $started = hrtime(true);
             $answer = $delivery->post(consumer: $consumer, body: $body, deliveryId: 'test');
+            $took = (int) intdiv(hrtime(true) - $started, 1000000);
             $ok = $answer['status'] >= 200 && $answer['status'] < 300;
-            $result = $answer['status'] === 0 ? 'No answer: ' . $answer['error'] : 'HTTP ' . $answer['status'] . ($ok || $answer['body'] === '' ? '' : ': ' . $answer['body']);
-        } catch (OutboundAddressRefused $e) {
+            $location = (string) ($answer['location'] ?? '');
+            $result = match (true) {
+                $answer['status'] === 0 => 'No answer: ' . $answer['error'],
+                $answer['status'] >= 300 && $answer['status'] < 400 => 'HTTP ' . $answer['status'] . ($location !== '' ? ' to ' . $location : ''),
+                default => 'HTTP ' . $answer['status'] . ($ok || $answer['body'] === '' ? '' : ': ' . $answer['body']),
+            };
+        } catch (OutboundAddressRefused | WebhookSecretUnavailable $e) {
             $ok = false;
             $result = $e->reason;
+        } catch (Throwable $e) {
+            // The test is a call to another system: whatever stopped it is said and logged, never a broken screen.
+            Log::add('Outgoing notifications: the test of webhook #' . $id . ' could not be posted: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, OutboundFeed::LOG);
+            $ok = false;
+            $result = $e::class;
         }
 
-        self::noteAttempt(id: $id, ok: $ok, result: $result);
+        self::noteAttempt(id: $id, ok: $ok, result: $result, took: $took);
+
+        // A test the address took: whatever redirect it answered before is mended, and its waiting changes go again.
+        if ($ok) {
+            self::clearFault(id: $id);
+        }
 
         return ['ok' => $ok, 'result' => $result];
     }

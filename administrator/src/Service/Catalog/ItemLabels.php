@@ -25,8 +25,9 @@ use Joomla\Database\DatabaseInterface;
  * own). The product's
  * own labels and the New label's corner on it are the product's `label_settings` column, JSON: {"new": {"corner": ""},
  * "own": [{name by language, bg, color, class, list_slot, item_slot ('' = not shown there), corner, publish_up,
- * publish_down}, ...]}; NULL = no own label and the New label in its own corner. Whether the product shows the automatic
- * New label is a column of its own, `new_label`: NULL as the shop, {@see self::NEW_ALWAYS} or {@see self::NEW_NEVER}.
+ * publish_down}, ...]}; NULL = no own label and the New label in its own corner. Whether the product counts as new, and
+ * so shows the automatic New label, is a column of its own, `new_label`: NULL as the shop, {@see self::NEW_ALWAYS} or
+ * {@see self::NEW_NEVER}.
  *
  * The save asks {@see self::refusals()} before its transaction and writes the rows with {@see self::replace()} inside
  * it; the settings travel with the row as a column. The item delete removes a deleted product's rows with its other
@@ -53,21 +54,23 @@ final class ItemLabels
 
     /**
      * The product's column of its choice for the automatic New label: NULL as the shop (while the product is new by the
-     * shop's days and start, Options), {@see self::NEW_ALWAYS} or {@see self::NEW_NEVER}.
+     * shop's days and start, Options), {@see self::NEW_ALWAYS} or {@see self::NEW_NEVER}. The choice is whether the
+     * product counts as new everywhere the shop asks (NewProducts): the label, the New arrivals filter and the discount
+     * rules that leave new products out.
      *
      * @since  2.3.0
      */
     public const NEW_COLUMN = 'new_label';
 
     /**
-     * The New label always shows on the product, whatever its age and the shop's days.
+     * The product always counts as new and shows the New label, whatever its age and the shop's days.
      *
      * @since  2.3.0
      */
     public const NEW_ALWAYS = 1;
 
     /**
-     * The New label never shows on the product.
+     * The product never counts as new and never shows the New label.
      *
      * @since  2.3.0
      */

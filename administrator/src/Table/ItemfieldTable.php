@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseDriver;
 
@@ -46,5 +48,38 @@ class ItemfieldTable extends Table
         $this->typeAlias = 'com_alfa.itemfield';
         parent::__construct('#__alfa_item_fields', 'id', $db);
         $this->setColumnAlias('published', 'state');
+    }
+
+    /**
+     * The row's contract for every writer, the form and the REST API alike: the placement is one of the product page
+     * places ({@see FieldPlacement}), the default when none is given; any other value is refused.
+     *
+     * @return bool True when the row may be stored.
+     *
+     * @since  2.3.0
+     */
+    public function check()
+    {
+        if (!parent::check()) {
+            return false;
+        }
+
+        $placement = trim((string) ($this->placement ?? ''));
+
+        if ($placement === '') {
+            $this->placement = FieldPlacement::Specifications->value;
+
+            return true;
+        }
+
+        if (FieldPlacement::tryFrom($placement) === null) {
+            $this->setError(Text::sprintf('COM_ALFA_ERROR_ITEMFIELD_PLACEMENT_UNKNOWN', $placement));
+
+            return false;
+        }
+
+        $this->placement = $placement;
+
+        return true;
     }
 }

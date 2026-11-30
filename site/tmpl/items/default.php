@@ -58,8 +58,8 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
 <<?php echo $titleTag; ?> class="category-title"><?php echo $this->escape($this->category->name); ?></<?php echo $titleTag; ?>>
 <?php endif; ?>
 
-<?php // The category's description as the editor saved it (filtered at save), no content plugins, as the
-      // manufacturer page prints its own. ?>
+<?php // The category's description as the site's content plugins left it (the view runs them on the editor's saved
+      // text, in the context com_alfa.category), as the manufacturer page prints its own. ?>
 <?php if ($this->showCategoryDescription) : ?>
 <div class="category-description"><?php echo $this->category->desc; ?></div>
 <?php endif; ?>
@@ -74,6 +74,12 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
 
 <?php if ($this->showFilters): ?>
 <?php echo Layout::render('list.filter_form', ['view' => $this]); ?>
+<?php endif; ?>
+
+<?php // The visitor's own prices are being prepared: the list did not sort or narrow by a price, said so the order or
+      // an empty list is not taken for the shop's answer. The prices on the cards are the visitor's own already. ?>
+<?php if ($this->pricesPending) : ?>
+<p class="list-prices-notice" role="status"><?php echo Text::_('COM_ALFA_ITEMS_PRICES_PENDING'); ?></p>
 <?php endif; ?>
 
 <?php // THE RESULTS REGION: the pagination and the list. Focusable by its markup (tabindex -1),

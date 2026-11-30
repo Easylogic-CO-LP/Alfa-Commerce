@@ -544,18 +544,16 @@ class HtmlView extends BaseHtmlView
             }
         }
 
-        // Meta Description
+        // Meta Description: the product's own, else made from its short description as written, before the content
+        // plugins run on it (display() prepares it after this), with the plugins' tokens taken out, so neither a token
+        // nor a plugin's output reaches it; else the menu item's.
         $metaDescription = $this->params->get('menu-meta_description', '');
+        $fromText = AlfaHelper::metaDescription(text: (string) ($this->item->short_desc ?? ''));
 
         if (!empty($this->item->meta_desc)) {
             $metaDescription = $this->item->meta_desc;
-        } elseif (!empty($this->item->short_desc)) {
-            $metaDescription = AlfaHelper::cleanContent(
-                html:$this->item->short_desc,
-                removeTags: true,
-                removeScripts: true,
-                removeIsolatedPunctuation: false,
-            );
+        } elseif ($fromText !== '') {
+            $metaDescription = $fromText;
         }
 
         $otherMetaData = [];

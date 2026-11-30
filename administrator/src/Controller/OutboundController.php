@@ -26,8 +26,8 @@ use Throwable;
 
 /**
  * The actions of the Background screen's Outgoing notifications tab: a consumer's changes given up put back in the
- * queue or discarded, a consumer paused or resumed, and finished deliveries deleted. Each a POST with the form token,
- * by staff holding alfa.tools.
+ * queue or discarded, one change tried again now, a consumer paused or resumed, and finished deliveries deleted. Each a
+ * POST with the form token, by staff holding alfa.tools.
  *
  * @since  2.3.0
  */
@@ -105,6 +105,34 @@ class OutboundController extends BaseController
     }
 
     /**
+     * Try one change again now, from its row in the list or in a webhook's Deliveries tab (which posts its webhook_id,
+     * and is answered in its own frame): a change given up is put back in the queue, one waiting out a backoff is made
+     * due now ({@see OutboundConsumers::retryRow()}).
+     *
+     * @since  2.3.0
+     */
+    public function retryRow(): void
+    {
+        $frame = RequestScalar::int($this->input->post, 'webhook_id');
+
+        $this->act(
+            call: static function (int $rowId): array {
+                $outcome = OutboundConsumers::retryRow(rowId: $rowId)['outcome'];
+
+                return [Text::sprintf(match ($outcome) {
+                    OutboundConsumers::ROW_BACK => 'COM_ALFA_OUTBOUND_ROW_BACK',
+                    OutboundConsumers::ROW_OVERTAKEN => 'COM_ALFA_OUTBOUND_ROW_OVERTAKEN',
+                    OutboundConsumers::ROW_DUE => 'COM_ALFA_OUTBOUND_ROW_DUE',
+                    default => 'COM_ALFA_OUTBOUND_ROW_NOT_WAITING',
+                }, $rowId), $outcome === OutboundConsumers::ROW_NOT_WAITING ? 'warning' : 'success'];
+            },
+            field: 'row',
+            page: $frame > 0 ? Route::_('index.php?option=com_alfa&view=webhookdeliveries&tmpl=component&modal=1&webhook_id=' . $frame, false) : null,
+            gone: 'COM_ALFA_OUTBOUND_ROW_GONE',
+        );
+    }
+
+    /**
      * Discard the consumer's changes given up.
      *
      * @since  2.3.0
@@ -143,16 +171,20 @@ class OutboundController extends BaseController
     }
 
     /**
-     * One action: the token and the permission checked, the consumer's id read, the outcome said on the Background
-     * screen.
+     * One action: the token and the permission checked, the id read, the outcome said on the Background screen (or
+     * on the page given).
      *
-     * @param callable(int): string $call The action, given the consumer's id.
+     * @param callable(int): (string|array{0: string, 1: string}) $call The action, given the id: the message, or the
+     *                                                                  message and its type.
+     * @param string $field The posted field that names the id: the consumer's, or a delivery row's.
+     * @param string|null $page Where the outcome is said; null for the Background screen.
+     * @param string $gone What is said when the record named no longer exists.
      *
      * @since  2.3.0
      */
-    private function act(callable $call): void
+    private function act(callable $call, string $field = 'id', ?string $page = null, string $gone = 'COM_ALFA_OUTBOUND_GONE'): void
     {
-        $page = $this->page();
+        $page ??= $this->page();
 
         if (strtoupper($this->input->getMethod()) !== 'POST' || !$this->checkToken('post', false)) {
             $this->setRedirect($page, Text::_('JINVALID_TOKEN_NOTICE'), 'error');
@@ -164,14 +196,15 @@ class OutboundController extends BaseController
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        $id = RequestScalar::int($this->input->post, 'id');
+        $id = RequestScalar::int($this->input->post, $field);
 
         try {
-            $this->setRedirect($page, $call($id), 'success');
+            [$message, $type] = (array) $call($id) + [1 => 'success'];
+            $this->setRedirect($page, $message, $type);
         } catch (DomainException) {
-            $this->setRedirect($page, Text::_('COM_ALFA_OUTBOUND_GONE'), 'warning');
+            $this->setRedirect($page, Text::_($gone), 'warning');
         } catch (Throwable $e) {
-            Log::add('Background (' . $this->getTask() . ') on consumer #' . $id . ' stopped with ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, OutboundFeed::LOG);
+            Log::add('Background (' . $this->getTask() . ') on ' . ($field === 'row' ? 'delivery row' : 'consumer') . ' #' . $id . ' stopped with ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, OutboundFeed::LOG);
             $this->setRedirect($page, Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 'error');
         }
     }

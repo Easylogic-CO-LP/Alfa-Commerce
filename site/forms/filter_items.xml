@@ -154,8 +154,9 @@
 
         <!-- New arrivals -->
         <!--
-            When set to 1: only the products NewProducts counts as new (the shop's days and counted-from setting,
-            Options > General > Products). With no days the filter matches nothing. Empty value = show all items.
+            When set to 1: only the products NewProducts counts as new (each product's own choice, always or never,
+            else the shop's days and counted-from setting, Options > General > Products). With no days the filter
+            keeps the products always new alone. Empty value = show all items.
         -->
         <field
                 name="new"

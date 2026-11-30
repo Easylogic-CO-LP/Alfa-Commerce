@@ -28,7 +28,6 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
-use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Joomla\CMS\Factory;
@@ -410,6 +409,10 @@ class CategoryModel extends AlfaAdminModel
      * Never fatal: a search index is downstream of the catalogue and must not be
      * able to fail a save or a state change.
      *
+     * By the work policy (ProjectionManager::syncWhere()): the items are read with
+     * its LIMIT and rebuilt now when few enough, otherwise marked and left to the
+     * background work, which the operator is told.
+     *
      * @param int ...$categoryIds The saved, renamed or state-changed category ids.
      *
      *
@@ -424,17 +427,14 @@ class CategoryModel extends AlfaAdminModel
         }
 
         try {
-            $db = $this->getDatabase();
+            $done = (new ProjectionManager())->syncWhere(
+                condition: $this->assignedCondition(categoryIds: $categoryIds),
+                cause:     PricesChangedEvent::CAUSE_CATEGORY,
+                causeId:   \count($categoryIds) === 1 ? (int) $categoryIds[0] : 0,
+            );
 
-            $affectedItems = array_map('intval', (array) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('DISTINCT ' . $db->quoteName('item_id'))
-                    ->from($db->quoteName('#__alfa_items_categories'))
-                    ->whereIn($db->quoteName('category_id'), $categoryIds),
-            )->loadColumn());
-
-            if ($affectedItems !== []) {
-                (new ProjectionManager())->syncItems($affectedItems, cause: PricesChangedEvent::CAUSE_CATEGORY, causeId: \count($categoryIds) === 1 ? (int) $categoryIds[0] : 0);
+            if (!$done) {
+                $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $e) {
             Log::add(
@@ -444,6 +444,22 @@ class CategoryModel extends AlfaAdminModel
                 'com_alfa',
             );
         }
+    }
+
+    /**
+     * The items assigned to some categories, as a condition on #__alfa_items (the work policy reads and marks by it).
+     *
+     * @param int[] $categoryIds The categories.
+     *
+     * @since  2.3.0
+     */
+    private function assignedCondition(array $categoryIds): string
+    {
+        $db = $this->getDatabase();
+        $categoryIds = array_values(array_filter(array_map('intval', $categoryIds), static fn (int $id): bool => $id > 0));
+
+        return $categoryIds === [] ? '0 = 1' : $db->quoteName('id') . ' IN (SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_items_categories')
+            . ' WHERE ' . $db->quoteName('category_id') . ' IN (' . implode(',', $categoryIds) . '))';
     }
 
     /**
@@ -1036,7 +1052,8 @@ class CategoryModel extends AlfaAdminModel
         // names them. The judgement locks the rule pivots it reads, so no rule editor
         // can empty a scope between it and the delete, and a refusal or a failure
         // leaves every row where it was.
-        $affectedItems = [];
+        $reached = [];
+        $projections = new ProjectionManager();
         $requested = $pks;
 
         // Every delete veto, Alfa's and Joomla's, before the transaction and its locks: no plugin code
@@ -1061,13 +1078,10 @@ class CategoryModel extends AlfaAdminModel
 
                 // The last moment these can be read: every one of these items loses a
                 // category facet from its search document, and the rules scoped by the
-                // category stop reaching it.
-                $affectedItems = array_map('intval', (array) $db->setQuery(
-                    $db->getQuery(true)
-                        ->select('DISTINCT ' . $db->quoteName('item_id'))
-                        ->from($db->quoteName('#__alfa_items_categories'))
-                        ->whereIn($db->quoteName('category_id'), $pks),
-                )->loadColumn());
+                // category stop reaching it. Read by the work policy: few enough are
+                // rebuilt after the commit, more are marked here, in this transaction,
+                // and left to the background work.
+                $reached = $projections->reachBefore(condition: $this->assignedCondition(categoryIds: $pks));
 
                 $this->alfaDeleteAsked = true;
 
@@ -1130,28 +1144,10 @@ class CategoryModel extends AlfaAdminModel
             CategoryHelper::clearCacheRecursive((int) $pk);
         }
 
-        if ($affectedItems !== []) {
-            // Both passes are one write of the price index as onAlfaPricesChanged announces it: one event.
-            PriceIndexSyncService::announcing(
-                cause:   PricesChangedEvent::CAUSE_CATEGORY,
-                causeId: \count($pks) === 1 ? (int) reset($pks) : 0,
-                work:    static function () use ($affectedItems): void {
-                    (new ProjectionManager())->syncItems($affectedItems);
-
-                    // PRICE INDEX: the items that lost a category lost the rules scoped by
-                    // it; every such rule kept another category, so nothing else moved.
-                    // Non-fatal: a failure logs a warning but must not undo the delete.
-                    try {
-                        (new PriceIndexSyncService())->syncItems($affectedItems);
-                    } catch (Throwable $priceIndexException) {
-                        Log::add(
-                            '[CategoryModel::delete] Price index re-sync failed: ' . ErrorText::of($priceIndexException),
-                            Log::WARNING,
-                            'com_alfa',
-                        );
-                    }
-                },
-            );
+        // The items that lost a category lost the rules scoped by it (every such rule kept another category, so nothing
+        // else moved): every projection of theirs is rebuilt, the price index among them.
+        if ($reached !== [] && !$projections->syncReached(itemIds: $reached, cause: PricesChangedEvent::CAUSE_CATEGORY, causeId: \count($pks) === 1 ? (int) reset($pks) : 0)) {
+            $this->alfaSayCatalogueFollows();
         }
 
         // MULTILINGUAL: remove the per-language rows for the deleted categories.

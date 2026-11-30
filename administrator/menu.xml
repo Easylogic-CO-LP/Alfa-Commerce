@@ -49,6 +49,7 @@
     <item id="categories"        section=""                        view="categories"        title="COM_ALFA_TITLE_CATEGORIES"        icon="media/com_alfa/images/admin/menu/categories.svg"    ordering="200"/>
     <item id="manufacturers"     section=""                        view="manufacturers"     title="COM_ALFA_TITLE_MANUFACTURERS"     icon="media/com_alfa/images/admin/menu/manufacturers.svg" ordering="300"/>
     <item id="labels"            section=""                        view="labels"            title="COM_ALFA_TITLE_LABELS"            icon="media/com_alfa/images/admin/menu/tags.svg"          ordering="350"/>
+    <item id="pagesections"      section=""                        view="pagesections"      title="COM_ALFA_TITLE_PAGESECTIONS"      icon="media/com_alfa/images/admin/menu/pagesections.svg"  ordering="375"/>
     <item id="itemfields"        section=""                        view="itemfields"        title="COM_ALFA_TITLE_ITEMFIELDS"        icon="media/com_alfa/images/admin/menu/itemfields.svg"    ordering="400"/>
 
     <item id="orders"            section="COM_ALFA_MENU_SALES"     view="orders"            title="COM_ALFA_TITLE_ORDERS"            icon="media/com_alfa/images/admin/menu/orders.svg"        ordering="100"/>

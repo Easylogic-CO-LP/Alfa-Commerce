@@ -72,7 +72,7 @@ final class RuleScopeGuard
     /** @var string Manufacturers: #__alfa_discount_manufacturers, #__alfa_tax_manufacturers, cart-rule manufacturer conditions. @since 2.0.0 */
     public const AXIS_MANUFACTURER = 'manufacturer';
 
-    /** @var string Products: #__alfa_discount_items. @since 2.3.0 */
+    /** @var string Products: #__alfa_discount_items, #__alfa_tax_items. @since 2.3.0 */
     public const AXIS_ITEM = 'item';
 
     /** @var string Joomla's user groups, as the customer groups of a discount, tax, payment or shipping method. @since 2.3.0 */
@@ -140,8 +140,8 @@ final class RuleScopeGuard
             ],
             'conditionType' => 'manufacturers',
         ],
-        // A discount naming products reaches those alone; with none left it would reach every product its other
-        // parts take in. Taxes name no products, and no cart-rule condition names them.
+        // A discount or a tax naming products reaches those alone; with none left it would reach every product its
+        // other parts take in. No cart-rule condition names them.
         self::AXIS_ITEM => [
             'table' => '#__alfa_items',
             'column' => 'item_id',
@@ -149,6 +149,7 @@ final class RuleScopeGuard
             'excludes' => null,
             'pivots' => [
                 'discount' => ['#__alfa_discount_items', 'discount_id'],
+                'tax' => ['#__alfa_tax_items', 'tax_id'],
             ],
             'conditionType' => null,
         ],

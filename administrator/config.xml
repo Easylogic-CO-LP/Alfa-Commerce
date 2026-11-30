@@ -26,6 +26,25 @@
 
         </fieldset>
 
+        <!-- What the storefront shows where a text the shop writes as content (a description, a meta description, a
+             product page section's body, a product's own label) has no translation in the page's language
+             (MultilingualHelper::CONTENT_TEXTS, read where the texts are read). Names and titles always show the
+             default language's. The administrator and the REST API are not affected. -->
+        <fieldset name="general_languages" label="COM_ALFA_CONFIG_FIELDSET_LANGUAGES">
+            <field
+                    name="missing_text_translation"
+                    type="radio"
+                    class="btn-group"
+                    default="default"
+                    validate="options"
+                    label="COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION"
+                    description="COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_DESC"
+            >
+                <option value="default">COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_DEFAULT</option>
+                <option value="empty">COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_EMPTY</option>
+            </field>
+        </fieldset>
+
         <fieldset
                 name="general_catalog"
                 label="COM_ALFA_CONFIG_FIELDSET_CATALOG"
@@ -193,72 +212,6 @@
                     label="COM_ALFA_CONFIG_NEW_LABEL"
                     description="COM_ALFA_CONFIG_NEW_LABEL_DESC"
             />
-        </fieldset>
-
-        <!-- The general sections of every product page: each a key (the product's Sections tab names it to replace
-             the section), a title and a body per language, an ordering number among the page sections, and the
-             categories it is limited to (none = every product). A row with a body and no title in the shop's
-             default language is refused by name (SectionRowsRule): the page leaves a section without a title out. -->
-        <fieldset name="general_sections" label="COM_ALFA_CONFIG_FIELDSET_SECTIONS"
-                  addruleprefix="Alfa\Component\Alfa\Administrator\Rule">
-            <field
-                    name="product_sections"
-                    type="subform"
-                    multiple="true"
-                    validate="SectionRows"
-                    layout="joomla.form.field.subform.repeatable"
-                    buttons="add,remove,move"
-                    label="COM_ALFA_CONFIG_PRODUCT_SECTIONS_LABEL"
-                    description="COM_ALFA_CONFIG_PRODUCT_SECTIONS_DESC"
-            >
-                <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
-                    <field
-                            name="key"
-                            type="text"
-                            filter="cmd"
-                            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                            maxlength="64"
-                            required="true"
-                            label="COM_ALFA_SECTION_KEY_LABEL"
-                            description="COM_ALFA_SECTION_KEY_DESC"
-                            hint="warranty"
-                    />
-                    <field
-                            name="title"
-                            type="MultilingualText"
-                            required="true"
-                            label="COM_ALFA_SECTION_TITLE_LABEL"
-                            description="COM_ALFA_SECTION_TITLE_DESC"
-                    />
-                    <field
-                            name="body"
-                            type="MultilingualEditor"
-                            editor="|"
-                            buttons="true"
-                            filter="Joomla\CMS\Component\ComponentHelper::filterText"
-                            label="COM_ALFA_SECTION_BODY_LABEL"
-                            description="COM_ALFA_SECTION_BODY_DESC"
-                    />
-                    <field
-                            name="ordering"
-                            type="number"
-                            default="0"
-                            step="1"
-                            filter="integer"
-                            label="COM_ALFA_SECTION_ORDERING_LABEL"
-                            description="COM_ALFA_SECTION_ORDERING_DESC"
-                    />
-                    <field
-                            name="categories"
-                            type="categories"
-                            layout="joomla.form.field.list-fancy-select"
-                            multiple="true"
-                            showPath="true"
-                            label="COM_ALFA_SECTION_CATEGORIES_LABEL"
-                            description="COM_ALFA_SECTION_CATEGORIES_DESC"
-                    />
-                </form>
-            </field>
         </fieldset>
 
         <!-- Floor of the listing chain: category -> menu item -> here.

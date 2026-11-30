@@ -476,18 +476,19 @@
                label="COM_ALFA_FORM_LBL_ITEM_OWN_LABEL" description="COM_ALFA_FORM_DESC_ITEM_OWN_LABEL"/>
     </fieldset>
 
-    <!-- The product's own page sections (ItemSections): each replaces the general section of Options whose key it
-         names, or is a section of its own, with a title and a body per language and its ordering number among the
-         page sections. Rows of #__alfa_item_sections; texts in its language tables. A row with a body needs a title
-         in the shop's default language unless it replaces a general section, whose title it keeps (SectionRowsRule):
-         the page leaves a section without a title out. -->
+    <!-- The product's own page sections (ItemSections): each replaces a page section (the Page sections screen) in its
+         place on this product's page, or is a section of its own, shown after the page sections; the rows in their
+         order, moved by drag, with a title and a body per language. A replacing row hides the page section on this
+         product only by its switch: its empty title or body is the page section's own, so a text not translated into
+         a language never hides it there. Rows of #__alfa_item_sections; texts in its language tables. A row of its own
+         with a body needs a title in the shop's default language, and a row may replace only a page section that
+         exists and that no other row replaces (SectionRowsRule). -->
     <fieldset name="sections" label="COM_ALFA_TAB_ITEM_SECTIONS" addruleprefix="Alfa\Component\Alfa\Administrator\Rule">
         <field
                 name="sections"
                 type="subform"
                 multiple="true"
                 validate="SectionRows"
-                replaces="section_key"
                 layout="joomla.form.field.subform.repeatable"
                 buttons="add,remove,move"
                 label="COM_ALFA_FORM_LBL_ITEM_SECTIONS"
@@ -496,16 +497,32 @@
             <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
                 <field name="id" type="hidden" filter="integer" default="0"/>
                 <field
-                        name="section_key"
-                        type="sectionkeys"
+                        name="page_section_id"
+                        type="pagesections"
+                        filter="integer"
+                        default="0"
                         label="COM_ALFA_FORM_LBL_ITEM_SECTION_REPLACES"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_REPLACES"
                 >
-                    <option value="">COM_ALFA_ITEM_SECTION_REPLACES_NONE</option>
+                    <option value="0">COM_ALFA_ITEM_SECTION_REPLACES_NONE</option>
+                </field>
+                <field
+                        name="hidden"
+                        type="radio"
+                        layout="joomla.form.field.radio.switcher"
+                        default="0"
+                        filter="integer"
+                        showon="page_section_id!:0"
+                        label="COM_ALFA_FORM_LBL_ITEM_SECTION_HIDDEN"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_HIDDEN"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
                 </field>
                 <field
                         name="title"
                         type="MultilingualText"
+                        showon="page_section_id:0[OR]hidden:0"
                         label="COM_ALFA_SECTION_TITLE_LABEL"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_TITLE"
                 />
@@ -515,19 +532,9 @@
                         editor="|"
                         buttons="true"
                         filter="Joomla\CMS\Component\ComponentHelper::filterText"
+                        showon="page_section_id:0[OR]hidden:0"
                         label="COM_ALFA_SECTION_BODY_LABEL"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_BODY"
-                />
-                <!-- A section that replaces a general one takes that section's place: the number places a section of its own only. -->
-                <field
-                        name="position"
-                        type="number"
-                        default="0"
-                        step="1"
-                        filter="integer"
-                        label="COM_ALFA_SECTION_ORDERING_LABEL"
-                        description="COM_ALFA_SECTION_ORDERING_DESC"
-                        showon="section_key:"
                 />
             </form>
         </field>

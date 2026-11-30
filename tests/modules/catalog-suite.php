@@ -27,8 +27,9 @@
  *         read with the page, the others when opened; thirty chosen subjects are thirty tabs.
  *   [CT5] the three presentations draw for the three kinds: a grid of cards, a slider of cards, a list of rows; an
  *         image never has an empty description, also when the record has neither a description nor a name; a
- *         product's row draws under its name what a card draws by its title (the Title slot, its labels), from the
- *         product the listing read, with no read more.
+ *         category's description is drawn as text, without its content plugins' tokens; a product's row draws under
+ *         its name what a card draws by its title (the Title slot, its labels), from the product the listing read,
+ *         with no read more.
  *   [CT6] the tree marks the visitor's category, opens its branch and no other, draws only the levels asked for,
  *         opens every branch when told to, and shows the counts when asked.
  *   [CT7] the cache: a list of categories is stored per visitor's category, a showcase of cards once; recently
@@ -39,7 +40,10 @@
  *         category's best sellers holds its number of them though the shop's overall best sellers are others;
  *         products that never sold are not best sellers; a stored ranking is one tab's and one audience's, and one
  *         that names a product gone from the listing is ranked again at once.
- *   [CT11] featured: a tab of each kind may show the featured ones only, each kind by its own setting; a products tab
+ *   [CT11] a tab's label in the page's language: a label kept per language is that language's, a language key in
+ *         it is translated, a language left empty names the tab after what it shows, and a label written as one
+ *         text before the labels were kept per language stands for every language.
+ *   [CT12] featured: a tab of each kind may show the featured ones only, each kind by its own setting; a products tab
  *         hands the listing model the featured filter beside its source, its best sellers are ranked among the
  *         featured products and stored apart, its View all link keeps to them and a tab of the whole catalogue is
  *         named Featured; a categories tab hands the Categories model the filter, and its tree reads the featured
@@ -100,6 +104,16 @@ namespace {
 
     define('JPATH_SITE', $docroot);
     define('JPATH_ROOT', $docroot);
+
+    // The component's text helper, the one the module asks for a description without its content plugins' tokens:
+    // beside this suite in the repository, in the component's folder on a site.
+    foreach ([\dirname(__DIR__, 2) . '/site/src/Helper/AlfaHelper.php', $docroot . '/components/com_alfa/src/Helper/AlfaHelper.php'] as $helper) {
+        if (is_file($helper)) {
+            require_once $helper;
+
+            break;
+        }
+    }
 
     /**
      * A file or folder of the module wherever it lives. In the repository everything is beside the module. On a
@@ -203,6 +217,9 @@ namespace {
         public static array $surfaces = [];
 
         public static int $pageCacheExcluded = 0;
+
+        /** The page's language, as Joomla tags it. */
+        public static string $language = 'en-GB';
 
         /** @var int[] */
         public static array $recentlyViewed = [];
@@ -569,6 +586,16 @@ namespace Joomla\CMS {
                     return new \Joomla\Input\Input(\Shop::$request);
                 }
 
+                public function getLanguage(): object
+                {
+                    return new class () {
+                        public function getTag(): string
+                        {
+                            return \Shop::$language;
+                        }
+                    };
+                }
+
                 public function bootComponent(string $component): object
                 {
                     return new class () {
@@ -739,7 +766,7 @@ namespace {
     // The shop: three levels of categories, one of them hidden from this visitor; manufacturers, one hidden, one
     // without a logo; labels; products spread over them.
     Shop::$categories = [
-        1 => ['name' => 'Shoes', 'parent' => 0, 'visible' => true, 'alt' => 'A row of shoes', 'desc' => '<p>Every <b>shoe</b> we sell.</p>'],
+        1 => ['name' => 'Shoes', 'parent' => 0, 'visible' => true, 'alt' => 'A row of shoes', 'desc' => '<p>Every <b>shoe</b> we sell.{alfafield colour}{loadposition promo}</p>'],
         2 => ['name' => 'Bags', 'parent' => 0, 'visible' => true, 'alt' => '', 'desc' => ''],
         3 => ['name' => 'Wholesale', 'parent' => 0, 'visible' => false, 'alt' => '', 'desc' => ''],
         4 => ['name' => 'Running', 'parent' => 1, 'visible' => true, 'alt' => '', 'desc' => ''],
@@ -989,6 +1016,7 @@ namespace {
     is_true('[CT5] and the category\'s name where the image has none', str_contains($html, 'alt="Bags"'));
     is_true('[CT5] a category without a name is named by its id', str_contains($html, 'alt="Category 8"'));
     is_true('[CT5] the description is drawn as text', str_contains($html, 'Every shoe we sell.') && !str_contains($html, '<b>shoe</b>'));
+    is_true('[CT5] without its content plugins\' tokens', !str_contains($html, 'alfafield') && !str_contains($html, 'loadposition'));
     is_true('[CT5] the count is drawn in words', str_contains($html, ' products</p>'));
 
     Shop::reset();
@@ -1158,19 +1186,34 @@ namespace {
     is_same('[CT10] a stored ranking that still holds is used as it is', [array_column($items, 'id'), Shop::$reads], [[89, 88, 86, 85, 83], ['Items' => 1]]);
     Shop::$storedRanking = null;
 
-    // [CT11] Featured: a tab of each kind may show the featured ones only.
+    // [CT11] The page's language.
+    Shop::reset();
+    $named = static function (string $language, mixed $label): string {
+        Shop::$language = $language;
+
+        return AlfaCatalogHelper::definitions(module_params(['kind' => 'products', 'categories' => [6, 7], 'label' => $label]))[0]['label'];
+    };
+    $perLanguage = ['en_gb' => 'Fresh', 'el_gr' => 'Φρέσκα'];
+    is_same('[CT11] a label kept per language is the page\'s language\'s', [$named('el-GR', $perLanguage), $named('en-GB', $perLanguage)], ['Φρέσκα', 'Fresh']);
+    is_same('[CT11] a language key in it is translated', $named('el-GR', ['el_gr' => 'MOD_ALFA_CATALOG_KIND_PRODUCTS']), \Joomla\CMS\Language\Text::_('MOD_ALFA_CATALOG_KIND_PRODUCTS'));
+    is_same('[CT11] a language left empty names the tab after what it shows', [$named('el-GR', ['en_gb' => 'Fresh', 'el_gr' => ' ']), $named('el-GR', ['en_gb' => 'Fresh'])], ['Boots, Backpacks', 'Boots, Backpacks']);
+    is_same('[CT11] a label written as one text before stands for every language', [$named('el-GR', 'Fresh'), $named('en-GB', 'Fresh')], ['Fresh', 'Fresh']);
+    is_same('[CT11] a row with one tab per subject still names each after its own', array_column(AlfaCatalogHelper::definitions(module_params(['kind' => 'products', 'auto' => 'label', 'labels' => [2, 1], 'label' => $perLanguage])), 'label'), ['Eco', 'Black Friday']);
+    Shop::$language = 'en-GB';
+
+    // [CT12] Featured: a tab of each kind may show the featured ones only.
     // Twelve featured products across the manufacturers and categories (one never sold), Bags and Boots featured among
     // the categories, Borealis among the manufacturers.
     Shop::$featured = ['products' => [3, 6, 9, 10, 12, 14, 21, 30, 33, 40, 45, 50], 'categories' => [2, 6], 'manufacturers' => [2]];
     Shop::$request = [];
     $params = module_params();
 
-    is_same('[CT11] a products tab says whether it shows the featured products only', [
+    is_same('[CT12] a products tab says whether it shows the featured products only', [
         Providers::of('products')->query(['featured' => '1'], 'grid')['featured'],
         Providers::of('products')->query(['featured' => '0'], 'grid')['featured'],
         Providers::of('products')->query([], 'grid')['featured'],
     ], [true, false, false]);
-    is_same('[CT11] a categories tab and a manufacturers tab by their own settings, never the products\' one', [
+    is_same('[CT12] a categories tab and a manufacturers tab by their own settings, never the products\' one', [
         Providers::of('categories')->query(['cat_featured' => 1], 'grid')['featured'],
         Providers::of('categories')->query(['featured' => 1], 'grid')['featured'],
         Providers::of('manufacturers')->query(['man_featured' => 1], 'grid')['featured'],
@@ -1179,24 +1222,24 @@ namespace {
 
     Shop::reset();
     $items = Providers::of('products')->records(Providers::of('products')->query(['featured' => 1, 'limit' => 60], 'grid'), $params);
-    is_same('[CT11] a featured products tab hands the listing model the featured filter', Shop::$listings[0]['filter.featured'] ?? null, 1);
-    is_same('[CT11] and holds the featured products alone, every one of them, in one read', [array_column($items, 'id'), Shop::$reads], [Shop::$featured['products'], ['Items' => 1]]);
+    is_same('[CT12] a featured products tab hands the listing model the featured filter', Shop::$listings[0]['filter.featured'] ?? null, 1);
+    is_same('[CT12] and holds the featured products alone, every one of them, in one read', [array_column($items, 'id'), Shop::$reads], [Shop::$featured['products'], ['Items' => 1]]);
     Shop::reset();
     Providers::of('products')->records(Providers::of('products')->query(['limit' => 60], 'grid'), $params);
-    is_true('[CT11] a products tab not set so hands no featured filter', !\array_key_exists('filter.featured', Shop::$listings[0]));
+    is_true('[CT12] a products tab not set so hands no featured filter', !\array_key_exists('filter.featured', Shop::$listings[0]));
     Shop::reset();
     Providers::of('products')->records(Providers::of('products')->query(['featured' => 1, 'source' => 'on_sale'], 'grid'), $params);
-    is_same('[CT11] the featured filter joins the source: the featured products on sale', [Shop::$listings[0]['filter.featured'] ?? null, Shop::$listings[0]['filter.on_sale'] ?? null], [1, 1]);
+    is_same('[CT12] the featured filter joins the source: the featured products on sale', [Shop::$listings[0]['filter.featured'] ?? null, Shop::$listings[0]['filter.on_sale'] ?? null], [1, 1]);
 
     Shop::reset();
     $items = AlfaCatalogHelper::getGroups($best(['featured' => 1, 'limit' => 5], $live), 42)[0]['items'] ?? [];
     $featuredSold = array_intersect_key(Shop::$sold, array_flip(Shop::$featured['products']));
     arsort($featuredSold);
-    is_same('[CT11] the featured best sellers are ranked among the featured products: the number asked for, most sold first', array_column($items, 'id'), array_slice(array_keys($featuredSold), 0, 5));
+    is_same('[CT12] the featured best sellers are ranked among the featured products: the number asked for, most sold first', array_column($items, 'id'), array_slice(array_keys($featuredSold), 0, 5));
     Shop::reset();
     AlfaCatalogHelper::getGroups($best(['manufacturers' => [2], 'limit' => 5]), 42);
     AlfaCatalogHelper::getGroups($best(['manufacturers' => [2], 'limit' => 5, 'featured' => 1]), 42);
-    is_same('[CT11] a stored ranking of featured best sellers is one of its own', \count(array_unique(Shop::$rankingIds)), 2);
+    is_same('[CT12] a stored ranking of featured best sellers is one of its own', \count(array_unique(Shop::$rankingIds)), 2);
 
     Shop::reset();
     $tabs = AlfaCatalogHelper::definitions(module_params(
@@ -1205,8 +1248,8 @@ namespace {
         ['kind' => 'products', 'featured' => 1, 'source' => 'on_sale', 'show_link' => 1],
         ['kind' => 'products', 'featured' => 1, 'categories' => [6], 'show_link' => 1],
     ));
-    is_same('[CT11] a featured tab of the whole catalogue is named Featured; one of a source, or of categories, as before', array_column($tabs, 'label'), ['Featured', 'Items', 'On sale', 'Boots']);
-    is_same('[CT11] its View all link keeps to the featured products, the plain tab\'s does not', [
+    is_same('[CT12] a featured tab of the whole catalogue is named Featured; one of a source, or of categories, as before', array_column($tabs, 'label'), ['Featured', 'Items', 'On sale', 'Boots']);
+    is_same('[CT12] its View all link keeps to the featured products, the plain tab\'s does not', [
         str_contains($tabs[0]['link'], '&filter[featured]=1'),
         str_contains($tabs[1]['link'], 'featured'),
         str_contains($tabs[2]['link'], '&filter[featured]=1') && str_contains($tabs[2]['link'], '&filter[on_sale]=1'),
@@ -1215,35 +1258,35 @@ namespace {
     Shop::reset();
     AlfaCatalogHelper::getGroups(module_params(['kind' => 'products', 'limit' => 4]), 42);
     AlfaCatalogHelper::getGroups(module_params(['kind' => 'products', 'limit' => 4, 'featured' => 1]), 42);
-    is_same('[CT11] a featured tab is a cache entry of its own', \count(array_unique(Shop::$cacheIds)), 2);
+    is_same('[CT12] a featured tab is a cache entry of its own', \count(array_unique(Shop::$cacheIds)), 2);
 
     Shop::reset();
     $records = Providers::of('categories')->records(Providers::of('categories')->query(['cat_featured' => 1], 'grid'), $params);
-    is_same('[CT11] a featured categories tab hands the Categories model the featured filter', Shop::$listings[0]['filter.featured'] ?? null, 1);
-    is_same('[CT11] and shows the featured ones of the top level alone', array_column($records, 'id'), [2]);
+    is_same('[CT12] a featured categories tab hands the Categories model the featured filter', Shop::$listings[0]['filter.featured'] ?? null, 1);
+    is_same('[CT12] and shows the featured ones of the top level alone', array_column($records, 'id'), [2]);
     Shop::reset();
     $records = Providers::of('categories')->records(Providers::of('categories')->query(['cat_select' => 'chosen', 'cat_ids' => [1, 2, 6], 'cat_featured' => 1], 'grid'), $params);
-    is_same('[CT11] of chosen categories, the featured ones among them', array_column($records, 'id'), [2, 6]);
+    is_same('[CT12] of chosen categories, the featured ones among them', array_column($records, 'id'), [2, 6]);
     Shop::reset();
     Providers::of('categories')->records(Providers::of('categories')->query([], 'grid'), $params);
-    is_true('[CT11] a categories tab not set so hands no featured filter', !\array_key_exists('filter.featured', Shop::$listings[0]));
+    is_true('[CT12] a categories tab not set so hands no featured filter', !\array_key_exists('filter.featured', Shop::$listings[0]));
 
     Shop::reset();
     $tree = Providers::of('categories')->records(Providers::of('categories')->query(['cat_levels' => 3, 'cat_open' => 'all', 'cat_featured' => 1], 'list'), $params);
-    is_same('[CT11] a featured tree lists the featured categories at its first level', array_column($tree, 'id'), [2]);
-    is_same('[CT11] each with every category inside it', array_column($tree[0]->children, 'id'), [7]);
-    is_same('[CT11] the first level is read featured only, the two levels below as they are', Shop::$childFeatured, [true, false, false]);
+    is_same('[CT12] a featured tree lists the featured categories at its first level', array_column($tree, 'id'), [2]);
+    is_same('[CT12] each with every category inside it', array_column($tree[0]->children, 'id'), [7]);
+    is_same('[CT12] the first level is read featured only, the two levels below as they are', Shop::$childFeatured, [true, false, false]);
     Shop::reset();
     $tree = Providers::of('categories')->records(Providers::of('categories')->query(['cat_levels' => 2, 'cat_open' => 'all'], 'list'), $params);
-    is_same('[CT11] a tree not set so reads every level as it is', [array_column($tree, 'id'), Shop::$childFeatured], [[1, 2, 8], [false, false]]);
+    is_same('[CT12] a tree not set so reads every level as it is', [array_column($tree, 'id'), Shop::$childFeatured], [[1, 2, 8], [false, false]]);
 
     Shop::reset();
     $records = Providers::of('manufacturers')->records(Providers::of('manufacturers')->query(['man_featured' => 1], 'grid'), $params);
-    is_same('[CT11] a featured manufacturers tab hands the Manufacturers model the featured filter', Shop::$listings[0]['filter.featured'] ?? null, 1);
-    is_same('[CT11] and shows the featured manufacturers alone', array_column($records, 'id'), [2]);
+    is_same('[CT12] a featured manufacturers tab hands the Manufacturers model the featured filter', Shop::$listings[0]['filter.featured'] ?? null, 1);
+    is_same('[CT12] and shows the featured manufacturers alone', array_column($records, 'id'), [2]);
     Shop::reset();
     $records = Providers::of('manufacturers')->records(Providers::of('manufacturers')->query(['man_ids' => [1, 4], 'man_featured' => 1], 'grid'), $params);
-    is_same('[CT11] of chosen manufacturers none featured, none shown', $records, []);
+    is_same('[CT12] of chosen manufacturers none featured, none shown', $records, []);
     Shop::$featured = ['products' => [], 'categories' => [], 'manufacturers' => []];
 
     // [CT9] The source.

@@ -28,7 +28,12 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowUsers;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
@@ -146,8 +151,10 @@ class ItemController extends FormController
             }
         }
 
-        if (\is_array($validData['prices'] ?? null)) {
-            $validData['prices'] = self::storedPriceRows(rows: $validData['prices']);
+        $prices = self::postedPriceRows(rows: $validData['prices'] ?? null, form: \is_array($raw) ? $raw : []);
+
+        if ($prices !== null) {
+            $validData['prices'] = $prices;
         }
 
         return parent::preSaveHook(model: $model, validData: $validData);
@@ -165,6 +172,28 @@ class ItemController extends FormController
     private static function storedPriceRows(array $rows): array
     {
         return array_map(static fn ($row) => \is_array($row) ? PriceRowDates::stored(row: $row) : $row, $rows);
+    }
+
+    /**
+     * The product's own price rows a form posts, as the save writes them: its rows, their periods stored as UTC; none at
+     * all when its editor was on the page and held no row (the editor's presence marker, prices_posted), so the save
+     * removes every row; null when the form had no editor, so the save keeps them. The product form and the items
+     * list's price window read their post by this one rule; a REST or code write that leaves prices out keeps them.
+     *
+     * @param mixed $rows The rows posted: the validated field's value, or the form's as posted.
+     * @param array $form The form as posted (jform).
+     *
+     * @return array|null The rows to write; null to keep the stored ones.
+     *
+     * @since  2.3.0
+     */
+    private static function postedPriceRows(mixed $rows, array $form): ?array
+    {
+        if (\is_array($rows)) {
+            return self::storedPriceRows(rows: $rows);
+        }
+
+        return (string) ($form['prices_posted'] ?? '') === '1' ? [] : null;
     }
 
     /**
@@ -1640,6 +1669,117 @@ class ItemController extends FormController
         $app->sendHeaders();
         echo new \Joomla\CMS\Response\JsonResponse($preview);
         $app->close();
+    }
+
+    /**
+     * A price row's User picker, searching as typed (Joomla's fancy select with remote search, the like term): the
+     * accounts whose name, username or e-mail holds the term, by name, at most a page of them (PriceRowUsers), as the
+     * JSON list of {value, text} the picker takes. The editors' permission: a product created or edited.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  2.3.0
+     */
+    public function priceUsers(): void
+    {
+        $this->checkToken('get');
+
+        $app = Factory::getApplication();
+        $user = $app->getIdentity();
+
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $user) && !AlfaHelper::can(section: 'items', action: 'create', user: $user)) {
+            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
+        }
+
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
+        echo json_encode(PriceRowUsers::search(term: RequestScalar::string($this->input, 'like')));
+        $app->close();
+    }
+
+    /**
+     * The items list's price window, Save: the product's own price rows and its variants' price cells, written by the
+     * item save (ItemWriteService, the product form's model path: the price rows' refusals, the grid's refusals for the
+     * cells, the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
+     * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product another
+     * user holds checked out is refused. A save made on prices changed elsewhere since the window read them is refused
+     * (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row removes
+     * them, as on the product form (postedPriceRows()).
+     *
+     * @since  2.3.0
+     */
+    public function savePrices(): void
+    {
+        $this->checkToken();
+
+        $app = Factory::getApplication();
+        $itemId = RequestScalar::int($this->input, 'id');
+        $back = 'index.php?option=com_alfa&view=item&layout=prices&id=' . $itemId;
+
+        // Changing the prices is editing the product.
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
+            $this->setRedirect(Route::_($back, false), Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
+
+            return;
+        }
+
+        try {
+            $this->assertRecordUnlocked(id: $itemId, table: self::INLINE_TABLE);
+        } catch (RuntimeException $held) {
+            $this->setRedirect(Route::_($back, false), $held->getMessage(), 'error');
+
+            return;
+        }
+
+        $jform = $this->input->post->get('jform', [], 'array');
+        $data = [
+            'combination_price_cells' => ItemFieldsAdminHelper::priceCells(
+                payload: \is_array($jform['combination_price_cells'] ?? null) ? $jform['combination_price_cells'] : [],
+            ),
+        ];
+
+        // The rows by the product form's own rule: their periods stored as UTC, and an editor emptied of every row
+        // removes them.
+        $prices = self::postedPriceRows(rows: $jform['prices'] ?? null, form: $jform);
+
+        if ($prices !== null) {
+            $data['prices'] = $prices;
+        }
+
+        $write = ItemWriteService::change(id: $itemId)->with($data);
+        $state = RequestScalar::string($this->input, 'prices_state');
+
+        if (preg_match(PricesState::PATTERN, $state) === 1) {
+            $write->expectPricesState(state: $state);
+        }
+
+        try {
+            $result = $write->save();
+        } catch (PricesStateChanged) {
+            $this->setRedirect(Route::_($back, false), Text::_('COM_ALFA_PRICE_WINDOW_CHANGED'), 'error');
+
+            return;
+        }
+
+        if (!$result->saved) {
+            foreach ($result->refusals as $refusal) {
+                $app->enqueueMessage($refusal, 'error');
+            }
+
+            if (isset($data['prices'])) {
+                $app->setUserState(PriceWindow::KEPT_POST, ['id' => $itemId, 'prices' => $data['prices']]);
+            }
+
+            $this->setRedirect(Route::_($back, false));
+
+            return;
+        }
+
+        foreach ($result->warnings as $warning) {
+            $app->enqueueMessage($warning['message'], $warning['type']);
+        }
+
+        $this->setRedirect(Route::_($back . '&saved=1', false), Text::_('COM_ALFA_PRICE_WINDOW_SAVED'));
     }
 
     /**

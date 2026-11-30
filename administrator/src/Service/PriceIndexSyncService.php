@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\OpeningCombination;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\NamedLock;
@@ -106,7 +107,8 @@ use Throwable;
  *
  * Generations. A context-wide change is written as the next GENERATION of every context it reaches, beside the live
  * one: a rule or a tax whose scope is more than one chunk and at least half the published products (every live context,
- * prepared in the save's request within a budget, the rest by the jobs), and a place moved, published or unpublished
+ * prepared in the save's request only when every published unit fits the work policy's budget, and then within its
+ * seconds, otherwise by the jobs), and a place moved, published or unpublished
  * (the contexts priced at or below it, by the jobs); a generation still being prepared in their reach, or complete and
  * waiting for its switch, is started again from its first product. A generation whose chunks are all written is
  * complete (prepared_at set, is_live NULL); the next generations of live contexts switch live together, in one
@@ -131,13 +133,22 @@ use Throwable;
  * product, its units and the contexts' progress are read after the grant, and the rows commit before the release. The
  * edges a product's periods are cut at are its own price rows' and those of the discounts and taxes that can reach it.
  *
+ * The work policy (PriceIndexWorkPolicy). A write a request asks for weighs its work first, bounded: the products it
+ * reaches are read with a LIMIT, their units counted with a LIMIT, and the units times the contexts are its rows. Within
+ * the policy's budget they are written now, no chunk starting past its seconds; past it they are marked owed and the
+ * catalogue rebuild job writes them, a reach too large to read being marked by its own condition. The jobs and a caller
+ * holding the marks (the projection manager, which judges by the same policy) are not judged here.
+ *
  * Public API
  *   syncItem($itemId)              - rewrite one product's rows (its save, its publish)
- *   syncItems($itemIds)            - rewrite some products' rows (a rule's scope, a category or manufacturer removed)
+ *   syncItems($itemIds)            - rewrite some products' rows, by the work policy
  *   syncItemsOrFail($itemIds)      - the same, a failure reaching the caller (the projection manager, the catalogue job)
+ *   syncReach($conditions)         - what a rule's change reaches, its scopes before and after (its save, its delete)
  *   syncByDiscount($discountId)    - the products a discount can reach (its publish)
  *   syncByTax($taxId)              - the products a tax can reach (its publish)
- *   outcome()                      - what the last of those three did: the products worked out now, what was left
+ *   discountScope($id), taxScope($id) - a rule's scope as a condition on the products, naming its links by id
+ *   outcome()                      - what the last of those did: the products worked out now, what was left
+ *   unitsUpTo($itemIds, $limit)    - the published units of products, counted no further (the work policy)
  *   syncGroupSets()                - the contexts brought in line with the data (sets, currencies, places, customers)
  *   syncAll()                      - every published product
  *   deleteForItem(s)($itemIds)     - remove the products' rows (unpublished, trashed, removed)
@@ -160,9 +171,10 @@ use Throwable;
  *
  * SYNC TRIGGER MAP
  *   ItemModel::save(), publish()  -> ProjectionManager -> syncItem() / deleteForItems() (its units, its pointer)
- *   DiscountModel, TaxModel save, publish, delete -> syncItems() over the old and new scope / syncByDiscount() /
+ *   DiscountModel, TaxModel save, publish, delete -> syncReach() over the old and new scope / syncByDiscount() /
  *                                    syncByTax() (a scope of at least half the catalogue: generations)
- *   CategoryModel::delete(), ManufacturerModel::delete() -> syncItems() (the products that lost the link)
+ *   CategoryModel, ManufacturerModel, ItemfieldModel save, publish, delete -> ProjectionManager::syncWhere(),
+ *                                    reachBefore() and syncReached() (the products the link names)
  *   PlaceModel::save() (a new parent), publish() -> oweChainRebuild() (generations); PlaceModel::delete() -> syncGroupSets()
  *   A user group saved or removed, an account's groups changed, the users component's options saved -> syncGroupSets()
  *   An inventory kernel command (after its commit), the shop-wide stock settings saved -> the opening combination only
@@ -194,9 +206,6 @@ class PriceIndexSyncService
 
     /** Rows per multi-row INSERT. */
     private const INSERT_ROWS = 500;
-
-    /** Seconds a rule's save prepares its generations for before it leaves the rest to their jobs. */
-    private const GENERATION_SECONDS = 20.0;
 
     /**
      * The bound on one onAlfaPricesChanged: once a write outside a caller's transaction has collected
@@ -296,6 +305,9 @@ class PriceIndexSyncService
     /** Whether that sync left any product to the background work (outcome()). */
     private bool $handlingPending = false;
 
+    /** Whether it left them by the work policy, the change being larger than a request works (outcome()). */
+    private bool $handlingLarge = false;
+
     /**
      * The products each named customer's rules touch, for this write: by user id.
      *
@@ -393,16 +405,21 @@ class PriceIndexSyncService
     /** @var PriceCalculator */
     private $calculator;
 
+    /** What a request writes now and what it leaves to the background work. */
+    private PriceIndexWorkPolicy $policy;
+
     // Constructor
 
     /**
      * @param PriceCalculator|null $calculator Injected for testing; defaults to a new instance.
+     * @param PriceIndexWorkPolicy|null $policy Injected for testing; defaults to the standard numbers.
      * @since  1.0.0
      */
-    public function __construct(?PriceCalculator $calculator = null)
+    public function __construct(?PriceCalculator $calculator = null, ?PriceIndexWorkPolicy $policy = null)
     {
         $this->db = TransactionState::driver(Factory::getContainer()->get('DatabaseDriver'));
         $this->calculator = $calculator ?? new PriceCalculator();
+        $this->policy = $policy ?? new PriceIndexWorkPolicy();
     }
 
     // Public API: writes
@@ -434,10 +451,11 @@ class PriceIndexSyncService
     }
 
     /**
-     * Rewrite some products' rows. The discount and tax delete hooks collect the products before the delete and call
-     * this after it, so the products are priced without the removed rule. A rule's scope of more than one chunk and at
-     * least half the published products (cause discount or tax, outside a caller's transaction) is rewritten as the
-     * next generation of every live context instead, each switched whole when complete.
+     * Rewrite some products' rows, by the work policy (PriceIndexWorkPolicy): written now when their units in every
+     * context are within its budget, starting no chunk past its seconds; otherwise marked owed and left to the
+     * catalogue rebuild job. A rule's scope of more than one chunk and at least half the published products (cause
+     * discount or tax, outside a caller's transaction) is rewritten as the next generation of every live context
+     * instead, each switched whole when complete. A caller holding the products' marks is not judged here.
      *
      * @param int[] $itemIds The products.
      * @param string $cause Why, as onAlfaPricesChanged says it.
@@ -462,7 +480,7 @@ class PriceIndexSyncService
                     return $this->rewriteAsGenerations();
                 }
 
-                return $this->rebuildItems(itemIds: $itemIds, strict: false, marked: $marked);
+                return $marked ? $this->rebuildItems(itemIds: $itemIds, strict: false, marked: true) : $this->rebuildWithinPolicy(itemIds: $itemIds);
             } catch (Throwable $e) {
                 $this->logWarning('syncItems() failed: ' . ErrorText::of($e));
                 $this->handlingPending = true;
@@ -517,76 +535,187 @@ class PriceIndexSyncService
     }
 
     /**
-     * Rewrite every product a discount can reach (its publish). A catalogue-wide discount rewrites every product.
+     * The rewrite of syncItems() for a caller holding no marks: the contexts aligned, then the products written now
+     * when the work policy lets the request, within its seconds, or left to the catalogue job.
+     *
+     * @param int[] $itemIds The products.
+     *
+     * @return int Number of index rows written now.
+     *
+     * @since  2.3.0
+     */
+    private function rebuildWithinPolicy(array $itemIds): int
+    {
+        $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds))));
+
+        // Even with no product in scope: the change may have named a group, a place or a customer for the first time.
+        $contexts = $this->alignContexts();
+
+        if ($itemIds === []) {
+            return 0;
+        }
+
+        if (!$this->policy->fits(itemIds: $itemIds)) {
+            $this->leaveToBackground(itemIds: $itemIds);
+
+            return 0;
+        }
+
+        return $this->writeIndexRows(itemIds: $itemIds, contexts: $contexts, until: $this->policy->deadline());
+    }
+
+    /**
+     * Leave products to the catalogue rebuild job by the work policy: marked owed, the job enqueued.
+     *
+     * @param int[] $itemIds The products.
+     *
+     * @since  2.3.0
+     */
+    private function leaveToBackground(array $itemIds): void
+    {
+        $this->handlingPending = true;
+        $this->handlingLarge = true;
+        ProjectionManager::owe(itemIds: $itemIds);
+    }
+
+    /**
+     * Leave the products a condition names to the catalogue rebuild job by the work policy: marked owed by the
+     * condition itself, no id read, the job enqueued.
+     *
+     * @param string $condition An SQL condition on #__alfa_items.
+     *
+     * @since  2.3.0
+     */
+    private function leaveWhere(string $condition): void
+    {
+        $this->handlingPending = true;
+        $this->handlingLarge = true;
+        ProjectionManager::oweWhere(condition: $condition);
+    }
+
+    /**
+     * Rewrite every product a discount can reach (its publish), by the work policy (syncReach()).
      *
      * @param int $discountId The discount.
      *
-     * @return int Number of index rows written.
+     * @return int Number of index rows written now.
      *
      * @since  1.0.0
      */
     public function syncByDiscount(int $discountId): int
     {
-        $this->beginOutcome();
-
         if ($discountId <= 0) {
+            $this->beginOutcome();
+
             return 0;
         }
 
-        return self::announcing(cause: PricesChangedEvent::CAUSE_DISCOUNT, causeId: $discountId, work: fn (): int => $this->syncScope(itemIds: fn (): array => $this->getItemIdsForDiscount($discountId), label: "syncByDiscount({$discountId})"));
+        return $this->syncReach(conditions: [$this->discountScope($discountId)], cause: PricesChangedEvent::CAUSE_DISCOUNT, causeId: $discountId);
     }
 
     /**
-     * Rewrite every product a tax can reach (its publish). A catalogue-wide tax rewrites every product.
+     * Rewrite every product a tax can reach (its publish), by the work policy (syncReach()).
      *
      * @param int $taxId The tax.
      *
-     * @return int Number of index rows written.
+     * @return int Number of index rows written now.
      *
      * @since  1.0.0
      */
     public function syncByTax(int $taxId): int
     {
-        $this->beginOutcome();
-
         if ($taxId <= 0) {
+            $this->beginOutcome();
+
             return 0;
         }
 
-        return self::announcing(cause: PricesChangedEvent::CAUSE_TAX, causeId: $taxId, work: fn (): int => $this->syncScope(itemIds: fn (): array => $this->getItemIdsForTax($taxId), label: "syncByTax({$taxId})"));
+        return $this->syncReach(conditions: [$this->taxScope($taxId)], cause: PricesChangedEvent::CAUSE_TAX, causeId: $taxId);
     }
 
     /**
-     * The work of syncByDiscount() and syncByTax(), inside its announcement.
+     * Rewrite what a rule's change reaches, by the work policy (PriceIndexWorkPolicy): its scopes as conditions on
+     * #__alfa_items ({@see self::discountScope()}, {@see self::taxScope()}; a save gives the scope before it and the
+     * one after, a delete the scope of each rule it removed), one pass over their union. The products are read with
+     * the policy's LIMIT. A scope over at least half the catalogue is written as generations, each context switched
+     * whole. Otherwise, within the policy's budget the products are written now, starting no chunk past its seconds;
+     * past it they are marked owed, by the condition itself when they were too many to read, and the catalogue
+     * rebuild job writes them.
      *
-     * @param callable(): int[] $itemIds The scope's products, read after the contexts are aligned.
-     * @param string $label The call, for the log.
+     * @param string[] $conditions The scopes; an empty one names nothing.
+     * @param string $cause PricesChangedEvent::CAUSE_DISCOUNT or CAUSE_TAX.
+     * @param int $causeId The rule; 0 for several.
      *
-     * @return int Number of index rows written.
+     * @return int Number of index rows written now.
      *
      * @since  2.3.0
      */
-    private function syncScope(callable $itemIds, string $label): int
+    public function syncReach(array $conditions, string $cause, int $causeId = 0): int
     {
-        $ids = null;
+        $this->beginOutcome();
+        $conditions = array_values(array_filter(array_map('trim', $conditions), static fn (string $condition): bool => $condition !== ''));
+        $condition = $conditions === [] ? '0 = 1' : '((' . implode(') OR (', $conditions) . '))';
 
-        try {
-            $contexts = $this->alignContexts();
-            $ids = $itemIds();
+        return self::announcing(cause: $cause, causeId: $causeId, work: function () use ($condition): int {
+            $ids = null;
 
-            // A context-wide scope as generations, each context switched whole.
-            if (!TransactionState::isOpen(db: $this->db) && $this->contextWide(scope: \count($ids))) {
-                return $this->rewriteAsGenerations();
+            try {
+                // Even with nothing in reach: the rule may have named a group, a place or a customer for the first time.
+                $contexts = $this->alignContexts();
+                $counted = $this->policy->contexts();
+                $ids = $this->policy->reach(condition: $condition, contexts: $counted);
+                $scope = $ids !== null ? \count($ids) : $this->countWhere(condition: $condition);
+
+                // A context-wide scope as generations, each context switched whole.
+                if (!TransactionState::isOpen(db: $this->db) && $this->contextWide(scope: $scope)) {
+                    return $this->rewriteAsGenerations();
+                }
+
+                if ($ids === null) {
+                    $this->leaveWhere(condition: $condition);
+
+                    return 0;
+                }
+
+                if ($ids === []) {
+                    return 0;
+                }
+
+                if (!$this->policy->fits(itemIds: $ids, contexts: $counted)) {
+                    $this->leaveToBackground(itemIds: $ids);
+
+                    return 0;
+                }
+
+                return $this->writeIndexRows(itemIds: $ids, contexts: $contexts, until: $this->policy->deadline());
+            } catch (Throwable $e) {
+                $this->logWarning('A rule\'s change could not be written: ' . ErrorText::of($e));
+                $this->handlingPending = true;
+
+                if ($ids !== null) {
+                    ProjectionManager::owe(itemIds: $ids);
+                } else {
+                    ProjectionManager::oweWhere(condition: $condition);
+                }
+
+                return 0;
             }
+        });
+    }
 
-            return $ids === [] ? 0 : $this->writeIndexRows(itemIds: $ids, contexts: $contexts);
-        } catch (Throwable $e) {
-            $this->logWarning("{$label} failed: " . ErrorText::of($e));
-            $this->handlingPending = true;
-            $this->oweAfterFailure(itemIds: $ids);
-
-            return 0;
-        }
+    /**
+     * How many products a condition on #__alfa_items names: one aggregate, for a scope too large to read, to know
+     * whether it is context-wide.
+     *
+     * @param string $condition An SQL condition on #__alfa_items.
+     *
+     * @since  2.3.0
+     */
+    private function countWhere(string $condition): int
+    {
+        return (int) $this->db->setQuery(
+            'SELECT COUNT(*) FROM ' . $this->db->quoteName('#__alfa_items') . ' WHERE ' . $condition,
+        )->loadResult();
     }
 
     /**
@@ -1201,7 +1330,7 @@ class PriceIndexSyncService
 
         foreach (array_chunk($itemIds, 1000) as $chunk) {
             $out = array_merge($out, array_map('intval', $db->setQuery(
-                'SELECT DISTINCT u.item_id FROM ' . $this->unitsSql(itemIds: $chunk) . ' AS u'
+                'SELECT DISTINCT u.item_id FROM ' . self::unitsSql(itemIds: $chunk) . ' AS u'
                 . ' WHERE NOT EXISTS (SELECT 1 FROM ' . $db->quoteName(self::INDEX_TABLE) . ' AS i'
                 . ' WHERE i.context_id = ' . $contextId . ' AND i.item_id = u.item_id AND i.combination_id = u.combination_id'
                 . ' AND i.valid_from <= ' . $now . ' AND (i.valid_until IS NULL OR i.valid_until > ' . $now . '))',
@@ -1323,7 +1452,7 @@ class PriceIndexSyncService
         $combinations = $db->quoteName('#__alfa_item_combinations');
         $items = $db->quoteName('#__alfa_items');
         $units = (int) $db->setQuery(
-            'SELECT COUNT(*) FROM ' . $this->unitsSql() . ' AS u',
+            'SELECT COUNT(*) FROM ' . self::unitsSql() . ' AS u',
         )->loadResult();
         $rows = $db->setQuery(
             'SELECT i.context_id, COUNT(*) AS n FROM ' . $index . ' AS i WHERE ' . $covering . ' GROUP BY i.context_id',
@@ -1440,7 +1569,7 @@ class PriceIndexSyncService
 
         foreach (array_chunk($itemIds, 1000) as $chunk) {
             $count += (int) $this->db->setQuery(
-                'SELECT COUNT(*) FROM ' . $this->unitsSql(itemIds: $chunk) . ' AS u',
+                'SELECT COUNT(*) FROM ' . self::unitsSql(itemIds: $chunk) . ' AS u',
             )->loadResult();
         }
 
@@ -1463,7 +1592,7 @@ class PriceIndexSyncService
         $now = $db->quote(gmdate('Y-m-d H:i:s'));
 
         return array_map('intval', $db->setQuery(
-            'SELECT DISTINCT u.item_id FROM ' . $this->unitsSql() . ' AS u'
+            'SELECT DISTINCT u.item_id FROM ' . self::unitsSql() . ' AS u'
             . ' CROSS JOIN ' . $db->quoteName(self::CONTEXTS_TABLE) . ' AS c'
             . ' WHERE c.is_live = 1 AND c.user_id = 0 AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName(self::INDEX_TABLE) . ' AS i'
             . ' WHERE i.context_id = c.id AND i.item_id = u.item_id AND i.combination_id = u.combination_id'
@@ -1477,52 +1606,120 @@ class PriceIndexSyncService
     // Scope helpers: called by the rule hooks before a delete
 
     /**
-     * The products a discount can reach: every published product for a catalogue-wide discount, else the products of
-     * its categories. Call before deleting the discount, while its scope rows exist.
+     * The products a discount can reach (discountScope()). Call before deleting the discount, while its scope rows
+     * exist.
      *
      * @return int[]
      * @since  1.0.0
      */
     public function getItemIdsForDiscount(int $discountId): array
     {
-        if ($discountId <= 0) {
-            return [];
-        }
-
-        // A rule naming products reaches those alone, within its categories when it names any.
-        $named = $this->getDiscountItemIds($discountId);
-
-        if ($named !== []) {
-            return $this->discountAppliesGlobally($discountId)
-                ? $named
-                : array_values(array_intersect($named, $this->getItemIdsInCategories($this->getDiscountCategoryIds($discountId))));
-        }
-
-        if ($this->discountAppliesGlobally($discountId)) {
-            return $this->getAllPublishedItemIds();
-        }
-
-        return $this->getItemIdsInCategories($this->getDiscountCategoryIds($discountId));
+        return $discountId <= 0 ? [] : $this->itemIdsWhere(condition: $this->discountScope($discountId));
     }
 
     /**
-     * The products a tax can reach: every published product for a catalogue-wide tax, else the products of its
-     * categories. Call before deleting the tax, while its scope rows exist.
+     * The products a tax can reach (taxScope()). Call before deleting the tax, while its scope rows exist.
      *
      * @return int[]
      * @since  1.0.0
      */
     public function getItemIdsForTax(int $taxId): array
     {
+        return $taxId <= 0 ? [] : $this->itemIdsWhere(condition: $this->taxScope($taxId));
+    }
+
+    /**
+     * The products a discount can reach, as a condition on #__alfa_items naming its categories and products by their
+     * ids, so it still names them once the rule's rows change: every published product for a catalogue-wide discount,
+     * else the products of its categories; a discount naming products reaches those alone, within its categories when
+     * it names any. Read before a save or a delete, it is the scope the change leaves; read after, the one it makes.
+     *
+     * @param int $discountId The discount.
+     *
+     * @return string The condition; '' for no discount.
+     *
+     * @since  2.3.0
+     */
+    public function discountScope(int $discountId): string
+    {
+        if ($discountId <= 0) {
+            return '';
+        }
+
+        $global = $this->discountAppliesGlobally($discountId);
+        $named = $this->getDiscountItemIds($discountId);
+
+        if ($named !== []) {
+            $products = $this->db->quoteName('id') . ' IN (' . implode(',', $named) . ')';
+
+            return $global ? $products : $products . ' AND ' . $this->inCategoriesCondition($this->getDiscountCategoryIds($discountId));
+        }
+
+        return $global ? $this->db->quoteName('state') . ' = 1' : $this->inCategoriesCondition($this->getDiscountCategoryIds($discountId));
+    }
+
+    /**
+     * The products a tax can reach, as a condition on #__alfa_items naming its categories and products by their ids:
+     * every published product for a catalogue-wide tax, else the products of its categories; a tax naming products
+     * reaches those alone, within its categories when it names any.
+     *
+     * @param int $taxId The tax.
+     *
+     * @return string The condition; '' for no tax.
+     *
+     * @since  2.3.0
+     */
+    public function taxScope(int $taxId): string
+    {
         if ($taxId <= 0) {
-            return [];
+            return '';
         }
 
-        if ($this->taxAppliesGlobally($taxId)) {
-            return $this->getAllPublishedItemIds();
+        $global = $this->taxAppliesGlobally($taxId);
+        $named = $this->ruleItemIds(table: '#__alfa_tax_items', key: 'tax_id', id: $taxId);
+
+        if ($named !== []) {
+            $products = $this->db->quoteName('id') . ' IN (' . implode(',', $named) . ')';
+
+            return $global ? $products : $products . ' AND ' . $this->inCategoriesCondition($this->getTaxCategoryIds($taxId));
         }
 
-        return $this->getItemIdsInCategories($this->getTaxCategoryIds($taxId));
+        return $global ? $this->db->quoteName('state') . ' = 1' : $this->inCategoriesCondition($this->getTaxCategoryIds($taxId));
+    }
+
+    /**
+     * The condition that a product is in any of some categories; none for no category.
+     *
+     * @param int[] $categoryIds The categories.
+     *
+     * @since  2.3.0
+     */
+    private function inCategoriesCondition(array $categoryIds): string
+    {
+        $categoryIds = array_values(array_filter(array_map('intval', $categoryIds), static fn (int $id): bool => $id > 0));
+
+        if ($categoryIds === []) {
+            return '0 = 1';
+        }
+
+        return $this->db->quoteName('id') . ' IN (SELECT ' . $this->db->quoteName('item_id') . ' FROM ' . $this->db->quoteName('#__alfa_items_categories')
+            . ' WHERE ' . $this->db->quoteName('category_id') . ' IN (' . implode(',', $categoryIds) . '))';
+    }
+
+    /**
+     * The products a condition on #__alfa_items names.
+     *
+     * @param string $condition The condition.
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    private function itemIdsWhere(string $condition): array
+    {
+        return array_map('intval', $this->db->setQuery(
+            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__alfa_items') . ' WHERE ' . $condition,
+        )->loadColumn() ?: []);
     }
 
     // Read side
@@ -1613,11 +1810,16 @@ class PriceIndexSyncService
      * no place; then the same in currency class 0. A logged-in customer whose own context of that class and set is
      * prepared reads it first, the set's row where it has none.
      *
+     * ready says whether what is read is the visitor's own prices: their own context (their currency class, place class
+     * and set, the first the search tries) is live, and so is their customer context when one of theirs exists. A
+     * context new to the data (a customer group whose set is new, or whose context waits for its preparation) is not:
+     * meanwhile the visitor reads another context's prices, and a reader that sorts or filters by them says so.
+     *
      * Two small statements a process for each visitor (the contexts, the sets' ids), kept for the process.
      *
      * @param PriceContext $context The visitor's pricing context.
      *
-     * @return array{context: int, customer: int}|null Null when no context is prepared for the visitor: nothing is priced.
+     * @return array{context: int, customer: int, ready: bool}|null Null when no context is prepared for the visitor: nothing is priced.
      *
      * @since  2.3.0
      */
@@ -1645,11 +1847,13 @@ class PriceIndexSyncService
         $rulePlaces = [];
         $pricePlaces = [];
         $prepared = [];
+        $known = [];
 
         foreach ($rows as $row) {
             $currencies[(int) $row->currency_id] = true;
             $rulePlaces[(int) $row->rule_place_id] = true;
             $pricePlaces[(int) $row->price_place_id] = true;
+            $known[(int) $row->currency_id . '|' . (int) $row->rule_place_id . '|' . (int) $row->price_place_id . '|' . (int) $row->group_set_id . '|' . (int) $row->user_id] = true;
 
             // The live generation of each context is read; one being prepared beside it is not.
             if ((int) $row->is_live === 1) {
@@ -1687,6 +1891,10 @@ class PriceIndexSyncService
                 ->whereIn($db->quoteName('digest'), $digests, ParameterType::STRING),
         )->loadAssocList('digest', 'id') ?: [];
 
+        // The visitor's own context: the first currency class, place class and set the search below tries.
+        $ownSet = (int) ($sets[$digests[0] ?? ''] ?? 0);
+        $own = $currencyClasses !== [] && $ownSet > 0 ? $currencyClasses[0] . '|' . $classes[0][0] . '|' . $classes[0][1] . '|' . $ownSet : null;
+
         foreach ($currencyClasses as $c) {
             foreach ($classes as [$rule, $price]) {
                 foreach ($digests as $digest) {
@@ -1695,8 +1903,10 @@ class PriceIndexSyncService
 
                     if ($found !== null) {
                         $customer = $userId > 0 ? ($prepared[$c . '|' . $rule . '|' . $price . '|' . $setId . '|' . $userId] ?? 0) : 0;
+                        $ready = $own !== null && $c . '|' . $rule . '|' . $price . '|' . $setId === $own
+                            && ($userId === 0 || $customer > 0 || !isset($known[$own . '|' . $userId]));
 
-                        return self::$resolved[$key] = ['context' => $found, 'customer' => $customer];
+                        return self::$resolved[$key] = ['context' => $found, 'customer' => $customer, 'ready' => $ready];
                     }
                 }
             }
@@ -1973,6 +2183,8 @@ class PriceIndexSyncService
      *                     preparation): then none is written or cleared here. Otherwise every product is marked before
      *                     the first chunk and each chunk's marks are cleared by compare and set once it committed, so
      *                     a request that stops between chunks leaves the rest owed to the catalogue job.
+     * @param float|null $until The work policy's deadline (microtime(true)): no chunk after the first starts past it,
+     *                          and the products left are owed to the catalogue job; null for no deadline.
      *
      * @return int Rows written.
      *
@@ -1980,7 +2192,7 @@ class PriceIndexSyncService
      *
      * @since  1.0.0
      */
-    private function writeIndexRows(array $itemIds, array $contexts, bool $strict = false, bool $marked = false): int
+    private function writeIndexRows(array $itemIds, array $contexts, bool $strict = false, bool $marked = false, ?float $until = null): int
     {
         $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $itemId): bool => $itemId > 0)));
 
@@ -1999,7 +2211,18 @@ class PriceIndexSyncService
         $nested = TransactionState::isOpen(db: $this->db);
         $this->customerProducts = [];
 
-        foreach (array_chunk($itemIds, self::CHUNK_SIZE) as $chunk) {
+        $chunks = array_chunk($itemIds, self::CHUNK_SIZE);
+
+        foreach ($chunks as $index => $chunk) {
+            // Past the work policy's seconds the products left go to the catalogue job: they are marked already.
+            if ($until !== null && $index > 0 && microtime(true) >= $until) {
+                $this->handlingPending = true;
+                $this->handlingLarge = true;
+                ProjectionManager::owe(itemIds: array_merge(...\array_slice($chunks, $index)));
+
+                break;
+            }
+
             $status = $lock->acquire(itemIds: $chunk);
             $granted = array_keys($status, IndexRebuildLock::GRANTED, true);
             $refused = array_values(array_diff($chunk, $granted));
@@ -3080,21 +3303,23 @@ class PriceIndexSyncService
         }
 
         // The moment a product stops being new, while a published rule leaves new products out: within the shop's days,
-        // or within a rule's own days (one edge a rule).
+        // or within a rule's own days (one edge a rule). Only a product new as the shop has one: one that chose always
+        // or never to be new stays so at every moment.
         $date = NewProducts::dateSql(itemAlias: 'i');
         $format = $db->quote('%Y-%m-%d %H:%i:%s');
         $items = $db->quoteName('#__alfa_items') . ' AS i';
         $discounts = $db->quoteName('#__alfa_discounts') . ' AS d';
+        $asShop = ' AND ' . $db->quoteName('i.' . ItemLabels::NEW_COLUMN) . ' IS NULL';
         $newEdges = [
             'SELECT i.id AS item_id, DATE_FORMAT(DATE_ADD(' . $date . ', INTERVAL d.new_days DAY), ' . $format . ') AS edge FROM ' . $items
             . ' INNER JOIN ' . $discounts . ' ON d.state = 1 AND d.new_products = 2 AND d.new_days > 0'
-            . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL',
+            . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL' . $asShop,
         ];
         $shopDays = NewProducts::days();
 
         if ($shopDays > 0) {
             $newEdges[] = 'SELECT i.id AS item_id, DATE_FORMAT(DATE_ADD(' . $date . ', INTERVAL ' . $shopDays . ' DAY), ' . $format . ') AS edge FROM ' . $items
-                . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL'
+                . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL' . $asShop
                 . ' AND EXISTS (SELECT 1 FROM ' . $discounts . ' WHERE d.state = 1 AND d.new_products = 1)';
         }
 
@@ -3902,9 +4127,11 @@ class PriceIndexSyncService
     /**
      * Rewrite a context-wide scope as generations: a rule or a tax whose scope is more than one chunk and at
      * least half the published products, so its rows switch whole in each context instead of a chunk at a time. Every
-     * live context gets its next generation, prepared now within the budget and continued by the jobs.
+     * live context gets its next generation. They are prepared now only when every published unit in all of them is
+     * within the work policy's budget, and then within its seconds, the rest continued by their jobs; otherwise their
+     * jobs prepare them from the first product.
      *
-     * @return int Rows written.
+     * @return int Rows written now.
      *
      * @since  2.3.0
      */
@@ -3919,7 +4146,18 @@ class PriceIndexSyncService
         // started again, so the products its preparation passed are priced with the change too.
         $ids = array_values(array_unique(array_merge($this->regenerate(liveIds: $live), $this->restartPreparing(ids: null))));
 
-        $written = $this->prepareNow(ids: $ids, seconds: self::GENERATION_SECONDS);
+        if (!$this->policy->fitsCatalogue(generations: \count($ids))) {
+            foreach ($ids as $id) {
+                PriceSetPrepareJob::enqueueFor(contextId: (int) $id);
+            }
+
+            $this->handlingPending = $ids !== [];
+            $this->handlingLarge = $ids !== [];
+
+            return 0;
+        }
+
+        $written = $this->prepareNow(ids: $ids, seconds: $this->policy->seconds);
 
         // Every published product is priced again in each context switched whole; one context still preparing leaves
         // every product's price in it to its job.
@@ -3944,7 +4182,7 @@ class PriceIndexSyncService
      */
     public function outcome(): PriceIndexSyncOutcome
     {
-        return new PriceIndexSyncOutcome(products: $this->handledProducts, pending: $this->handlingPending);
+        return new PriceIndexSyncOutcome(products: $this->handledProducts, pending: $this->handlingPending, large: $this->handlingLarge);
     }
 
     /**
@@ -3956,6 +4194,7 @@ class PriceIndexSyncService
     {
         $this->handledProducts = 0;
         $this->handlingPending = false;
+        $this->handlingLarge = false;
     }
 
     /**
@@ -4578,15 +4817,36 @@ class PriceIndexSyncService
      *
      * @since  2.3.0
      */
-    private function unitsSql(?array $itemIds = null): string
+    private static function unitsSql(?array $itemIds = null): string
     {
+        $db = Factory::getContainer()->get('DatabaseDriver');
         $in = $itemIds === null ? '' : ' AND a.id IN (' . implode(',', array_map('intval', $itemIds)) . ')';
-        $items = $this->db->quoteName('#__alfa_items');
+        $items = $db->quoteName('#__alfa_items');
 
         return '(SELECT a.id AS item_id, 0 AS combination_id FROM ' . $items . ' AS a WHERE a.state = 1' . $in
-            . ' UNION ALL SELECT oc.item_id, oc.id FROM ' . $this->db->quoteName('#__alfa_item_combinations') . ' AS oc'
+            . ' UNION ALL SELECT oc.item_id, oc.id FROM ' . $db->quoteName('#__alfa_item_combinations') . ' AS oc'
             . ' INNER JOIN ' . $items . ' AS a ON a.id = oc.item_id AND a.state = 1'
             . ' WHERE oc.state = 1 AND ' . self::ownPriceSql(combinationAlias: 'oc') . $in . ')';
+    }
+
+    /**
+     * The published units of some products, counted no further than a limit: what the work policy weighs a change by
+     * (PriceIndexWorkPolicy).
+     *
+     * @param int[]|null $itemIds The products; null for every published one.
+     * @param int $limit The count stops here.
+     *
+     * @since  2.3.0
+     */
+    public static function unitsUpTo(?array $itemIds, int $limit): int
+    {
+        if ($itemIds === []) {
+            return 0;
+        }
+
+        return (int) Factory::getContainer()->get('DatabaseDriver')->setQuery(
+            'SELECT COUNT(*) FROM (SELECT 1 AS one FROM ' . self::unitsSql(itemIds: $itemIds) . ' AS u LIMIT ' . max(1, $limit) . ') AS counted',
+        )->loadResult();
     }
 
     /**
@@ -4679,28 +4939,6 @@ class PriceIndexSyncService
         )->loadColumn());
     }
 
-    /**
-     * The products of any of some categories.
-     *
-     * @param int[] $categoryIds The categories.
-     *
-     * @return int[]
-     * @since  1.0.0
-     */
-    private function getItemIdsInCategories(array $categoryIds): array
-    {
-        if ($categoryIds === []) {
-            return [];
-        }
-
-        return array_map('intval', $this->db->setQuery(
-            $this->db->getQuery(true)
-                ->select('DISTINCT ' . $this->db->quoteName('item_id'))
-                ->from($this->db->quoteName('#__alfa_items_categories'))
-                ->whereIn($this->db->quoteName('category_id'), $categoryIds),
-        )->loadColumn());
-    }
-
     // Rule scopes
 
     /**
@@ -4734,11 +4972,27 @@ class PriceIndexSyncService
      */
     private function getDiscountItemIds(int $discountId): array
     {
+        return $this->ruleItemIds(table: '#__alfa_discount_items', key: 'discount_id', id: $discountId);
+    }
+
+    /**
+     * The products a rule names, without the 0 sentinel; none when it names no product.
+     *
+     * @param string $table The rule's products table.
+     * @param string $key Its rule column.
+     * @param int $id The rule.
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    private function ruleItemIds(string $table, string $key, int $id): array
+    {
         return array_map('intval', $this->db->setQuery(
             $this->db->getQuery(true)
                 ->select($this->db->quoteName('item_id'))
-                ->from($this->db->quoteName('#__alfa_discount_items'))
-                ->where($this->db->quoteName('discount_id') . ' = ' . $discountId)
+                ->from($this->db->quoteName($table))
+                ->where($this->db->quoteName($key) . ' = ' . $id)
                 ->where($this->db->quoteName('item_id') . ' > 0'),
         )->loadColumn());
     }

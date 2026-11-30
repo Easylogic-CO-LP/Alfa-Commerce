@@ -41,6 +41,7 @@ class JsonApiView extends BaseApiView
         'behavior',
         'state',
         'categories',
+        'items',
         'manufacturers',
         'places',
         'users',

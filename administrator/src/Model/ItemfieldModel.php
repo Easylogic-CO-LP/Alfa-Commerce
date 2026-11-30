@@ -344,18 +344,12 @@ class ItemfieldModel extends AlfaAdminModel
         // Search fan-out: a value rename or a searchable toggle changes the search
         // document of EVERY item using this field, so re-sync them (hash-skip keeps
         // unchanged docs write-free). Routed through the projection manager so a
-        // third-party index hears about it too. Non-fatal: never block the field save.
+        // third-party index hears about it too, by the work policy: few enough items
+        // are rebuilt now, more are marked and left to the background work.
+        // Non-fatal: never block the field save.
         try {
-            $affectedItems = array_map('intval', (array) $this->getDatabase()->setQuery(
-                $this->getDatabase()->getQuery(true)
-                    ->select('DISTINCT ' . $this->getDatabase()->quoteName('item_id'))
-                    ->from($this->getDatabase()->quoteName('#__alfa_item_field_value_index'))
-                    ->where($this->getDatabase()->quoteName('field_id') . ' = ' . $currentId),
-            )->loadColumn());
-
-            if ($affectedItems !== []) {
-                (new \Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager())
-                    ->syncItems($affectedItems);
+            if (!(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: [$currentId]))) {
+                $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $searchException) {
             \Joomla\CMS\Log\Log::add(
@@ -509,14 +503,16 @@ class ItemfieldModel extends AlfaAdminModel
         }
 
         try {
-            $affected = $this->itemsUsingFields($pks);
+            $fieldIds = array_values(array_filter(array_map('intval', (array) $pks)));
 
             // Through ProjectionManager, NOT ItemSearchProjection directly. Calling
             // the search projection alone would keep the built-in index correct while
             // every third-party projection registered on the seam heard nothing,
-            // which is precisely the divergence the seam exists to prevent.
-            if ($affected !== []) {
-                (new ProjectionManager())->syncItems($affected);
+            // which is precisely the divergence the seam exists to prevent. By the
+            // work policy: few enough items are rebuilt now, more are left to the
+            // background work.
+            if ($fieldIds !== [] && !(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: $fieldIds))) {
+                $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $e) {
             // Non-fatal, like every other projection failure: the state change itself
@@ -532,30 +528,20 @@ class ItemfieldModel extends AlfaAdminModel
     }
 
     /**
-     * Items carrying a value of any of these fields.
+     * Items carrying a value of any of these fields, as a condition on #__alfa_items (the work policy reads and marks
+     * by it).
      *
-     * @param array $fieldIds The field ids.
+     * @param int[] $fieldIds The field ids.
      *
-     * @return int[]
-     *
-     * @since  2.0.0
+     * @since  2.3.0
      */
-    private function itemsUsingFields(array $fieldIds): array
+    private function usingCondition(array $fieldIds): string
     {
-        $fieldIds = array_values(array_filter(array_map('intval', (array) $fieldIds)));
-
-        if ($fieldIds === []) {
-            return [];
-        }
-
         $db = $this->getDatabase();
+        $fieldIds = array_values(array_filter(array_map('intval', $fieldIds), static fn (int $id): bool => $id > 0));
 
-        return array_map('intval', (array) $db->setQuery(
-            $db->getQuery(true)
-                ->select('DISTINCT ' . $db->quoteName('item_id'))
-                ->from($db->quoteName('#__alfa_item_field_value_index'))
-                ->whereIn($db->quoteName('field_id'), $fieldIds),
-        )->loadColumn());
+        return $fieldIds === [] ? '0 = 1' : $db->quoteName('id') . ' IN (SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_item_field_value_index')
+            . ' WHERE ' . $db->quoteName('field_id') . ' IN (' . implode(',', $fieldIds) . '))';
     }
 
     /**
@@ -635,16 +621,8 @@ class ItemfieldModel extends AlfaAdminModel
             }
         }
 
-        // Which items carry this field's values, captured NOW because the
-        // cascade below deletes #__alfa_item_field_value_index, after which the
-        // association is unrecoverable. Without this their search documents keep
-        // the dead field's value names (and greeklish aliases) forever.
-        $affectedItemIds = array_map('intval', $db->setQuery(
-            $db->getQuery(true)
-                ->select('DISTINCT ' . $db->qn('item_id'))
-                ->from($db->qn('#__alfa_item_field_value_index'))
-                ->whereIn($db->qn('field_id'), $pks),
-        )->loadColumn() ?: []);
+        $projections = new ProjectionManager();
+        $reached = [];
 
         // Every delete veto, Alfa's and Joomla's, before the transaction and its locks: no plugin code
         // runs under them.
@@ -661,6 +639,13 @@ class ItemfieldModel extends AlfaAdminModel
         $db->transactionStart(true);
 
         try {
+            // Which items carry these fields' values, read NOW because the cascade
+            // below deletes #__alfa_item_field_value_index, after which the
+            // association is unrecoverable. Without this their search documents keep
+            // the dead field's value names (and greeklish aliases) forever. Read by
+            // the work policy: few enough are rebuilt after the commit, more are
+            // marked here, in this transaction, and left to the background work.
+            $reached = $projections->reachBefore(condition: $this->usingCondition(fieldIds: array_map('intval', (array) $pks)));
             $this->alfaDeleteAsked = true;
 
             if (!parent::delete($pks)) {
@@ -720,8 +705,8 @@ class ItemfieldModel extends AlfaAdminModel
         // Rebuild the projections of every item that referenced the dead field,
         // now that the cascade is committed. Mirrors save()'s resync; the delete
         // side simply never had one.
-        if ($affectedItemIds) {
-            (new ProjectionManager())->syncItems($affectedItemIds);
+        if ($reached !== [] && !$projections->syncReached(itemIds: $reached)) {
+            $this->alfaSayCatalogueFollows();
         }
 
         return true;

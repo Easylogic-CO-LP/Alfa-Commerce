@@ -411,6 +411,23 @@ CREATE TABLE IF NOT EXISTS `#__alfa_shipment_excluded_categories` (
   KEY `idx_category_id` (`category_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- The shipping tax of a shipping method
+
+-- Each method says how its charge is taxed (shipping_tax_mode): fixed, by its own tax rules as before; proportional,
+-- split by the value of the order's shipped goods at each tax rate; highest, at the highest rate of those goods. The
+-- column is added at fixed, so every method of an updated shop keeps taxing its charges, and the invoices of its orders,
+-- as before until the shop chooses otherwise; the default then becomes proportional, which a method made after the
+-- update starts at, as on a new shop. Each parcel freezes how its charge was taxed (shipping_tax_mode) and, for a charge
+-- split over several rates, its parts (shipping_tax_parts); a parcel recorded before is fixed with no parts, and no
+-- placed order or document changes. The ADD statements carry the CAN FAIL marker and the MODIFY statements change only
+-- the default and the comments, so the section runs again harmlessly. The install SQL has the same columns.
+
+ALTER TABLE `#__alfa_shipments` ADD COLUMN `shipping_tax_mode` enum('fixed','proportional','highest') NOT NULL DEFAULT 'fixed' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed' AFTER `price_entry_mode` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_shipments` MODIFY `shipping_tax_mode` enum('fixed','proportional','highest') NOT NULL DEFAULT 'proportional' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed';
+ALTER TABLE `#__alfa_order_shipments` MODIFY `shipping_tax_rate` decimal(10,3) NOT NULL DEFAULT 0.000 COMMENT 'VAT rate the shipping charge was taxed at (24.000 = 24%); 0.000 = untaxed. Frozen with the amounts: a rate cannot be recovered from rounded amounts. For a charge split over several rates (shipping_tax_parts), the parts'' rates weighted by the goods'' net each part was split by (21.000 for goods of 10.00 at 6% and 50.00 at 24%), for display and reconciliation only.';
+ALTER TABLE `#__alfa_order_shipments` ADD COLUMN `shipping_tax_mode` varchar(16) NOT NULL DEFAULT 'fixed' COMMENT 'How the charge''s tax was decided, frozen with it: fixed (one chain: the method''s own tax rules, or the one rate a carrier stated), proportional (the value of the order''s shipped goods at each tax rate) or highest (the highest rate of those goods). A later change of the method''s setting changes no parcel' AFTER `shipping_tax_chain` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_order_shipments` ADD COLUMN `shipping_tax_parts` text NOT NULL DEFAULT ('[]') COMMENT 'The charge at each rate when it is split over several (proportional, goods at more than one rate), frozen with it: a JSON list, each entry {"rate":"6","name":"VAT 6%","items_net":"10.00","net":"0.83","tax":"0.05"}, items_net the goods'' net the charge was split by. The nets add up to shipping_cost_tax_excl and the taxes to its tax; shipping_tax_chain is then []. A change of the charge is split again by items_net. [] = the charge is at one rate (shipping_tax_chain) or untaxed' AFTER `shipping_tax_mode` /** CAN FAIL **/;
+
 -- The movements' link to a transfer
 
 -- With no transfer headers, a movement links to none: the movements lose transfer_id and its key, and the movements'
@@ -429,7 +446,7 @@ ALTER TABLE `#__alfa_inventory_operations` MODIFY `command` varchar(20) NOT NULL
 
 ALTER TABLE `#__alfa_media` MODIFY `thumbnail_origin` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'What the thumbnail was made from: image (the row image) or chosen (a picture chosen on the tile); NULL on a row written before the column was kept';
 ALTER TABLE `#__alfa_order_items` MODIFY `tax_name` text NOT NULL DEFAULT ('') COMMENT 'Applied tax name snapshot, whole: the name of combined rules joined with + can pass 255 characters; a line frozen before the name was kept whole holds what it was given';
-ALTER TABLE `#__alfa_order_shipments` MODIFY `shipping_tax_chain` text NOT NULL DEFAULT ('[]') COMMENT 'The tax rates the charge was calculated with, in the order they apply, each an exact decimal text with the name of the tax rule that applied it, whole (a JSON list, e.g. [{"rate":"10","name":"VAT"},{"rate":"5","name":"Eco levy"}]; a chain frozen before rule names were kept holds the rates alone, e.g. ["10","5"]); [] = untaxed. shipping_tax_rate is their combined rate, for display and reconciliation only.';
+ALTER TABLE `#__alfa_order_shipments` MODIFY `shipping_tax_chain` text NOT NULL DEFAULT ('[]') COMMENT 'The tax rates the charge was calculated with, in the order they apply, each an exact decimal text with the name of the tax rule that applied it, whole (a JSON list, e.g. [{"rate":"10","name":"VAT"},{"rate":"5","name":"Eco levy"}]; a chain frozen before rule names were kept holds the rates alone, e.g. ["10","5"]); [] = untaxed, or split over several rates (shipping_tax_parts). shipping_tax_rate is their combined rate, for display and reconciliation only.';
 ALTER TABLE `#__alfa_document_items` MODIFY `tax_name` text NOT NULL DEFAULT ('') COMMENT 'The applied tax rule name frozen at issue, whole: from the order line or the shipping tax chain, on a credit from the corrected document line; empty on a document issued before names were frozen';
 ALTER TABLE `#__alfa_task_slots` MODIFY `name` varchar(32) NOT NULL COMMENT 'heavy, and any later concurrency class';
 
@@ -557,17 +574,81 @@ ALTER TABLE `#__alfa_tasks` ADD KEY `idx_rank_id` (`rank`, `id`) /** CAN FAIL **
 ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `rank` tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'pending' THEN 0 WHEN 'dead' THEN 1 ELSE 2 END) STORED COMMENT 'The Background screen''s order: waiting (running while its job runs), given up, finished; indexed with id' /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_deliveries` ADD KEY `idx_rank_id` (`rank`, `id`) /** CAN FAIL **/;
 
-ALTER TABLE `#__alfa_item_fields` ADD COLUMN `placement` varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field: specifications (the buy box), specifications-section, section (one of its own), title, price, near-add-to-cart, manual (a template override prints it)' AFTER `show_on_listing` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_item_fields` ADD COLUMN `placement` varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). A field the customer chooses is in the buy form while the shop sells online and there in catalogue-only mode' AFTER `show_on_listing` /** CAN FAIL **/;
+
+-- Page sections
+
+-- The shop's page sections are records (the Page sections screen), in the order the product page shows them, each
+-- applying to the categories it names (none = every product); a product's own section replaces one by its id, or is a
+-- section of its own. The install SQL has the same tables; each statement runs again harmlessly. A shop that ran a
+-- build of this version before the page sections became records holds #__alfa_item_sections with a section_key and a
+-- position column: script.php adds the new columns, carries those rows over and drops the two.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  -- Translatable fields (title, body) live ONLY in the per-language tables #__alfa_page_sections_<langtag>. No main-table copy.
+  `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: lower-case letters, digits and hyphens; the product page''s element id is section-<key>',
+  `type` varchar(20) NOT NULL DEFAULT 'text' COMMENT 'What the section shows: text (its title and body), payment-methods or shipment-methods (that block, out of the buy form), field (the values of an informational item field)',
+  `field_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The informational item field (#__alfa_item_fields) a field section shows; 0 for the other types',
+  `state` tinyint(1) DEFAULT 1,
+  `checked_out` int(11) UNSIGNED DEFAULT NULL,
+  `checked_out_time` datetime DEFAULT NULL,
+  `created_by` int(11) DEFAULT 0,
+  `modified` datetime NOT NULL,
+  `modified_by` int(11) DEFAULT 0,
+  `ordering` int(11) DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_section_key` (`section_key`),
+  KEY `idx_state_ordering` (`state`, `ordering`),
+  KEY `idx_checked_out` (`checked_out`),
+  KEY `idx_created_by` (`created_by`),
+  KEY `idx_modified_by` (`modified_by`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The shop''s page sections, in the order the product page shows them; title and body in #__alfa_page_sections_<langtag>';
+
+CREATE TABLE IF NOT EXISTS `#__alfa_page_section_categories` (
+  `page_section_id` int(11) UNSIGNED NOT NULL COMMENT 'The page section (#__alfa_page_sections)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products show it',
+  PRIMARY KEY (`page_section_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a page section applies to; none = every product';
 
 CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'FK #__alfa_items.id',
-  `section_key` varchar(64) NOT NULL DEFAULT '' COMMENT 'The key of the general section (Options) this one replaces on the product page; empty for a section of its own',
-  `position` int(11) NOT NULL DEFAULT 0 COMMENT 'Its place among the page sections, with the general sections and the fields shown as sections, ascending',
+  `page_section_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own',
+  `ordering` int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order',
+  `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own',
   PRIMARY KEY (`id`),
-  KEY `idx_item_position` (`item_id`, `position`)
+  KEY `idx_item_ordering` (`item_id`, `ordering`),
+  KEY `idx_page_section_id` (`page_section_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='A product page''s own sections; title and body in #__alfa_item_sections_<langtag>';
 
 -- An order's e-mails at its placement: the request a customer waits for leaves them to the background, due for the
 -- runner at once.
 ALTER TABLE `#__alfa_tasks` ADD COLUMN `background` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: 1 = the request that wrote it left it to the background instead of running it (an order''s e-mails at its placement): due for the runner at once, not after the grace' AFTER `cancel_requested` /** CAN FAIL **/;
+
+-- A webhook's batch size (a 413 answer halves it), and each attempt's moment, length and the change as it was told.
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `batch_size` smallint(5) UNSIGNED NOT NULL DEFAULT 100 COMMENT 'The most changes one batch carries, 1 to 100: set on the webhook''s screen, halved by a webhook''s 413 answer' AFTER `topics` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `last_duration_ms` int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds the last attempt or test took; NULL before the first, or when nothing was sent' AFTER `last_result` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `last_attempt_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the change was last handed to its consumer; NULL before the first' AFTER `last_error` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `last_duration_ms` int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds that hand-over took: the request of its whole batch' AFTER `last_attempt_at` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `sent_json` text NULL DEFAULT NULL COMMENT 'The change as it was told on that hand-over, JSON: what staff read as sent' AFTER `last_duration_ms` /** CAN FAIL **/;
+
+-- A webhook's replaced secret that still signs alongside the new one for the rotation's overlap, and the redirect its
+-- address answered, which holds its deliveries until staff mend it.
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_secret` varchar(255) NOT NULL DEFAULT '' COMMENT 'kind webhook: the secret it replaced, sealed, while it still signs alongside it; empty when none' AFTER `secret` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_until` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the replaced secret stops signing: the rotation''s overlap; NULL when none' AFTER `previous_secret` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_status` smallint(5) UNSIGNED NULL DEFAULT NULL COMMENT 'kind webhook: the 3xx its address answered; nothing is sent until staff save it or a test is taken; NULL when none' AFTER `last_duration_ms` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_location` varchar(2048) NOT NULL DEFAULT '' COMMENT 'The Location that 3xx named, shown to staff and never followed' AFTER `fault_status` /** CAN FAIL **/;
+
+-- A tax rule's products
+
+-- The products a tax rule names: the rule reaches these alone, within its categories and manufacturers; no row is
+-- every product the other parts take in. The install SQL creates the same table; this runs again harmlessly.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_tax_items` (
+  `tax_id` int(11) NOT NULL,
+  `item_id` int(11) NOT NULL,
+  PRIMARY KEY (`tax_id`, `item_id`),
+  KEY `idx_item_id` (`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

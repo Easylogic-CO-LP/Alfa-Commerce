@@ -357,8 +357,11 @@ class ItemModel extends AlfaAdminModel
         }
 
         // Manufacturer ids and per-language names are copied into every item's
-        // search document, so the set membership change must be projected.
-        (new ProjectionManager())->syncItems($pks);
+        // search document, so the set membership change must be projected: now, or
+        // by the background work when the work policy leaves it there.
+        if (!(new ProjectionManager())->syncItems($pks)) {
+            $this->alfaSayCatalogueFollows();
+        }
 
         $app->enqueueMessage(Text::_('COM_ALFA_MANUFACTURERS_SET_SUCCESSFULLY'), 'info');
 
@@ -507,8 +510,11 @@ class ItemModel extends AlfaAdminModel
         }
 
         // The item's categories feed its search document facets AND, through the
-        // default category, its inherited audience. One call for the whole batch.
-        (new ProjectionManager())->syncItems($pks);
+        // default category, its inherited audience. One call for the whole batch,
+        // now or by the background work when the work policy leaves it there.
+        if (!(new ProjectionManager())->syncItems($pks)) {
+            $this->alfaSayCatalogueFollows();
+        }
         VisibilityNotifier::changed(itemIds: $pks);
 
         $app->enqueueMessage(Text::_('COM_ALFA_CATEGORIES_SET_SUCCESSFULLY'), 'info');
@@ -1203,6 +1209,18 @@ class ItemModel extends AlfaAdminModel
             return $this->refuseSave(messages: $priceRefusals);
         }
 
+        // The variants' price cells a screen posts with the product's prices, and nothing else of the variants (the
+        // items list's price window): judged by the grid's own rule before anything is written.
+        $priceCells = $pk > 0 ? ItemFieldsAdminHelper::priceCells(payload: \is_array($data['combination_price_cells'] ?? null) ? $data['combination_price_cells'] : []) : [];
+
+        if ($priceCells !== []) {
+            $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $priceCells, deletedCombinationIds: '');
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: array_values($cellRefusals));
+            }
+        }
+
         // The posted quantity rules, parsed exactly and normalised in $data.
         $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form);
 
@@ -1547,6 +1565,9 @@ class ItemModel extends AlfaAdminModel
                     defaultId:              (string) ($data['combinations_default'] ?? ''),
                     deletedCombinationIds:  (string) ($data['deleted_combination_ids'] ?? ''),
                 );
+
+                // The variants' price cells alone, judged before the transaction.
+                ItemFieldsAdminHelper::savePriceCells(itemId: $currentId, payload: $priceCells);
             } catch (RuntimeException $combinationError) {
                 if ($levelLost()) {
                     throw $combinationError;
@@ -1981,8 +2002,11 @@ class ItemModel extends AlfaAdminModel
         $projectionManager = new ProjectionManager();
 
         if ((int) $value === 1) {
-            // Re-published: rebuild the batch's projection rows so the items re-enter the catalog.
-            $projectionManager->syncItems(itemIds: $itemIds);
+            // Re-published: rebuild the batch's projection rows so the items re-enter the catalog, now or by the
+            // background work when the work policy leaves them there.
+            if (!$projectionManager->syncItems(itemIds: $itemIds)) {
+                $this->alfaSayCatalogueFollows();
+            }
         } else {
             // Unpublished, trashed or archived: remove them from the catalog immediately.
             $projectionManager->deleteForItems(itemIds: $itemIds);
@@ -4015,6 +4039,7 @@ class ItemModel extends AlfaAdminModel
                 '#__alfa_items_shipments' => 'item_id',
                 '#__alfa_discount_items' => 'item_id',
                 '#__alfa_discount_excluded_items' => 'item_id',
+                '#__alfa_tax_items' => 'item_id',
                 ItemLabels::TABLE => 'item_id',
             ] as $table => $column) {
                 $db->setQuery(

@@ -230,9 +230,12 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_discount_items',
         '#__alfa_discount_excluded_items',
         '#__alfa_discount_excluded_categories',
+        '#__alfa_tax_items',
         '#__alfa_labels',
         '#__alfa_item_labels',
         '#__alfa_item_sections',
+        '#__alfa_page_sections',
+        '#__alfa_page_section_categories',
     ];
 
     /**
@@ -282,7 +285,7 @@ class com_alfaInstallerScript extends InstallerScript
             'code' => ["varchar(64) DEFAULT NULL COMMENT 'The value''s machine key, unique in its field (a to z, 0 to 9, - and _); NULL = none'", 'item_field_id'],
         ],
         '#__alfa_item_fields' => [
-            'placement' => ["varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field: specifications (the buy box), specifications-section, section (one of its own), title, price, near-add-to-cart, manual (a template override prints it)'", 'show_on_listing'],
+            'placement' => ["varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). A field the customer chooses is in the buy form while the shop sells online and there in catalogue-only mode'", 'show_on_listing'],
         ],
         '#__alfa_orders' => [
             'external_source' => ["varchar(32) DEFAULT NULL COMMENT 'The other system the order came from: lower-case letters, digits, _ and -; NULL = none. Written with external_reference, once'", 'source'],
@@ -319,11 +322,34 @@ class com_alfaInstallerScript extends InstallerScript
             'rank' => ["tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'running' THEN 0 WHEN 'pending' THEN 1 WHEN 'failed' THEN 2 WHEN 'held' THEN 2 ELSE 3 END) STORED COMMENT 'The Background screen''s order: running, waiting, needs attention, finished; indexed with id'", 'cancel_requested'],
             'background' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: 1 = the request that wrote it left it to the background instead of running it (an order''s e-mails at its placement): due for the runner at once, not after the grace'", 'cancel_requested'],
         ],
+        '#__alfa_outbound_consumers' => [
+            'batch_size' => ["smallint(5) UNSIGNED NOT NULL DEFAULT 100 COMMENT 'The most changes one batch carries, 1 to 100: set on the webhook''s screen, halved by a webhook''s 413 answer'", 'topics'],
+            'last_duration_ms' => ["int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds the last attempt or test took; NULL before the first, or when nothing was sent'", 'last_result'],
+            'previous_secret' => ["varchar(255) NOT NULL DEFAULT '' COMMENT 'kind webhook: the secret it replaced, sealed, while it still signs alongside it; empty when none'", 'secret'],
+            'previous_until' => ["datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the replaced secret stops signing: the rotation''s overlap; NULL when none'", 'previous_secret'],
+            'fault_status' => ["smallint(5) UNSIGNED NULL DEFAULT NULL COMMENT 'kind webhook: the 3xx its address answered; nothing is sent until staff save it or a test is taken; NULL when none'", 'last_duration_ms'],
+            'fault_location' => ["varchar(2048) NOT NULL DEFAULT '' COMMENT 'The Location that 3xx named, shown to staff and never followed'", 'fault_status'],
+        ],
         '#__alfa_outbound_deliveries' => [
             'rank' => ["tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'pending' THEN 0 WHEN 'dead' THEN 1 ELSE 2 END) STORED COMMENT 'The Background screen''s order: waiting (running while its job runs), given up, finished; indexed with id'", 'dead_at'],
+            'last_attempt_at' => ["datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the change was last handed to its consumer; NULL before the first'", 'last_error'],
+            'last_duration_ms' => ["int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds that hand-over took: the request of its whole batch'", 'last_attempt_at'],
+            'sent_json' => ["text NULL DEFAULT NULL COMMENT 'The change as it was told on that hand-over, JSON: what staff read as sent'", 'last_duration_ms'],
         ],
         '#__alfa_order_payments' => [
             'id_dispute' => ["int(11) DEFAULT NULL COMMENT 'Chargeback or reversal: the dispute that booked this row; written once, by the ledger'", 'id_reversed_payment'],
+        ],
+        '#__alfa_item_sections' => [
+            'page_section_id' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own'", 'item_id'],
+            'ordering' => ["int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order'", 'page_section_id'],
+            'hidden' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own'", 'ordering'],
+        ],
+        '#__alfa_shipments' => [
+            'shipping_tax_mode' => ["enum('fixed','proportional','highest') NOT NULL DEFAULT 'proportional' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed'", 'price_entry_mode'],
+        ],
+        '#__alfa_order_shipments' => [
+            'shipping_tax_mode' => ["varchar(16) NOT NULL DEFAULT 'fixed' COMMENT 'How the charge''s tax was decided, frozen with it: fixed (one chain: the method''s own tax rules, or the one rate a carrier stated), proportional (the value of the order''s shipped goods at each tax rate) or highest (the highest rate of those goods). A later change of the method''s setting changes no parcel'", 'shipping_tax_chain'],
+            'shipping_tax_parts' => ["text NOT NULL DEFAULT ('[]') COMMENT 'The charge at each rate when it is split over several (proportional, goods at more than one rate), frozen with it: a JSON list, each entry {\"rate\":\"6\",\"name\":\"VAT 6%\",\"items_net\":\"10.00\",\"net\":\"0.83\",\"tax\":\"0.05\"}, items_net the goods'' net the charge was split by. The nets add up to shipping_cost_tax_excl and the taxes to its tax; shipping_tax_chain is then []. A change of the charge is split again by items_net. [] = the charge is at one rate (shipping_tax_chain) or untaxed'", 'shipping_tax_mode'],
         ],
     ];
 
@@ -352,6 +378,10 @@ class com_alfaInstallerScript extends InstallerScript
         ],
         '#__alfa_outbound_deliveries' => [
             'idx_rank_id' => 'KEY `idx_rank_id` (`rank`, `id`)',
+        ],
+        '#__alfa_item_sections' => [
+            'idx_item_ordering' => 'KEY `idx_item_ordering` (`item_id`, `ordering`)',
+            'idx_page_section_id' => 'KEY `idx_page_section_id` (`page_section_id`)',
         ],
     ];
 
@@ -935,6 +965,225 @@ class com_alfaInstallerScript extends InstallerScript
             );
         } catch (\Throwable $e) {
             self::maintenanceLog(line: $table . ' could not be dropped: ' . $e->getMessage(), priority: \Joomla\CMS\Log\Log::ERROR);
+        }
+    }
+
+    /**
+     * Carry over, once, what a build of this version kept before the page sections became records. The general
+     * sections of the Options (product_sections) become page sections in the order of their numbers, each with its key,
+     * its title and body per language and its categories, and leave the Options. An informational field placed in a
+     * section of its own (the placement section, no longer offered) gets a field page section and is set to Not shown
+     * automatically, so its page looks as before; a field the customer chooses placed there goes back to the default.
+     * A product's own section that named a general section by its key names that page section by its id, its number
+     * becomes its order, and the two old columns go; one that replaced it with an empty body hid it there, so its switch
+     * Hide this section on this product is set. A section that is there already is not made twice, so the step
+     * runs again harmlessly, and a shop with none of it is left alone. No release carried that shape. A failure is
+     * logged and said, never a failed installation: what is left is done by the next one.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function convertPageSections(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $records = \Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords::class;
+        $options = \Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions::class;
+        $itemSections = $db->replacePrefix('#__alfa_item_sections');
+
+        try {
+            $stored = $options::stored(db: $db);
+            $general = array_values(array_filter((array) ($stored['product_sections'] ?? []), 'is_array'));
+            $fields = $db->setQuery(
+                'SELECT ' . implode(', ', $db->quoteName(['id', 'field_name', 'informational']))
+                . ' FROM ' . $db->quoteName('#__alfa_item_fields')
+                . ' WHERE ' . $db->quoteName('placement') . ' = ' . $db->quote('section'),
+            )->loadAssocList() ?: [];
+            $columns = array_map('strval', $db->setQuery(
+                'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($itemSections),
+            )->loadColumn() ?: []);
+            $oldRows = \in_array('section_key', $columns, true);
+
+            if (!\array_key_exists('product_sections', $stored) && $fields === [] && !$oldRows) {
+                return;
+            }
+
+            \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::ensureLangSchema(tableName: $records::TABLE, primaryColumnName: $records::LANG_PK, fields: $records::TEXTS);
+            $ordering = (int) $db->setQuery('SELECT MAX(' . $db->quoteName('ordering') . ') FROM ' . $db->quoteName($records::TABLE))->loadResult();
+            $made = 0;
+
+            // The general sections, by their numbers; rows of one number keep their order in the list.
+            usort($general, static fn (array $a, array $b): int => (int) ($a['ordering'] ?? 0) <=> (int) ($b['ordering'] ?? 0));
+
+            foreach ($general as $row) {
+                $key = $records::key((string) ($row['key'] ?? ''));
+                $key = $records::reserved($key) ? $key . '-section' : $key;
+
+                if ($key === '' || $this->pageSectionId(db: $db, where: $db->quoteName('section_key') . ' = ' . $db->quote($key)) > 0) {
+                    continue;
+                }
+
+                $this->addPageSection(db: $db, key: $key, type: 'text', fieldId: 0, ordering: ++$ordering, texts: $row, categories: (array) ($row['categories'] ?? []));
+                $made++;
+            }
+
+            // The fields placed in a section of their own.
+            foreach ($fields as $field) {
+                $fieldId = (int) $field['id'];
+                $informational = (int) $field['informational'] === 1;
+
+                if ($informational && $this->pageSectionId(db: $db, where: $db->quoteName('type') . ' = ' . $db->quote('field') . ' AND ' . $db->quoteName('field_id') . ' = ' . $fieldId) === 0) {
+                    $key = $records::freeKey(db: $db, key: $records::key((string) $field['field_name']) ?: 'field-' . $fieldId, id: 0);
+                    $this->addPageSection(db: $db, key: $key, type: 'field', fieldId: $fieldId, ordering: ++$ordering, texts: [], categories: []);
+                    $made++;
+                }
+
+                $db->setQuery(
+                    'UPDATE ' . $db->quoteName('#__alfa_item_fields')
+                    . ' SET ' . $db->quoteName('placement') . ' = ' . $db->quote($informational ? 'manual' : 'specifications')
+                    . ' WHERE ' . $db->quoteName('id') . ' = ' . $fieldId,
+                )->execute();
+            }
+
+            // The products' own sections: the general section by its key becomes the page section by its id.
+            if ($oldRows) {
+                $db->setQuery(
+                    'UPDATE ' . $db->quoteName('#__alfa_item_sections') . ' AS ' . $db->quoteName('s')
+                    . ' LEFT JOIN ' . $db->quoteName($records::TABLE) . ' AS ' . $db->quoteName('p')
+                    . ' ON ' . $db->quoteName('p.section_key') . ' = ' . $db->quoteName('s.section_key') . ' AND ' . $db->quoteName('s.section_key') . ' <> ' . $db->quote('')
+                    . ' SET ' . $db->quoteName('s.page_section_id') . ' = COALESCE(' . $db->quoteName('p.id') . ', 0),'
+                    . ' ' . $db->quoteName('s.ordering') . ' = ' . $db->quoteName('s.position'),
+                )->execute();
+
+                // An empty body hid the general section it replaced: the switch says so now, as an empty body shows it.
+                $sectionsClass = \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections::class;
+                $replacing = array_map('intval', $db->setQuery(
+                    'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_item_sections')
+                    . ' WHERE ' . $db->quoteName('page_section_id') . ' > 0',
+                )->loadColumn() ?: []);
+                $texts = $replacing === [] ? [] : \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getMultilingualDataForIds(
+                    ids:               $replacing,
+                    primaryColumnName: $sectionsClass::LANG_PK,
+                    tableName:         $sectionsClass::TABLE,
+                );
+                $hide = array_values(array_filter(
+                    $replacing,
+                    static fn (int $id): bool => !$sectionsClass::hasContent(array_map('strval', array_column($texts[$id] ?? [], 'body'))),
+                ));
+
+                if ($hide !== []) {
+                    $db->setQuery(
+                        'UPDATE ' . $db->quoteName('#__alfa_item_sections') . ' SET ' . $db->quoteName('hidden') . ' = 1'
+                        . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(', ', $hide) . ')',
+                    )->execute();
+                }
+
+                $keys = array_map('strval', array_column($db->setQuery('SHOW KEYS FROM ' . $db->quoteName('#__alfa_item_sections'))->loadAssocList() ?: [], 'Key_name'));
+
+                if (\in_array('idx_item_position', $keys, true)) {
+                    $db->setQuery('ALTER TABLE ' . $db->quoteName('#__alfa_item_sections') . ' DROP KEY ' . $db->quoteName('idx_item_position'))->execute();
+                }
+
+                $db->setQuery(
+                    'ALTER TABLE ' . $db->quoteName('#__alfa_item_sections')
+                    . ' DROP COLUMN ' . $db->quoteName('section_key') . ', DROP COLUMN ' . $db->quoteName('position'),
+                )->execute();
+            }
+
+            if (\array_key_exists('product_sections', $stored)) {
+                unset($stored['product_sections']);
+                $options::write(params: $stored, db: $db);
+            }
+
+            self::maintenanceLog(
+                line: sprintf(
+                    'Update to %s: the page sections of a build before they became records were carried over: %d page sections made, %d fields placed in a section of their own%s.',
+                    self::SCHEMA_VERSION,
+                    $made,
+                    \count($fields),
+                    $oldRows ? ', the products\' own sections named by id' : '',
+                ),
+                priority: \Joomla\CMS\Log\Log::INFO,
+            );
+        } catch (\Throwable $e) {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_PAGE_SECTIONS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not carry over the page sections of an earlier build: %2$s Install the package again; what is left is carried over then.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            );
+            Factory::getApplication()->enqueueMessage($message, 'warning');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
+        }
+    }
+
+    /**
+     * The id of the first page section a condition finds, or 0.
+     *
+     * @param   \Joomla\Database\DatabaseInterface  $db     The database.
+     * @param   string                               $where  The condition, quoted.
+     *
+     * @return  int
+     * @since   2.3.0
+     */
+    private function pageSectionId(\Joomla\Database\DatabaseInterface $db, string $where): int
+    {
+        return (int) $db->setQuery(
+            'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_page_sections') . ' WHERE ' . $where . ' ORDER BY ' . $db->quoteName('id'),
+            0,
+            1,
+        )->loadResult();
+    }
+
+    /**
+     * Make one published page section with its texts per language and its categories.
+     *
+     * @param   \Joomla\Database\DatabaseInterface  $db          The database.
+     * @param   string                               $key         Its key, free.
+     * @param   string                               $type        Its type.
+     * @param   int                                  $fieldId     The field a field section shows, else 0.
+     * @param   int                                  $ordering    Its place in the list.
+     * @param   array                                $texts       title and body, each as {language: text}.
+     * @param   array                                $categories  The categories it applies to.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function addPageSection(\Joomla\Database\DatabaseInterface $db, string $key, string $type, int $fieldId, int $ordering, array $texts, array $categories): void
+    {
+        $helper = \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::class;
+        $records = \Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords::class;
+
+        $db->setQuery(
+            'INSERT INTO ' . $db->quoteName($records::TABLE)
+            . ' (' . implode(', ', $db->quoteName(['section_key', 'type', 'field_id', 'state', 'modified', 'ordering'])) . ')'
+            . ' VALUES (' . implode(', ', [$db->quote($key), $db->quote($type), $fieldId, 1, $db->quote(Factory::getDate()->toSql()), $ordering]) . ')',
+        )->execute();
+        $id = (int) $db->insertid();
+        $flat = [];
+
+        foreach ($records::TEXTS as $column) {
+            $map = $texts[$column] ?? [];
+            $map = \is_string($map) ? (json_decode($map, true) ?: []) : (array) $map;
+
+            foreach ($map as $language => $text) {
+                $tag = $helper::normaliseTag((string) $language);
+
+                if ($tag !== '' && \is_scalar($text)) {
+                    $flat[$helper::buildLangFieldKey($column, $tag)] = (string) $text;
+                }
+            }
+        }
+
+        if ($flat !== []) {
+            $helper::saveMultilingualData(currentId: $id, primaryColumnName: $records::LANG_PK, tableName: $records::TABLE, data: $flat, aliasFields: []);
+        }
+
+        foreach (array_unique(array_filter(array_map('intval', $categories))) as $category) {
+            $db->setQuery(
+                'INSERT INTO ' . $db->quoteName($records::CATEGORIES)
+                . ' (' . implode(', ', $db->quoteName(['page_section_id', 'category_id'])) . ') VALUES (' . $id . ', ' . $category . ')',
+            )->execute();
         }
     }
 
@@ -1811,6 +2060,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->createMissingTables();
         $this->addMissingColumns();
         $this->addMissingKeys();
+        $this->convertPageSections();
         $this->exactPriceValues();
         $this->wideMetaValues();
         $this->migratePriceIndex(type: $type);
@@ -1840,6 +2090,9 @@ class com_alfaInstallerScript extends InstallerScript
         {
             $this->fillSkuRegistry();
         }
+
+        // A webhook's secret kept as it was made is sealed with the site's own secret: no secret is kept readable.
+        $this->sealWebhookSecrets();
 
         // The web cron's key: made when none is kept; nobody sees it, staff make the one they copy in
         // Tools > Tasks. A failure is said, never a failed install: the web cron refuses every call until a key exists.
@@ -2050,6 +2303,40 @@ class com_alfaInstallerScript extends InstallerScript
             fallback: 'Alfa Commerce %1$s: the thumbnail size stored in Options > Media was %2$d x %3$d, below the default of 500 x 500, and is now %4$d x %5$d. New images get thumbnails of the new size; Tools, Media, Create missing thumbnails makes the smaller thumbnails already made again at it.',
             values:   [$this->packageVersion, $raised['before'][0], $raised['before'][1], $raised['after'][0], $raised['after'][1]],
         ));
+    }
+
+    /**
+     * Seal every webhook secret still kept as it was made (WebhookSecretVault::sealKept()): a webhook signs with its
+     * secret only once it is sealed, so one left unsealed sends nothing and says why in Background. Run on every
+     * install and update; a secret sealed already stays as it is. A failure (PHP without sodium, a site with no secret
+     * of its own) is said, never a failed install.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function sealWebhookSecrets(): void
+    {
+        try
+        {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            \Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault::sealKept(db: $db);
+        }
+        catch (\Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretUnavailable)
+        {
+            Factory::getApplication()->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_WEBHOOK_SECRETS_UNSEALED',
+                fallback: 'Alfa Commerce %1$s could not seal the webhooks\' secrets: PHP needs its sodium extension and the site a secret of its own (Global Configuration). Until they are sealed the webhooks send nothing: install the package again once both are there, or make a new secret for each webhook.',
+                values:   [$this->packageVersion],
+            ), 'warning');
+        }
+        catch (\Throwable $e)
+        {
+            Factory::getApplication()->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_WEBHOOK_SECRETS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not seal the webhooks\' secrets: %2$s Until they are sealed the webhooks send nothing: install the package again, or make a new secret for each webhook.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            ), 'warning');
+        }
     }
 
     /**

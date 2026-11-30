@@ -30,6 +30,9 @@ use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\OrderLabels;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -133,9 +136,35 @@ $renderMap = [
 		return '<small>' . htmlspecialchars(OrderCurrency::notice(), ENT_QUOTES, 'UTF-8') . '</small>';
 	},
 
-	// VAT rate the charge was taxed at
-	'shipping_tax_rate' => function ($value) {
-		return '<small>' . Text::sprintf('COM_ALFA_SHIPPING_TAX_RATE_SHORT', htmlspecialchars(AlfaHelper::percentDisplay(value: $value ?? 0), ENT_QUOTES, 'UTF-8')) . '</small>';
+	// VAT rate the charge was taxed at. A charge split over several rates
+	// (shipping_tax_parts) shows each part, its net and tax at its rate; a
+	// charge whose tax followed the items names how.
+	'shipping_tax_rate' => function ($value, $shipment) {
+		$mode  = ShippingTaxMode::tryFrom((string) ($shipment->shipping_tax_mode ?? '')) ?? ShippingTaxMode::Fixed;
+		$cost  = $shipment->shipping_cost_tax_incl ?? null;
+		$parts = $cost instanceof Money
+			? (ShippingTaxPart::listOf(value: (string) ($shipment->shipping_tax_parts ?? '[]'), currency: $cost->getCurrency()) ?? [])
+			: [];
+		$html  = [];
+
+		if ($parts === []) {
+			$html[] = '<small>' . Text::sprintf('COM_ALFA_SHIPPING_TAX_RATE_SHORT', htmlspecialchars(AlfaHelper::percentDisplay(value: $value ?? 0), ENT_QUOTES, 'UTF-8')) . '</small>';
+		}
+
+		foreach ($parts as $part) {
+			$html[] = '<small class="d-block">' . htmlspecialchars(Text::sprintf(
+				'COM_ALFA_SHIPPING_TAX_PART_LINE',
+				AlfaHelper::percentDisplay(value: $part->rate),
+				$part->net->format(),
+				$part->tax->format(),
+			), ENT_QUOTES, 'UTF-8') . '</small>';
+		}
+
+		if ($mode->followsItems()) {
+			$html[] = '<small class="d-block text-muted">' . htmlspecialchars(Text::_($mode->label()), ENT_QUOTES, 'UTF-8') . '</small>';
+		}
+
+		return implode('', $html);
 	},
 
 	// Tracking number: monospace code styling

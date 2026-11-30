@@ -246,12 +246,9 @@ final class Labels
         $now ??= ActiveDateCondition::now();
         $labels = [];
 
-        // The New label as the product chose: always, never, or as the shop, while it is new by the shop's days (none
-        // at no days).
-        $newChoice = ItemLabels::newChoice($item->{ItemLabels::NEW_COLUMN} ?? null);
-
-        if ($newChoice === ItemLabels::NEW_ALWAYS
-            || ($newChoice === null && NewProducts::isNew(created: $item->created ?? null, publishUp: $item->publish_up ?? null, now: $now))) {
+        // The New label while the product counts as new: as it chose, always or never, or as the shop, while it is new
+        // by the shop's days (none at no days).
+        if (NewProducts::isNew(created: $item->created ?? null, publishUp: $item->publish_up ?? null, now: $now, choice: $item->{ItemLabels::NEW_COLUMN} ?? null)) {
             $labels[] = self::placed(self::newLabel(), ['corner' => $settings['new']['corner']]);
         }
 

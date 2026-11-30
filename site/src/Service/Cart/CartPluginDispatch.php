@@ -30,12 +30,14 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\MethodViewRequest;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\ShippingCostRequest;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
-use Alfa\Component\Alfa\Site\Service\Pricing\PriceComputationEngine;
 use Alfa\Component\Alfa\Site\Service\Shipping\CarrierAnswers;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShipmentPricingContext;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingCharge;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingPriceEntryModeResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxModeResolver;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxSplit;
 use Closure;
 use InvalidArgumentException;
 use Joomla\CMS\Application\CMSApplication;
@@ -72,6 +74,7 @@ final class CartPluginDispatch
      * @param CMSApplication $app The application the plugins are booted from.
      * @param ShippingPriceEntryModeResolver $entryModes What an entered shipping price means.
      * @param ShippingTaxResolver $shippingTaxes Which tax a shipping charge carries.
+     * @param ShippingTaxModeResolver $taxModes How a method decides its shipping tax.
      *
      * @since  2.0.0
      */
@@ -79,6 +82,7 @@ final class CartPluginDispatch
         private readonly CMSApplication $app,
         private readonly ShippingPriceEntryModeResolver $entryModes = new ShippingPriceEntryModeResolver(),
         private readonly ShippingTaxResolver $shippingTaxes = new ShippingTaxResolver(),
+        private readonly ShippingTaxModeResolver $taxModes = new ShippingTaxModeResolver(),
     ) {
     }
 
@@ -94,9 +98,9 @@ final class CartPluginDispatch
      *
      * THE CHARGE IS NORMALISED HERE, ONCE. What the carrier answered becomes
      * the canonical net, tax and gross before anything else reads it: a price
-     * is read through the method's entry mode and taxed with the method's
-     * shipping tax for the destination; amounts the carrier stated itself are
-     * taken as they are.
+     * is read through the method's entry mode and taxed under the method's
+     * Shipping tax (its own rules for the destination, or the goods the cart
+     * ships); amounts the carrier stated itself are taken as they are.
      *
      * @param int $shipmentId The carrier to price against; 0 for none.
      * @param HydratedCart $cart The cart.
@@ -252,11 +256,13 @@ final class CartPluginDispatch
      *
      * STATED AMOUNTS ARE AUTHORITATIVE. A carrier that split the tax itself has
      * answered the tax question: its figures are read exactly in the cart's
-     * currency and bypass the entry mode and the tax rules. Otherwise the price
-     * it quoted is the price as configured, read through the entry mode the
-     * resolver names and taxed with the chain the method's taxes give for this
-     * destination. Both questions are asked of their resolvers, never of the
-     * component configuration.
+     * currency and bypass the entry mode, the Shipping tax and the tax rules.
+     * Otherwise the price it quoted is the price as configured, read through
+     * the entry mode the resolver names and taxed by the one calculation
+     * (ShippingTaxSplit) under the method's Shipping tax: Fixed with the chain
+     * the method's taxes give for this destination, Proportional and Highest by
+     * the goods the cart ships. Every question is asked of its resolver, never
+     * of the component configuration.
      *
      * @param CalculateShippingCostEvent $event The answered event.
      * @param Method $method The method being priced.
@@ -285,14 +291,55 @@ final class CartPluginDispatch
             audience: $cart->subject()->priceContext(),
             currency: $currency,
         );
-        $chain = $this->shippingTaxes->resolve(context: $context);
+        $mode = $this->taxModes->resolve(context: $context);
 
-        return ShippingCharge::fromEntered(
+        return ShippingTaxSplit::charge(
             entered: Money::of($event->getShippingCost(), $currency),
-            mode: $this->entryModes->resolve(context: $context),
-            chain: $chain,
-            rate: PriceComputationEngine::chainRate(appliedTaxes: $chain),
+            entry:   $this->entryModes->resolve(context: $context),
+            mode:    $mode,
+            chain:   $mode === ShippingTaxMode::Fixed ? $this->shippingTaxes->resolve(context: $context) : [],
+            goods:   $mode->followsItems() ? self::shippedGoods(cart: $cart) : [],
         );
+    }
+
+    /**
+     * The goods a cart's shipping charge follows under Proportional and Highest:
+     * each payable line that is shipped (a virtual product is not), with the rate
+     * its tax charged (the effective rate the order line freezes), the name of
+     * its first tax rule (the name the order line freezes) and its net after its
+     * own discounts (catalogue discounts, a manual discount, a custom price). A
+     * coupon or cart rule on the whole order is not counted: the shipping is
+     * priced before the rules are, and the rules read its price.
+     *
+     * @param HydratedCart $cart The cart.
+     *
+     * @return array<int, array{rate: float, name: string, net: Money}>
+     *
+     * @since  2.3.0
+     */
+    private static function shippedGoods(HydratedCart $cart): array
+    {
+        $goods = [];
+
+        foreach ($cart->payableLines() as $line) {
+            $price = $line->data->price ?? null;
+
+            // Read as CartLine::isVirtual() reads it: the product's explicit flag.
+            if (!empty($line->is_virtual) || !empty($line->data->is_virtual) || !\is_object($price)) {
+                continue;
+            }
+
+            $taxes = $price->getTaxes();
+            $applied = $taxes->getApplied();
+
+            $goods[] = [
+                'rate' => $taxes->getEffectiveRate(),
+                'name' => $applied !== [] ? (string) ($applied[0]->name ?? '') : '',
+                'net' => $price->getSubtotal(),
+            ];
+        }
+
+        return $goods;
     }
 
     /**

@@ -746,6 +746,16 @@
     margin-top: 0;
 }
 
+/* A delivery's change as it was told, folded in its row: the JSON wraps inside the cell and scrolls past a height,
+   instead of widening the list. */
+:where(#alfa-app) .outbound-sent pre {
+    max-height: 20rem;
+    margin: 0.25rem 0 0;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 /* The webhook form's Deliveries tab: the deliveries list in a frame of its own, as tall as the screen allows. */
 :where(#alfa-app) .webhook-deliveries {
     display: block;
