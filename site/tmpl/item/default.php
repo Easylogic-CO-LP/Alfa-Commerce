@@ -15,7 +15,9 @@
      *                                  ->render()     the field as its placement draws it, with its visibility
      *                                                 rules and any template override of the field
      *                                  ...            every property of the definition (id, type, values, ...)
-     *                                A field placed as Not shown automatically is drawn nowhere by this file:
+     *                                A field the customer chooses is drawn in the buy form while the shop sells
+     *                                online, and at its placement as a read-only list in catalogue-only mode. A
+     *                                field placed as Not shown automatically is drawn nowhere by this file then:
      *                                  echo $this->item->fields['colour']->render();
      *                                prints it where the override wants. Any field prints the same way.
      *   Surface::render($this->item, ItemSurface::Title, only: ['colour'])

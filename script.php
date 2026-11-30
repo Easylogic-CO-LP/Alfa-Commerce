@@ -259,7 +259,7 @@ class com_alfaInstallerScript extends InstallerScript
             'code' => ["varchar(64) DEFAULT NULL COMMENT 'The value''s machine key, unique in its field (a to z, 0 to 9, - and _); NULL = none'", 'item_field_id'],
         ],
         '#__alfa_item_fields' => [
-            'placement' => ["varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field: specifications (the buy box), specifications-section, section (one of its own), title, price, near-add-to-cart, manual (a template override prints it)'", 'show_on_listing'],
+            'placement' => ["varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). A field the customer chooses is in the buy form while the shop sells online and there in catalogue-only mode'", 'show_on_listing'],
         ],
         '#__alfa_orders' => [
             'external_source' => ["varchar(32) DEFAULT NULL COMMENT 'The other system the order came from: lower-case letters, digits, _ and -; NULL = none. Written with external_reference, once'", 'source'],
