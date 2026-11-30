@@ -53,6 +53,10 @@ ob_start();
 require ModuleHelper::getLayoutPath('mod_alfa_filters', 'default_arrow');
 $arrowSvg = ob_get_clean();
 
+// An item field's options, drawn by the template's override of default_field (html/mod_alfa_filters) when there is
+// one, else the module's own.
+$fieldLayout = ModuleHelper::getLayoutPath('mod_alfa_filters', 'default_field');
+
 // Whether a category, or any category under it, is ticked.
 $hasTicked = static function ($category, array $activeCategories) use (&$hasTicked): bool {
     if (\in_array((int) $category->id, $activeCategories)) {
@@ -207,7 +211,7 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
         }
 
         $optionsHtml = LayoutHelper::render(
-            'default_field',
+            basename($fieldLayout, '.php'),
             [
                 'fieldValues' => $fieldValues,
                 'activeValues' => $activeValues,
@@ -221,7 +225,7 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
                 'groupValues' => (bool) ($fieldData['group_default'] ?? false),
                 'groupLength' => (int) ($groupSettings['lengths'][$afSectionKey] ?? $groupSettings['length']),
             ],
-            JPATH_SITE . '/modules/mod_alfa_filters/tmpl',
+            \dirname($fieldLayout),
         );
     } else {
         $options = $alfa_filters[$afSectionKey] ?? [];

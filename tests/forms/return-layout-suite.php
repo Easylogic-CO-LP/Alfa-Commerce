@@ -20,7 +20,11 @@
  *        folder as its base path, directly or through a variable the file sets to it, and no field puts that folder
  *        among its layout paths; every render of a layout the component ships names com_alfa and a client whose
  *        layouts hold it; such a layout looks in the administrator template's html/layouts/com_alfa before the
- *        component's folder.
+ *        component's folder;
+ *   R6   every template of an Alfa module is found as Joomla finds a module's templates, ModuleHelper::getLayoutPath(),
+ *        so a template's html/<module> overrides it on the page and after a refresh alike: no code of the modules the
+ *        manifest installs names a module's tmpl folder or includes a file by a path of its own, and the cart's items,
+ *        the filters' form and an item field's options are found that way on the page and in the module's redraw.
  *
  * Run from the docroot:
  *
@@ -274,8 +278,10 @@ foreach ($manifest === false ? [] : ($manifest->xpath('/extension/plugins/plugin
     $trees[] = JPATH_PLUGINS . '/' . $plugin['group'] . '/' . $plugin['plugin'];
 }
 
+$moduleTrees = [];
+
 foreach ($manifest === false ? [] : ($manifest->xpath('/extension/modules/module') ?: []) as $module) {
-    $trees[] = JPATH_SITE . '/modules/' . $module['module'];
+    $trees[] = $moduleTrees[] = JPATH_SITE . '/modules/' . $module['module'];
 }
 
 $folderPattern = "~/components/com_alfa/layouts|JPATH_COMPONENT(?:_ADMINISTRATOR|_SITE)?\\s*\\.\\s*'/layouts~";
@@ -375,6 +381,72 @@ $check('R5b no render passes the component\'s layouts folder as its base path, a
 $check('R5c every render of a layout the component ships names com_alfa and a client whose layouts hold it', $notByComponent, []);
 $check('R5d such a layout looks in the administrator template\'s html/layouts/com_alfa before the component\'s folder',
     [$override !== false, $ownFolder !== false && $override !== false && $override < $ownFolder], [true, true]);
+
+// ── R6: every module template, overridable ───────────────────────────────────
+echo "R6 the module templates a template overrides\n";
+
+// A path that names a module's tmpl folder, written in a string; and an include of a file by a path of its own.
+$tmplFolder = "~/modules/[^/'\"]+/tmpl\\b|^['\"]?/tmpl\\b~";
+$ownPath = "~__DIR__|__FILE__|dirname\\s*\\(|JPATH_|\\.php['\"]~";
+$moduleFiles = 0;
+$fixedTmpl = [];
+
+foreach ($moduleTrees as $tree) {
+    if (!is_dir($tree)) {
+        continue;
+    }
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tree, FilesystemIterator::SKIP_DOTS)) as $file) {
+        if ($file->getExtension() !== 'php') {
+            continue;
+        }
+
+        $moduleFiles++;
+        $where = substr($file->getPathname(), \strlen(JPATH_ROOT) + 1);
+        $tokens = token_get_all((string) file_get_contents($file->getPathname()));
+
+        foreach ($tokens as $at => $token) {
+            if (!\is_array($token)) {
+                continue;
+            }
+
+            if (\in_array($token[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true) && preg_match($tmplFolder, $token[1])) {
+                $fixedTmpl[] = $where . ':' . $token[2] . ' ' . $token[1];
+            }
+
+            if (!\in_array($token[0], [T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE], true)) {
+                continue;
+            }
+
+            $expression = '';
+
+            for ($next = $at + 1; isset($tokens[$next]) && $tokens[$next] !== ';' && !(\is_array($tokens[$next]) && $tokens[$next][0] === T_CLOSE_TAG); $next++) {
+                $expression .= \is_array($tokens[$next]) ? $tokens[$next][1] : $tokens[$next];
+            }
+
+            if (preg_match($ownPath, $expression)) {
+                $fixedTmpl[] = $where . ':' . $token[2] . ' ' . trim($expression);
+            }
+        }
+    }
+}
+
+// The three a module draws again after a change: found the same way on the page and in the redraw.
+$moduleSource = static fn (string $path): string => is_file(JPATH_SITE . '/modules/' . $path) ? (string) file_get_contents(JPATH_SITE . '/modules/' . $path) : '';
+$cartItems = "ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_items')";
+$filtersForm = "ModuleHelper::getLayoutPath('mod_alfa_filters', 'default_form_content')";
+
+$check('R6a the modules the manifest installs were read', [\count($moduleTrees) >= 8, $moduleFiles >= 50], [true, true]);
+$check('R6b no module names a module\'s tmpl folder or includes a file by a path of its own', $fixedTmpl, []);
+$check('R6c the cart\'s items, the filters\' form and an item field\'s options are found through ModuleHelper::getLayoutPath() on the page and in the redraw',
+    [
+        str_contains($moduleSource('mod_alfa_cart/tmpl/default.php'), $cartItems),
+        str_contains($moduleSource('mod_alfa_cart/src/Helper/AlfaCartHelper.php'), $cartItems),
+        str_contains($moduleSource('mod_alfa_filters/tmpl/default.php'), $filtersForm),
+        str_contains($moduleSource('mod_alfa_filters/src/Helper/AlfaFiltersHelper.php'), $filtersForm),
+        str_contains($moduleSource('mod_alfa_filters/tmpl/default_filters.php'), "ModuleHelper::getLayoutPath('mod_alfa_filters', 'default_field')"),
+    ],
+    [true, true, true, true, true]);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

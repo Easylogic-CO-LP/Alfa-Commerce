@@ -56,8 +56,7 @@ class AlfaCartHelper
             'priceSettings' => $priceSettings,
         ];
 
-        $layout = new FileLayout('default_items', JPATH_ROOT . '/modules/mod_alfa_cart/tmpl/');
-        $result = $layout->render($displayData);
+        $result = self::renderItems($displayData);
         $response_data = [
             'tmpl' => $result,
             'total_quantity' => $snapshot->quantity,
@@ -136,8 +135,7 @@ class AlfaCartHelper
             'messages' => $app->getMessageQueue(true),
         ];
 
-        $layout = new FileLayout('default_items', JPATH_ROOT . '/modules/mod_alfa_cart/tmpl/');
-        $result = $layout->render($displayData);
+        $result = self::renderItems($displayData);
 
         $response_data = [
             'tmpl' => $result,
@@ -154,6 +152,23 @@ class AlfaCartHelper
         echo $response;
 
         $app->close();
+    }
+
+    /**
+     * The drawer's items, drawn by the file the module's page draws them with: the template's override of default_items
+     * (html/mod_alfa_cart) first, else the module's own, as ModuleHelper::getLayoutPath() finds it.
+     *
+     * @param array $displayData What the layout reads.
+     *
+     * @return string The items' markup.
+     *
+     * @since  2.3.0
+     */
+    private static function renderItems(array $displayData): string
+    {
+        $path = ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_items');
+
+        return (new FileLayout(basename($path, '.php'), \dirname($path)))->render($displayData);
     }
 
     /**
