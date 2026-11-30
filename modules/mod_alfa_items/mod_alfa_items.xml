@@ -32,6 +32,16 @@
         <fields name="params">
             <fieldset name="basic" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
+                <!-- The module's title in each language; Joomla's own title (at the top) is the hint and the
+                     title in a language left empty. -->
+                <field name="title_i18n"
+                       type="MultilingualText"
+                       addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                       hint_from="title"
+                       label="MOD_ALFA_ITEMS_TITLE_I18N_LBL"
+                       description="MOD_ALFA_ITEMS_TITLE_I18N_DESC"
+                />
+
                 <!-- The module IS its tabs: one row per tab, in display order. A single
                      row renders as a plain list; two or more render a tab strip. -->
                 <field

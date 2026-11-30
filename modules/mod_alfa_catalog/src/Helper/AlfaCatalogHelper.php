@@ -212,7 +212,8 @@ final class AlfaCatalogHelper
     }
 
     /**
-     * A plain tab's title: its own label (a language key is translated), else what it shows: the names of its
+     * A plain tab's title: its own label in the page's language (a language key is translated; a label written
+     * before the labels were kept per language stands for every language), else what it shows: the names of its
      * categories, its parent category, or the name of its source or kind.
      *
      * @param array $row The stored tab row.
@@ -223,7 +224,7 @@ final class AlfaCatalogHelper
      */
     private static function label(array $row, string $kind, array $query): string
     {
-        $label = trim((string) ($row['label'] ?? ''));
+        $label = self::inLanguage($row['label'] ?? '');
 
         if ($label !== '') {
             return Text::_($label);
@@ -245,6 +246,25 @@ final class AlfaCatalogHelper
         }
 
         return Text::_('MOD_ALFA_CATALOG_KIND_' . strtoupper($kind));
+    }
+
+    /**
+     * A text kept per language (a {language: text} map) in the page's language, trimmed; '' when it has none there. A
+     * text written as one, before it was kept per language, stands for every language.
+     *
+     * @param mixed $value The stored value: the map (an object from the params, or an array), or one text.
+     *
+     * @since  2.3.0
+     */
+    private static function inLanguage(mixed $value): string
+    {
+        if (\is_string($value)) {
+            return trim($value);
+        }
+
+        $text = ((array) $value)[strtolower(str_replace('-', '_', Factory::getApplication()->getLanguage()->getTag()))] ?? '';
+
+        return \is_string($text) ? trim($text) : '';
     }
 
     /**
