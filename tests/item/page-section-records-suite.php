@@ -227,10 +227,12 @@ try {
     $elsewhere = $fx->category(state: 1);
     $db->setQuery('INSERT INTO ' . $db->quoteName(PageSectionRecords::CATEGORIES) . ' (' . implode(', ', $db->quoteName(['page_section_id', 'category_id'])) . ') VALUES (' . $first['id'] . ', ' . $elsewhere . ')')->execute();
     PageSectionRecords::forget();
+    // Read for a visitor holding every access level: the categories alone decide here (the sections have no dates).
+    $everyLevel = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__viewlevels'))->loadColumn() ?: []);
     check('[PR5] a section limited to a category applies to its products only', [
-        \in_array($first['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category]), 'id'), true),
-        \in_array($first['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$elsewhere]), 'id'), true),
-        \in_array($second['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category]), 'id'), true),
+        \in_array($first['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $everyLevel), 'id'), true),
+        \in_array($first['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$elsewhere], levels: $everyLevel), 'id'), true),
+        \in_array($second['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $everyLevel), 'id'), true),
     ], [false, true, true]);
 
     // [PR6] the delete.

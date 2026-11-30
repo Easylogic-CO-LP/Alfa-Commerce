@@ -14,11 +14,13 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
+use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Form\Form;
@@ -30,9 +32,11 @@ use RuntimeException;
 use Throwable;
 
 /**
- * One of the shop's page sections: a section every product page shows under the gallery and the buy box, with its
- * title and body per language, its key, its type, the informational field a field section shows and the categories it
- * applies to ({@see PageSectionRecords}). Its place in the list is its place on the page.
+ * One of the shop's page sections: a section the product pages show under the gallery and the buy box, or at the place
+ * of the page its placement names, with its title and body per language, its key, its type, the informational field a
+ * field section shows, the categories it applies to, its publishing dates and its access level
+ * ({@see PageSectionRecords}). Its place in the list is its place on the page, among the sections shown at the same
+ * place.
  *
  * @since  2.3.0
  */
@@ -342,7 +346,38 @@ class PagesectionModel extends AlfaAdminModel
             $table->ordering = $table->getNextOrder();
         }
 
+        // An empty publishing date is no bound, stored as NULL.
+        if (empty($table->publish_up)) {
+            $table->publish_up = null;
+        }
+
+        if (empty($table->publish_down)) {
+            $table->publish_down = null;
+        }
+
         return parent::prepareTable($table);
+    }
+
+    /**
+     * Joomla's cache clean after a write of the sections (a save, a change of state or of order, a delete), and with it
+     * the pages Joomla's page cache stored, dropped once the write has committed. A section is shown on many product
+     * pages, and a stored page is served to the next visitors as it was drawn: a page stored before the write would go
+     * on showing a section its new dates have ended or its new access level withholds, or hiding one they now allow,
+     * until it expires.
+     *
+     * @param string|null $group The cache group.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    protected function cleanCache($group = null)
+    {
+        parent::cleanCache($group);
+
+        PostCommit::defer(db: $this->alfaDriver(), label: PageSectionRecords::STORED_PAGES_DROPPED, work: static function (): void {
+            PageCache::forget();
+        });
     }
 
     /**

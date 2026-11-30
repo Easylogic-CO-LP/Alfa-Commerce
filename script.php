@@ -349,6 +349,12 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_order_payments' => [
             'id_dispute' => ["int(11) DEFAULT NULL COMMENT 'Chargeback or reversal: the dispute that booked this row; written once, by the ledger'", 'id_reversed_payment'],
         ],
+        '#__alfa_page_sections' => [
+            'placement' => ["varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content'", 'field_id'],
+            'publish_up' => ["datetime DEFAULT NULL COMMENT 'UTC: the section is shown from this moment; NULL = no start'", 'state'],
+            'publish_down' => ["datetime DEFAULT NULL COMMENT 'UTC: the section is shown until this moment and not after it; NULL = no end'", 'publish_up'],
+            'access' => ["int(11) UNSIGNED NOT NULL DEFAULT 1 COMMENT 'The Joomla viewing access level (#__viewlevels) a visitor needs to be shown the section; 1 = Public'", 'publish_down'],
+        ],
         '#__alfa_item_sections' => [
             'page_section_id' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own'", 'item_id'],
             'ordering' => ["int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order'", 'page_section_id'],
