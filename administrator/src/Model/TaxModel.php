@@ -37,22 +37,26 @@ use Throwable;
  * a tax changes, because taxes directly affect the tax_amount, final_price,
  * and base_price_with_tax stored in the index.
  *
- *   save()    - re-indexes all items that this tax applies to, AFTER all scope
- *               associations (categories, places, usergroups etc.) are committed.
- *               Call order inside save() is critical: sync is LAST.
+ *   save()    - re-indexes all items that this tax applies to, before and after
+ *               the save, AFTER all scope associations (categories, places,
+ *               usergroups etc.) are committed. Call order inside save() is
+ *               critical: sync is LAST.
  *
  *   publish() - both enabling AND disabling a tax change prices for affected
  *               items, so syncByTax() is called in both directions.
  *
  *   delete()  - SPECIAL SEQUENCE (order is critical):
- *               1. Collect affected item ids BEFORE the delete, while the scope
- *                  tables (tax_categories, tax_places etc.) still exist.
+ *               1. Capture each tax's scope BEFORE the delete, while the scope
+ *                  tables (tax_categories etc.) still exist, as a condition naming
+ *                  its categories by id.
  *               2. the scope pivots are cascaded explicitly below
- *               3. syncItems() re-indexes the collected items WITHOUT the tax
+ *               3. syncReach() re-indexes what the scopes reach WITHOUT the tax
  *                  (final_price may drop since tax is now gone).
  *               If syncByTax() were called AFTER the delete, the scope tables
  *               would already be gone and we could not determine which items to sync.
  *
+ * Every sync runs by the work policy (PriceIndexWorkPolicy): a small change is
+ * written now, a larger one is left to the background work and the message says so.
  * All sync operations are non-fatal: logged as warnings, never block the admin save.
  *
  * @since  1.0.0
@@ -231,14 +235,15 @@ class TaxModel extends AlfaAdminModel
             return false;
         }
 
-        // Capture the items this tax affects under its CURRENT (pre-save) scope,
-        // BEFORE Step 2 overwrites the scope pivots. Items that drop OUT of scope
+        // Capture the products this tax reaches under its CURRENT (pre-save) scope,
+        // BEFORE Step 2 overwrites the scope pivots. Products that drop OUT of scope
         // on this save must be re-indexed too, or they keep a stale tax in the
-        // price index; worst case an item left UNTAXED in the index (global ->
-        // specific). getItemIdsForTax returns ALL published items when the
-        // current scope is global.
+        // price index; worst case a product left UNTAXED in the index (global ->
+        // specific). The scope is kept as a condition naming its categories by id
+        // (taxScope()), so it still names them after the save; a global scope is
+        // every published product.
         $priceIndexSyncService = new PriceIndexSyncService();
-        $previousAffectedItemIds = [];
+        $previousScope = '';
 
         // Only an EXISTING tax has a pre-save footprint to preserve. A brand new
         // record has no scope pivots yet, which reads as "global" (zero rows) and
@@ -246,7 +251,7 @@ class TaxModel extends AlfaAdminModel
         // read back after the save, in Step 3.
         if ((int) ($data['id'] ?? 0) > 0) {
             try {
-                $previousAffectedItemIds = $priceIndexSyncService->getItemIdsForTax((int) $data['id']);
+                $previousScope = $priceIndexSyncService->taxScope((int) $data['id']);
             } catch (Throwable $scopeException) {
                 Log::add(
                     '[TaxModel::save] Could not capture pre-save scope for tax ' . (int) $data['id'] . ': ' . ErrorText::of($scopeException),
@@ -311,21 +316,22 @@ class TaxModel extends AlfaAdminModel
             throw $e;
         }
 
-        // Step 3: update the price index. Re-index the NEW scope AND the items
+        // Step 3: update the price index. Re-index the NEW scope AND the products
         // that were in scope BEFORE this save (captured above); otherwise a
-        // narrowed or changed scope strands a stale tax on the items that left
+        // narrowed or changed scope strands a stale tax on the products that left
         // it. MUST be last (reads scope associations committed above).
         // Non-fatal: if the sync fails we log a warning but do NOT block the save.
         //
-        // ONE pass over the union. For a rule that applies everywhere both sets are
-        // the whole catalogue, and two passes rebuilt every product's index twice in
-        // one click. If the new scope cannot be read, what WAS in scope is still
-        // re-indexed: that capture exists so a failure cannot strand those items.
+        // ONE pass over the union, by the work policy (syncReach()): written now
+        // when small, as generations when it is at least half the catalogue, else
+        // marked and left to the background work. If the new scope cannot be read,
+        // what WAS in scope is still re-indexed: that capture exists so a failure
+        // cannot strand those products.
         try {
             try {
-                $affectedItemIds = $priceIndexSyncService->getItemIdsForTax($currentId);
+                $scope = $priceIndexSyncService->taxScope($currentId);
             } catch (Throwable $scopeException) {
-                $affectedItemIds = [];
+                $scope = '';
                 Log::add(
                     '[TaxModel::save] Could not read the saved scope of tax ' . $currentId . ': ' . ErrorText::of($scopeException),
                     Log::WARNING,
@@ -333,11 +339,7 @@ class TaxModel extends AlfaAdminModel
                 );
             }
 
-            $priceIndexSyncService->syncItems(
-                array_keys(array_flip(array_merge($affectedItemIds, $previousAffectedItemIds))),
-                cause: PricesChangedEvent::CAUSE_TAX,
-                causeId: (int) $currentId,
-            );
+            $priceIndexSyncService->syncReach(conditions: [$scope, $previousScope], cause: PricesChangedEvent::CAUSE_TAX, causeId: (int) $currentId);
             $outcome = $priceIndexSyncService->outcome();
         } catch (Throwable $syncException) {
             Log::add(
@@ -418,15 +420,14 @@ class TaxModel extends AlfaAdminModel
      *
      * Extends the parent delete() to re-index the items that were affected.
      *
-     * CRITICAL ORDER: must collect affected item ids BEFORE the delete:
+     * CRITICAL ORDER: must capture the scopes BEFORE the delete:
      *
-     *   Step 1: For each tax, call getItemIdsForTax() while the scope tables
-     *           (tax_categories, tax_places etc.) still exist.
-     *           We collect all affected item ids into $affectedItemIds.
+     *   Step 1: For each tax, call taxScope() while the scope tables
+     *           (tax_categories etc.) still exist.
      *
      *   Step 2: the scope pivots are cascaded explicitly below
      *
-     *   Step 3: syncItems() re-indexes all collected items. Because the tax
+     *   Step 3: syncReach() re-indexes what the scopes reach. Because the tax
      *           is now deleted, PriceCalculator will compute prices without it:
      *           final_price may drop and tax_amount will become 0.
      *
@@ -458,10 +459,10 @@ class TaxModel extends AlfaAdminModel
         $db = $this->getDatabase();
         $priceIndexSyncService = new PriceIndexSyncService();
 
-        // Step 1: collect all item ids affected by these taxes BEFORE deleting.
-        // The scope tables still exist at this point so getItemIdsForTax() can
-        // determine which categories / places / usergroups each tax covers.
-        $affectedItemIds = [];
+        // Step 1: capture the scope of each tax BEFORE deleting, while its scope
+        // tables exist: a condition naming its categories by id (taxScope()),
+        // which still names them once the rows are gone.
+        $scopes = [];
 
         foreach ($pks as $pk) {
             $pk = (int) $pk;
@@ -471,8 +472,7 @@ class TaxModel extends AlfaAdminModel
             }
 
             try {
-                $itemIdsForThisTax = $priceIndexSyncService->getItemIdsForTax($pk);
-                $affectedItemIds = array_unique(array_merge($affectedItemIds, $itemIdsForThisTax));
+                $scopes[] = $priceIndexSyncService->taxScope($pk);
             } catch (Throwable $collectException) {
                 Log::add(
                     '[TaxModel::delete] Could not collect affected item ids for tax ' . $pk . ': ' . ErrorText::of($collectException),
@@ -514,14 +514,15 @@ class TaxModel extends AlfaAdminModel
             tableName:         '#__alfa_taxes',
         );
 
-        // Step 3: re-index the collected items now that the tax is gone.
-        // PriceCalculator will compute prices without the deleted tax,
-        // so final_price may drop and tax_amount will become 0.
+        // Step 3: re-index what the scopes reached, now that the tax is gone, by
+        // the work policy (syncReach()). PriceCalculator will compute prices
+        // without the deleted tax, so final_price may drop and tax_amount will
+        // become 0.
         $outcome = new PriceIndexSyncOutcome(products: 0, pending: false);
 
-        if (!empty($affectedItemIds)) {
+        if ($scopes !== []) {
             try {
-                $priceIndexSyncService->syncItems($affectedItemIds, cause: PricesChangedEvent::CAUSE_TAX, causeId: \count($pks) === 1 ? (int) reset($pks) : 0);
+                $priceIndexSyncService->syncReach(conditions: $scopes, cause: PricesChangedEvent::CAUSE_TAX, causeId: \count($pks) === 1 ? (int) reset($pks) : 0);
                 $outcome = $priceIndexSyncService->outcome();
             } catch (Throwable $syncException) {
                 Log::add(

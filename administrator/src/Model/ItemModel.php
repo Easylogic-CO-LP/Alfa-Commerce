@@ -354,8 +354,11 @@ class ItemModel extends AlfaAdminModel
         }
 
         // Manufacturer ids and per-language names are copied into every item's
-        // search document, so the set membership change must be projected.
-        (new ProjectionManager())->syncItems($pks);
+        // search document, so the set membership change must be projected: now, or
+        // by the background work when the work policy leaves it there.
+        if (!(new ProjectionManager())->syncItems($pks)) {
+            $this->alfaSayCatalogueFollows();
+        }
 
         $app->enqueueMessage(Text::_('COM_ALFA_MANUFACTURERS_SET_SUCCESSFULLY'), 'info');
 
@@ -504,8 +507,11 @@ class ItemModel extends AlfaAdminModel
         }
 
         // The item's categories feed its search document facets AND, through the
-        // default category, its inherited audience. One call for the whole batch.
-        (new ProjectionManager())->syncItems($pks);
+        // default category, its inherited audience. One call for the whole batch,
+        // now or by the background work when the work policy leaves it there.
+        if (!(new ProjectionManager())->syncItems($pks)) {
+            $this->alfaSayCatalogueFollows();
+        }
         VisibilityNotifier::changed(itemIds: $pks);
 
         $app->enqueueMessage(Text::_('COM_ALFA_CATEGORIES_SET_SUCCESSFULLY'), 'info');
@@ -1978,8 +1984,11 @@ class ItemModel extends AlfaAdminModel
         $projectionManager = new ProjectionManager();
 
         if ((int) $value === 1) {
-            // Re-published: rebuild the batch's projection rows so the items re-enter the catalog.
-            $projectionManager->syncItems(itemIds: $itemIds);
+            // Re-published: rebuild the batch's projection rows so the items re-enter the catalog, now or by the
+            // background work when the work policy leaves them there.
+            if (!$projectionManager->syncItems(itemIds: $itemIds)) {
+                $this->alfaSayCatalogueFollows();
+            }
         } else {
             // Unpublished, trashed or archived: remove them from the catalog immediately.
             $projectionManager->deleteForItems(itemIds: $itemIds);
