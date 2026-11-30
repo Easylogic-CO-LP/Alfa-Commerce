@@ -45,6 +45,7 @@
     "media/js/admin/combinations.js": ["ed102c6bc741e354557ab61ff8ba01099be2f9250133363cf6d2dfdc250b21de", "70fe30ca1c572d858e5e1042b2cac4f85e2cf9dacd0354412bea276688f7baec"],
     "media/js/admin/credit-refund-partial.js": ["2421a178226b76a0ba75b6108be1af49f728451b0896c19ba64e74ffb47ad1e7", "657f9edefddbd9deb989b7ea391592f9313f47271d7a748a563b10e5d1e1c032"],
     "media/js/admin/discount-reach.js": ["519911ad01c4323de5e5fd1032b599290b6d9d39fe8c4f769d7ae1f1e085f5e7", "ed81f7cf9c9f1154c3bff7d02f3e1a91ecf69952d598111a8cbd1c3baeb764e3"],
+    "media/js/admin/discount-variants.js": ["5e4ea8bbd984c67c427d38e650953ccc7ff70bcc2319e266216c62e1e83959d6", "44e3ee79f444af95676d09debf1c60c06a86751d9449654d0da9613ffd72f1bf"],
     "media/js/admin/document-issue.js": ["65c13ff9e2715605e0cb52230230f2554630a25074d50d6b521c0a048498b63e", "6e368369e84fd91de160737528c0ca1db82f2de9a7f4212d6ddc8b3889e4c539"],
     "media/js/admin/email-positions.js": ["d589d62608f78003d4d29ae2e540a52e42e62344bff26a9784a4c13370a025fb", "6c1876bca87846b2b0ef1e0ebee9244f6bfa53c9be73f9acfa7a1bc1cd8f770b"],
     "media/js/admin/inline-edit.js": ["3fde67836361b9356621abcaa39b6cfe016891bfd17d426f4d7dbb28f25943b4", "4b741b652b356a8cc6a1d6015ad0547e5b095ed0a6bab1c8b8638ede6614fb83"],

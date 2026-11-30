@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\RunnerTrigger;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Log\Log;
@@ -30,6 +31,7 @@ use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -106,6 +108,47 @@ class DiscountController extends FormController
             echo new JsonResponse(null, Text::_('COM_ALFA_DISCOUNT_REACH_FAILED'), true);
             $this->app->close();
         }
+    }
+
+    /**
+     * A product row's variant cell (AJAX) for the product picked in it: the cell DiscountVariantField draws for that
+     * product under the row's control (jform[items][items<n>] or jform[excluded_items][excluded_items<n>]), answered as
+     * JSON {html}. A GET carrying the form token, for staff who may edit discounts; a bad token or a missing permission
+     * answers 403, a control of any other shape 400.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  2.3.0
+     */
+    public function variantCell(): void
+    {
+        try {
+            if (!Session::checkToken('get')) {
+                throw new RuntimeException(Text::_('JINVALID_TOKEN_NOTICE'), 403);
+            }
+
+            if (!AlfaHelper::can(section: 'discounts', action: 'edit', user: $this->app->getIdentity())) {
+                throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
+            }
+
+            $control = (string) $this->input->getString('control', '');
+
+            if (!preg_match('/^jform\[(items|excluded_items)\]\[\1\d+\]$/', $control)) {
+                throw new RuntimeException(Text::_('JGLOBAL_VALIDATION_FORM_FAILED'), 400);
+            }
+
+            // The row's own form, bound to the product picked: its variant cell is drawn as the list draws it.
+            $row = new Form('com_alfa.discount_item', ['control' => $control]);
+            $row->loadFile(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/discount_item.xml');
+            $row->bind(['item_id' => RequestScalar::int($this->input, 'item_id')]);
+
+            echo new JsonResponse(['html' => $row->getInput('combination_id')]);
+        } catch (Throwable $e) {
+            $this->app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (int) $e->getCode() : 500, true);
+            echo new JsonResponse($e);
+        }
+
+        $this->app->close();
     }
 
     /**

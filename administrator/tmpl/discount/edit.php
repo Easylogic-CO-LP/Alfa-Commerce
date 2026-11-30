@@ -21,7 +21,9 @@ $wa = $this->document->getWebAssetManager();
 $wa->useScript('keepalive')
 	->useScript('form.validate')
 	->useScript('com_alfa.validate.engine')
-	->useStyle('com_alfa.validate');
+	->useStyle('com_alfa.validate')
+	// A product row's variant cell follows the product picked in the row.
+	->useScript('com_alfa.admin.discount-variants');
 
 // The toolbar's Reach opens its list in the shared modal, with the Alfa loader.
 if ($this->reachOf > 0) {

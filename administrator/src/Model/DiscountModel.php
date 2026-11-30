@@ -13,7 +13,6 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
-use Alfa\Component\Alfa\Administrator\Field\DiscountItemsField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
@@ -22,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Joomla\CMS\Event\Model;
@@ -158,8 +158,9 @@ class DiscountModel extends AlfaAdminModel
         if ($item = parent::getItem($pk)) {
             $item->categories = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_discount_categories', 'discount_id', 'category_id');
             $item->manufacturers = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_discount_manufacturers', 'discount_id', 'manufacturer_id');
-            $item->items = array_map('intval', AlfaHelper::getAssocsFromDb($item->id, '#__alfa_discount_items', 'discount_id', 'item_id'));
-            $item->excluded_items = array_map('intval', AlfaHelper::getAssocsFromDb($item->id, '#__alfa_discount_excluded_items', 'discount_id', 'item_id'));
+            // Each a product whole (combination_id null) or one of its variants.
+            $item->items = DiscountUnits::read(db: $this->getDatabase(), table: DiscountUnits::ITEMS, discountId: (int) $item->id);
+            $item->excluded_items = DiscountUnits::read(db: $this->getDatabase(), table: DiscountUnits::EXCLUDED, discountId: (int) $item->id);
             $item->excluded_categories = array_map('intval', AlfaHelper::getAssocsFromDb($item->id, '#__alfa_discount_excluded_categories', 'discount_id', 'category_id'));
             $item->places = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_discount_places', 'discount_id', 'place_id');
 
@@ -214,6 +215,19 @@ class DiscountModel extends AlfaAdminModel
 
         if ($categoryRefusal !== null) {
             $this->setError($categoryRefusal);
+
+            return false;
+        }
+
+        // A variant named under Products or Except: products must be a current variant of its product. Refused before
+        // anything is written.
+        $strangers = DiscountUnits::strangers(
+            db: $this->getDatabase(),
+            units: array_merge(DiscountUnits::parse(value: $data['items'] ?? []), DiscountUnits::parse(value: $data['excluded_items'] ?? [])),
+        );
+
+        if ($strangers !== []) {
+            $this->setError(Text::sprintf('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT', implode(', ', DiscountUnits::names(db: $this->getDatabase(), units: $strangers))));
 
             return false;
         }
@@ -293,10 +307,12 @@ class DiscountModel extends AlfaAdminModel
             $assignZeroIdIfDataEmpty = true;
             AlfaHelper::setAssocsToDb($currentId, $data['categories'] ?? [], '#__alfa_discount_categories', 'discount_id', 'category_id', $assignZeroIdIfDataEmpty);
             AlfaHelper::setAssocsToDb($currentId, $data['manufacturers'] ?? [], '#__alfa_discount_manufacturers', 'discount_id', 'manufacturer_id', $assignZeroIdIfDataEmpty);
-            // The products: no row names every product the other parts take in, so an empty list writes none.
-            AlfaHelper::setAssocsToDb($currentId, $data['items'] ?? [], '#__alfa_discount_items', 'discount_id', 'item_id');
-            // The exclusions: what the rule never reaches; an empty list excludes nothing.
-            AlfaHelper::setAssocsToDb($currentId, $data['excluded_items'] ?? [], '#__alfa_discount_excluded_items', 'discount_id', 'item_id');
+            // The products, each whole or one of its variants: no row names every product the other parts take in, so an
+            // empty list writes none.
+            DiscountUnits::write(db: $db, table: DiscountUnits::ITEMS, discountId: $currentId, units: DiscountUnits::parse(value: $data['items'] ?? []));
+            // The exclusions: what the rule never reaches, a product whole or one of its variants; an empty list
+            // excludes nothing.
+            DiscountUnits::write(db: $db, table: DiscountUnits::EXCLUDED, discountId: $currentId, units: DiscountUnits::parse(value: $data['excluded_items'] ?? []));
             AlfaHelper::setAssocsToDb($currentId, $data['excluded_categories'] ?? [], '#__alfa_discount_excluded_categories', 'discount_id', 'category_id');
             AlfaHelper::setAssocsToDb($currentId, $data['places'] ?? [], '#__alfa_discount_places', 'discount_id', 'place_id', $assignZeroIdIfDataEmpty);
 
@@ -359,8 +375,10 @@ class DiscountModel extends AlfaAdminModel
 
     /**
      * The products and the categories a save names both as reached and as excepted: the rule is saved as posted, and
-     * the administrator is told by name that the exception wins, which is how the engine and the reach read it
-     * (RuleReach: a product is reached only when no exception of the rule names it or one of its categories).
+     * the administrator is told by name that the exception wins, which is how the engine and the reach read it. A
+     * product or a variant under Products is covered when Except: products names it, or names its product whole
+     * (DiscountUnits::covered()); a product under Products whose variant is excepted is not: the exception leaves that
+     * variant out and the rule keeps the rest.
      *
      * @param array $data The saved data.
      *
@@ -375,12 +393,12 @@ class DiscountModel extends AlfaAdminModel
         }
 
         $positive = static fn (mixed $ids): array => array_values(array_unique(array_filter(array_map('intval', (array) $ids), static fn (int $id): bool => $id > 0)));
-        $products = array_values(array_intersect(DiscountItemsField::ids(value: $data['items'] ?? []), DiscountItemsField::ids(value: $data['excluded_items'] ?? [])));
+        $products = DiscountUnits::covered(included: DiscountUnits::parse(value: $data['items'] ?? []), excluded: DiscountUnits::parse(value: $data['excluded_items'] ?? []));
         $categories = array_values(array_intersect($positive($data['categories'] ?? []), $positive($data['excluded_categories'] ?? [])));
 
         try {
             if ($products !== []) {
-                $app->enqueueMessage(Text::sprintf('COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS', implode(', ', $this->namesOf(table: '#__alfa_items', langKey: 'id_item', ids: $products))), 'warning');
+                $app->enqueueMessage(Text::sprintf('COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS', implode(', ', DiscountUnits::names(db: $this->getDatabase(), units: $products))), 'warning');
             }
 
             if ($categories !== []) {

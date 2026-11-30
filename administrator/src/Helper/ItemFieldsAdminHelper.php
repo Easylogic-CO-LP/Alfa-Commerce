@@ -37,6 +37,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedExceptio
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolver;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -2594,6 +2595,10 @@ class ItemFieldsAdminHelper
             $archivedIds = [];
 
             if ($deletedIds !== []) {
+                // A discount rule's rows that name them go with them; a rule they would leave naming no product would
+                // reach every product, so the removal is refused and nothing of this save stays (DiscountUnits).
+                DiscountUnits::forgetCombinations(db: $db, combinationIds: $deletedIds);
+
                 $removal = self::retireDeletedUnits(inventory: $inventory, itemId: $itemId, deletedIds: $deletedIds);
                 $archivedIds = $removal['archived'];
                 array_push($warnings, ...$removal['warnings']);

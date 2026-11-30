@@ -10,8 +10,9 @@
  * opens (DiscountReach::listUrl()): the published products the saved rule reaches now, by the reach's own condition
  * (RuleReach, through the list's discount filter), under their count, read live and bounded (DiscountReach::reached())
  * and the rule's standing. The list's own search, filters, ordering and paging, kept apart from the products screen's;
- * the rule and the published state are fixed (ItemsModel::populateState()). A product's name opens its form in a new
- * tab, so the rule's form behind the modal stays as it is.
+ * the rule and the published state are fixed (ItemsModel::populateState()). A product the rule names by its variants
+ * says which ones it alone reaches and which it leaves out. A product's name opens its form in a new tab, so the rule's
+ * form behind the modal stays as it is.
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Items\HtmlView $this
  */
@@ -92,6 +93,13 @@ $listDirn = $this->escape($this->state->get('list.direction'));
                                         <div class="small">
                                             <?php echo Text::_('COM_ALFA_ITEMS_CATEGORIES') . ': ' . $this->escape(implode(', ', array_column($item->categories, 'name'))); ?>
                                         </div>
+                                    <?php endif; ?>
+                                    <?php $variants = $this->reachVariants[(int) $item->id] ?? ['only' => [], 'except' => []]; ?>
+                                    <?php if ($variants['only'] !== []) : ?>
+                                        <div class="small"><?php echo $this->escape(Text::sprintf('COM_ALFA_DISCOUNT_REACH_ONLY_VARIANTS', implode(', ', $variants['only']))); ?></div>
+                                    <?php endif; ?>
+                                    <?php if ($variants['except'] !== []) : ?>
+                                        <div class="small"><?php echo $this->escape(Text::sprintf('COM_ALFA_DISCOUNT_REACH_EXCEPT_VARIANTS', implode(', ', $variants['except']))); ?></div>
                                     <?php endif; ?>
                                 </th>
                                 <td class="small d-none d-md-table-cell"><?php echo $this->escape((string) ($item->sku ?? '')); ?></td>
