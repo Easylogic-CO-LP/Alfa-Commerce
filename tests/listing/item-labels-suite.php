@@ -41,6 +41,8 @@
  *         later batch that chooses a corner and a card place keeps the page place.
  *   [LB10] ★ the Products list's chips: each product's labels in one query for the page, the shop's in their order then
  *         its own, the unpublished one and an own label outside its dates marked not shown now.
+ *   [LB11] ★ a product saved by code (ItemWriteService::change()) on a site whose time zone is not UTC keeps the dates
+ *         it had stored: its publishing dates and its own labels' periods are laid back as UTC and not turned again.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: labels and products of this run's own, the products in a published category of the shop (read, not
@@ -71,6 +73,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Api\View\Items\JsonapiView as ItemsApiView;
 use Alfa\Component\Alfa\Site\Service\Catalog\Label;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelCorner;
@@ -337,6 +340,7 @@ $params->set(Labels::PARAM_NEW_LABEL, (object) ['name' => (object) [$defaultKey 
 Labels::forget();
 
 $result = ['error' => 'not run'];
+$offsetKept = $app->get('offset');
 $db->transactionStart();
 
 try {
@@ -502,6 +506,28 @@ try {
     $batched[] = $batchModel->batch(['label_add' => [$lBf], 'label_place' => ['list_slot' => 'buy-form', 'item_slot' => '', 'corner' => 'bottom-right']], [$pBatchA], []);
     $batched[] = ItemLabels::forItems(db: $db, itemIds: [$pBatchA])[$pBatchA] ?? [];
 
+    // A product saved by code (ItemWriteService), on a site whose time zone is not UTC: its stored dates (UTC) are
+    // laid back and must not be turned again by the form's user_utc filter. The dates are written straight into the
+    // row, as stored.
+    $pDated = $product('dated', [], ['new' => '0']);
+    $datedOwn = ItemLabels::settingsPosted(newCorner: '', own: [$ownRow('Dated', '2026-12-02 09:00:00', '2026-12-24 18:00:00')]);
+    $db->setQuery(
+        "UPDATE `{$p}alfa_items` SET publish_up = '2026-12-01 10:00:00', publish_down = '2027-01-31 22:00:00', label_settings = " . $db->quote($datedOwn)
+        . " WHERE id = {$pDated}",
+    )->execute();
+    $app->set('offset', 'Europe/Athens');
+    $datedSaved = ItemWriteService::change($pDated)->set('sku', 'LB-' . strtoupper($run) . '-DATED-2')->save();
+    $app->set('offset', $offsetKept);
+    $datedRow = $db->setQuery("SELECT sku, publish_up, publish_down, label_settings FROM `{$p}alfa_items` WHERE id = {$pDated}")->loadAssoc();
+    $datedOwnAfter = ItemLabels::settingsOf($datedRow['label_settings'] ?? null)['own'][0] ?? [];
+    $dated = [
+        $datedSaved->saved ? 'saved' : implode(' ', array_map('strval', $datedSaved->refusals)),
+        $datedRow['sku'] ?? null,
+        $datedRow['publish_up'] ?? null,
+        $datedRow['publish_down'] ?? null,
+        [$datedOwnAfter['publish_up'] ?? null, $datedOwnAfter['publish_down'] ?? null],
+    ];
+
     // The Products list's chips of two products, read in one query.
     $chipSettings = [];
 
@@ -550,7 +576,7 @@ try {
         $filtered['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
     }
 
-    $result = ['shop' => $shopLabels, 'stored' => $stored, 'newColumn' => $newColumn, 'form' => $formValues, 'shown' => $shown, 'many' => $many, 'placed' => $placed, 'restShown' => $restShown, 'restReset' => $restReset, 'noDays' => $noDays,
+    $result = ['shop' => $shopLabels, 'stored' => $stored, 'newColumn' => $newColumn, 'form' => $formValues, 'shown' => $shown, 'many' => $many, 'placed' => $placed, 'restShown' => $restShown, 'restReset' => $restReset, 'dated' => $dated, 'noDays' => $noDays,
         'noDaysChoices' => $noDaysChoices, 'later' => $later, 'image' => $image, 'page' => $pageSlots, 'placedSlots' => $placedSlots, 'three' => $three,
         'queries' => $labelQueries, 'batched' => $batched, 'chips' => $chips, 'chipQueries' => $chipQueries, 'filtered' => $filtered,
         'ids' => ['bf' => $lBf, 'hot' => $lHot, 'soon' => $lSoon, 'ticked' => $pTicked, 'over' => $pOver, 'later' => $pLater, 'phot' => $pHot,
@@ -561,6 +587,7 @@ try {
     $db->setMonitor(null);
     $db->transactionRollback();
     $restore();
+    $app->set('offset', $offsetKept);
 }
 
 if (isset($result['error'])) {
@@ -637,6 +664,10 @@ if (isset($result['error'])) {
         ]]);
     check('[LB9] ★ a later batch that chooses a corner and a card place keeps the page place, and leaves the other label as it was',
         [$result['batched'][2], $result['batched'][3]], [true, [$lBf => ['corner' => 'bottom-right', 'list_slot' => 'buy-form', 'item_slot' => 'title'], $lHot => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title']]]);
+
+    echo "\na product saved by code\n";
+    check('[LB11] ★ a product saved by code on a site in Europe/Athens keeps its stored dates: publishing and its own label\'s period, only the SKU it was given changes',
+        $result['dated'], ['saved', 'LB-' . strtoupper($run) . '-DATED-2', '2026-12-01 10:00:00', '2027-01-31 22:00:00', ['2026-12-02 09:00:00', '2026-12-24 18:00:00']]);
 
     echo "\nthe Products list's chips\n";
     check('[LB10] ★ the chips of two products are read in one query: the shop\'s labels in their order then the own, the unpublished one and an own label over not shown now',
