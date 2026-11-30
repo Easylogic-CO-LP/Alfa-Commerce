@@ -17,7 +17,8 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 /**
  * Where a label may sit: the slots of a catalogue card (ItemListSurface) or of the product page (ItemSurface) that
  * have room for a badge, each with the language key of its name. The one list wherever a label, a product's choice for
- * one or a discount's sale tag is set up; the slots of a payment or shipment method's part are not among them.
+ * one or a discount's sale tag is set up; the slots of a payment or shipment method's part are not among them. A label
+ * kept with no slot for a context ('') is not shown there.
  *
  * @since  2.3.0
  */
@@ -73,6 +74,21 @@ final class LabelSlots
     public static function takes(string $slot, bool $isListing): bool
     {
         return isset(self::of($isListing)[$slot]);
+    }
+
+    /**
+     * A slot as a label keeps it for a context: one the context has for a label, else '' (not shown there).
+     *
+     * @param mixed $slot The slot, as posted or stored.
+     * @param bool $isListing True for a catalogue card, false for the product page.
+     *
+     * @since  2.3.0
+     */
+    public static function kept(mixed $slot, bool $isListing): string
+    {
+        $slot = \is_scalar($slot) ? trim((string) $slot) : '';
+
+        return $slot !== '' && self::takes(slot: $slot, isListing: $isListing) ? $slot : '';
     }
 
     /**

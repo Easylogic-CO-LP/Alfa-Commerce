@@ -701,13 +701,13 @@ class ItemModel extends AlfaAdminModel
         $label = Labels::newLabel();
         $place = static fn (bool $shown, string $slot): string => $shown && LabelSlots::text($slot) !== ''
             ? Text::_(LabelSlots::text($slot))
-            : Text::_('COM_ALFA_ITEM_LABELS_NOT_SHOWN');
+            : Text::_('COM_ALFA_LABEL_SLOT_NONE');
 
         $form->setFieldAttribute(name: $name, attribute: 'description', value: Text::_((string) $form->getFieldAttribute(name: $name, attribute: 'description'))
             . '<span class="d-block">' . htmlspecialchars(Text::sprintf(
                 'COM_ALFA_ITEM_NEW_LABEL_PLACES',
-                $place($label->listShow, $label->slotFor(true)->value),
-                $place($label->itemShow, $label->slotFor(false)->value),
+                $place($label->shownOn(true), $label->slotFor(true)->value),
+                $place($label->shownOn(false), $label->slotFor(false)->value),
             ), ENT_QUOTES, 'UTF-8') . '</span>');
         $form->setFieldAttribute(name: $name, attribute: 'translateDescription', value: 'false');
 

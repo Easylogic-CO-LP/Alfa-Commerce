@@ -23,7 +23,7 @@ use Joomla\Database\DatabaseInterface;
  * The labels the product ticks are rows of `#__alfa_item_labels`: a row per label (#__alfa_labels), with a corner of
  * the image and a place on the product page of its own when they were chosen (NULL = the label's own). The product's
  * own labels and the New label's corner on it are the product's `label_settings` column, JSON: {"new": {"corner": ""},
- * "own": [{name by language, bg, color, class, list_show, list_slot, item_show, item_slot, corner, publish_up,
+ * "own": [{name by language, bg, color, class, list_slot, item_slot ('' = not shown there), corner, publish_up,
  * publish_down}, ...]}; NULL = no own label and the New label in its own corner. Whether the product shows the automatic
  * New label is a column of its own, `new_label`: NULL as the shop, {@see self::NEW_ALWAYS} or {@see self::NEW_NEVER}.
  *
@@ -320,7 +320,7 @@ final class ItemLabels
      *
      * @param mixed $newCorner The New label's corner on this product; '' = the label's own.
      * @param mixed $own The product's own labels, a list or the subform's map of rows: name (by language), bg, color,
-     *                   class, list_show, list_slot, item_show, item_slot, corner, publish_up and publish_down (UTC,
+     *                   class, list_slot, item_slot ('' = not shown there), corner, publish_up and publish_down (UTC,
      *                   '' = no limit).
      *
      * @return string|null The JSON, or NULL for nothing of the product's own.
@@ -352,17 +352,13 @@ final class ItemLabels
                 continue;
             }
 
-            $listSlot = trim((string) ($row['list_slot'] ?? ''));
-            $itemSlot = trim((string) ($row['item_slot'] ?? ''));
             $rows[] = [
                 'name' => $name,
                 'bg' => trim((string) ($row['bg'] ?? '')),
                 'color' => trim((string) ($row['color'] ?? '')),
                 'class' => trim((string) ($row['class'] ?? '')),
-                'list_show' => (int) !empty($row['list_show']),
-                'list_slot' => LabelSlots::takes(slot: $listSlot, isListing: true) ? $listSlot : LabelSlots::IMAGE,
-                'item_show' => (int) !empty($row['item_show']),
-                'item_slot' => LabelSlots::takes(slot: $itemSlot, isListing: false) ? $itemSlot : LabelSlots::IMAGE,
+                'list_slot' => LabelSlots::kept(slot: $row['list_slot'] ?? '', isListing: true),
+                'item_slot' => LabelSlots::kept(slot: $row['item_slot'] ?? '', isListing: false),
                 'corner' => LabelCorner::of((string) ($row['corner'] ?? ''))->value,
                 'publish_up' => trim((string) ($row['publish_up'] ?? '')),
                 'publish_down' => trim((string) ($row['publish_down'] ?? '')),

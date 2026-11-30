@@ -93,13 +93,11 @@ $wa->useScript('keepalive')
         <div class="col-lg-9">
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_DISCOUNT_TAG_FS_CARD'); ?></legend>
-                <?php echo $this->form->renderField('tag_list_show'); ?>
                 <?php echo $this->form->renderField('tag_list_slot'); ?>
             </fieldset>
 
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_DISCOUNT_TAG_FS_PAGE'); ?></legend>
-                <?php echo $this->form->renderField('tag_item_show'); ?>
                 <?php echo $this->form->renderField('tag_item_slot'); ?>
             </fieldset>
 

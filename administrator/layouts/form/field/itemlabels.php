@@ -19,8 +19,9 @@
  * only then, and says so otherwise (admin.css, .product-labels), as the choices change.
  *
  * Receives Joomla's field layout data and: rows (id, name, bg, color, card and page (the label's own slot value, ''
- * where it does not show), corner (the label's own), published), slots and cardSlots (value => name), corners
- * (value => text), value (by label id: on, corner, item_slot).
+ * where it is not shown), corner (the label's own), published), slots and cardSlots (value => name), corners
+ * (value => text), value (by label id: on, corner, item_slot). A product may show a label at a place of its page where
+ * the label itself is not shown.
  */
 
 defined('_JEXEC') or die;
@@ -66,7 +67,7 @@ $value = (array) ($displayData['value'] ?? []);
                         <span class="text-muted small ms-2"><?php echo Text::_('JUNPUBLISHED'); ?></span>
                     <?php endif; ?>
                     <div class="text-muted small mt-1">
-                        <?php echo $esc(Text::sprintf('COM_ALFA_ITEM_LABELS_ON_CARDS', $card !== '' ? (string) ($cardSlots[$card] ?? $card) : Text::_('COM_ALFA_ITEM_LABELS_NOT_SHOWN'))); ?>
+                        <?php echo $esc(Text::sprintf('COM_ALFA_ITEM_LABELS_ON_CARDS', $card !== '' ? (string) ($cardSlots[$card] ?? $card) : Text::_('COM_ALFA_LABEL_SLOT_NONE'))); ?>
                     </div>
                 </td>
                 <td class="text-center">
@@ -75,20 +76,14 @@ $value = (array) ($displayData['value'] ?? []);
                            aria-label="<?php echo $esc(Text::_('COM_ALFA_ITEM_LABELS_COL_SHOWN') . ': ' . $row['name']); ?>">
                 </td>
                 <td>
-                    <?php if ($page !== '') : ?>
-                        <select class="form-select form-select-sm position-select" id="<?php echo $esc($id . '_' . $labelId . '_item_slot'); ?>"
-                                name="<?php echo $esc($field . '[item_slot]'); ?>"
-                                aria-label="<?php echo $esc(Text::_('COM_ALFA_ITEM_LABELS_COL_POSITION') . ': ' . $row['name']); ?>">
-                            <option value="" data-slot="<?php echo $esc($page); ?>"><?php echo $esc(Text::sprintf('COM_ALFA_ITEM_LABELS_POSITION_AS_LABEL', (string) ($slots[$page] ?? $page))); ?></option>
-                            <?php foreach ($slots as $slotValue => $slotText) : ?>
-                                <option value="<?php echo $esc((string) $slotValue); ?>" data-slot="<?php echo $esc((string) $slotValue); ?>"<?php echo (string) $choice['item_slot'] === (string) $slotValue ? ' selected' : ''; ?>><?php echo $esc((string) $slotText); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    <?php else : ?>
-                        <?php // The label is not on the product page: a place chosen before stays, to count again if it returns. ?>
-                        <input type="hidden" name="<?php echo $esc($field . '[item_slot]'); ?>" value="<?php echo $esc((string) $choice['item_slot']); ?>">
-                        <span class="text-muted small"><?php echo Text::_('COM_ALFA_ITEM_LABELS_NOT_ON_PAGE'); ?></span>
-                    <?php endif; ?>
+                    <select class="form-select form-select-sm position-select" id="<?php echo $esc($id . '_' . $labelId . '_item_slot'); ?>"
+                            name="<?php echo $esc($field . '[item_slot]'); ?>"
+                            aria-label="<?php echo $esc(Text::_('COM_ALFA_ITEM_LABELS_COL_POSITION') . ': ' . $row['name']); ?>">
+                        <option value="" data-slot="<?php echo $esc($page); ?>"><?php echo $esc(Text::sprintf('COM_ALFA_ITEM_LABELS_POSITION_AS_LABEL', $page !== '' ? (string) ($slots[$page] ?? $page) : Text::_('COM_ALFA_LABEL_SLOT_NONE'))); ?></option>
+                        <?php foreach ($slots as $slotValue => $slotText) : ?>
+                            <option value="<?php echo $esc((string) $slotValue); ?>" data-slot="<?php echo $esc((string) $slotValue); ?>"<?php echo (string) $choice['item_slot'] === (string) $slotValue ? ' selected' : ''; ?>><?php echo $esc((string) $slotText); ?></option>
+                        <?php endforeach; ?>
+                    </select>
                 </td>
                 <td>
                     <select class="form-select form-select-sm corner-select" id="<?php echo $esc($id . '_' . $labelId . '_corner'); ?>"

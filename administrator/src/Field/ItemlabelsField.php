@@ -90,8 +90,8 @@ class ItemlabelsField extends FormField
                 'name' => $label->name,
                 'bg' => $label->bg,
                 'color' => $label->color,
-                'card' => $label->listShow ? $label->slotFor(true)->value : '',
-                'page' => $label->itemShow ? $label->slotFor(false)->value : '',
+                'card' => $label->shownOn(true) ? $label->slotFor(true)->value : '',
+                'page' => $label->shownOn(false) ? $label->slotFor(false)->value : '',
                 'corner' => $label->corner->value,
                 'published' => $record->state === 1,
             ];

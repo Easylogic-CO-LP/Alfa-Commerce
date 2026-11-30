@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One of a product's own labels (ItemLabels, label_settings), a row of the product's Labels tab: its text per
-     language, its colours, an extra class, whether and where it shows on a catalogue card and on the product page, its
-     corner of the image (offered while it sits in the image somewhere, the showon of label_look.xml) and the period it
-     shows in. The New label's look in the Options is label_look.xml. -->
+     language, its colours, an extra class, where it shows on a catalogue card and on the product page (Not shown: no
+     slot there), its corner of the image (offered while it sits in the image on a card or on the page) and the period
+     it shows in. The New label's look in the Options is label_look.xml. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <field name="name" type="MultilingualText" maxlength="100" filter="string"
            label="COM_ALFA_FORM_LBL_LABEL_NAME" description="COM_ALFA_FORM_DESC_LABEL_NAME"/>
@@ -16,25 +16,13 @@
     <field name="class" type="text" maxlength="190" filter="string"
            label="COM_ALFA_FORM_LBL_LABEL_CLASS" description="COM_ALFA_FORM_DESC_LABEL_CLASS"/>
 
-    <field name="list_show" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
-           label="COM_ALFA_FORM_LBL_LABEL_LIST_SHOW" description="COM_ALFA_FORM_DESC_LABEL_LIST_SHOW">
-        <option value="0">JNO</option>
-        <option value="1">JYES</option>
-    </field>
-
-    <field name="list_slot" type="labelslot" context="list" default="image" showon="list_show:1"
+    <field name="list_slot" type="labelslot" context="list" none="COM_ALFA_LABEL_SLOT_NONE" default="image" validate="options"
            label="COM_ALFA_FORM_LBL_LABEL_LIST_SLOT" description="COM_ALFA_FORM_DESC_LABEL_LIST_SLOT"/>
 
-    <field name="item_show" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
-           label="COM_ALFA_FORM_LBL_LABEL_ITEM_SHOW" description="COM_ALFA_FORM_DESC_LABEL_ITEM_SHOW">
-        <option value="0">JNO</option>
-        <option value="1">JYES</option>
-    </field>
-
-    <field name="item_slot" type="labelslot" context="item" default="image" showon="item_show:1"
+    <field name="item_slot" type="labelslot" context="item" none="COM_ALFA_LABEL_SLOT_NONE" default="image" validate="options"
            label="COM_ALFA_FORM_LBL_LABEL_ITEM_SLOT" description="COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT"/>
 
-    <field name="corner" type="labelcorner" default="top-left" showon="list_show:1[AND]list_slot:image[OR]item_slot:image"
+    <field name="corner" type="labelcorner" default="top-left" showon="list_slot:image[OR]item_slot:image"
            label="COM_ALFA_FORM_LBL_LABEL_CORNER" description="COM_ALFA_FORM_DESC_LABEL_CORNER"/>
 
     <field name="publish_up" type="calendar" translateformat="true" showtime="true" filter="user_utc"

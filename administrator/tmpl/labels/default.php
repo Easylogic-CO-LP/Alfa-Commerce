@@ -91,11 +91,11 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                             $swatch = ((string) $item->bg !== '' ? 'background:' . $item->bg . ';' : '') . ((string) $item->color !== '' ? 'color:' . $item->color . ';' : '');
                             $places = [];
 
-                            if ((int) $item->list_show === 1) {
+                            if ((string) $item->list_slot !== '') {
                                 $places[] = Text::_('COM_ALFA_LABELS_ON_CARDS');
                             }
 
-                            if ((int) $item->item_show === 1) {
+                            if ((string) $item->item_slot !== '') {
                                 $places[] = Text::_('COM_ALFA_LABELS_ON_PAGE');
                             }
                         ?>

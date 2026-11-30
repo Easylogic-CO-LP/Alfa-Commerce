@@ -221,7 +221,7 @@ final class Labels
 
     /**
      * The labels a product shows in a context, in order: the New label, the shop's labels it ticks, its own labels.
-     * A label not flagged for the context, or without a text, is left out; one of the product's own labels outside its
+     * A label with no slot in the context, or without a text, is left out; one of the product's own labels outside its
      * dates too. The sale tags are not among them: a discount's tag is the discount's ({@see self::contribute()}).
      *
      * @param object $item The product (id, created, publish_up, new_label, label_settings).
@@ -273,7 +273,7 @@ final class Labels
     /**
      * Put the product's labels and its sale tags on its surface slots, for the templates' Surface::render(): one
      * item.labels descriptor per slot, and per corner in the image slot, in which the labels stand in order: the sale
-     * tags of the applied discounts flagged for the context, then {@see self::of()}. The item's surfaces are read-only
+     * tags of the applied discounts with a slot in the context, then {@see self::of()}. The item's surfaces are read-only
      * once handed out: the labels join a new map of them, made only when a label is added.
      *
      * @param object $item The rendered item (carries ->price and ->surfaces).
@@ -327,7 +327,7 @@ final class Labels
     }
 
     /**
-     * A discount's sale tag as a label: its customer name, flags, slots, colours, class and corner.
+     * A discount's sale tag as a label: its customer name, slots (none: no badge there), colours, class and corner.
      *
      * @param AppliedDiscount $discount The applied discount.
      *
@@ -342,10 +342,8 @@ final class Labels
             bg: trim($discount->tagBg),
             color: trim($discount->tagColor),
             class: trim($discount->tagClass),
-            listShow: $discount->tagListShow,
-            listSlot: $discount->tagListSlot,
-            itemShow: $discount->tagItemShow,
-            itemSlot: $discount->tagItemSlot,
+            listSlot: trim($discount->tagListSlot),
+            itemSlot: trim($discount->tagItemSlot),
             corner: LabelCorner::of($discount->tagCorner),
         );
     }
@@ -395,7 +393,7 @@ final class Labels
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.state', 'a.bg', 'a.color', 'a.class', 'a.list_show', 'a.list_slot', 'a.item_show', 'a.item_slot', 'a.corner', 'a.filterable']))
+            ->select($db->quoteName(['a.id', 'a.state', 'a.bg', 'a.color', 'a.class', 'a.list_slot', 'a.item_slot', 'a.corner', 'a.filterable']))
             ->from($db->quoteName('#__alfa_labels', 'a'))
             ->order($db->quoteName('a.ordering') . ' ASC')
             ->order($db->quoteName('a.id') . ' ASC');
@@ -435,9 +433,7 @@ final class Labels
             'bg' => $row->bg,
             'color' => $row->color,
             'class' => $row->class,
-            'list_show' => $row->list_show,
             'list_slot' => $row->list_slot,
-            'item_show' => $row->item_show,
             'item_slot' => $row->item_slot,
             'corner' => $row->corner,
         ]);

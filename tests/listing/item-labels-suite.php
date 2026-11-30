@@ -165,16 +165,19 @@ check('[LB1] the four corners read as themselves', array_map(static fn (LabelCor
 check('[LB1] an empty, a null and an unknown value are the top left', [LabelCorner::of('')->value, LabelCorner::of(null)->value, LabelCorner::of('middle')->value], ['top-left', 'top-left', 'top-left']);
 
 echo "\na label from its settings\n";
-$settings = ['name' => [$defaultKey => 'Black Friday', $otherKey => 'Μαύρη Παρασκευή'], 'bg' => ' #000 ', 'color' => '#fff', 'class' => 'bf', 'list_show' => '1', 'list_slot' => 'short-description', 'item_show' => '0', 'item_slot' => 'title', 'corner' => 'bottom-right'];
+$settings = ['name' => [$defaultKey => 'Black Friday', $otherKey => 'Μαύρη Παρασκευή'], 'bg' => ' #000 ', 'color' => '#fff', 'class' => 'bf', 'list_slot' => 'short-description', 'item_slot' => 'title', 'corner' => 'bottom-right'];
 $label = Label::fromSettings(key: '7', kind: Label::KIND_PREDEFINED, settings: $settings);
 check('[LB2] the name is the default language\'s, the colours trimmed, the corner read', [$label->name, $label->bg, $label->color, $label->corner->value], ['Black Friday', '#000', '#fff', 'bottom-right']);
 check('[LB2] a slot the card has not lands in the image; the page keeps its own', [$label->slotFor(true)->value, $label->slotFor(false)->value], ['image', 'title']);
-check('[LB2] shown by the context\'s flag only', [$label->shownOn(true), $label->shownOn(false)], [true, false]);
+$offPage = Label::fromSettings(key: '8', kind: Label::KIND_PREDEFINED, settings: ['item_slot' => ''] + $settings);
+check('[LB2] shown where it has a slot: an empty slot is not shown there, a slot left out is the image', [$label->shownOn(true), $label->shownOn(false), $offPage->shownOn(true), $offPage->shownOn(false), Label::fromSettings('n', Label::KIND_NEW, ['name' => 'New'])->listSlot], [true, true, true, false, 'image']);
 check('[LB2] a label without a name shows nowhere', Label::fromSettings('x', Label::KIND_PREDEFINED, ['name' => ['' => '']])->shownOn(true), false);
 check('[LB2] the product\'s choice puts it in another corner and changes nothing else', [$label->inCorner(LabelCorner::TopRight)->corner->value, $label->inCorner(LabelCorner::TopRight)->name, $label->corner->value], ['top-right', 'Black Friday', 'bottom-right']);
 $moved = $label->atItemSlot('near-add-to-cart');
 check('[LB2] the product\'s place moves it on the page only: the card keeps the label\'s', [$moved->slotFor(false)->value, $moved->slotFor(true)->value, $label->slotFor(false)->value], ['near-add-to-cart', 'image', 'title']);
-check('[LB2] a label sits in the image where it shows there, on a card or on the page', [$label->inImage(), Label::fromSettings('x', Label::KIND_CUSTOM, ['name' => 'x', 'list_show' => 1, 'list_slot' => 'title', 'item_show' => 0, 'item_slot' => 'image'])->inImage()], [true, false]);
+check('[LB2] a label sits in the image where it shows there, on a card or on the page, never where it is not shown',
+    [$label->inImage(), Label::fromSettings('x', Label::KIND_CUSTOM, ['name' => 'x', 'list_slot' => 'title', 'item_slot' => ''])->inImage(), Label::fromSettings('x', Label::KIND_CUSTOM, ['name' => 'x', 'list_slot' => '', 'item_slot' => 'image'])->inImage()],
+    [true, false, true]);
 check('[LB2] the REST shape is key, name and corner', $label->toArray(), ['key' => '7', 'name' => 'Black Friday', 'corner' => 'bottom-right']);
 
 echo "\nthe ticks and the settings a save writes\n";
@@ -191,15 +194,15 @@ check('[LB3] the New choice as the column keeps it: empty as the shop, 1 always,
     [ItemLabels::newChoice(''), ItemLabels::newChoice(null), ItemLabels::newChoice('1'), ItemLabels::newChoice(0), ItemLabels::newChoice('2'), ItemLabels::newChoice('always')],
     [null, null, ItemLabels::NEW_ALWAYS, ItemLabels::NEW_NEVER, null, null]);
 $posted = ItemLabels::settingsPosted(newCorner: 'bottom-right', own: [
-    'own_labels0' => ['name' => [$defaultKey => ' Only here '], 'bg' => '#333', 'list_show' => '1', 'list_slot' => 'title', 'item_show' => '1', 'item_slot' => 'near-add-to-cart', 'corner' => 'bottom-left', 'publish_up' => '2026-12-01 00:00:00', 'publish_down' => '2026-12-31 23:59:59'],
+    'own_labels0' => ['name' => [$defaultKey => ' Only here '], 'bg' => '#333', 'list_slot' => 'title', 'item_slot' => 'near-add-to-cart', 'corner' => 'bottom-left', 'publish_up' => '2026-12-01 00:00:00', 'publish_down' => '2026-12-31 23:59:59'],
     'own_labels1' => ['name' => [$defaultKey => '']],
-    'own_labels2' => ['name' => [$defaultKey => 'Second'], 'list_show' => '0', 'list_slot' => 'near-add-to-cart', 'item_show' => '1', 'item_slot' => 'title', 'corner' => 'middle'],
+    'own_labels2' => ['name' => [$defaultKey => 'Second'], 'list_slot' => 'near-add-to-cart', 'item_slot' => 'title', 'corner' => 'middle'],
 ]);
 $decoded = ItemLabels::settingsOf($posted);
 check('[LB3] the New label moved, and the own labels in their order with their settings and periods, the nameless row left out',
     [$decoded['new'], array_column($decoded['own'], 'name'), $decoded['own'][0]['corner'], $decoded['own'][0]['item_slot'], $decoded['own'][0]['publish_down'], $decoded['own'][0]['bg']],
     [['corner' => 'bottom-right'], [[$defaultKey => 'Only here'], [$defaultKey => 'Second']], 'bottom-left', 'near-add-to-cart', '2026-12-31 23:59:59', '#333']);
-check('[LB3] a card place the card has not reads as the image; an unknown corner as the top left', [$decoded['own'][1]['list_slot'], $decoded['own'][1]['corner'], $decoded['own'][1]['list_show']], ['image', 'top-left', 0]);
+check('[LB3] a card place the card has not reads as not shown; an unknown corner as the top left', [$decoded['own'][1]['list_slot'], $decoded['own'][1]['item_slot'], $decoded['own'][1]['corner']], ['', 'title', 'top-left']);
 check('[LB3] a column of nothing reads as the shop shows: the New label in its own corner, no own label', ItemLabels::settingsOf(null), ['new' => ['corner' => ''], 'own' => []]);
 check('[LB3] each own label whose period ends before it starts is refused by its name, one in order is not',
     [ItemLabels::refusals(ItemLabels::settingsPosted('', [['name' => [$defaultKey => 'Late'], 'publish_up' => '2026-12-31 00:00:00', 'publish_down' => '2026-12-01 00:00:00'], ['name' => [$defaultKey => 'Fine']]])), ItemLabels::refusals($posted)],
@@ -263,7 +266,7 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
 };
 
 $saveLabel = static function (array $data) use ($app, $factory, $labelNamed, $run): int {
-    $data += ['id' => 0, 'state' => 1, 'bg' => '', 'color' => '', 'class' => '', 'list_show' => 1, 'list_slot' => 'image', 'item_show' => 1, 'item_slot' => 'image', 'corner' => 'top-left', 'filterable' => 1]
+    $data += ['id' => 0, 'state' => 1, 'bg' => '', 'color' => '', 'class' => '', 'list_slot' => 'image', 'item_slot' => 'image', 'corner' => 'top-left', 'filterable' => 1]
         + $labelNamed('LB disposable ' . ($data['tag'] ?? '') . ' ' . $run);
     unset($data['tag']);
     $app->getInput()->post->set('jform', $data);
@@ -301,7 +304,7 @@ $asItem = static function (int $id) use ($db, $p): object {
 };
 $keys = static fn (array $labels): array => array_map(static fn (Label $label): string => $label->key . '@' . $label->corner->value, $labels);
 $places = static fn (array $labels, bool $isListing): array => array_map(static fn (Label $label): string => $label->key . '@' . $label->slotFor($isListing)->value, $labels);
-$ownRow = static fn (string $name, string $from = '', string $to = '', array $more = []): array => $more + ['name' => [$defaultKey => $name], 'bg' => '#333', 'color' => '#fff', 'class' => '', 'list_show' => '1', 'list_slot' => 'image', 'item_show' => '1', 'item_slot' => 'image', 'corner' => 'bottom-right', 'publish_up' => $from, 'publish_down' => $to];
+$ownRow = static fn (string $name, string $from = '', string $to = '', array $more = []): array => $more + ['name' => [$defaultKey => $name], 'bg' => '#333', 'color' => '#fff', 'class' => '', 'list_slot' => 'image', 'item_slot' => 'image', 'corner' => 'bottom-right', 'publish_up' => $from, 'publish_down' => $to];
 
 $params = ComponentHelper::getParams('com_alfa');
 $kept = ['days' => $params->get(NewProducts::PARAM_DAYS), 'from' => $params->get(NewProducts::PARAM_FROM), 'new' => $params->get(Labels::PARAM_NEW_LABEL)];
@@ -311,7 +314,7 @@ $restore = static function () use ($params, $kept): void {
     $params->set(Labels::PARAM_NEW_LABEL, $kept['new']);
     Labels::forget();
 };
-$params->set(Labels::PARAM_NEW_LABEL, (object) ['name' => (object) [$defaultKey => 'Fresh'], 'bg' => '#1d4ed8', 'color' => '', 'class' => '', 'list_show' => 1, 'list_slot' => 'image', 'item_show' => 1, 'item_slot' => 'title', 'corner' => 'top-right']);
+$params->set(Labels::PARAM_NEW_LABEL, (object) ['name' => (object) [$defaultKey => 'Fresh'], 'bg' => '#1d4ed8', 'color' => '', 'class' => '', 'list_slot' => 'image', 'item_slot' => 'title', 'corner' => 'top-right']);
 $params->set(NewProducts::PARAM_DAYS, 0);
 $params->set(NewProducts::PARAM_FROM, NewProducts::FROM_CREATED);
 Labels::forget();
@@ -324,7 +327,7 @@ check('[LB4] the New label as the Options set it', [Labels::newLabel()->name, La
 $params->set(Labels::PARAM_NEW_LABEL, null);
 Labels::forget();
 check('[LB4] until the Options are saved once, the New label says New', Labels::newLabel()->name, Labels::NEW_NAME);
-$params->set(Labels::PARAM_NEW_LABEL, (object) ['name' => (object) [$defaultKey => 'Fresh'], 'bg' => '#1d4ed8', 'color' => '', 'class' => '', 'list_show' => 1, 'list_slot' => 'image', 'item_show' => 1, 'item_slot' => 'title', 'corner' => 'top-right']);
+$params->set(Labels::PARAM_NEW_LABEL, (object) ['name' => (object) [$defaultKey => 'Fresh'], 'bg' => '#1d4ed8', 'color' => '', 'class' => '', 'list_slot' => 'image', 'item_slot' => 'title', 'corner' => 'top-right']);
 Labels::forget();
 
 $result = ['error' => 'not run'];
@@ -334,7 +337,7 @@ try {
     // The shop's labels of this run: Black Friday, filterable; Bestseller, cards only, in the bottom left, not a filter;
     // Soon, unpublished.
     $lBf = $saveLabel(['tag' => 'bf']);
-    $lHot = $saveLabel(['tag' => 'hot', 'corner' => 'bottom-left', 'item_show' => 0, 'filterable' => 0]);
+    $lHot = $saveLabel(['tag' => 'hot', 'corner' => 'bottom-left', 'item_slot' => '', 'filterable' => 0]);
     $lSoon = $saveLabel(['tag' => 'soon', 'state' => 0]);
     Labels::forget();
 
@@ -344,7 +347,7 @@ try {
         'offered' => array_values(array_intersect(array_keys(Labels::all()), $mine)),
         'filterable' => array_values(array_intersect(array_keys(Labels::filterable()), $mine)),
         'names' => [Labels::predefined()[$lBf]->name ?? null, Labels::all()[$lSoon]->state ?? null],
-        'hot' => [Labels::predefined()[$lHot]->corner->value ?? null, Labels::predefined()[$lHot]->itemShow ?? null],
+        'hot' => isset(Labels::predefined()[$lHot]) ? [Labels::predefined()[$lHot]->corner->value, Labels::predefined()[$lHot]->shownOn(false)] : null,
     ];
 
     // A new product ticking Black Friday in the top right and Soon, with its own label inside its dates. The dates post
@@ -365,7 +368,7 @@ try {
     $pMany = $product('many', [], ['new' => '0', 'own' => [
         $ownRow('Always'),
         $ownRow('Over', '', $shift(-86400)),
-        $ownRow('Begun', $shift(-86400), '', ['list_show' => '0', 'item_slot' => 'buy-form']),
+        $ownRow('Begun', $shift(-86400), '', ['list_slot' => '', 'item_slot' => 'buy-form']),
     ]]);
     // Black Friday moved on this product's page to near the add-to-cart, in the label's own corner.
     $pPlaced = $product('placed', [$lBf => ['on' => '1', 'corner' => '', 'item_slot' => 'near-add-to-cart']], ['new' => '0']);
