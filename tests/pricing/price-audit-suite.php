@@ -36,6 +36,9 @@
  *         rules reach whose index price is more than half off is a finding naming both rules.
  *   [PA6] counts() names each section with findings and sentence() words them; the option switches take a section out.
  *   [PA7] the notice follows the stored result: its facts are the kinds found, and a result with nothing withdraws them.
+ *   [PA8] ★ a variant's sale is compared with the rules that variant takes: one set to excluded, of a product the rules
+ *         reach, is never a sale below rules that do not reach it; one set to take the rules, of a product set to
+ *         excluded, is compared with them and found below them.
  *   [TL1] ★ the dashboard's Prices tile, as the card provider builds the attention card, is there only when there is
  *         something to act on, as every other tile of the card: a stored result with findings (the total its figure,
  *         a line a kind and the state's line) and a failed last run (no figure, the reason's first line); none for a
@@ -351,12 +354,23 @@ try {
     $aboveRow = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items_prices` WHERE item_id = {$pAbove} AND combination_id IS NULL ORDER BY id", 0, 1)->loadResult();
     $db->setQuery("UPDATE `{$p}alfa_items_prices` SET override_value = '80.00000000' WHERE id = {$aboveRow}")->execute();
 
+    // [PA8] Two variants in category A for the manufacturer, each with a sale of 70 on 100 that gives less than D1 and
+    // D2 would: one set to excluded, of a product the rules reach; one set to take the rules on its own, of a product
+    // set to excluded. The switch, the variants and their sale rows by SQL, as the item screen and the Studio store them.
+    $pVariantOff = $product('variantoff', $catA, $manufacturer, [$row('100.00000000')]);
+    $pProductOff = $product('productoff', $catA, $manufacturer, [$row('100.00000000')]);
+    $db->setQuery("UPDATE `{$p}alfa_items` SET discount_rules = 0 WHERE id = {$pProductOff}")->execute();
+    $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state, discount_rules) VALUES ({$pVariantOff}, 'pa-{$run}-vx', 'PA-{$run}-VX', 1, 0), ({$pProductOff}, 'pa-{$run}-va', 'PA-{$run}-VA', 1, 1)")->execute();
+    $vExcluded = (int) $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$pVariantOff}")->loadResult();
+    $vApply = (int) $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$pProductOff}")->loadResult();
+    $db->setQuery("INSERT INTO `{$p}alfa_items_prices` (item_id, combination_id, value, override_value, override_type, mode, state) VALUES ({$pVariantOff}, {$vExcluded}, 100, 70, 'start', 'price', 1), ({$pProductOff}, {$vApply}, 100, 70, 'start', 'price', 1)")->execute();
+
     // The index rows of the fixtures, written now: a save leaves the product's rebuild to the background work, and the
     // sections that read the index would not see the fixtures otherwise.
     PriceDataLoader::forgetLoaded();
-    (new PriceIndexSyncService())->syncItems([$pAbove, $pLarge, $pInverted, $pBelow, $pStacked, $pNoPrice, $pOutside]);
+    (new PriceIndexSyncService())->syncItems([$pAbove, $pLarge, $pInverted, $pBelow, $pStacked, $pNoPrice, $pOutside, $pVariantOff, $pProductOff]);
 
-    echo "fixture ids: discounts={$d1},{$d2},{$d3},{$d4} tax={$t1} items={$pAbove},{$pLarge},{$pInverted},{$pBelow},{$pStacked},{$pNoPrice},{$pOutside} (inside the rolled-back transaction)\n";
+    echo "fixture ids: discounts={$d1},{$d2},{$d3},{$d4} tax={$t1} items={$pAbove},{$pLarge},{$pInverted},{$pBelow},{$pStacked},{$pNoPrice},{$pOutside},{$pVariantOff},{$pProductOff} variants={$vExcluded},{$vApply} (inside the rolled-back transaction)\n";
 
     // [PE2] the list filter and the status icon.
     $listed = static function (string $period) use ($factory): array {
@@ -573,6 +587,11 @@ try {
         'activeDiscount' => $ofRule($sections[PriceAudit::SECTION_RULES_PERIOD], 'discount', $d1),
         'inverted' => $ofItem($sections[PriceAudit::SECTION_INVERTED], $pInverted),
         'belowRules' => $ofItem($sections[PriceAudit::SECTION_SALE_BELOW_RULES], $pBelow),
+        'variantBelow' => [
+            'excluded' => array_values(array_map(static fn (array $r): int => (int) ($r['item']['combination_id'] ?? 0), $ofItem($sections[PriceAudit::SECTION_SALE_BELOW_RULES], $pVariantOff))),
+            'apply' => array_values(array_map(static fn (array $r): array => ['combination' => (int) ($r['item']['combination_id'] ?? 0), 'rules' => (string) ($r['detail']['rules'] ?? '')], $ofItem($sections[PriceAudit::SECTION_SALE_BELOW_RULES], $pProductOff))),
+            'ids' => ['excluded' => $vExcluded, 'apply' => $vApply],
+        ],
         'noPrice' => $ofItem($sections[PriceAudit::SECTION_UNPRICED], $pNoPrice),
         'stacked' => $ofItem($sections[PriceAudit::SECTION_STACKED], $pStacked),
         'available' => [$sections[PriceAudit::SECTION_UNPRICED]['available'], $sections[PriceAudit::SECTION_STACKED]['available']],
@@ -635,6 +654,11 @@ if (isset($result['error'])) {
     $below = $result['belowRules'];
     check('[PA4] ★ a sale that gives less than the rules it replaces is a finding naming the rules', [\count($below), str_contains((string) ($below[0]['detail']['rules'] ?? ''), 'PA disposable discount D1'), str_contains((string) ($below[0]['detail']['rules'] ?? ''), 'PA disposable discount D2')], [1, true, true]);
     check('[PA4] ★ the engine ran for the sale rows, none left unchecked', [$result['engine']['runs'] > 0, $result['engine']['unchecked']], [true, 0]);
+    $variantBelow = $result['variantBelow'];
+    check('[PA8] ★ the sale of a variant set to excluded, of a product the rules reach, is not a sale below rules that do not reach it', $variantBelow['excluded'], []);
+    check('[PA8] ★ the sale of a variant set to take the rules, of a product set to excluded, is compared with them and found below them, naming them',
+        [array_column($variantBelow['apply'], 'combination'), str_contains($variantBelow['apply'][0]['rules'] ?? '', 'PA disposable discount D1'), str_contains($variantBelow['apply'][0]['rules'] ?? '', 'PA disposable discount D2')],
+        [[$variantBelow['ids']['apply']], true, true]);
 
     if ($result['context'] === null) {
         echo "  skip [PA5] the price index holds no prepared context for the anonymous visitor on this shop; the sections that read it say so\n";

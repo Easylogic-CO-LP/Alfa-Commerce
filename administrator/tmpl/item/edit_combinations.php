@@ -342,11 +342,28 @@ $adjustTargetDefault = in_array($adjustTargetDefault, ['start', 'final'], true) 
 // grid derives each row's final CLIENT-SIDE (no per-row server cost).
 $priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::rowPreview((int) $this->item->id, []);
 $priceCoef['baseNet'] = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::baseNet((int) $this->item->id);
-\Joomla\CMS\Factory::getApplication()->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
 
-// Whether any discount runs in the any-context preview: gates the read-only
-// "after discounts" figure beside each row's final (same idea as the Prices panel).
-$hasDiscounts = !empty($priceCoef['discounts']);
+// A variant with its own discount rules switch takes other rules than the product: the rules even while the product
+// is excluded (apply), or none (excluded). One more coefficient set for each such switch the variants hold, previewed
+// for a variant that holds it: at most two more previews, whatever the number of variants. A row names its set; the
+// product's serves every variant that follows the product.
+$rulesSetOf = static function (object $combination): string {
+    $switch = $combination->discount_rules ?? null;
+
+    return $switch === null ? 'product' : ((int) $switch === 1 ? 'apply' : 'excluded');
+};
+$priceCoef['sets'] = [];
+
+foreach ($combinations as $setCombination) {
+    $set = $rulesSetOf($setCombination);
+
+    if ($set !== 'product' && !isset($priceCoef['sets'][$set])) {
+        $setPreview = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::rowPreview((int) $this->item->id, [], combinationId: (int) $setCombination->id);
+        $priceCoef['sets'][$set] = ['a' => $setPreview['a'], 'b' => $setPreview['b'], 'discounts' => $setPreview['discounts']];
+    }
+}
+
+\Joomla\CMS\Factory::getApplication()->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
 
 // Shared renderer for field-plugin action buttons (option/variation rows).
 $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
@@ -524,6 +541,10 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                                     // engine's sale rule); the "after discounts" figure follows it.
                                     $quickSaleValue = ($quickMode === 'price' && $quickRow !== null) ? trim((string) ($quickRow['override_value'] ?? '')) : '';
                                     $quickSaleType = $quickSaleValue === '' ? '' : ((($quickRow['override_type'] ?? '') === 'final') ? 'final' : 'start');
+                                    // The coefficient set of the rules this variant takes; while one of them runs, the
+                                    // read-only "after discounts" figure is drawn beside the final (as on the Prices panel).
+                                    $quickRules = $rulesSetOf($combination);
+                                    $quickDiscounts = !empty(($priceCoef['sets'][$quickRules] ?? $priceCoef)['discounts']);
                                     ?>
                                     <tr data-combination-id="<?php echo $combinationId; ?>" data-values="<?php echo $this->escape($combination->signature); ?>" data-tuple="<?php echo implode('-', array_map('intval', (array) ($combination->value_ids ?? []))); ?>">
                                         <td class="text-center"><span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span></td>
@@ -619,7 +640,8 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                                                      OR a +/-/% adjust on the item price. The op-cycle and
                                                      the net/final target show only in adjust mode. All three
                                                      are the same cycle-button chrome. -->
-                                                <span class="quick-adjust" data-quick-sale-type="<?php echo $this->escape($quickSaleType); ?>" data-quick-sale-value="<?php echo $this->escape($quickSaleValue); ?>">
+                                                <span class="quick-adjust" data-quick-sale-type="<?php echo $this->escape($quickSaleType); ?>" data-quick-sale-value="<?php echo $this->escape($quickSaleValue); ?>"
+                                                      data-quick-rules="<?php echo $quickRules; ?>">
                                                     <?php echo $cycle($base . '[quick][mode]', $quickMode, [
                                                         'adjust' => Text::_('COM_ALFA_PRICES_MODE_ADJUST'),
                                                         'price' => Text::_('COM_ALFA_PRICES_MODE_PRICE'),
@@ -644,10 +666,10 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                                                            id="combi-final-<?php echo $combinationId; ?>" data-quick-final
                                                            title="<?php echo $this->escape(Text::_('COM_ALFA_PRICES_FINAL')); ?>"
                                                            placeholder="<?php echo $this->escape(Text::_('COM_ALFA_PRICES_FINAL')); ?>">
-                                                    <?php if ($hasDiscounts) : ?>
+                                                    <?php if ($quickDiscounts) : ?>
                                                         <!-- Read-only "after discounts" figure (JS-filled value),
                                                              label over price like the Prices panel. Shown only while
-                                                             discounts run. Informational, never posted. -->
+                                                             discounts run for the variant. Informational, never posted. -->
                                                         <span class="quick-after" data-quick-after hidden>
                                                             <span class="quick-after-label"><?php echo $this->escape(Text::_('COM_ALFA_PRICES_DISCOUNTED')); ?></span>
                                                             <strong class="quick-after-value" data-quick-after-value></strong>

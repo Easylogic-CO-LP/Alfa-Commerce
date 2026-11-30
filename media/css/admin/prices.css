@@ -234,39 +234,52 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The sale, typed as an amount or as a percent: the cycle button on its own line
-   under the three choices, the two inputs side by side under it, each with its
-   small label. The input that follows the typed one is read-only and drawn quiet. */
+/* The sale on one line under the three choices, as in the variants grid: the cycle
+   button, right after it the one input it names, then the other figure as quiet
+   text. The row's data-sale-by says which input is typed in; the other is not shown. */
 :where(#alfa-app) .prices .sale-by {
   margin-top: 0.3rem;
 }
 
-:where(#alfa-app) .prices .sale-by-cycle button {
+:where(#alfa-app) .prices .sale-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* The cycle button keeps one width whichever word it shows, wide enough for the
+   longer of Amount and Percent in English and Greek, so the input after it does not
+   move when it is clicked; fully rounded, as in the variants grid. */
+:where(#alfa-app) .prices .sale-line .sale-by-cycle button {
   min-width: 4.4rem;
   border-radius: var(--price-radius);
 }
 
-:where(#alfa-app) .prices .sale-pair {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.3rem;
+/* The amount and the percent input sit at the same place, each a pill of its own like
+   the button, never joined to it: the input does not move between the two words. */
+:where(#alfa-app) .prices .sale-by .sale-line .form-control {
+  flex: 0 1 6.5rem;
+  min-width: 4.5rem;
+  margin-left: 0;
+  border-radius: var(--price-radius);
 }
 
-:where(#alfa-app) .prices .sale-pair > div {
-  flex: 1 1 0;
-  min-width: 0;
+:where(#alfa-app) .prices .price-row[data-sale-by="amount"] .sale-percent,
+:where(#alfa-app) .prices .price-row[data-sale-by="percent"] .sale-amount {
+  display: none;
 }
 
-:where(#alfa-app) .prices .sale-pair label {
-  display: block;
-  font-size: 0.72rem;
+:where(#alfa-app) .prices .sale-figure {
+  font-size: 0.8rem;
   color: var(--price-soft);
-  margin-bottom: 0.15rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-:where(#alfa-app) .prices .sale-pair input[readonly] {
-  background: var(--price-line-soft);
-  color: var(--price-soft);
+/* More than half the price off, or a sale above the price. */
+:where(#alfa-app) .prices .sale-figure[data-warns] {
+  color: var(--warning, #ffb514);
 }
 
 /* Chip lines: taxes under Final price, discounts in the today-cell. */

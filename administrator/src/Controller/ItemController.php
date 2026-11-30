@@ -1557,6 +1557,11 @@ class ItemController extends FormController
      * product not saved yet takes the right to create products, a saved one the
      * right to edit them. Nothing is written.
      *
+     * A variant's row, asked from its Studio, names the one variant
+     * (combination_id) and the choice its discount rules switch holds now
+     * (variant_rules: empty as the product, 1, 0): it is previewed under the
+     * discount rules that variant takes (AlfapricesField::rowPreview()).
+     *
      * @return void Emits JSON and closes the application.
      *
      * @since  2.0.0
@@ -1605,6 +1610,8 @@ class ItemController extends FormController
                         'quantity_end' => RequestScalar::string($this->input, 'quantity_end'),
                     ],
                     unsaved: $unsaved,
+                    combinationId: RequestScalar::int($this->input, 'combination_id'),
+                    variantRules: $this->input->exists('variant_rules') ? RequestScalar::string($this->input, 'variant_rules') : null,
                 );
             } catch (RuntimeException $e) {
                 // A stored item's refusal stays the request's error; the form's
