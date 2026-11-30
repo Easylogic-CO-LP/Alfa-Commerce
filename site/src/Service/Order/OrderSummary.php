@@ -10,6 +10,7 @@
 namespace Alfa\Component\Alfa\Site\Service\Order;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -17,6 +18,8 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxBreakdown;
 use Alfa\Component\Alfa\Site\Service\Summary\SummaryRow;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
+use Throwable;
 
 \defined('_JEXEC') or die;
 
@@ -126,8 +129,14 @@ final class OrderSummary
         );
 
         // Shipping charged at several tax rates (a charge split by the goods' rates, or parcels at different rates):
-        // its tax at each rate, on the net charged there, from what the parcels froze.
-        $byRate = ShippingTaxBreakdown::charged(parcels: $shipments, charged: $charged);
+        // its tax at each rate, on the net charged there, from what the parcels froze. Rows the parcels cannot state
+        // are left out and logged: the order's page still shows its money.
+        try {
+            $byRate = ShippingTaxBreakdown::charged(parcels: $shipments, charged: $charged);
+        } catch (Throwable $e) {
+            Log::add('Order summary: the shipping tax per rate was left out: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
+            $byRate = [];
+        }
 
         if (\count($byRate) > 1) {
             foreach ($byRate as $part) {
