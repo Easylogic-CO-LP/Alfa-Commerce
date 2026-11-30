@@ -11,19 +11,23 @@ namespace Alfa\Component\Alfa\Site\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * What makes a product new: the shop's setting of how many days a product counts as new (Options > General > Products,
- * 0 = never) and from which date they are counted, the day it was made or the day it was published (its publish-up
- * date, the day it was made for a product published at once). The one answer for every use: the storefront's "New"
- * label and the discount rules that leave new products out (a rule may use the shop's days or days of its own).
+ * What makes a product new: first the product's own choice (its new_label column, the New label on its Labels tab):
+ * always new, never new, or as the shop; as the shop, the shop's setting of how many days a product counts as new
+ * (Options > General > Products, 0 = none) and from which date they are counted, the day it was made or the day it was
+ * published (its publish-up date, the day it was made for a product published at once). The one answer for every use:
+ * the storefront's "New" label, the New arrivals filter and its menu preset (the REST filter[new] too), the discount
+ * rules that leave new products out (a rule may use the shop's days or days of its own; a product's choice stands
+ * either way) and the price index periods that end when a product stops being new.
  *
- * A product made before the day it was made began to be kept has no date and is never new. Every date is UTC, as it is
- * stored, and the clock is the pricing engine's (ActiveDateCondition::now()).
+ * A product made before the day it was made began to be kept has no date and is new only when it chose to be. Every
+ * date is UTC, as it is stored, and the clock is the pricing engine's (ActiveDateCondition::now()).
  *
  * @since  2.3.0
  */
@@ -96,22 +100,23 @@ final class NewProducts
     }
 
     /**
-     * The moment a product stops being new (UTC, Y-m-d H:i:s): its date plus the days; null when it has no date or
-     * the days are none.
+     * The moment a product stops being new (UTC, Y-m-d H:i:s): its date plus the days; null when it has no date, the
+     * days are none, or the product chose always or never to be new (no moment changes that).
      *
      * @param string|null $created When the product was made.
      * @param string|null $publishUp Its publish-up date.
      * @param int|null $days The days; the shop's when omitted.
      * @param string|null $from FROM_CREATED or FROM_PUBLISHED; the shop's setting when omitted.
+     * @param mixed $choice The product's choice as stored (its new_label column); null as the shop.
      *
      * @since  2.3.0
      */
-    public static function until(?string $created, ?string $publishUp, ?int $days = null, ?string $from = null): ?string
+    public static function until(?string $created, ?string $publishUp, ?int $days = null, ?string $from = null, mixed $choice = null): ?string
     {
         $days ??= self::days();
         $date = self::date(created: $created, publishUp: $publishUp, from: $from);
 
-        if ($date === null || $days <= 0) {
+        if ($date === null || $days <= 0 || ItemLabels::newChoice($choice) !== null) {
             return null;
         }
 
@@ -119,18 +124,26 @@ final class NewProducts
     }
 
     /**
-     * Whether a product is new at a moment: its date has come and the days have not passed.
+     * Whether a product is new at a moment: as it chose, always or never; as the shop, its date has come and the days
+     * have not passed.
      *
      * @param string|null $created When the product was made.
      * @param string|null $publishUp Its publish-up date.
      * @param int|null $days The days; the shop's when omitted.
      * @param string|null $now The moment (UTC); the engine's clock when omitted.
      * @param string|null $from FROM_CREATED or FROM_PUBLISHED; the shop's setting when omitted.
+     * @param mixed $choice The product's choice as stored (its new_label column); null as the shop.
      *
      * @since  2.3.0
      */
-    public static function isNew(?string $created, ?string $publishUp, ?int $days = null, ?string $now = null, ?string $from = null): bool
+    public static function isNew(?string $created, ?string $publishUp, ?int $days = null, ?string $now = null, ?string $from = null, mixed $choice = null): bool
     {
+        $chose = ItemLabels::newChoice($choice);
+
+        if ($chose !== null) {
+            return $chose === ItemLabels::NEW_ALWAYS;
+        }
+
         $until = self::until(created: $created, publishUp: $publishUp, days: $days, from: $from);
 
         if ($until === null) {
@@ -180,10 +193,47 @@ final class NewProducts
     }
 
     /**
+     * The SQL condition that a product counts as new at a moment: it chose always, or it chose nothing (as the shop)
+     * and its date is within the days given. Never NULL, so it can be negated: a product with no date, or days of 0 or
+     * less, is new only when it chose always.
+     *
+     * @param string $itemAlias The items table's alias.
+     * @param string|null $daysSql The days, as SQL (a literal, or a rule's own column); null for none.
+     * @param string $momentSql The moment, as quoted SQL (UTC).
+     * @param string|null $from FROM_CREATED or FROM_PUBLISHED; the shop's setting when omitted.
+     *
+     * @since  2.3.0
+     */
+    public static function newSql(string $itemAlias, ?string $daysSql, string $momentSql, ?string $from = null): string
+    {
+        $choice = Factory::getContainer()->get(DatabaseInterface::class)->quoteName($itemAlias . '.' . ItemLabels::NEW_COLUMN);
+        $byDays = $daysSql === null ? '0 = 1' : self::withinSql(itemAlias: $itemAlias, daysSql: $daysSql, momentSql: $momentSql, from: $from);
+
+        return '(COALESCE(' . $choice . ', -1) = ' . ItemLabels::NEW_ALWAYS . ' OR (' . $choice . ' IS NULL AND ' . $byDays . '))';
+    }
+
+    /**
+     * The SQL condition that a product counts as new for the shop at a moment: its choice, else the shop's days and
+     * counted-from setting (none at 0 days). The New arrivals filter reads it.
+     *
+     * @param string $itemAlias The items table's alias.
+     * @param string $momentSql The moment, as quoted SQL (UTC).
+     *
+     * @since  2.3.0
+     */
+    public static function shopNewSql(string $itemAlias, string $momentSql): string
+    {
+        $shopDays = self::days();
+
+        return self::newSql(itemAlias: $itemAlias, daysSql: $shopDays > 0 ? (string) $shopDays : null, momentSql: $momentSql);
+    }
+
+    /**
      * The SQL condition that a discount rule does not leave a product out as new at a moment: the rule reaches new
-     * products, or the product is not new within the days the rule names (the shop's, or its own). A product with no
-     * items row (one not saved yet, on a LEFT JOIN) is reached. The one wording of the rule's new-products choice: the
-     * pricing engine's loader and the reach counts both read it.
+     * products, or the product does not count as new by the days the rule names (the shop's, or its own), its own
+     * choice first: a product always new is left out whatever its age, one never new is reached however recent. A
+     * product with no items row (one not saved yet, on a LEFT JOIN) is reached. The one wording of the rule's
+     * new-products choice: the pricing engine's loader and the reach counts both read it.
      *
      * @param string $ruleAlias The discounts table's alias.
      * @param string $itemAlias The items table's alias.
@@ -193,10 +243,9 @@ final class NewProducts
      */
     public static function reachedByRuleSql(string $ruleAlias, string $itemAlias, string $momentSql): string
     {
-        $shopDays = self::days();
-        $shop = $shopDays > 0 ? 'NOT ' . self::withinSql(itemAlias: $itemAlias, daysSql: (string) $shopDays, momentSql: $momentSql) : '1 = 1';
-        $own = 'NOT ' . self::withinSql(itemAlias: $itemAlias, daysSql: $ruleAlias . '.new_days', momentSql: $momentSql);
+        $shop = 'NOT ' . self::shopNewSql(itemAlias: $itemAlias, momentSql: $momentSql);
+        $own = 'NOT ' . self::newSql(itemAlias: $itemAlias, daysSql: $ruleAlias . '.new_days', momentSql: $momentSql);
 
-        return '(' . $itemAlias . '.id IS NULL OR ((' . $ruleAlias . '.new_products <> 1 OR ' . $shop . ') AND (' . $ruleAlias . '.new_products <> 2 OR ' . $ruleAlias . '.new_days <= 0 OR ' . $own . ')))';
+        return '(' . $itemAlias . '.id IS NULL OR ((' . $ruleAlias . '.new_products <> 1 OR ' . $shop . ') AND (' . $ruleAlias . '.new_products <> 2 OR ' . $own . ')))';
     }
 }

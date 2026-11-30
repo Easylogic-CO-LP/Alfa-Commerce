@@ -11,7 +11,9 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowUsers;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
 
 /**
  * One price rule as a card, everything always visible:
@@ -178,11 +180,12 @@ if ($overrideOn === 'final') {
 }
 
 // The discount a sale gives, as a share of the price it replaces: the net price when the sale pins the net, the
-// price with taxes when it pins the final. It fills the percent input beside the sale amount, and that input's
-// label names the price it is taken off. The label warns when the sale takes more than half the price, or when
-// the sale is above the price (a net sale above the net is what the save refuses). The percent is a helper for
-// typing: the amount is what is stored, so a later change of the price does not move the sale. Without a price to
-// take it off (a pinned final price while the item's tax is not known yet) the input is empty and the label plain.
+// price with taxes when it pins the final. It fills the percent input and the figure after the amount; the percent
+// input's name and the figure's tip name the price it is taken off. The figure warns when the sale takes more than
+// half the price, or when the sale is above the price (a net sale above the net is what the save refuses). The
+// percent is a helper for typing: the amount is what is stored, so a later change of the price does not move the
+// sale. Without a price to take it off (a pinned final price while the item's tax is not known yet) there is no
+// share, and the name is plain.
 $salePercent = '';
 $salePercentLabel = Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT');
 $salePercentWarns = false;
@@ -194,6 +197,9 @@ if (\in_array($overrideOn, ['start', 'final'], true) && $value !== '' && (float)
     $salePercentLabel = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', $money($replaced, $decimals));
     $salePercentWarns = $share > 50 || $share < 0;
 }
+
+// The figure after the input typed in: a row opens on the amount, so it shows the percent.
+$saleFigure = $salePercent !== '' ? '= ' . $salePercent . '%' : '';
 
 // "After discounts" is the engine's result for the row: a row carrying its own
 // sale is charged the sale, with no regular discount, and a sale below zero is
@@ -209,6 +215,9 @@ if ($mode === 'price' && $value !== '') {
         default => $money(max(0.0, ((float) $value * $calcA) + $calcB), $decimals),
     };
 }
+
+// The account the row holds; 0 for any.
+$rowUser = (int) ($row['user_id'] ?? 0);
 
 $selectHtml = static function (string $name, string $id, array $list, $current, string $anyLabel) use ($esc) {
     $current = (string) (int) $current;
@@ -347,32 +356,30 @@ $calendarForm = PriceRowDates::form(control: $base, row: $row);
                     </label>
                 </div>
                 <!-- The sale, typed as an amount or as a percent off the price it
-                     replaces. The cycle button says which of the two inputs the
-                     merchant types in; the other is read-only and follows. Only the
-                     amount is posted: the percent is a helper, never stored. The
-                     whole block shows only while the discount is on. -->
+                     replaces, on one line as in the variants grid: the cycle button,
+                     right after it the one input it names, then the other figure as
+                     text. The two follow each other on every change. Only the amount
+                     is posted: the percent is a helper, never stored. The input not
+                     typed in is not shown (the row's data-sale-by) and is read-only.
+                     The whole block shows only while the discount is on. -->
                 <div class="sale-by" data-price-sale<?php echo $overrideOn === '' ? ' hidden' : ''; ?>>
-                    <span class="op-cycle sale-by-cycle">
-                        <button type="button" data-price-sale-by-cycle
-                                data-label-amount="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT')); ?>"
-                                data-label-percent="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT')); ?>"
-                                title="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT')); ?>"><?php echo Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT'); ?></button>
-                    </span>
-                    <div class="sale-pair">
-                        <div>
-                            <label for="<?php echo $esc($idBase . '_override_value'); ?>"><?php echo Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT'); ?></label>
-                            <!-- Posted as typed, to eight places: the save judges it. -->
-                            <input type="number" step="<?php echo $storedStep; ?>"
-                                   name="<?php echo $esc($base); ?>[override_value]" id="<?php echo $esc($idBase . '_override_value'); ?>"
-                                   value="<?php echo $esc($override); ?>" class="form-control form-control-sm"
-                                   data-price-override placeholder="-" <?php echo $overrideOn === '' ? 'disabled' : ''; ?>>
-                        </div>
-                        <div>
-                            <label for="<?php echo $esc($idBase . '_sale_percent'); ?>"<?php echo $salePercentWarns ? ' class="text-warning"' : ''; ?> data-price-sale-percent-label><?php echo $esc($salePercentLabel); ?></label>
-                            <input type="number" step="0.01" id="<?php echo $esc($idBase . '_sale_percent'); ?>"
-                                   value="<?php echo $esc($salePercent); ?>" class="form-control form-control-sm"
-                                   data-price-sale-percent placeholder="-" readonly>
-                        </div>
+                    <div class="sale-line">
+                        <span class="op-cycle sale-by-cycle">
+                            <button type="button" data-price-sale-by-cycle
+                                    data-label-amount="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT')); ?>"
+                                    data-label-percent="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT')); ?>"
+                                    title="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT')); ?>"><?php echo Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT'); ?></button>
+                        </span>
+                        <!-- Posted as typed, to eight places: the save judges it. -->
+                        <input type="number" step="<?php echo $storedStep; ?>"
+                               name="<?php echo $esc($base); ?>[override_value]" id="<?php echo $esc($idBase . '_override_value'); ?>"
+                               value="<?php echo $esc($override); ?>" class="form-control form-control-sm sale-amount"
+                               data-price-override placeholder="-" <?php echo $overrideOn === '' ? 'disabled' : ''; ?>>
+                        <input type="number" step="0.01" id="<?php echo $esc($idBase . '_sale_percent'); ?>"
+                               value="<?php echo $esc($salePercent); ?>" class="form-control form-control-sm sale-percent"
+                               aria-label="<?php echo $esc($salePercentLabel); ?>" data-price-sale-percent placeholder="-" readonly>
+                        <output class="sale-figure" for="<?php echo $esc($idBase . '_override_value ' . $idBase . '_sale_percent'); ?>"
+                                title="<?php echo $esc($salePercentLabel); ?>"<?php echo $salePercentWarns ? ' data-warns' : ''; ?> data-price-sale-figure><?php echo $esc($saleFigure); ?></output>
                     </div>
                     <div class="override-hint" data-price-override-hint <?php echo $overrideHint === '' ? 'hidden' : ''; ?>><?php echo $esc($overrideHint); ?></div>
                     <div class="override-hint" data-price-sale-by-hint hidden><?php echo Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT_HINT'); ?></div>
@@ -423,7 +430,13 @@ $calendarForm = PriceRowDates::form(control: $base, row: $row);
             </div>
             <div class="price-inline">
                 <label for="<?php echo $esc($idBase . '_user_id'); ?>"><?php echo Text::_('COM_ALFA_PRICES_USER'); ?></label>
-                <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $options['users'], $row['user_id'] ?? 0, Text::_('COM_ALFA_PRICES_ANY')); ?>
+                <?php // Joomla's fancy select searching the accounts as typed, a page at a time (item.priceUsers), never
+                      // every account of the site; it offers the account the row holds, named. ?>
+                <joomla-field-fancy-select remote-search term-key="like" min-term-length="<?php echo PriceRowUsers::MIN_TERM; ?>"
+                                           url="<?php echo $esc('index.php?option=com_alfa&task=item.priceUsers&format=json&' . Session::getFormToken() . '=1'); ?>"
+                                           search-placeholder="<?php echo $esc(Text::sprintf('COM_ALFA_PRICES_USER_SEARCH', PriceRowUsers::MIN_TERM)); ?>">
+                    <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $rowUser > 0 ? [$rowUser => $options['users'][$rowUser] ?? Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $rowUser)] : [], $rowUser, Text::_('COM_ALFA_PRICES_ANY')); ?>
+                </joomla-field-fancy-select>
             </div>
         </div>
     </div>

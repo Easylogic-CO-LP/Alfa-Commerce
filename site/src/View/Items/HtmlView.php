@@ -113,6 +113,12 @@ class HtmlView extends BaseHtmlView
      */
     public ?int $searchLimit = null;
 
+    /**
+     * @var bool Whether the list could not narrow or sort by a price for this visitor, whose own prices are not in the
+     *           price index yet (ItemsModel::pricesPending()): the template says so above the results.
+     */
+    protected bool $pricesPending = false;
+
     /** @var string Resolved default card sub-template (the "item" slot) for rows without their own */
     protected $cardTpl = 'item';
 
@@ -287,6 +293,14 @@ class HtmlView extends BaseHtmlView
         // Get items data
         $this->items = $itemsModel->getItems();
         $this->searchLimit = $itemsModel->getSearchLimit();
+
+        // A sort or a filter by a price the index cannot give this visitor yet: said on the page. A passing state of
+        // one visitor, so the response stays out of the page cache.
+        $this->pricesPending = $itemsModel->pricesPending();
+
+        if ($this->pricesPending) {
+            PageCache::excludeResponse();
+        }
 
         // THE ATTRIBUTION, read AFTER getItems() because that is what runs the search: the
         // provider's handle (or none) and the shown order. With no handle the templates render
@@ -893,18 +907,15 @@ class HtmlView extends BaseHtmlView
             $metaTitle = $metaTitle . ' - ' . $siteName;
         }
 
-        // Meta Description
+        // Meta Description: the category's own, else made from its description as written, the content plugins'
+        // tokens taken out (AlfaHelper::metaDescription()); else the menu item's.
         $metaDescription = $this->params->get('menu-meta_description', '');
+        $fromText = AlfaHelper::metaDescription(text: (string) ($this->category->desc ?? ''));
 
         if (!empty($this->category->meta_desc)) {
             $metaDescription = $this->category->meta_desc;
-        } elseif (!empty($this->category->desc)) {
-            $metaDescription = AlfaHelper::cleanContent(
-                html: $this->category->desc,
-                removeTags: true,
-                removeScripts: true,
-                removeIsolatedPunctuation: false,
-            );
+        } elseif ($fromText !== '') {
+            $metaDescription = $fromText;
         }
 
         $document->setTitle($metaTitle);

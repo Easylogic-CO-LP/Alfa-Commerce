@@ -30,6 +30,7 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
+use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 use Throwable;
 
@@ -221,6 +222,10 @@ class ManufacturerModel extends AlfaAdminModel
      * Never fatal: a search index is downstream of the catalogue and must not be
      * able to fail a save or a state change.
      *
+     * By the work policy (ProjectionManager::syncWhere()): the items are read with
+     * its LIMIT and rebuilt now when few enough, otherwise marked and left to the
+     * background work, which the operator is told.
+     *
      * @param int ...$manufacturerIds The saved or state-changed manufacturer ids.
      *
      *
@@ -235,17 +240,14 @@ class ManufacturerModel extends AlfaAdminModel
         }
 
         try {
-            $db = $this->getDatabase();
+            $done = (new ProjectionManager())->syncWhere(
+                condition: self::linkedCondition(db: $this->getDatabase(), manufacturerIds: $manufacturerIds),
+                cause:     PricesChangedEvent::CAUSE_MANUFACTURER,
+                causeId:   \count($manufacturerIds) === 1 ? (int) $manufacturerIds[0] : 0,
+            );
 
-            $affectedItems = array_map('intval', (array) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('DISTINCT ' . $db->quoteName('item_id'))
-                    ->from($db->quoteName('#__alfa_items_manufacturers'))
-                    ->whereIn($db->quoteName('manufacturer_id'), $manufacturerIds),
-            )->loadColumn());
-
-            if ($affectedItems !== []) {
-                (new ProjectionManager())->syncItems($affectedItems, cause: PricesChangedEvent::CAUSE_MANUFACTURER, causeId: \count($manufacturerIds) === 1 ? (int) $manufacturerIds[0] : 0);
+            if (!$done) {
+                $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $e) {
             Log::add(
@@ -255,6 +257,23 @@ class ManufacturerModel extends AlfaAdminModel
                 'com_alfa',
             );
         }
+    }
+
+    /**
+     * The items carrying some manufacturers, as a condition on #__alfa_items (the work policy reads and marks by it):
+     * the model's saves and deletes and the list's inline rename name them alike.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param int[] $manufacturerIds The manufacturers.
+     *
+     * @since  2.3.0
+     */
+    public static function linkedCondition(DatabaseInterface $db, array $manufacturerIds): string
+    {
+        $manufacturerIds = array_values(array_filter(array_map('intval', $manufacturerIds), static fn (int $id): bool => $id > 0));
+
+        return $manufacturerIds === [] ? '0 = 1' : $db->quoteName('id') . ' IN (SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_items_manufacturers')
+            . ' WHERE ' . $db->quoteName('manufacturer_id') . ' IN (' . implode(',', $manufacturerIds) . '))';
     }
 
     /**
@@ -289,7 +308,8 @@ class ManufacturerModel extends AlfaAdminModel
 
         $db = $this->alfaDriver();
 
-        $affectedItems = [];
+        $reached = [];
+        $projections = new ProjectionManager();
 
         // ONE TRANSACTION: the rule-scope judgement, the rows and every pivot that
         // names them. The judgement locks the rule pivots it reads, so no rule editor
@@ -319,12 +339,9 @@ class ManufacturerModel extends AlfaAdminModel
 
                 // Read BEFORE the pivot is emptied below: every one of these items carries
                 // this manufacturer's id and per-language name inside its search document.
-                $affectedItems = array_map('intval', (array) $db->setQuery(
-                    $db->getQuery(true)
-                        ->select('DISTINCT ' . $db->quoteName('item_id'))
-                        ->from($db->quoteName('#__alfa_items_manufacturers'))
-                        ->whereIn($db->quoteName('manufacturer_id'), $pks),
-                )->loadColumn());
+                // Read by the work policy: few enough are rebuilt after the commit, more
+                // are marked here, in this transaction, and left to the background work.
+                $reached = $projections->reachBefore(condition: self::linkedCondition(db: $db, manufacturerIds: $pks));
 
                 $this->alfaDeleteAsked = true;
 
@@ -384,8 +401,8 @@ class ManufacturerModel extends AlfaAdminModel
                 tableName:         '#__alfa_manufacturers',
             );
 
-            if ($affectedItems !== []) {
-                (new ProjectionManager())->syncItems($affectedItems, cause: PricesChangedEvent::CAUSE_MANUFACTURER, causeId: \count($pks) === 1 ? (int) reset($pks) : 0);
+            if ($reached !== [] && !$projections->syncReached(itemIds: $reached, cause: PricesChangedEvent::CAUSE_MANUFACTURER, causeId: \count($pks) === 1 ? (int) reset($pks) : 0)) {
+                $this->alfaSayCatalogueFollows();
             }
 
             // Remove the manufacturers' media (rows; files when media_full_deletion is on).

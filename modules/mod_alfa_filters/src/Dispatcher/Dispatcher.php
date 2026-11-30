@@ -59,6 +59,15 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     public function dispatch(): void
     {
+        // The module's title in the page's language, when its Title per language has one there: Joomla's chrome prints
+        // the title once the module is drawn, and a language left empty keeps Joomla's own title.
+        $titles = (array) (new Registry($this->module->params))->get('title_i18n', []);
+        $title = $titles[strtolower(str_replace('-', '_', $this->app->getLanguage()->getTag()))] ?? '';
+
+        if (\is_string($title) && trim($title) !== '') {
+            $this->module->title = trim($title);
+        }
+
         // Make com_alfa language strings available even on non-component pages
         // so filter labels resolve correctly wherever the module is positioned.
         $this->app->getLanguage()->load('com_alfa', JPATH_SITE);
@@ -217,18 +226,27 @@ class Dispatcher extends AbstractModuleDispatcher
         // unset setting would silently become a hardcoded one.
         $len = static fn (string $v): string => trim($v) === '' ? '' : max(0, min(80, (int) $v)) . 'px';
 
+        // The column beside the products has a background only where a Background colour is chosen, light or dark,
+        // and with it its inset, so the filters never touch the painted edge: the setting's number, else 1rem.
+        $columnPadding = $len((string) $params->get('column_padding', '')) ?: '1rem';
+        $columnPaint = static fn (string $colour): array => trim($colour) === '' ? [] : [
+            '--alfa-filters-column-surface' => 'var(--alfa-filters-surface)',
+            '--alfa-filters-column-padding' => $columnPadding,
+        ];
+
         $styleCss = '';
 
         foreach ([
             '--alfa-filters-panel-padding' => $len((string) $params->get('panel_padding', '')),
-            // The inline half of the same setting, so the desktop actions bar (a sibling
-            // of the form) can take the inset the form takes and the two resets align.
+            // The inline half of the same setting, for the foot of the panel over the page, which reaches
+            // out to the panel's edges.
             '--alfa-filters-panel-padding-inline' => $len((string) $params->get('panel_padding', '')),
             '--alfa-filters-surface' => trim((string) $params->get('style_surface', '')),
             '--alfa-filters-text-secondary' => trim((string) $params->get('style_muted', '')),
             '--alfa-filters-border' => trim((string) $params->get('style_hairline', '')),
             '--alfa-filters-radius-base' => $len((string) $params->get('style_radius', '')),
-        ] as $token => $value) {
+            '--alfa-filters-column-margin' => $len((string) $params->get('column_margin', '')),
+        ] + $columnPaint((string) $params->get('style_surface', '')) as $token => $value) {
             if ($value !== '') {
                 $styleCss .= $token . ':' . $value . ';';
             }
@@ -262,6 +280,11 @@ class Dispatcher extends AbstractModuleDispatcher
             if ($value !== '') {
                 $darkCss .= $token . ':' . $value . ';';
             }
+        }
+
+        // A dark Background paints the column in dark mode, also when no light one is chosen.
+        foreach ($columnPaint((string) $params->get('style_surface_dark', '')) as $token => $value) {
+            $darkCss .= $token . ':' . $value . ';';
         }
 
         if ($darkCss !== '') {
@@ -335,18 +358,13 @@ class Dispatcher extends AbstractModuleDispatcher
                             display: none;
                         }
 
-                        /* ...and give desktop its own reset in the slot the header leaves.
-                           THE FORM'S OWN INLINE INSET, from the same setting: the bar is a
-                           SIBLING of the form, not a child, so the panel padding insets the
-                           sections and not the bar; without this, Reset All hangs outside
-                           the per-section reset links it is supposed to line up with.
-                           Inline only. The bar is 0px tall until the button inside it is
-                           revealed, and block padding would open a gap above the first
-                           section. */
+                        /* ...and give desktop its own reset in the slot the header leaves. The bar
+                           and the form sit side by side in the column's box, whose inset (if any)
+                           holds them both, so Reset All lines up with the per-section reset links
+                           with no inset of its own. */
                         {$instanceClass} .filters-offcanvas .filters-actions {
                             display: flex;
                             justify-content: flex-end;
-                            padding-inline: var(--alfa-filters-panel-padding-inline);
                         }
 
                         /* Hide the open/close toggle */
@@ -363,20 +381,23 @@ class Dispatcher extends AbstractModuleDispatcher
                             display: none;
                         }
 
-                        /* Reset all slide-in transforms so the panel renders inline */
+                        /* Reset all slide-in transforms so the panel renders inline. The column's
+                           background, inset and margin are its own tokens: none unless the
+                           module's settings give them. */
                         {$instanceClass} .filters-offcanvas.fromLeft  .filters-wrapper-inner,
                         {$instanceClass} .filters-offcanvas.zoomIn    .filters-wrapper-inner,
                         {$instanceClass} .filters-offcanvas.fromRight .filters-wrapper-inner,
                         {$instanceClass} .filters-offcanvas.fromTop   .filters-wrapper-inner {
                             width:       100%;
                             height:      100%;
-                            background:  var(--alfa-filters-surface);
+                            background:  var(--alfa-filters-column-surface);
+                            padding:     var(--alfa-filters-column-padding);
                             transform:   none;
                             will-change: unset;
                             contain:     unset;
                             transition:  width 0.25s ease;
                             align-self:  unset;
-                            margin:      0;
+                            margin:      var(--alfa-filters-column-margin);
                             z-index:     unset;
                         }
 

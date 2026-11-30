@@ -88,6 +88,7 @@ class JsonApiView extends BaseApiView
         'lines',
         'payments',
         'disputes',
+        'coupons',
         'shipments',
         'contributions',
         'history',

@@ -727,6 +727,24 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
+     * Tell the operator that the products a change reaches through a link (a category, a manufacturer, an item field)
+     * are brought up to date in the catalogue by the background work: the work policy left them, the change being
+     * larger than a request works (PriceIndexWorkPolicy). The REST API has no screen for a message.
+     *
+     * @since  2.3.0
+     */
+    protected function alfaSayCatalogueFollows(): void
+    {
+        $app = Factory::getApplication();
+
+        if ($app->isClient('api')) {
+            return;
+        }
+
+        $app->enqueueMessage(Text::_('COM_ALFA_CATALOGUE_SYNC_FOLLOWS'), 'info');
+    }
+
+    /**
      * Run one of Joomla's save or delete calls with its after-event heard after the commit, when a transaction or a
      * lock scope is open: the model's event name is pointed at a name of its own for the call, each event Joomla builds
      * is captured, with a copy of its record as it is then (Joomla's delete loads every record into one Table), and it

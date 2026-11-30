@@ -45,6 +45,12 @@
 		<action name="alfa.labels.edit.state" title="COM_ALFA_ACCESS_LABELS_EDIT_STATE" description="COM_ALFA_ACCESS_LABELS_EDIT_STATE_DESC" />
 		<action name="alfa.labels.delete" title="COM_ALFA_ACCESS_LABELS_DELETE" description="COM_ALFA_ACCESS_LABELS_DELETE_DESC" />
 
+		<action name="alfa.pagesections.view" title="COM_ALFA_ACCESS_PAGESECTIONS_VIEW" description="COM_ALFA_ACCESS_PAGESECTIONS_VIEW_DESC" />
+		<action name="alfa.pagesections.create" title="COM_ALFA_ACCESS_PAGESECTIONS_CREATE" description="COM_ALFA_ACCESS_PAGESECTIONS_CREATE_DESC" />
+		<action name="alfa.pagesections.edit" title="COM_ALFA_ACCESS_PAGESECTIONS_EDIT" description="COM_ALFA_ACCESS_PAGESECTIONS_EDIT_DESC" />
+		<action name="alfa.pagesections.edit.state" title="COM_ALFA_ACCESS_PAGESECTIONS_EDIT_STATE" description="COM_ALFA_ACCESS_PAGESECTIONS_EDIT_STATE_DESC" />
+		<action name="alfa.pagesections.delete" title="COM_ALFA_ACCESS_PAGESECTIONS_DELETE" description="COM_ALFA_ACCESS_PAGESECTIONS_DELETE_DESC" />
+
 		<action name="alfa.itemfields.view" title="COM_ALFA_ACCESS_ITEMFIELDS_VIEW" description="COM_ALFA_ACCESS_ITEMFIELDS_VIEW_DESC" />
 		<action name="alfa.itemfields.create" title="COM_ALFA_ACCESS_ITEMFIELDS_CREATE" description="COM_ALFA_ACCESS_ITEMFIELDS_CREATE_DESC" />
 		<action name="alfa.itemfields.edit" title="COM_ALFA_ACCESS_ITEMFIELDS_EDIT" description="COM_ALFA_ACCESS_ITEMFIELDS_EDIT_DESC" />

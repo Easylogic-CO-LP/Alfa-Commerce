@@ -6,23 +6,23 @@
  *
  * What this pins, on the rows the store keeps and on the handler:
  *
- *   SA1  ★ the job is core's, under its name, light, once a day, labelled for staff; the stores of every check share
+ *   IA1  ★ the job is core's, under its name, light, once a day, labelled for staff; the stores of every check share
  *        the states never, running, complete, failed and out of date;
- *   SA2  ★ never run: no result kept, the state is never, nothing to act on;
- *   SA3  ★ the job, run chunk by chunk in this process (three items a chunk, so every batch boundary is crossed), keeps
+ *   IA2  ★ never run: no result kept, the state is never, nothing to act on;
+ *   IA3  ★ the job, run chunk by chunk in this process (three items a chunk, so every batch boundary is crossed), keeps
  *        the same findings, category by category and row by row in the reader's order, as the reader's audit of the
  *        whole catalogue in one read; the units and records read add up to the whole audit's; the checkpoint never
  *        holds a finding; the job's own result holds the counts and a sentence, never a list;
- *   SA4  ★ the kept rows page: a page of one row, the next page, the total unchanged, every page from the pieces;
- *   SA5  ★ out of date: a stock command journaled after the check (an operation row), or a change marked, makes the
+ *   IA4  ★ the kept rows page: a page of one row, the next page, the total unchanged, every page from the pieces;
+ *   IA5  ★ out of date: a stock command journaled after the check (an operation row), or a change marked, makes the
  *        state out of date from that moment; a result kept after it is complete again;
- *   SA6  ★ running while a job waits; "Check again" twice queues one job: the second ask joins the first;
- *   SA7  ★ failed: a run that failed after the kept result is the state failed with its reason; the bell is raised
+ *   IA6  ★ running while a job waits; "Check again" twice queues one job: the second ask joins the first;
+ *   IA7  ★ failed: a run that failed after the kept result is the state failed with its reason; the bell is raised
  *        with the failure; attention() says the failure in short;
- *   SA8  ★ the bell follows the kept result: its facts are the categories found; a clean result withdraws them;
- *   SA9  ★ the dashboard's Stock tile is there only with something to act on: inconsistencies (their total its figure,
+ *   IA8  ★ the bell follows the kept result: its facts are the categories found; a clean result withdraws them;
+ *   IA9  ★ the dashboard's Stock tile is there only with something to act on: inconsistencies (their total its figure,
  *        a line a category, the state's line), none for a clean result;
- *   SA10 the page reads the store only: the model has no audit of its own, the view pages the kept rows, the
+ *   IA10 the page reads the store only: the model has no audit of its own, the view pages the kept rows, the
  *        controller queues the job on "Check again" and after a repair.
  *
  * Everything runs inside one transaction that is rolled back: the store's rows and the job rows the run writes are
@@ -172,21 +172,21 @@ try {
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'stock\\_audit.%'")->execute();
     $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(StockAuditJob::NAME))->execute();
 
-    // ── SA1 ───────────────────────────────────────────────────────────────────
-    echo "SA1 the job and the states\n";
+    // ── IA1 ───────────────────────────────────────────────────────────────────
+    echo "IA1 the job and the states\n";
     $policy = Runner::handler(name: StockAuditJob::NAME)?->policy();
-    $check('SA1 ★ the handler is core\'s, under its name, declared', [Runner::handler(name: StockAuditJob::NAME) instanceof StockAuditJob, \in_array(StockAuditJob::NAME, Runner::coreHandlerNames(), true)], [true, true]);
-    $check('SA1 ★ light, once a day, labelled', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 1440, 'COM_ALFA_TASKS_HANDLER_STOCK_AUDIT', false]);
-    $check('SA1 the states every stored result shares', [StockAuditStore::STATE_NEVER, StockAuditStore::STATE_RUNNING, StockAuditStore::STATE_COMPLETE, StockAuditStore::STATE_FAILED, StockAuditStore::STATE_STALE], ['never', 'running', 'complete', 'failed', 'stale']);
-    $check('SA1 the store is a stored result of its own key', [$store instanceof StoredResult, StockAuditStore::key(), StockAuditStore::handler()], [true, 'stock_audit', StockAuditJob::NAME]);
+    $check('IA1 ★ the handler is core\'s, under its name, declared', [Runner::handler(name: StockAuditJob::NAME) instanceof StockAuditJob, \in_array(StockAuditJob::NAME, Runner::coreHandlerNames(), true)], [true, true]);
+    $check('IA1 ★ light, once a day, labelled', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 1440, 'COM_ALFA_TASKS_HANDLER_STOCK_AUDIT', false]);
+    $check('IA1 the states every stored result shares', [StockAuditStore::STATE_NEVER, StockAuditStore::STATE_RUNNING, StockAuditStore::STATE_COMPLETE, StockAuditStore::STATE_FAILED, StockAuditStore::STATE_STALE], ['never', 'running', 'complete', 'failed', 'stale']);
+    $check('IA1 the store is a stored result of its own key', [$store instanceof StoredResult, StockAuditStore::key(), StockAuditStore::handler()], [true, 'stock_audit', StockAuditJob::NAME]);
 
-    // ── SA2 ───────────────────────────────────────────────────────────────────
-    echo "SA2 never run\n";
+    // ── IA2 ───────────────────────────────────────────────────────────────────
+    echo "IA2 never run\n";
     $never = $store->status();
-    $check('SA2 ★ no result kept: never, nothing to act on', [$never['state'], $never['summary'], StockAuditStore::attention(status: $never)], [StoredResult::STATE_NEVER, null, ['counts' => [], 'failure' => '']]);
+    $check('IA2 ★ no result kept: never, nothing to act on', [$never['state'], $never['summary'], StockAuditStore::attention(status: $never)], [StoredResult::STATE_NEVER, null, ['counts' => [], 'failure' => '']]);
 
-    // ── SA3 ───────────────────────────────────────────────────────────────────
-    echo "SA3 the job keeps the whole audit\n";
+    // ── IA3 ───────────────────────────────────────────────────────────────────
+    echo "IA3 the job keeps the whole audit\n";
     $whole = (new InventoryIntegrityReader(db: $db))->audit(itemIds: null);
     $wholeRows = $whole['findings'] + $whole['classifications'];
     $ran = $runJob(3);
@@ -199,16 +199,16 @@ try {
         $same[$section] = [(int) ($summary['sections'][$section]['count'] ?? -1) === \count($wholeRows[$section] ?? []), $kept[$section] === array_values($wholeRows[$section] ?? [])];
     }
 
-    $check('SA3 ★ a result is kept, complete', [\is_array($summary), $store->status()['state']], [true, StoredResult::STATE_COMPLETE]);
-    $check('SA3 ★ every section counts and lists what the whole audit finds, in its order', array_filter($same, static fn (array $pair): bool => $pair !== [true, true]), []);
-    $check('SA3 ★ the units and records read add up to the whole audit\'s', [(int) $summary['scanned']['units'], (int) $summary['scanned']['rows']], [(int) $whole['scanned']['units'], (int) $whole['scanned']['rows']]);
-    $check('SA3 ★ no checkpoint holds a finding', array_values(array_filter($ran['checkpoints'], static fn (string $json): bool => str_contains($json, '"category"'))), []);
-    $check('SA3 ★ the job\'s result is the counts and a sentence, no list', [array_keys((array) $ran['result']), (array) ($ran['result']['counts'] ?? []) === StockAuditStore::counts(summary: $summary)], [['counts', 'sentence'], true]);
-    $check('SA3 the run crossed its batches', $ran['chunks'] > 1 || (int) $summary['scanned']['units'] <= 3, true);
-    $check('SA3 the inventory version the run began at is kept', \is_int($summary['version'] ?? null), true);
+    $check('IA3 ★ a result is kept, complete', [\is_array($summary), $store->status()['state']], [true, StoredResult::STATE_COMPLETE]);
+    $check('IA3 ★ every section counts and lists what the whole audit finds, in its order', array_filter($same, static fn (array $pair): bool => $pair !== [true, true]), []);
+    $check('IA3 ★ the units and records read add up to the whole audit\'s', [(int) $summary['scanned']['units'], (int) $summary['scanned']['rows']], [(int) $whole['scanned']['units'], (int) $whole['scanned']['rows']]);
+    $check('IA3 ★ no checkpoint holds a finding', array_values(array_filter($ran['checkpoints'], static fn (string $json): bool => str_contains($json, '"category"'))), []);
+    $check('IA3 ★ the job\'s result is the counts and a sentence, no list', [array_keys((array) $ran['result']), (array) ($ran['result']['counts'] ?? []) === StockAuditStore::counts(summary: $summary)], [['counts', 'sentence'], true]);
+    $check('IA3 the run crossed its batches', $ran['chunks'] > 1 || (int) $summary['scanned']['units'] <= 3, true);
+    $check('IA3 the inventory version the run began at is kept', \is_int($summary['version'] ?? null), true);
 
-    // ── SA4 ───────────────────────────────────────────────────────────────────
-    echo "SA4 the kept rows page\n";
+    // ── IA4 ───────────────────────────────────────────────────────────────────
+    echo "IA4 the kept rows page\n";
     $longest = '';
 
     foreach ($sections as $section) {
@@ -220,14 +220,14 @@ try {
     // A section of more rows than a piece holds is laid in pieces; any section pages the same way.
     $pageOne = $store->rows(section: $longest, offset: 0, limit: 1);
     $pageTwo = $store->rows(section: $longest, offset: 1, limit: 1);
-    $check('SA4 ★ a page of one row, the next, the total unchanged', [$pageOne['rows'], $pageTwo['rows'], $pageOne['total'], $pageTwo['total']], [\array_slice($kept[$longest], 0, 1), \array_slice($kept[$longest], 1, 1), \count($kept[$longest]), \count($kept[$longest])]);
+    $check('IA4 ★ a page of one row, the next, the total unchanged', [$pageOne['rows'], $pageTwo['rows'], $pageOne['total'], $pageTwo['total']], [\array_slice($kept[$longest], 0, 1), \array_slice($kept[$longest], 1, 1), \count($kept[$longest]), \count($kept[$longest])]);
     $synthetic = array_map(static fn (int $n): array => ['category' => 'ledger_missing', 'key' => 'k' . $n, 'item_id' => $n, 'combination_id' => 0, 'location_id' => null, 'unit' => 'item', 'projection' => 1.0, 'canonical' => 0.0, 'drift' => 1.0, 'detail' => []], range(1, StoredResult::PIECE_ROWS + 7));
     $store->store(summary: $summary, rowsBySection: ['ledger_missing' => $synthetic]);
     $across = $store->rows(section: 'ledger_missing', offset: StoredResult::PIECE_ROWS - 2, limit: 5);
-    $check('SA4 ★ a page across two pieces reads both, in order', [array_column($across['rows'], 'item_id'), $across['total'], \count($store->summary()['pieces']['ledger_missing'] ?? [])], [range(StoredResult::PIECE_ROWS - 1, StoredResult::PIECE_ROWS + 3), StoredResult::PIECE_ROWS + 7, 2]);
+    $check('IA4 ★ a page across two pieces reads both, in order', [array_column($across['rows'], 'item_id'), $across['total'], \count($store->summary()['pieces']['ledger_missing'] ?? [])], [range(StoredResult::PIECE_ROWS - 1, StoredResult::PIECE_ROWS + 3), StoredResult::PIECE_ROWS + 7, 2]);
 
-    // ── SA5 ───────────────────────────────────────────────────────────────────
-    echo "SA5 out of date\n";
+    // ── IA5 ───────────────────────────────────────────────────────────────────
+    echo "IA5 out of date\n";
     $runJob(50);
     $fresh = $store->status();
     sleep(1);
@@ -237,26 +237,26 @@ try {
         . $db->quote('suite-' . bin2hex(random_bytes(8))) . ", 'suite', 'suite', 0, 'completed', " . $db->quote($moment) . ', 0)',
     )->execute();
     $journaled = $store->status();
-    $check('SA5 ★ a stock command journaled after the check makes it out of date, from its moment', [$fresh['state'], $journaled['state'], $journaled['stale_since']], [StoredResult::STATE_COMPLETE, StoredResult::STATE_STALE, $moment]);
+    $check('IA5 ★ a stock command journaled after the check makes it out of date, from its moment', [$fresh['state'], $journaled['state'], $journaled['stale_since']], [StoredResult::STATE_COMPLETE, StoredResult::STATE_STALE, $moment]);
     $runJob(50);
     $again = $store->status()['state'];
     sleep(1);
     StockAuditStore::markStale(db: $db);
     $marked = $store->status();
-    $check('SA5 ★ a result kept after it is complete; a change marked after that is out of date again', [$again, $marked['state'], $marked['stale_since'] >= (string) $store->summary()['now']], [StoredResult::STATE_COMPLETE, StoredResult::STATE_STALE, true]);
+    $check('IA5 ★ a result kept after it is complete; a change marked after that is out of date again', [$again, $marked['state'], $marked['stale_since'] >= (string) $store->summary()['now']], [StoredResult::STATE_COMPLETE, StoredResult::STATE_STALE, true]);
 
-    // ── SA6 ───────────────────────────────────────────────────────────────────
-    echo "SA6 running, and one job\n";
+    // ── IA6 ───────────────────────────────────────────────────────────────────
+    echo "IA6 running, and one job\n";
     $first = StockAuditJob::enqueue();
     $second = StockAuditJob::enqueue();
     $running = $store->status();
-    $check('SA6 ★ running while a job waits, the job followed', [$running['state'], (int) ($running['job']['id'] ?? 0)], [StoredResult::STATE_RUNNING, $first->id]);
-    $check('SA6 ★ a second ask joins the first', [$second->id, $second->joined], [$first->id, true]);
+    $check('IA6 ★ running while a job waits, the job followed', [$running['state'], (int) ($running['job']['id'] ?? 0)], [StoredResult::STATE_RUNNING, $first->id]);
+    $check('IA6 ★ a second ask joins the first', [$second->id, $second->joined], [$first->id, true]);
     $controller = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Controller/InventoryauditController.php');
-    $check('SA10 the controller queues the same job on Check again and after a repair', [str_contains($controller, 'public function recheck()'), substr_count($controller, '$this->checkAgain()') >= 6], [true, true]);
+    $check('IA10 the controller queues the same job on Check again and after a repair', [str_contains($controller, 'public function recheck()'), substr_count($controller, '$this->checkAgain()') >= 6], [true, true]);
 
-    // ── SA7 ───────────────────────────────────────────────────────────────────
-    echo "SA7 failed\n";
+    // ── IA7 ───────────────────────────────────────────────────────────────────
+    echo "IA7 failed\n";
     sleep(1);
     $reason = "The suite's own failure, its first line\nand its second line";
     $db->setQuery(
@@ -264,13 +264,13 @@ try {
     )->execute();
     $failedRow = $db->setQuery("SELECT id, type, handler, owner, state, subject_type, subject_id, payload, history FROM `{$p}alfa_tasks` WHERE id = " . (int) $first->id)->loadAssoc();
     $failed = $store->status();
-    $check('SA7 ★ a run that failed after the kept result: failed, with its reason', [$failed['state'], StockAuditStore::attention(status: $failed)['failure']], [StoredResult::STATE_FAILED, "The suite's own failure, its first line"]);
+    $check('IA7 ★ a run that failed after the kept result: failed, with its reason', [$failed['state'], StockAuditStore::attention(status: $failed)['failure']], [StoredResult::STATE_FAILED, "The suite's own failure, its first line"]);
     Tasks::notifySettled(row: $failedRow, event: TaskSettlement::RUN, state: Tasks::STATE_FAILED, history: [], error: $reason);
-    $check('SA7 ★ the bell is raised with the failure, as the runner tells the handler', \in_array(StockAuditNotice::FACT_FAILED, (array) (ConditionNotice::told(key: StockAuditNotice::KEY) ?? []), true), true);
+    $check('IA7 ★ the bell is raised with the failure, as the runner tells the handler', \in_array(StockAuditNotice::FACT_FAILED, (array) (ConditionNotice::told(key: StockAuditNotice::KEY) ?? []), true), true);
     $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id = " . (int) $first->id)->execute();
 
-    // ── SA8, SA9 ──────────────────────────────────────────────────────────────
-    echo "SA8 the bell, SA9 the tile\n";
+    // ── IA8, IA9 ──────────────────────────────────────────────────────────────
+    echo "IA8 the bell, IA9 the tile\n";
     $kind = Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK');
     $tile = static function () use ($kind): ?array {
         $provider = new CoreCardProvider();
@@ -292,23 +292,23 @@ try {
     StockAuditNotice::follow(status: $findingsStatus);
     $told = ConditionNotice::told(key: StockAuditNotice::KEY);
     $row = $tile();
-    $check('SA8 ★ the bell names the categories found', $told, ['ledger_missing', 'physical_mismatch']);
-    $check('SA9 ★ the Stock tile: the total its figure, a line a category and the state\'s line, the check again action', [$row !== null, $row['value'] ?? null, \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 3, true]);
+    $check('IA8 ★ the bell names the categories found', $told, ['ledger_missing', 'physical_mismatch']);
+    $check('IA9 ★ the Stock tile: the total its figure, a line a category and the state\'s line, the check again action', [$row !== null, $row['value'] ?? null, \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 3, true]);
 
     $clean = ['sections' => array_fill_keys($sections, ['count' => 0])] + (array) $store->summary();
     $store->store(summary: $clean, rowsBySection: []);
     $cleanStatus = $store->status();
     StockAuditNotice::follow(status: $cleanStatus);
-    $check('SA8 ★ a clean result withdraws the bell', ConditionNotice::told(key: StockAuditNotice::KEY), null);
-    $check('SA9 ★ a clean result is no tile', [$cleanStatus['state'], StockAuditStore::attention(status: $cleanStatus), $tile()], [StoredResult::STATE_COMPLETE, ['counts' => [], 'failure' => ''], null]);
+    $check('IA8 ★ a clean result withdraws the bell', ConditionNotice::told(key: StockAuditNotice::KEY), null);
+    $check('IA9 ★ a clean result is no tile', [$cleanStatus['state'], StockAuditStore::attention(status: $cleanStatus), $tile()], [StoredResult::STATE_COMPLETE, ['counts' => [], 'failure' => ''], null]);
 
-    // ── SA10 ──────────────────────────────────────────────────────────────────
-    echo "SA10 the page reads the store\n";
+    // ── IA10 ──────────────────────────────────────────────────────────────────
+    echo "IA10 the page reads the store\n";
     $model = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Model/InventoryauditModel.php');
     $view = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/View/Inventoryaudit/HtmlView.php');
     $report = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/View/Inventoryaudit/_report.php');
-    $check('SA10 the model reads the store and audits nothing itself', [str_contains($model, 'StockAuditStore'), str_contains($model, '->audit(')], [true, false]);
-    $check('SA10 the view pages the kept rows and shows where the check stands', [str_contains($view, 'getPage('), str_contains($report, "'stored.state'"), str_contains($report, 'getPagesLinks()')], [true, true, true]);
+    $check('IA10 the model reads the store and audits nothing itself', [str_contains($model, 'StockAuditStore'), str_contains($model, '->audit(')], [true, false]);
+    $check('IA10 the view pages the kept rows and shows where the check stands', [str_contains($view, 'getPage('), str_contains($report, "'stored.state'"), str_contains($report, 'getPagesLinks()')], [true, true, true]);
 } finally {
     $db->transactionRollback();
 }

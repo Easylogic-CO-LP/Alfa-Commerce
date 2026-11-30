@@ -29,6 +29,16 @@
         <fields name="params">
             <fieldset name="basic" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
+                <!-- The module's title in each language; Joomla's own title (at the top) is the hint and the
+                     title in a language left empty. -->
+                <field name="title_i18n"
+                       type="MultilingualText"
+                       addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                       hint_from="title"
+                       label="MOD_ALFA_CATEGORIES_TITLE_I18N_LBL"
+                       description="MOD_ALFA_CATEGORIES_TITLE_I18N_DESC"
+                />
+
                 <!-- 0: the shop's top-level categories. -->
                 <field name="parent" type="categories" showPath="true" default="0" filter="integer"
                        layout="joomla.form.field.list-fancy-select"

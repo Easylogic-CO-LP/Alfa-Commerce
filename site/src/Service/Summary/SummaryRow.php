@@ -35,6 +35,13 @@ final class SummaryRow
     /** @since 2.2.0 */
     public const SHIPPING = 'shipping';
 
+    /**
+     * The shipping's tax at one rate, under the shipping row, when the shipping is charged at several rates.
+     *
+     * @since 2.3.0
+     */
+    public const SHIPPING_TAX = 'shipping-tax';
+
     /** @since 2.2.0 */
     public const CONTRIBUTION = 'contribution';
 

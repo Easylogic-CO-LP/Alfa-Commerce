@@ -15,7 +15,9 @@
      *                                  ->render()     the field as its placement draws it, with its visibility
      *                                                 rules and any template override of the field
      *                                  ...            every property of the definition (id, type, values, ...)
-     *                                A field placed as Not shown automatically is drawn nowhere by this file:
+     *                                A field the customer chooses is drawn in the buy form while the shop sells
+     *                                online, and at its placement as a read-only list in catalogue-only mode. A
+     *                                field placed as Not shown automatically is drawn nowhere by this file then:
      *                                  echo $this->item->fields['colour']->render();
      *                                prints it where the override wants. Any field prints the same way.
      *   Surface::render($this->item, ItemSurface::Title, only: ['colour'])
@@ -44,6 +46,8 @@
     use \Alfa\Component\Alfa\Site\Helper\AlfaHelper;
     use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
     use Alfa\Component\Alfa\Site\Helper\Surface;
+    use Alfa\Component\Alfa\Site\Helper\PageSections;
+    use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
 
     // Whether the shop sells online: in catalogue-only mode the item says so, and the page draws no buy form and
     // asks for none of its scripts. An override reads the same property.
@@ -123,27 +127,16 @@
         </div>
         <?php endif; ?>
 
-        <?php // Payment methods, then shipping methods: two framed blocks, each drawn while at least one of its methods
-              // is set to show on the product, one method per row (the part its plugin draws, else its image and
-              // name). Each method's own switch is the one switch. ?>
-        <?php if (Surface::has($this->item, ItemSurface::PaymentMethods)): ?>
-        <div class="item-methods item-payment-methods">
-            <span class="item-methods-title item-payment-method-title"><?php echo Text::_('COM_ALFA_ITEM_PAYMENT_METHODS'); ?></span>
-
-            <div class="item-methods-inner item-payment-method-inner">
-                <?php echo Surface::render($this->item, ItemSurface::PaymentMethods); ?>
-            </div>
-        </div>
+        <?php // Payment methods, then shipping methods: two framed blocks (the layout item.methods), each drawn while at
+              // least one of its methods is set to show on the product, one method per row (the part its plugin draws,
+              // else its image and name). Each method's own switch is the one switch. A page section of that type that
+              // applies to the product draws the block in its place instead. ?>
+        <?php if (!PageSections::holds($this->item, PageSectionType::PaymentMethods)): ?>
+        <?php echo Layout::render('item.methods', ['item' => $this->item, 'kind' => 'payment', 'heading' => true]); ?>
         <?php endif; ?>
 
-        <?php if (Surface::has($this->item, ItemSurface::ShipmentMethods)): ?>
-        <div class="item-methods item-shipment-methods">
-            <span class="item-methods-title item-shipment-method-title"><?php echo Text::_('COM_ALFA_ITEM_SHIPMENT_METHODS'); ?></span>
-
-            <div class="item-methods-inner item-shipment-method-inner">
-                <?php echo Surface::render($this->item, ItemSurface::ShipmentMethods); ?>
-            </div>
-        </div>
+        <?php if (!PageSections::holds($this->item, PageSectionType::ShipmentMethods)): ?>
+        <?php echo Layout::render('item.methods', ['item' => $this->item, 'kind' => 'shipment', 'heading' => true]); ?>
         <?php endif; ?>
 
         <?php echo Layout::render('cart.wrapper', $this->item); ?>
@@ -157,9 +150,9 @@
     </div>
 </div>
 
-<?php // The page sections (the description, the specifications, the shop's and the product's own sections, the fields
-      // placed in a section of their own, the plugins' sections), under the two columns and apart from the product's
-      // container: a variant change replaces the container and leaves them, and the chosen tab, as they are. ?>
+<?php // The page sections (the description, the specifications, the shop's page sections, the product's own sections,
+      // the plugins' sections), under the two columns and apart from the product's container: a variant change
+      // replaces the container and leaves them, and the chosen tab, as they are. ?>
 <?php echo Layout::render('item.sections', ['item' => $this->item, 'mode' => $this->sectionsMode]); ?>
 
 <?php // The related products, a part of their own after the product's container: a variant change replaces the

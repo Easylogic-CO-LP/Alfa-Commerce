@@ -165,6 +165,43 @@
     gap: 0 1.5rem;
 }
 
+/* The product's Labels tab (layouts/form/field/itemlabels.php): the card's and the page's place of a label stand in
+ * one cell, each with its name. A label's corner counts only where the label sits in the image, on the card or on the
+ * product page, at the place chosen in the row; elsewhere the row says so instead of a select that would change
+ * nothing, and follows the place selects as they change. The root class keeps the weight that out-weighs Atum's
+ * .form-select. */
+:where(#alfa-app) .product-labels .positions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .25rem .5rem;
+    align-items: center;
+}
+
+:where(#alfa-app) .product-labels .corner-select {
+    display: none;
+}
+
+:where(#alfa-app) .product-labels tr:has(.position-select option[data-slot="image"]:checked) .corner-select {
+    display: block;
+}
+
+:where(#alfa-app) .product-labels tr:has(.position-select option[data-slot="image"]:checked) .corner-none {
+    display: none;
+}
+
+/* The Products list: the labels a product carries, as chips under its name (layouts/item/labels.php). One the
+ * storefront does not show now is faded. */
+:where(#alfa-app) .label-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    margin-block-start: .25rem;
+}
+
+:where(#alfa-app) .label-chips .not-now {
+    opacity: .5;
+}
+
 /* Cart rule condition builder
    Scoped to the builder root so nothing leaks into the rest of the admin.
    The point of the layout is that a condition reads as one sentence:
@@ -707,6 +744,16 @@
 
 :where(#alfa-app) .topics .form-text {
     margin-top: 0;
+}
+
+/* A delivery's change as it was told, folded in its row: the JSON wraps inside the cell and scrolls past a height,
+   instead of widening the list. */
+:where(#alfa-app) .outbound-sent pre {
+    max-height: 20rem;
+    margin: 0.25rem 0 0;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 /* The webhook form's Deliveries tab: the deliveries list in a frame of its own, as tall as the screen allows. */

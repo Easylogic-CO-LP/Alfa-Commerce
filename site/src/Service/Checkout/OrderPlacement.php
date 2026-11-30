@@ -74,6 +74,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderPlacedFollowUp;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderRuleShares;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
@@ -82,6 +83,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
@@ -170,10 +172,10 @@ class OrderPlacement
 
     /**
      * What the purchase came to, read while the cart still held it (captureCompletedTotals()): the carrier's charge
-     * with and without tax, the rate, basis and ordered tax chain it was formed with, and the grand total with and
-     * without tax.
+     * with and without tax, the rate, basis and ordered tax chain it was formed with, how its tax was decided and its
+     * parts at each rate, and the grand total with and without tax.
      *
-     * @var array{shipping_incl: Money, shipping_excl: Money, shipping_rate: float, shipping_basis: string|null, shipping_chain: array<int, array{rate: string, name: string}>, paid_incl: Money, paid_excl: Money}|null
+     * @var array{shipping_incl: Money, shipping_excl: Money, shipping_rate: float, shipping_basis: string|null, shipping_chain: array<int, array{rate: string, name: string}>, shipping_mode: string, shipping_parts: array<int, array{rate: string, name: string, items_net: string, net: string, tax: string}>, paid_incl: Money, paid_excl: Money}|null
      * @since  2.0.0
      */
     private ?array $completedTotals = null;
@@ -487,7 +489,7 @@ class OrderPlacement
                 // What the placement owes after its commit, written with the order: the download access of
                 // its initial status and its confirmation e-mail. They run once the placement's own work after the
                 // commit (the wallet, the gateway hooks) is done, so the e-mail reads the order as the shopper
-                // completed it; a request that dies leaves them to recovery.
+                // completed it, the e-mail in the background; a request that dies leaves them to recovery.
                 // For the status the order landed in (OrderCreator's answer): the initial one, the one an operator
                 // named, or the one the Options name for an order with nothing to collect, whose e-mail is that status's
                 // own template.
@@ -631,6 +633,11 @@ class OrderPlacement
                 // rule's name: the combined rate cannot reproduce a chain's
                 // per-rate rounding, and a document names the rules.
                 $this->order->shipping_tax_chain = $this->completedTotals['shipping_chain'];
+                // And how its tax was decided (the method's Shipping tax), with its
+                // parts at each rate when it was split over several: the parcel
+                // freezes them, and its documents print the shipping per rate.
+                $this->order->shipping_tax_mode = $this->completedTotals['shipping_mode'];
+                $this->order->shipping_tax_parts = $this->completedTotals['shipping_parts'];
                 $this->order->total_paid_tax_incl = $this->completedTotals['paid_incl'];
                 $this->order->total_paid_tax_excl = $this->completedTotals['paid_excl'];
 
@@ -681,8 +688,16 @@ class OrderPlacement
             // e-mail reads the order moved, with the links its new status
             // grants; that status's own e-mail follows the confirmation. Each
             // is recorded as it ends; a failure never blocks the placement.
+            //
+            // THE E-MAILS ARE THE BACKGROUND'S. The customer is waiting for this
+            // request's answer, and a mail server can keep a send waiting for
+            // minutes: the confirmation and any status e-mail are left pending,
+            // due for the runner at once, and its next tick sends them (the
+            // page the customer lands on asks for one). They keep their order,
+            // their recipients recorded as sent and never sent twice, their
+            // retries and their record on the order's history.
             $held = false;
-            PostCommit::resume(db: $this->db, name: self::HOLD);
+            Tasks::mailInBackground(fn () => PostCommit::resume(db: $this->db, name: self::HOLD));
 
             // onAlfaOrderPlaced: the placement broadcast
             // Terminal position on purpose: everything above has persisted, so listeners
@@ -724,10 +739,11 @@ class OrderPlacement
                 'com_alfa.orders',
             );
 
-            // What the commit owes is not left held: it runs now, or reaches recovery.
+            // What the commit owes is not left held: it runs now, or reaches recovery; its e-mails are the
+            // background's, as on the placement's own path.
             if ($held) {
                 $held = false;
-                PostCommit::resume(db: $this->db, name: self::HOLD);
+                Tasks::mailInBackground(fn () => PostCommit::resume(db: $this->db, name: self::HOLD));
             }
 
             // WHICH SIDE OF THE COMMIT DID THIS HAPPEN ON?
@@ -3013,6 +3029,8 @@ class OrderPlacement
             'shipping_rate' => $this->cart->shipmentTaxRate(),
             'shipping_basis' => $this->cart->shipmentChargeBasis()?->value,
             'shipping_chain' => $this->cart->shipmentTaxChain(),
+            'shipping_mode' => $this->cart->shipmentTaxMode()->value,
+            'shipping_parts' => array_map(static fn (ShippingTaxPart $part): array => $part->toArray(), $this->cart->shipmentTaxParts()),
             'paid_incl' => $this->cart->grandTotal(),
             'paid_excl' => $this->cart->grandTotalExcl(),
         ];

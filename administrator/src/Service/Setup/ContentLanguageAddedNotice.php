@@ -38,9 +38,11 @@ use Throwable;
  * language published again keeps the tables it had, so a notice once dismissed stays dismissed
  * until another language is added.
  *
- * WHAT IS COUNTED. The tables Backfill fills ({@see SyncHelper::getMultilingualSchema()}), and in
- * each the records Backfill would fill: no row in the language, or an empty name (title for a form
- * field group), while another language has one.
+ * WHAT IS COUNTED. The tables the forms translate ({@see SyncHelper::getMultilingualSchema()}), which
+ * Backfill fills, and in each the records Backfill would fill: no row in the language, or an empty
+ * name (title for a form field group), while another language has one. Backfill also fills a
+ * product's own sections, its variants' texts and the item fields' values from the default language;
+ * they are not counted, as the records a merchant counts the shop by are.
  *
  * KEPT CURRENT. Recounted after a save writes the language for a counted table, and after Backfill
  * finishes, only while the notice stands: a dismissed or cleared notice is never touched again.
@@ -417,7 +419,7 @@ final class ContentLanguageAddedNotice
     }
 
     /**
-     * The tables Backfill fills, read once per request.
+     * The tables the forms translate, which Backfill fills, read once per request.
      *
      * @return array<string, array{pk: string, fields: string[]}>
      *

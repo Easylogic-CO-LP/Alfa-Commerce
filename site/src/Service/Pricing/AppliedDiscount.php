@@ -26,10 +26,8 @@ class AppliedDiscount
     public float $percent;      // For percentage discounts
     public string $type;        // 'fixed_amount' or 'percentage'
     public string $timing;      // 'before_tax' or 'after_tax'
-    public bool $tagListShow;   // Badge this discount's name on catalogue cards
-    public string $tagListSlot; // ItemListSurface slot for the card badge
-    public bool $tagItemShow;   // Badge this discount's name on the product page
-    public string $tagItemSlot; // ItemSurface slot for the product-page badge
+    public string $tagListSlot; // ItemListSurface slot of the card badge; '' = no badge on cards
+    public string $tagItemSlot; // ItemSurface slot of the product-page badge; '' = no badge on the product page
     public string $tagBg;       // Badge background colour (CSS); '' = layout default
     public string $tagColor;    // Badge text colour (CSS); '' = layout default
     public string $tagClass;    // Extra CSS class(es) on the badge; shared both contexts
@@ -57,10 +55,8 @@ class AppliedDiscount
         float $percent,
         string $type,
         string $timing,
-        bool $tagListShow = false,
-        string $tagListSlot = 'image',
-        bool $tagItemShow = false,
-        string $tagItemSlot = 'image',
+        string $tagListSlot = '',
+        string $tagItemSlot = '',
         string $tagBg = '',
         string $tagColor = '',
         string $tagClass = '',
@@ -74,9 +70,7 @@ class AppliedDiscount
         $this->percent = $percent;
         $this->type = $type;
         $this->timing = $timing;
-        $this->tagListShow = $tagListShow;
         $this->tagListSlot = $tagListSlot;
-        $this->tagItemShow = $tagItemShow;
         $this->tagItemSlot = $tagItemSlot;
         $this->tagBg = $tagBg;
         $this->tagColor = $tagColor;
@@ -106,9 +100,7 @@ class AppliedDiscount
             'percent' => PublishedDecimal::decimal(ExactAmount::ofNumber($this->percent)),
             'type' => $this->type,
             'timing' => $this->timing,
-            'tag_list_show' => $this->tagListShow,
             'tag_list_slot' => $this->tagListSlot,
-            'tag_item_show' => $this->tagItemShow,
             'tag_item_slot' => $this->tagItemSlot,
             'tag_bg' => $this->tagBg,
             'tag_color' => $this->tagColor,

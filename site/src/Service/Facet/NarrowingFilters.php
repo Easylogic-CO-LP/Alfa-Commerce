@@ -36,7 +36,7 @@ defined('_JEXEC') or die;
  * which is visible the first time anyone looks.
  *
  * What is exempt, and why each one
- * The five below all leave "which part of the catalogue am I in" untouched: they trim the
+ * The six below all leave "which part of the catalogue am I in" untouched: they trim the
  * SAME category down by price or by discount, so the subcategories of that category are still
  * exactly where the shopper would go next:
  *
@@ -45,6 +45,7 @@ defined('_JEXEC') or die;
  *                              one filter, two labels
  *   discount_amount_min        Minimum Discount Amount
  *   discount_percent_min       Minimum Discount Percentage
+ *   discount                   Discount rule: the products a rule prices now
  *
  * Ordering and Number Of Products are exempt too, and need no row: they live in the form's
  * `list` group, and {@see \Alfa\Component\Alfa\Site\Model\UrlListModel::getActiveFilters()}
@@ -74,6 +75,7 @@ final class NarrowingFilters
         'on_sale',
         'discount_amount_min',
         'discount_percent_min',
+        'discount',
     ];
 
     /**

@@ -46,7 +46,8 @@ use Throwable;
  *
  * The sections, in the order the page shows them:
  *
- * - unpriced:            published products the index holds no valid price for, and, by option, products priced at 0;
+ * - unpriced:            by option, published products the index holds no valid price for, and, by option, products
+ *                        priced at 0;
  * - sale_above:          sale rows above the price they replace (the net price, or the price with taxes when the sale
  *                        pins the final price), rows saved before the save refused them included;
  * - sale_large:          sale rows taking more than the option's share of the price they replace;
@@ -143,6 +144,13 @@ final class PriceAudit
     ];
 
     /**
+     * The option that lists published products without a price.
+     *
+     * @since  2.3.0
+     */
+    public const PARAM_NO_PRICE = 'price_audit_no_price';
+
+    /**
      * The option that lists published products priced at 0.
      *
      * @since  2.3.0
@@ -174,7 +182,7 @@ final class PriceAudit
      * @param DatabaseDriver $db The connection.
      * @param string $now The moment the check reads at (UTC, Y-m-d H:i:s): the engine's clock when it began.
      * @param array{id: int|null, currency_id: int, groups: int[]} $context The index context of the anonymous visitor.
-     * @param array{zero: bool, open_sale: bool, large_share: float} $options The options as the check began.
+     * @param array{no_price: bool, zero: bool, open_sale: bool, large_share: float} $options The options as the check began.
      *
      * @since  2.3.0
      */
@@ -217,7 +225,7 @@ final class PriceAudit
     /**
      * The options of the check as set in Options.
      *
-     * @return array{zero: bool, open_sale: bool, large_share: float}
+     * @return array{no_price: bool, zero: bool, open_sale: bool, large_share: float}
      *
      * @since  2.3.0
      */
@@ -227,6 +235,7 @@ final class PriceAudit
         $share = (float) $params->get(self::PARAM_LARGE_SHARE, self::LARGE_SHARE_DEFAULT);
 
         return [
+            'no_price' => (int) $params->get(self::PARAM_NO_PRICE, 1) === 1,
             'zero' => (int) $params->get(self::PARAM_ZERO, 1) === 1,
             'open_sale' => (int) $params->get(self::PARAM_OPEN_SALE, 1) === 1,
             'large_share' => $share > 0 && $share < 100 ? $share : (float) self::LARGE_SHARE_DEFAULT,
@@ -258,7 +267,7 @@ final class PriceAudit
     /**
      * The options the check judges by.
      *
-     * @return array{zero: bool, open_sale: bool, large_share: float}
+     * @return array{no_price: bool, zero: bool, open_sale: bool, large_share: float}
      *
      * @since  2.3.0
      */
@@ -280,6 +289,19 @@ final class PriceAudit
     }
 
     /**
+     * Whether the options leave a set section anything to report: the unpriced section reports nothing with both of
+     * its options off, and is then not read at all.
+     *
+     * @param string $section A set section.
+     *
+     * @since  2.3.0
+     */
+    private function reports(string $section): bool
+    {
+        return $section !== self::SECTION_UNPRICED || $this->options['no_price'] || $this->options['zero'];
+    }
+
+    /**
      * The count of a set section, in one statement; the untaxed section also says how many published taxes in their
      * period exist, since it judges nothing while none does.
      *
@@ -291,7 +313,7 @@ final class PriceAudit
      */
     public function count(string $section): array
     {
-        if (!$this->available(section: $section)) {
+        if (!$this->available(section: $section) || !$this->reports(section: $section)) {
             return ['count' => 0];
         }
 
@@ -327,7 +349,7 @@ final class PriceAudit
      */
     public function page(string $section, ?array $after, int $limit): array
     {
-        if (!$this->available(section: $section) || $limit <= 0) {
+        if (!$this->available(section: $section) || !$this->reports(section: $section) || $limit <= 0) {
             return ['rows' => [], 'after' => null];
         }
 
@@ -452,16 +474,37 @@ final class PriceAudit
         $runs = 0;
         $unchecked = 0;
         $reached = [];
+        $reachedOnOwn = [];
+        $switches = [];
 
         if ($rows !== []) {
-            // The sale rows' products that some discount rule reaches now: their sales are compared with the rules.
+            // The sale rows' units that some discount rule reaches now, whose sales are compared with the rules, each by
+            // its own switch: a product, and a variant that follows it, by the product's; a variant set to take the
+            // rules by their scope alone, whatever its product's switch; a variant set to excluded by none.
             $itemIds = array_values(array_unique(array_map(static fn (object $row): int => (int) $row->item_id, $rows)));
-            $reached = array_flip(array_map('intval', $db->setQuery(
+            $combinationIds = array_values(array_unique(array_filter(array_map(static fn (object $row): int => (int) $row->combination_id, $rows))));
+            $reachedBy = fn (array $ids, bool $productSwitch): array => array_flip(array_map('intval', $db->setQuery(
                 'SELECT ' . $db->quoteName('a.id') . ' FROM ' . $db->quoteName('#__alfa_items', 'a')
-                . ' WHERE ' . $db->quoteName('a.id') . ' IN (' . implode(',', $itemIds) . ')'
+                . ' WHERE ' . $db->quoteName('a.id') . ' IN (' . implode(',', $ids) . ')'
                 . ' AND EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discounts', 'd') . ' WHERE ' . $this->activeDiscountSql()
-                . ' AND ' . RuleReach::sql(kind: RuleReach::DISCOUNT, ruleId: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'), groupIds: $this->context['groups'], now: $this->now) . ')',
+                . ' AND ' . RuleReach::sql(kind: RuleReach::DISCOUNT, ruleId: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'), groupIds: $this->context['groups'], now: $this->now, productSwitch: $productSwitch) . ')',
             )->loadColumn() ?: []));
+
+            if ($combinationIds !== []) {
+                foreach ($db->setQuery(
+                    'SELECT ' . $db->quoteName(['id', 'discount_rules']) . ' FROM ' . $db->quoteName('#__alfa_item_combinations')
+                    . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', $combinationIds) . ') AND ' . $db->quoteName('discount_rules') . ' IS NOT NULL',
+                )->loadObjectList() ?: [] as $combination) {
+                    $switches[(int) $combination->id] = (int) $combination->discount_rules === 1 ? 1 : 0;
+                }
+            }
+
+            $reached = $reachedBy($itemIds, true);
+            $onOwn = array_values(array_unique(array_map(
+                static fn (object $row): int => (int) $row->item_id,
+                array_filter($rows, static fn (object $row): bool => ($switches[(int) $row->combination_id] ?? null) === 1),
+            )));
+            $reachedOnOwn = $onOwn === [] ? [] : $reachedBy($onOwn, false);
         }
 
         $share = (float) $this->options['large_share'];
@@ -476,11 +519,16 @@ final class PriceAudit
                 $found[self::SECTION_SALE_OPEN][] = $base + ['detail' => ['sale_price' => $sale, 'sale_pins' => (string) $row->override_type, 'starts_at' => $row->publish_up]];
             }
 
-            // The engine is asked for a sale on the final price (the taxes it carries) and for a product the rules reach
-            // (what they would give); a sale on the net price of a product no rule reaches is judged on the row alone.
+            // The engine is asked for a sale on the final price (the taxes it carries) and for a unit the rules reach
+            // (what they would give); a sale on the net price of a unit no rule reaches is judged on the row alone.
             $preview = null;
+            $unitReached = match ($switches[(int) $row->combination_id] ?? null) {
+                0 => false,
+                1 => isset($reachedOnOwn[(int) $row->item_id]),
+                default => isset($reached[(int) $row->item_id]),
+            };
 
-            if ($final || isset($reached[(int) $row->item_id])) {
+            if ($final || $unitReached) {
                 $runs++;
                 $preview = $this->preview(row: $row);
 
@@ -731,23 +779,26 @@ final class PriceAudit
 
         switch ($section) {
             case self::SECTION_UNPRICED:
+                // Each kind by its own option; reports() keeps the section unread while both are off.
                 $covering = $this->coveringSql(alias: 'i', contextId: (int) $this->context['id']);
                 $index = $db->quoteName(PriceIndexSyncService::INDEX_TABLE, 'i');
-                $noPrice = 'SELECT ' . $db->quoteName('a.id', 'item_id') . ', 0 AS combination_id, ' . $db->quote('no_price') . ' AS kind, NULL AS final_price'
-                    . ' FROM ' . $items . ' WHERE ' . $published
-                    . ' AND EXISTS (SELECT 1 FROM ' . $index . ' WHERE ' . $db->quoteName('i.item_id') . ' = ' . $db->quoteName('a.id') . ' AND ' . $covering . ')'
-                    . ' AND NOT EXISTS (SELECT 1 FROM ' . $index . ' WHERE ' . $db->quoteName('i.item_id') . ' = ' . $db->quoteName('a.id') . ' AND ' . $covering
-                    . ' AND ' . $db->quoteName('i.final_price') . ' IS NOT NULL)';
+                $kinds = [];
 
-                if (!$this->options['zero']) {
-                    return '(' . $noPrice . ')';
+                if ($this->options['no_price']) {
+                    $kinds[] = 'SELECT ' . $db->quoteName('a.id', 'item_id') . ', 0 AS combination_id, ' . $db->quote('no_price') . ' AS kind, NULL AS final_price'
+                        . ' FROM ' . $items . ' WHERE ' . $published
+                        . ' AND EXISTS (SELECT 1 FROM ' . $index . ' WHERE ' . $db->quoteName('i.item_id') . ' = ' . $db->quoteName('a.id') . ' AND ' . $covering . ')'
+                        . ' AND NOT EXISTS (SELECT 1 FROM ' . $index . ' WHERE ' . $db->quoteName('i.item_id') . ' = ' . $db->quoteName('a.id') . ' AND ' . $covering
+                        . ' AND ' . $db->quoteName('i.final_price') . ' IS NOT NULL)';
                 }
 
-                $zero = 'SELECT ' . $db->quoteName('i.item_id') . ', ' . $db->quoteName('i.combination_id') . ', ' . $db->quote('zero') . ' AS kind, ' . $db->quoteName('i.final_price')
-                    . ' FROM ' . $index . ' INNER JOIN ' . $items . ' ON ' . $db->quoteName('a.id') . ' = ' . $db->quoteName('i.item_id') . ' AND ' . $published
-                    . ' WHERE ' . $covering . ' AND ' . $db->quoteName('i.final_price') . ' = 0';
+                if ($this->options['zero']) {
+                    $kinds[] = 'SELECT ' . $db->quoteName('i.item_id') . ', ' . $db->quoteName('i.combination_id') . ', ' . $db->quote('zero') . ' AS kind, ' . $db->quoteName('i.final_price')
+                        . ' FROM ' . $index . ' INNER JOIN ' . $items . ' ON ' . $db->quoteName('a.id') . ' = ' . $db->quoteName('i.item_id') . ' AND ' . $published
+                        . ' WHERE ' . $covering . ' AND ' . $db->quoteName('i.final_price') . ' = 0';
+                }
 
-                return '(' . $noPrice . ' UNION ALL ' . $zero . ')';
+                return '(' . implode(' UNION ALL ', $kinds) . ')';
 
             case self::SECTION_RULES_PERIOD:
                 $parts = [];
@@ -947,8 +998,8 @@ final class PriceAudit
     }
 
     /**
-     * The engine's preview of a sale row under its own dimensions (the editor's). Null when the row could not be priced
-     * (logged): the row counts as not checked.
+     * The engine's preview of a sale row under its own dimensions (the editor's), and a variant's row under the
+     * discount rules that variant takes. Null when the row could not be priced (logged): the row counts as not checked.
      *
      * @param object $row The price row.
      *
@@ -966,7 +1017,7 @@ final class PriceAudit
                 'user_id' => (int) $row->user_id,
                 'quantity_start' => $row->quantity_start,
                 'quantity_end' => $row->quantity_end,
-            ]);
+            ], combinationId: (int) ($row->combination_id ?? 0));
         } catch (Throwable $e) {
             $this->log('price row #' . (int) $row->id . ' of product #' . (int) $row->item_id . ' could not be priced: ' . ErrorText::of($e));
 

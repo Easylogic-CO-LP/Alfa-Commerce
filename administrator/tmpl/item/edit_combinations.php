@@ -308,48 +308,34 @@ foreach ($combinations as $usedCombination) {
 
 // Operation cycler: ONE button in front of the amount showing the CURRENT
 // operation; clicking cycles + -> - -> +% -> -% (stored in the hidden input).
-$opCycle = static function (string $name, ?string $current): string {
-    $current = in_array($current, ['+', '-', '%', '-%'], true) ? $current : '+';
-    $labels = ['+' => '+', '-' => '−', '%' => '+%', '-%' => '−%'];
-
-    return '<span class="op-cycle">'
-        . '<button type="button" data-op-cycle title="' . $labels[$current] . '">' . $labels[$current] . '</button>'
-        . '<input type="hidden" name="' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '" value="' . htmlspecialchars($current, ENT_QUOTES, 'UTF-8') . '">'
-        . '</span>';
-};
+$opCycle = static fn (string $name, ?string $current): string => \Alfa\Component\Alfa\Administrator\Helper\CycleButton::operation(name: $name, current: $current);
 
 // Generic value cycler (same chrome as op-cycle): a prefix button that walks a
-// fixed value->label map. Used for the quick mode (price/adjust) and the adjust
-// target (net/gross). $extra adds attributes on the wrapper (e.g. data-quick-mode).
-$cycle = static function (string $name, ?string $current, array $options, string $extra = ''): string {
-    $values = array_keys($options);
-    $current = in_array($current, $values, true) ? $current : ($values[0] ?? '');
-    $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+// fixed value->label map, here the net/gross base of an option's amount.
+$cycle = static fn (string $name, ?string $current, array $options, string $extra = ''): string => \Alfa\Component\Alfa\Administrator\Helper\CycleButton::values(
+    name: $name,
+    current: $current,
+    options: $options,
+    extra: $extra,
+);
 
-    return '<span class="op-cycle" data-cycle data-cycle-values="' . $esc(implode(',', $values)) . '"'
-        . ' data-cycle-labels="' . $esc(json_encode($options)) . '"' . ($extra !== '' ? ' ' . $extra : '') . '>'
-        . '<button type="button" title="' . $esc($options[$current] ?? $current) . '">' . $esc($options[$current] ?? $current) . '</button>'
-        . '<input type="hidden" name="' . $esc($name) . '" value="' . $esc($current) . '">'
-        . '</span>';
-};
-
-// Default start/final target for a NEW quick adjust (global config).
+// Default start/final target for a NEW option amount (global config).
 $adjustTargetDefault = \Joomla\CMS\Component\ComponentHelper::getParams('com_alfa')->get('combination_adjust_target', 'final');
 $adjustTargetDefault = in_array($adjustTargetDefault, ['start', 'final'], true) ? $adjustTargetDefault : 'final';
 
 // Live final-price preview for the quick edit: the item's any-context pricing
-// coefficients (final = a*net + b) + its base net price, computed ONCE here. The
-// grid derives each row's final CLIENT-SIDE (no per-row server cost).
-$priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::rowPreview((int) $this->item->id, []);
-$priceCoef['baseNet'] = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::baseNet((int) $this->item->id);
-\Joomla\CMS\Factory::getApplication()->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
+// coefficients (final = a*net + b) + its base net price, computed ONCE here, with one
+// more set for each discount rules switch the variants hold. The grid derives each
+// row's final CLIENT-SIDE (no per-row server cost).
+$priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::gridCoefficients(itemId: (int) $this->item->id, combinations: $combinations);
 
-// Whether any discount runs in the any-context preview: gates the read-only
-// "after discounts" figure beside each row's final (same idea as the Prices panel).
-$hasDiscounts = !empty($priceCoef['discounts']);
+\Joomla\CMS\Factory::getApplication()->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
 
 // Shared renderer for field-plugin action buttons (option/variation rows).
 $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+
+// Each row's price cell: the layout the items list's price window draws its cells with too.
+$quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
 ?>
 
 <div class="row">
@@ -487,43 +473,6 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                                     $mediaCount = (int) ($combination->media_count ?? 0);
                                     $overrideCount = count(array_filter($scalarNames, static fn ($n) => $combination->{$n} !== null));
                                     $textCount = count((array) ($combination->translations ?? []));
-
-                                    // Quick edit owns at most ONE simple (any-context) row, of
-                                    // either mode (price or adjust). Two or more rows (or a
-                                    // single CONDITIONED row) are the Studio's business and
-                                    // lock the grid edit (it must never clobber/confuse them).
-                                    $isAnyContext = static fn (array $r): bool => !(int) ($r['currency_id'] ?? 0)
-                                        && !(int) ($r['country_id'] ?? 0)
-                                        && !(int) ($r['usergroup_id'] ?? 0)
-                                        && !(int) ($r['user_id'] ?? 0)
-                                        && trim((string) ($r['quantity_start'] ?? '')) === ''
-                                        && trim((string) ($r['quantity_end'] ?? '')) === ''
-                                        && empty($r['publish_up'])
-                                        && empty($r['publish_down']);
-
-                                    $quickRow = null;
-                                    $quickLocked = false;
-
-                                    if (count($priceRows) >= 2) {
-                                        $quickLocked = true;
-                                    } elseif (count($priceRows) === 1) {
-                                        $single = (array) $priceRows[array_key_first($priceRows)];
-
-                                        if ($isAnyContext($single)) {
-                                            $quickRow = $single;
-                                        } else {
-                                            $quickLocked = true;
-                                        }
-                                    }
-
-                                    $quickMode = (($quickRow['_mode'] ?? 'adjust') === 'price') ? 'price' : 'adjust';
-                                    $quickOperation = in_array($quickRow['operation'] ?? null, ['+', '-', '%', '-%'], true) ? $quickRow['operation'] : '+';
-                                    $quickTarget = in_array($quickRow['override_type'] ?? '', ['start', 'final'], true)
-                                        ? $quickRow['override_type'] : $adjustTargetDefault;
-                                    // A 'price' row carrying its own sale is charged the sale (the
-                                    // engine's sale rule); the "after discounts" figure follows it.
-                                    $quickSaleValue = ($quickMode === 'price' && $quickRow !== null) ? trim((string) ($quickRow['override_value'] ?? '')) : '';
-                                    $quickSaleType = $quickSaleValue === '' ? '' : ((($quickRow['override_type'] ?? '') === 'final') ? 'final' : 'start');
                                     ?>
                                     <tr data-combination-id="<?php echo $combinationId; ?>" data-values="<?php echo $this->escape($combination->signature); ?>" data-tuple="<?php echo implode('-', array_map('intval', (array) ($combination->value_ids ?? []))); ?>">
                                         <td class="text-center"><span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span></td>
@@ -606,69 +555,13 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                                             <?php endif; ?>
                                         </td>
                                         <td>
-                                            <?php if ($quickLocked) : ?>
-                                                <!-- 2+ price rows: the grid must not clobber them; the chip opens
-                                                     this row's Edit, where the full price matrix is managed. -->
-                                                <span class="quick-adjust is-locked" data-open-edit role="button" tabindex="0"
-                                                      title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_LOCKED_DESC')); ?>">
-                                                    <span class="icon-lock" aria-hidden="true"></span>
-                                                    <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_LOCKED'); ?>
-                                                </span>
-                                            <?php else : ?>
-                                                <!-- Quick edit of the single any-context row: a full price
-                                                     OR a +/-/% adjust on the item price. The op-cycle and
-                                                     the net/final target show only in adjust mode. All three
-                                                     are the same cycle-button chrome. -->
-                                                <span class="quick-adjust" data-quick-sale-type="<?php echo $this->escape($quickSaleType); ?>" data-quick-sale-value="<?php echo $this->escape($quickSaleValue); ?>">
-                                                    <?php echo $cycle($base . '[quick][mode]', $quickMode, [
-                                                        'adjust' => Text::_('COM_ALFA_PRICES_MODE_ADJUST'),
-                                                        'price' => Text::_('COM_ALFA_PRICES_MODE_PRICE'),
-                                                    ], 'data-quick-mode'); ?>
-                                                    <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
-                                                        <?php echo $opCycle($base . '[quick][operation]', $quickOperation); ?>
-                                                    </span>
-                                                    <input type="number" step="0.00000001" class="form-control form-control-sm" data-quick-value
-                                                           name="<?php echo $base; ?>[quick][value]"
-                                                           value="<?php echo $quickRow !== null ? $this->escape($quickRow['value']) : ''; ?>"
-                                                           placeholder="&mdash;">
-                                                    <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
-                                                        <?php echo $cycle($base . '[quick][target]', $quickTarget, [
-                                                            'final' => Text::_('COM_ALFA_PRICES_TARGET_GROSS'),
-                                                            'start' => Text::_('COM_ALFA_PRICES_TARGET_NET'),
-                                                        ]); ?>
-                                                    </span>
-                                                    <!-- Final (gross, BEFORE discounts), editable: typing here
-                                                         back-computes the net value/adjust. Not posted (the net
-                                                         value is the source). Same meaning as the Prices panel. -->
-                                                    <input type="number" step="any" class="form-control form-control-sm quick-final"
-                                                           id="combi-final-<?php echo $combinationId; ?>" data-quick-final
-                                                           title="<?php echo $this->escape(Text::_('COM_ALFA_PRICES_FINAL')); ?>"
-                                                           placeholder="<?php echo $this->escape(Text::_('COM_ALFA_PRICES_FINAL')); ?>">
-                                                    <?php if ($hasDiscounts) : ?>
-                                                        <!-- Read-only "after discounts" figure (JS-filled value),
-                                                             label over price like the Prices panel. Shown only while
-                                                             discounts run. Informational, never posted. -->
-                                                        <span class="quick-after" data-quick-after hidden>
-                                                            <span class="quick-after-label"><?php echo $this->escape(Text::_('COM_ALFA_PRICES_DISCOUNTED')); ?></span>
-                                                            <strong class="quick-after-value" data-quick-after-value></strong>
-                                                        </span>
-                                                    <?php endif; ?>
-                                                </span>
-                                                <!-- The cell as rendered: the save writes only the fields
-                                                     changed on this page. -->
-                                                <input type="hidden" name="<?php echo $base; ?>[quick_baseline][mode]" value="<?php echo $this->escape($quickMode); ?>">
-                                                <input type="hidden" name="<?php echo $base; ?>[quick_baseline][operation]" value="<?php echo $this->escape($quickOperation); ?>">
-                                                <input type="hidden" name="<?php echo $base; ?>[quick_baseline][value]" value="<?php echo $quickRow !== null ? $this->escape($quickRow['value']) : ''; ?>">
-                                                <input type="hidden" name="<?php echo $base; ?>[quick_baseline][target]" value="<?php echo $this->escape($quickTarget); ?>">
-                                                <?php $quickCharged = $quickSaleValue !== '' ? \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::chargedPrice(itemId: (int) $this->item->id, combinationId: $combinationId) : null; ?>
-                                                <?php if ($quickCharged !== null) : ?>
-                                                    <!-- The row's custom discount, kept by every grid save: what the
-                                                         shop charges for the variant, from the engine's own price. -->
-                                                    <small class="d-block text-muted" data-quick-sale-charged>
-                                                        <?php echo Text::sprintf('COM_ALFA_COMBI_QUICK_SALE_CHARGED', $this->escape($quickCharged->format())); ?>
-                                                    </small>
-                                                <?php endif; ?>
-                                            <?php endif; ?>
+                                            <?php echo $quickPriceLayout->render([
+                                                'combination'  => $combination,
+                                                'itemId'       => (int) $this->item->id,
+                                                'base'         => $base,
+                                                'priceCoef'    => $priceCoef,
+                                                'openEdit'     => true,
+                                            ]); ?>
                                         </td>
                                         <td>
                                             <?php if ($priceCount) : ?>

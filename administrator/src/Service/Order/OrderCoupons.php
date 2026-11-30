@@ -110,6 +110,34 @@ final class OrderCoupons
     public const GONE = 'gone';
 
     /**
+     * The language key that says, in staff's words, why a code was not added to or removed from a placed order: what
+     * the order screen and the REST API say. An outcome without words of its own is said as a code no rule has.
+     *
+     * @param string $outcome A CouponOutcome constant or one of this class's.
+     *
+     * @since  2.3.0
+     */
+    public static function refusalKey(string $outcome): string
+    {
+        return match ($outcome) {
+            CouponOutcome::CONDITIONS_NOT_MET => 'COM_ALFA_ORDER_COUPON_CONDITIONS_NOT_MET',
+            CouponOutcome::CUSTOMER_LIMIT_REACHED => 'COM_ALFA_ORDER_COUPON_CUSTOMER_LIMIT_REACHED',
+            CouponOutcome::EXPIRED => 'COM_ALFA_ORDER_COUPON_EXPIRED',
+            CouponOutcome::NOT_ELIGIBLE => 'COM_ALFA_ORDER_COUPON_NOT_ELIGIBLE',
+            CouponOutcome::NOT_YET_ACTIVE => 'COM_ALFA_ORDER_COUPON_NOT_YET_ACTIVE',
+            CouponOutcome::REQUIRES_LOGIN => 'COM_ALFA_ORDER_COUPON_REQUIRES_LOGIN',
+            CouponOutcome::UNPUBLISHED => 'COM_ALFA_ORDER_COUPON_UNPUBLISHED',
+            CouponOutcome::USAGE_LIMIT_REACHED => 'COM_ALFA_ORDER_COUPON_USAGE_LIMIT_REACHED',
+            self::GONE => 'COM_ALFA_ORDER_COUPON_GONE',
+            self::NOT_COMBINABLE => 'COM_ALFA_ORDER_COUPON_NOT_COMBINABLE',
+            self::NOTHING_OFF => 'COM_ALFA_ORDER_COUPON_NOTHING_OFF',
+            self::ON_ORDER => 'COM_ALFA_ORDER_COUPON_ON_ORDER',
+            self::SHARES_NOT_KEPT => 'COM_ALFA_ORDER_COUPON_SHARES_NOT_KEPT',
+            default => 'COM_ALFA_ORDER_COUPON_NOT_FOUND',
+        };
+    }
+
+    /**
      * Add a code to a placed order, or put it in place of a code the order holds.
      *
      * @param int $orderId The order.

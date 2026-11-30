@@ -14,11 +14,21 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Joomla\Database\DatabaseInterface;
+use Throwable;
 
 /**
  * View class for a list of Items.
@@ -38,6 +48,39 @@ class HtmlView extends BaseHtmlView
     public $filterForm;
 
     public $activeFilters;
+
+    /**
+     * The Reach layout's heading: the rule, its standing (DiscountReach::standing()) and the bounded live count of the
+     * published products it reaches (DiscountReach::reached()); null on every other layout, and for a rule that does
+     * not exist.
+     *
+     * @var array{id: int, standing: array{published: bool, period: string}, count: array{count: int, more: bool}}|null
+     * @since  2.3.0
+     */
+    public ?array $reach = null;
+
+    /**
+     * The Price column: each product's figure of the page, by product id (ItemListPrices); null when it could not be
+     * computed, and the page then says so once.
+     *
+     * @var array<int, ItemPriceFigure>|null
+     * @since  2.3.0
+     */
+    public ?array $priceFigures = [];
+
+    /**
+     * The code of the shop's default currency, the one the Price column is in; '' when it is not known.
+     *
+     * @since  2.3.0
+     */
+    public string $priceCurrency = '';
+
+    /**
+     * Whether the page holds more products than it prices (ItemListPrices::PAGE_PRODUCTS): the page then says so once.
+     *
+     * @since  2.3.0
+     */
+    public bool $pricesBounded = false;
 
     /**
      * Display the view
@@ -60,7 +103,13 @@ class HtmlView extends BaseHtmlView
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
 
-        $this->addToolbar();
+        // The Reach layout is alone in its document, in the shared modal: it has a heading of its own and no toolbar.
+        if ($this->getLayout() === 'reach') {
+            $this->prepareReach();
+        } else {
+            $this->preparePrices();
+            $this->addToolbar();
+        }
 
         // Add form control fields
         $this->filterForm
@@ -68,6 +117,53 @@ class HtmlView extends BaseHtmlView
             ->addControlField('boxchecked', '0');
 
         parent::display($tpl);
+    }
+
+    /**
+     * The Price column of the page's products, in one batch, under the page's work bound (ItemListPrices::forPage()). A
+     * failure of the pricing (its data, its engine) leaves the column empty and says so, never the list unusable.
+     *
+     * @since  2.3.0
+     */
+    private function preparePrices(): void
+    {
+        $itemIds = array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []);
+        $this->pricesBounded = \count($itemIds) > ItemListPrices::PAGE_PRODUCTS;
+
+        try {
+            $this->priceFigures = ItemListPrices::forPage(itemIds: $itemIds);
+            $this->priceCurrency = Currency::getDefault()->getCode();
+        } catch (Throwable $e) {
+            $this->priceFigures = null;
+            Log::add('The Price column of the products list was not computed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.prices');
+            Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_ITEMS_PRICE_FAILED'), 'warning');
+        }
+    }
+
+    /**
+     * The Reach layout: the published products a discount rule reaches, which the model's state is narrowed to
+     * (ItemsModel::populateState()), under the rule's standing and their bounded live count. The rule and the published
+     * state are not the visitor's to change, so their filters leave the filter bar and do not open it.
+     *
+     * @since  2.3.0
+     */
+    private function prepareReach(): void
+    {
+        $discountId = ItemsModel::reachRequest();
+        $this->filterForm->removeField('discount', 'filter');
+        $this->filterForm->removeField('state', 'filter');
+        unset($this->activeFilters['discount'], $this->activeFilters['state']);
+
+        if ($discountId <= 0) {
+            return;
+        }
+
+        $reach = new DiscountReach(db: Factory::getContainer()->get(DatabaseInterface::class));
+        $standing = $reach->standing(discountId: $discountId);
+
+        if ($standing !== null) {
+            $this->reach = ['id' => $discountId, 'standing' => $standing, 'count' => $reach->reached(discountId: $discountId)];
+        }
     }
 
     /**

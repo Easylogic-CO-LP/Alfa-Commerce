@@ -13,8 +13,12 @@ namespace Alfa\Component\Alfa\Administrator\View\Item;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -40,6 +44,21 @@ class HtmlView extends FormView
     protected string $alfaEntity = 'item';
 
     /**
+     * What the items list's price window shows (layout prices); null on the item's other layouts.
+     *
+     * @since  2.3.0
+     */
+    public ?PriceWindow $priceWindow = null;
+
+    /**
+     * The product's price as the items list shows it, after the price window saved it: sent to the list behind the
+     * window. Null otherwise.
+     *
+     * @since  2.3.0
+     */
+    public ?ItemPriceFigure $priceFigure = null;
+
+    /**
      * Render the edit form view.
      *
      * @param string|null $tpl The name of the template file to parse
@@ -62,6 +81,13 @@ class HtmlView extends FormView
      */
     protected function initializeView()
     {
+        // The items list's price window draws the product's prices only: nothing else of the item form is loaded.
+        if ($this->getLayout() === 'prices') {
+            $this->initializePriceWindow();
+
+            return;
+        }
+
         parent::initializeView();
 
         $input = Factory::getApplication()->getInput();
@@ -131,6 +157,42 @@ class HtmlView extends FormView
     }
 
     /**
+     * The items list's price window (layout prices): the product's own price rows in the item form's own field, bound
+     * to the rows stored or, after a refused save, to the rows it posted; its variants as PriceWindow gives them; the
+     * page shown in the shared action frame (actions.js).
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    private function initializePriceWindow(): void
+    {
+        /** @var \Alfa\Component\Alfa\Administrator\Model\ItemModel $model */
+        $model = $this->getModel();
+        $this->state = $model->getState();
+
+        $itemId = (int) $this->state->get($model->getName() . '.id');
+        $this->priceWindow = PriceWindow::open(itemId: $itemId, userId: (int) $this->getCurrentUser()->id);
+        $this->item = (object) ['id' => $this->priceWindow->itemId, 'name' => $this->priceWindow->name];
+
+        // A refused save's rows are shown once, for this product only.
+        $app = Factory::getApplication();
+        $kept = KeptPost::forRecord(stateKey: PriceWindow::KEPT_POST, recordId: $itemId);
+        $app->setUserState(PriceWindow::KEPT_POST, null);
+
+        $this->form = $model->getForm(data: [], loadData: false);
+        $this->form->bind([
+            'id' => $itemId,
+            'prices' => \is_array($kept['prices'] ?? null) ? $kept['prices'] : $model->getPrices($itemId),
+        ]);
+
+        // Back from a save: the product's figure as the list shows it now.
+        if ($this->priceWindow->exists && RequestScalar::int($app->getInput(), 'saved') === 1) {
+            $this->priceFigure = ItemListPrices::forItems(itemIds: [$itemId])[$itemId] ?? null;
+        }
+    }
+
+    /**
      * Build the edit toolbar: lock the main menu and add Apply/Save, Save & New,
      * Save as Copy and Cancel buttons according to the current user permissions.
      *
@@ -145,6 +207,12 @@ class HtmlView extends FormView
         // The Studio popup gets its own native toolbar, never the item's.
         if ($this->getLayout() === 'edit_combination') {
             $this->addCombinationToolbar();
+
+            return;
+        }
+
+        if ($this->getLayout() === 'prices') {
+            $this->addPriceWindowToolbar();
 
             return;
         }
@@ -186,7 +254,9 @@ class HtmlView extends FormView
     /**
      * Preview: the product's storefront page, in a window over this screen or in a new tab, under one control. Only
      * a saved, published product has a page for the shopper, so the control is disabled until then; the save that
-     * publishes the product reloads the form with it enabled.
+     * publishes the product reloads the form with it enabled. The window is the shared modal (Alfa.openActionFrame,
+     * through the link's data-action-frame-link), with the Alfa loader while the page loads, 90vh tall, the page shown
+     * as the shopper sees it; without the modal's script the link opens the page itself.
      *
      * Disabled is the toolbar's own state: the disabled class on the button, the one the toolbar's web component sets
      * while a list button waits for a selection. The dropdown ignores a toggle that carries it.
@@ -208,14 +278,23 @@ class HtmlView extends FormView
 
         $childBar = $dropdown->getChildToolbar();
 
-        // The storefront page in Joomla's dialog: an iframe of the same site, which the site's frame policy allows.
-        $childBar->popupButton('preview-window', 'COM_ALFA_PREVIEW_IN_WINDOW')
-            ->popupType('iframe')
-            ->textHeader(Text::_('JGLOBAL_PREVIEW'))
+        // The storefront page in the shared modal: an iframe of the same site, which the site's frame policy allows.
+        if ($canPreview) {
+            $this->getDocument()->getWebAssetManager()
+                ->useScript('bootstrap.modal')
+                ->useScript('com_alfa.actions');
+        }
+
+        $childBar->linkButton('preview-window', 'COM_ALFA_PREVIEW_IN_WINDOW')
             ->url($url)
-            ->modalWidth('90vw')
-            ->modalHeight('90vh')
-            ->icon('icon-eye');
+            ->icon('icon-eye')
+            // The toolbar writes attribute values as given, so the title is escaped here.
+            ->attributes([
+                'data-action-frame-link' => '',
+                'data-frame-title' => htmlspecialchars(Text::_('JGLOBAL_PREVIEW'), ENT_QUOTES, 'UTF-8'),
+                'data-frame-height' => '90vh',
+                'data-frame-plain' => '',
+            ]);
 
         $childBar->linkButton('preview-tab', 'COM_ALFA_PREVIEW_IN_NEW_TAB')
             ->url($url)
@@ -242,6 +321,43 @@ class HtmlView extends FormView
         }
 
         return Route::link(client: 'site', url: $url, xhtml: false, absolute: true);
+    }
+
+    /**
+     * The price window's toolbar: Save writes the prices through the item save (item.savePrices) and keeps the window
+     * open; Open in the product leaves the list for the product form; Close closes the window (price-window.js). A
+     * window shown read only (another user holds the product) has no Save.
+     *
+     * @since  2.3.0
+     */
+    private function addPriceWindowToolbar(): void
+    {
+        $toolbar = $this->getDocument()->getToolbar();
+        $window = $this->priceWindow;
+
+        // The title is printed as markup: the product's name is text.
+        ToolbarHelper::title(Text::sprintf('COM_ALFA_PRICE_WINDOW_TITLE', $this->escape($window->name)), 'generic');
+
+        // Changing the prices is editing the product.
+        if ($window->editable() && AlfaHelper::can(section: 'items', action: 'edit', user: $this->getCurrentUser())) {
+            $toolbar->save('item.savePrices', 'JTOOLBAR_SAVE');
+        }
+
+        if ($window->exists) {
+            $toolbar->linkButton('price-window-product', 'COM_ALFA_PRICE_WINDOW_OPEN_PRODUCT')
+                ->url(Route::_(AlfaHelper::withReturn(
+                    url: 'index.php?option=com_alfa&task=item.edit&id=' . $window->itemId,
+                    return: base64_encode('index.php?option=com_alfa&view=items'),
+                ), false))
+                ->icon('icon-edit')
+                ->target('_top');
+        }
+
+        // Outside the frame (the page opened on its own) Close goes back to the products.
+        $toolbar->standardButton('price-window-close', 'JTOOLBAR_CLOSE')
+            ->icon('icon-times')
+            ->buttonClass('btn btn-danger')
+            ->attributes(['data-price-window-close' => Route::_('index.php?option=com_alfa&view=items', false)]);
     }
 
     /**

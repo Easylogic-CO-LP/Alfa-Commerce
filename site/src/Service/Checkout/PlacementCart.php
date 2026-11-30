@@ -19,6 +19,8 @@ use Alfa\Component\Alfa\Site\Service\Cart\OpenedCart;
 use Alfa\Component\Alfa\Site\Service\Cart\ShippingQuote;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingChargeBasis;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 
 defined('_JEXEC') or die;
 
@@ -280,6 +282,22 @@ final class PlacementCart
     public function shipmentTaxChain(): array
     {
         return $this->cart->computation->totals()->shipmentTaxChain();
+    }
+
+    /** @return ShippingTaxMode How the carrier's charge was taxed: the method's Shipping tax. @since 2.3.0 */
+    public function shipmentTaxMode(): ShippingTaxMode
+    {
+        return $this->cart->computation->totals()->shipmentTaxMode();
+    }
+
+    /**
+     * @return ShippingTaxPart[] The carrier's charge at each rate when it is split over several; empty when it is at one
+     *                           rate or untaxed.
+     * @since 2.3.0
+     */
+    public function shipmentTaxParts(): array
+    {
+        return $this->cart->computation->totals()->shipmentTaxParts();
     }
 
     /** @return Money What the purchase comes to. @since 2.0.0 */

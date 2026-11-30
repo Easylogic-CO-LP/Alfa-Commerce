@@ -20,8 +20,8 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
 /**
- * The Combination Studio body: identity, prices (full matrix + adjust
- * deltas), logistics overrides (blank = inherit) and per-language text
+ * The Combination Studio body: identity, prices (the discount rules switch,
+ * full matrix + adjust deltas), logistics overrides (blank = inherit) and per-language text
  * overrides using the item form's REAL MultilingualEditor fields. The
  * variant's own gallery renders in the popup template around this layout.
  *
@@ -87,7 +87,16 @@ $dimensionOverrides = [];
 // persist loop skips keys the editor never posted.
 $itemIsVirtual = !empty($displayData['item']->is_virtual);
 
+// The variant's own discount rules switch sits with its prices, as the product's does, not among the stock overrides.
+$rulesDescriptor = null;
+
 foreach ($scalarFields as $descriptor) {
+    if ($descriptor->name === 'discount_rules') {
+        $rulesDescriptor = $descriptor;
+
+        continue;
+    }
+
     if (in_array($descriptor->name, $dimensionNames, true)) {
         if ($itemIsVirtual) {
             continue;
@@ -167,6 +176,28 @@ foreach ($textFields as $descriptor) {
 // The field loads its saved values from the DB keyed by the form's 'id' (the
 // per-field bind is ignored by setup()), so aim the form at this combination.
 $textForm->bind(['id' => $combinationId]);
+
+// The variant's discount rules switch, drawn as the product's: the radio buttons of the item form's field, with
+// "As the product" first. That choice posts the inherit value and is chosen while the variant stores none.
+$rulesForm = null;
+
+if ($rulesDescriptor !== null) {
+    $rulesForm = new Form('com_alfa.combination.rules.' . $combinationId, ['control' => $base]);
+    $rulesForm->loadFile(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/item.xml', false, '//field[@name="discount_rules"]');
+
+    $rulesField = dom_import_simplexml($rulesForm->getFieldXml('discount_rules'));
+    $asProduct = $rulesField->ownerDocument->createElement('option', 'COM_ALFA_COMBINATION_DISCOUNT_RULES_AS_PRODUCT');
+    $asProduct->setAttribute('value', $rulesDescriptor->inherit_value);
+    $rulesField->insertBefore($asProduct, $rulesField->firstChild);
+
+    $rulesForm->setFieldAttribute('discount_rules', 'default', $rulesDescriptor->inherit_value);
+    $rulesForm->setFieldAttribute('discount_rules', 'description', 'COM_ALFA_COMBINATION_DISCOUNT_RULES_DESC');
+    // The variant's price rows below preview under the choice it holds: prices.js finds it by this attribute.
+    $rulesForm->setFieldAttribute('discount_rules', 'data-price-variant-rules', (string) $combinationId);
+
+    $storedRules = $combination->discount_rules ?? null;
+    $rulesForm->bind(['discount_rules' => $storedRules === null ? $rulesDescriptor->inherit_value : (string) (int) $storedRules]);
+}
 
 // Field-plugin action buttons for THIS variant (onGetFieldActions, context
 // 'combination'): every field participating in the combination may offer
@@ -438,11 +469,15 @@ try {
     <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-pricing', Text::_('COM_ALFA_TAB_ITEM_PRICING')); ?>
         <div class="studio-section">
             <p class="studio-hint"><?php echo Text::_('COM_ALFA_COMBINATION_PRICES_DESC'); ?></p>
+            <?php if ($rulesForm !== null) : ?>
+                <?php echo $rulesForm->renderField('discount_rules'); ?>
+            <?php endif; ?>
             <?php echo AlfapricesField::renderPrices(
                 controlBase: 'jform[combination_prices][' . $combinationId . ']',
                 rows: (array) ($combination->price_rows ?? []),
                 showModify: true,
                 itemId: (int) $combination->item_id,
+                combinationId: $combinationId,
             ); ?>
         </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>

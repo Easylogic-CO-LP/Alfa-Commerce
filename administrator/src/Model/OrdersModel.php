@@ -685,6 +685,20 @@ class OrdersModel extends AlfaListModel
                 . ' AND ' . $db->quoteName('fdd.evidence_due_by') . ' < ' . $db->quote(\strlen($dueBefore) === 10 ? $dueBefore . ' 00:00:00' : $dueBefore) . ')');
         }
 
+        // The REST API's filter[changed_since]: the orders that changed at or after a UTC time, read by the controller
+        // to the microsecond. Every change of an order writes an entry in its history (its placement, status, details,
+        // lines, payments, parcels, disputes and coupons), kept to the second: the bound is taken to its second, so an
+        // order changed within that second is listed (once more, rather than never). A range read on idx_created.
+        $changedSince = (string) $this->getState('filter.changed_since', '');
+
+        if ($changedSince !== '') {
+            $query->where(
+                $db->quoteName('a.id') . ' IN (SELECT ' . $db->quoteName('id_order')
+                . ' FROM ' . $db->quoteName('#__alfa_order_activity_log')
+                . ' WHERE ' . $db->quoteName('created') . ' >= ' . $db->quote(substr($changedSince, 0, 19)) . ')',
+            );
+        }
+
         // Trash filter
         $show_trashed = $this->getState('filter.show_trashed');
         if (is_numeric($show_trashed) && $show_trashed == 1) {

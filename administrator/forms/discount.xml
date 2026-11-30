@@ -79,60 +79,35 @@
       <option value="0">COM_ALFA_DISCOUNT_AFTER_TAX</option>
     </field>
 
-    <!-- Sale-tag badge: the discount's name rendered in a surface slot. Two
-         independent toggles (catalogue card / product page), each with its own
-         slot, both off by default. -->
-    <field
-            name="tag_list_show"
-            type="radio"
-            label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_LIST_SHOW"
-            description="COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SHOW"
-            class="btn-group"
-            default="0"
-            validate="options"
-    >
-      <option value="0">JNO</option>
-      <option value="1">JYES</option>
-    </field>
-
+    <!-- Sale-tag badge: the discount's name rendered in a surface slot, on the catalogue card and on the product page,
+         each its own slot; Not shown (empty, the default) draws no badge there. -->
     <field
             name="tag_list_slot"
             type="labelslot"
             context="list"
+            none="COM_ALFA_LABEL_SLOT_NONE"
             label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_LIST_SLOT"
             description="COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT"
-            default="image"
-            showon="tag_list_show:1"
-    />
-
-    <field
-            name="tag_item_show"
-            type="radio"
-            label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_ITEM_SHOW"
-            description="COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SHOW"
-            class="btn-group"
-            default="0"
+            default=""
             validate="options"
-    >
-      <option value="0">JNO</option>
-      <option value="1">JYES</option>
-    </field>
+    />
 
     <field
             name="tag_item_slot"
             type="labelslot"
             context="item"
+            none="COM_ALFA_LABEL_SLOT_NONE"
             label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_ITEM_SLOT"
             description="COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT"
-            default="image"
-            showon="tag_item_show:1"
+            default=""
+            validate="options"
     />
 
     <!-- Badge appearance: shared across both contexts (one look per discount), the same fields a label has.
          Colours are optional: empty leaves the layout's own CSS (red badge, white
          text) in charge; setting both avoids white-on-white. tag_class appends
          free-form classes so a merchant can theme a discount without a code override.
-         tag_corner is the badge's corner of the image when its position is the image. -->
+         tag_corner is the badge's corner of the image when its position is the image, offered only then. -->
     <field
             name="tag_bg"
             type="color"
@@ -162,6 +137,7 @@
     <field
             name="tag_corner"
             type="labelcorner"
+            showon="tag_list_slot:image[OR]tag_item_slot:image"
             default="top-left"
             label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_CORNER"
             description="COM_ALFA_FORM_DESC_DISCOUNT_TAG_CORNER"
@@ -189,11 +165,23 @@
             showPath="true"
             multiple="true"
             label="COM_ALFA_FORM_LBL_CATEGORIES"
-            description=""
+            description="COM_ALFA_FORM_DESC_DISCOUNT_CATEGORIES"
             layout="joomla.form.field.list-fancy-select"
     >
       <option value="0">COM_ALFA_FORM_CATEGORY_ALL</option>
     </field>
+
+    <!-- Except: categories, the exception to the categories above. A product in a category named here is never
+         reached by the rule, whatever its scope takes in: the exception wins (RuleReach). -->
+    <field
+            name="excluded_categories"
+            type="categories"
+            showPath="true"
+            multiple="true"
+            label="COM_ALFA_FORM_LBL_DISCOUNT_EXCLUDED_CATEGORIES"
+            description="COM_ALFA_FORM_DESC_DISCOUNT_EXCLUDED_CATEGORIES"
+            layout="joomla.form.field.list-fancy-select"
+    />
 
     <!--
         manufacturers: 0 = applies to ALL manufacturers.
@@ -226,6 +214,15 @@
             type="DiscountItems"
             label="COM_ALFA_FORM_LBL_DISCOUNT_ITEMS"
             description="COM_ALFA_FORM_DESC_DISCOUNT_ITEMS"
+    />
+
+    <!-- Except: products, the exception to the products above. A product named here is never reached by the rule,
+         whatever its scope takes in: the exception wins (RuleReach). A variant is left out by its own switch. -->
+    <field
+            name="excluded_items"
+            type="DiscountItems"
+            label="COM_ALFA_FORM_LBL_DISCOUNT_EXCLUDED_ITEMS"
+            description="COM_ALFA_FORM_DESC_DISCOUNT_EXCLUDED_ITEMS"
     />
 
     <!--
@@ -281,24 +278,6 @@
     >
       <option value="0">COM_ALFA_FORM_USER_ALL</option>
     </field>
-
-    <!-- Except: a product or a category named here is never reached by the rule, whatever its scope takes in. -->
-    <field
-            name="excluded_items"
-            type="DiscountItems"
-            label="COM_ALFA_FORM_LBL_DISCOUNT_EXCLUDED_ITEMS"
-            description="COM_ALFA_FORM_DESC_DISCOUNT_EXCLUDED_ITEMS"
-    />
-
-    <field
-            name="excluded_categories"
-            type="categories"
-            showPath="true"
-            multiple="true"
-            label="COM_ALFA_FORM_LBL_DISCOUNT_EXCLUDED_CATEGORIES"
-            description="COM_ALFA_FORM_DESC_DISCOUNT_EXCLUDED_CATEGORIES"
-            layout="joomla.form.field.list-fancy-select"
-    />
 
     <!-- New products: reached, or left out while new within the shop's days or the rule's own. -->
     <field

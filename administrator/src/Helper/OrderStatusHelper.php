@@ -22,7 +22,7 @@ use Joomla\Database\ParameterType;
  * Semantic lookups over `#__alfa_orders_statuses`. Statuses are user-defined
  * (no seeded IDs, no constants) so any code that needs "the brand-new-order
  * status" or "the cancellation family" must ask this helper rather than
- * hardcoding an ID. Admin marks which rows own each role via the three
+ * hardcoding an ID. Admin marks which rows own each role via the role
  * flags in the orderstatus form; OrderstatusModel enforces the invariants:
  *
  *   - is_initial   - singleton: exactly one row across the whole table.
@@ -30,11 +30,14 @@ use Joomla\Database\ParameterType;
  *                    Refunded, Cancelled all carry it).
  *   - is_completed - multi-row family: any number of rows (Delivered,
  *                    Picked up, Paid all carry it).
+ *   - is_customer_cancel - singleton, optional: one row at most, of the
+ *                    cancelled family (the status a customer's cancel
+ *                    moves an order to).
  *
- * Hence getInitialId() returns a single id while getCancelledIds() /
- * getCompletedIds() return arrays; callers that need "is this status
- * in the cancelled family?" should use isCancelled($id) instead of
- * walking the ids list.
+ * Hence getInitialId() and getCustomerCancelId() return a single id while
+ * getCancelledIds() / getCompletedIds() return arrays; callers that need
+ * "is this status in the cancelled family?" should use isCancelled($id)
+ * instead of walking the ids list.
  *
  * Results are memoised for the lifetime of the request. Callers that need
  * fresh data after writing should call self::clearCache().
@@ -253,6 +256,22 @@ class OrderStatusHelper
     }
 
     /**
+     * Resolve the ID of the row marked is_customer_cancel = 1: the status an order moves to when its customer
+     * cancels it from their account.
+     *
+     * No fallback: a shop with no row in the role offers its customers no cancel. The row is read as stored, whatever
+     * its state; whether a cancel may move an order to it is CustomerCancel::target()'s question.
+     *
+     * @return int|null The status PK, or null when no row holds the role.
+     *
+     * @since  2.3.0
+     */
+    public static function getCustomerCancelId(): ?int
+    {
+        return self::resolveRoleId(flag: 'is_customer_cancel', allowFallback: false);
+    }
+
+    /**
      * Test whether a given status id is the initial status.
      *
      * @param int|null $statusId The status id to test.
@@ -315,8 +334,9 @@ class OrderStatusHelper
     /**
      * Resolve the id of the row that owns a given singleton role flag.
      *
-     * Used only by getInitialId() now that is_cancelled / is_completed
-     * are multi-row families (which go through resolveRoleIds() instead).
+     * Used by getInitialId() and getCustomerCancelId(), the singleton
+     * roles; is_cancelled / is_completed are multi-row families (which
+     * go through resolveRoleIds() instead).
      *
      * @param string $flag The singleton role flag column.
      * @param bool $allowFallback When true and no row owns the role,

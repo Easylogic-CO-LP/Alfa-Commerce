@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Search\ItemSearchProjection;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
 use Joomla\CMS\Factory;
@@ -49,6 +50,12 @@ use Throwable;
  * by default; a category's or a manufacturer's change, or the catalogue job's rebuild, say so), its chunks merged into
  * one event after the commit ({@see PriceIndexSyncService::announcing()}).
  *
+ * A request rebuilds by the work policy (PriceIndexWorkPolicy): items whose price work is within its budget are
+ * rebuilt now, a chunk at a time, no chunk starting past its seconds; the others are owed to the catalogue job. A
+ * change that reaches items through a link (a category, a manufacturer, an item field) names them by a condition on
+ * #__alfa_items and reads them with the policy's LIMIT ({@see self::syncWhere()}); a reach past it is marked by the
+ * condition itself, no id read into PHP.
+ *
  * @since  2.0.0
  */
 class ProjectionManager
@@ -70,14 +77,22 @@ class ProjectionManager
     /** @var ProjectionInterface[] */
     private array $projections;
 
+    /** What a request rebuilds now and what it owes to the catalogue job. */
+    private PriceIndexWorkPolicy $policy;
+
+    /** Whether the price index is among the projections: the work policy weighs price work, so it judges only then. */
+    private bool $judged;
+
     /**
      * @param ProjectionInterface[]|null $projections Injected for testing; defaults
      *                                                to the standard catalog set.
+     * @param PriceIndexWorkPolicy|null $policy Injected for testing; defaults to the standard numbers.
      *
      * @since  2.0.0
      */
-    public function __construct(?array $projections = null)
+    public function __construct(?array $projections = null, ?PriceIndexWorkPolicy $policy = null)
     {
+        $this->policy = $policy ?? new PriceIndexWorkPolicy();
         $this->projections = $projections ?? array_merge(
             [
                 new PriceProjection(),
@@ -86,6 +101,7 @@ class ProjectionManager
             ],
             self::collectExtensionProjections(),
         );
+        $this->judged = array_filter($this->projections, static fn (ProjectionInterface $projection): bool => $projection instanceof PriceProjection) !== [];
     }
 
     /**
@@ -140,7 +156,8 @@ class ProjectionManager
      * The lock is asked with its wait (IndexRebuildLock); the item's mark is read after the grant, every projection
      * rebuilds it, and the mark is cleared by compare-and-set on the value read. A lock not granted, or a projection
      * that fails, leaves the item marked and the catalogue job enqueued; nothing reaches the caller but a failure that
-     * ended the transaction it called in.
+     * ended the transaction it called in. An item whose price work is past the work policy's budget (its variants with
+     * prices of their own, in every context) is owed to the catalogue job instead.
      *
      * @param int $itemId The item primary key.
      * @param string $cause Why, as onAlfaPricesChanged says it (a PricesChangedEvent::CAUSE_ constant).
@@ -150,6 +167,12 @@ class ProjectionManager
      */
     public function syncItem(int $itemId, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null): void
     {
+        if ($itemId > 0 && $this->judged && !$this->policy->fits(itemIds: [$itemId])) {
+            self::owe(itemIds: [$itemId]);
+
+            return;
+        }
+
         if ($itemId > 0) {
             self::announcing(cause: $cause, causeId: $causeId, itemIds: [$itemId], work: fn () => $this->rebuildLocked(itemIds: [$itemId], operation: 'syncItem(' . $itemId . ')'));
         }
@@ -178,17 +201,21 @@ class ProjectionManager
     /**
      * Rebuild every projection for a batch of items (bulk fan-out), a chunk at a time, each chunk under its items'
      * locks taken in ascending id order. An item whose lock is not granted is left out of its chunk, marked and
-     * enqueued; the others go on.
+     * enqueued; the others go on. By the work policy: items whose price work is past its budget are owed to the
+     * catalogue job whole, and no chunk starts past its seconds, the items left owed.
      *
      * @param int[] $itemIds The item primary keys.
      * @param string $cause Why, as onAlfaPricesChanged says it (a PricesChangedEvent::CAUSE_ constant).
      * @param int|null $causeId What caused it; null for the item when one is named, else 0.
      *
+     * @return bool True when every item was rebuilt now (or asked: a lock or a failure owes an item too), false when
+     *              the work policy left items to the catalogue job.
+     *
      * @since  2.0.0
      */
-    public function syncItems(array $itemIds, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null): void
+    public function syncItems(array $itemIds, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null): bool
     {
-        self::announcing(cause: $cause, causeId: $causeId, itemIds: $itemIds, work: fn () => $this->syncItemsAnnounced(itemIds: $itemIds));
+        return (bool) self::announcing(cause: $cause, causeId: $causeId, itemIds: $itemIds, work: fn (): bool => $this->syncItemsAnnounced(itemIds: $itemIds));
     }
 
     /**
@@ -198,7 +225,7 @@ class ProjectionManager
      *
      * @since  2.2.0
      */
-    private function syncItemsAnnounced(array $itemIds): void
+    private function syncItemsAnnounced(array $itemIds): bool
     {
         $itemIds = self::ascending(itemIds: $itemIds);
 
@@ -212,16 +239,104 @@ class ProjectionManager
                 }
             }
 
-            return;
+            return true;
+        }
+
+        if ($this->judged && !$this->policy->fits(itemIds: $itemIds)) {
+            self::owe(itemIds: $itemIds);
+
+            return false;
         }
 
         // Marked before the first chunk, cleared chunk by chunk as each commits: a request that stops between chunks
         // leaves the rest owed to the catalogue job.
         self::mark(itemIds: $itemIds);
+        $until = $this->judged ? $this->policy->deadline() : null;
+        $chunks = array_chunk($itemIds, self::CHUNK_SIZE);
 
-        foreach (array_chunk($itemIds, self::CHUNK_SIZE) as $chunk) {
+        foreach ($chunks as $index => $chunk) {
+            if ($until !== null && $index > 0 && microtime(true) >= $until) {
+                self::owe(itemIds: array_merge(...\array_slice($chunks, $index)));
+
+                return false;
+            }
+
             $this->rebuildLocked(itemIds: $chunk, operation: 'syncItems(' . \count($chunk) . ' items)');
         }
+
+        return true;
+    }
+
+    /**
+     * Rebuild the items a condition names, after the change that reached them has committed: read with the work
+     * policy's LIMIT, rebuilt now when the policy lets the request (syncItems()), otherwise marked owed by the condition
+     * itself, no id read into PHP, and left to the catalogue job.
+     *
+     * @param string $condition An SQL condition on #__alfa_items (its column names bare), from core's own code only.
+     * @param string $cause Why, as onAlfaPricesChanged says it (a PricesChangedEvent::CAUSE_ constant).
+     * @param int|null $causeId What caused it.
+     *
+     * @return bool True when they were rebuilt now, false when they were left to the catalogue job.
+     *
+     * @since  2.3.0
+     */
+    public function syncWhere(string $condition, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null): bool
+    {
+        $itemIds = $this->policy->reach(condition: $condition);
+
+        if ($itemIds === null) {
+            self::oweWhere(condition: $condition);
+
+            return false;
+        }
+
+        return $itemIds === [] || $this->syncItems(itemIds: $itemIds, cause: $cause, causeId: $causeId);
+    }
+
+    /**
+     * Before a change that removes what names the items (a delete), inside its transaction: the items a condition
+     * names, read with the work policy's LIMIT. Their ids when a request may rebuild them, for syncReached() once the
+     * change has committed; otherwise null, and they are marked owed now by the condition, in the change's
+     * transaction, so the marks commit with it and no rebuild reads them before.
+     *
+     * @param string $condition An SQL condition on #__alfa_items (its column names bare), from core's own code only.
+     *
+     * @return int[]|null
+     *
+     * @since  2.3.0
+     */
+    public function reachBefore(string $condition): ?array
+    {
+        $itemIds = $this->policy->reach(condition: $condition);
+
+        if ($itemIds === null) {
+            self::markForRebuildWhere(condition: $condition);
+        }
+
+        return $itemIds;
+    }
+
+    /**
+     * After the change reachBefore() was read for has committed: the items it read rebuilt (syncItems()), or the
+     * catalogue job enqueued for those it marked.
+     *
+     * @param int[]|null $itemIds What reachBefore() answered.
+     * @param string $cause Why, as onAlfaPricesChanged says it (a PricesChangedEvent::CAUSE_ constant).
+     * @param int|null $causeId What caused it.
+     *
+     * @return bool True when they were rebuilt now, false when they were left to the catalogue job.
+     *
+     * @since  2.3.0
+     */
+    public function syncReached(?array $itemIds, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null): bool
+    {
+        if ($itemIds === null) {
+            self::enqueueRebuild();
+
+            return false;
+        }
+
+        return $itemIds === [] || $this->syncItems(itemIds: $itemIds, cause: $cause, causeId: $causeId);
     }
 
     /**
@@ -700,6 +815,44 @@ class ProjectionManager
                 Log::ERROR,
                 IndexRebuildLock::LOG_CATEGORY,
             );
+        }
+    }
+
+    /**
+     * Owe the items a condition names a rebuild: marked by the condition (markForRebuildWhere()), no id read, and the
+     * catalogue job enqueued. A failure to record it is logged; it never reaches the caller, whose own work has
+     * committed.
+     *
+     * @param string $condition An SQL condition on #__alfa_items, from core's own code only.
+     *
+     * @since  2.3.0
+     */
+    public static function oweWhere(string $condition): void
+    {
+        try {
+            self::markForRebuildWhere(condition: $condition);
+            CatalogueRebuildJob::enqueue();
+        } catch (Throwable $e) {
+            Log::add(
+                '[ProjectionManager] the items of a change are owed a rebuild that could not be recorded: ' . ErrorText::of($e),
+                Log::ERROR,
+                IndexRebuildLock::LOG_CATEGORY,
+            );
+        }
+    }
+
+    /**
+     * The catalogue job enqueued for items marked already; a failure to enqueue it is logged (a tick's due read turns
+     * an old mark into the job).
+     *
+     * @since  2.3.0
+     */
+    private static function enqueueRebuild(): void
+    {
+        try {
+            CatalogueRebuildJob::enqueue();
+        } catch (Throwable $e) {
+            Log::add('[ProjectionManager] the catalogue job could not be enqueued for marked items: ' . ErrorText::of($e), Log::ERROR, IndexRebuildLock::LOG_CATEGORY);
         }
     }
 

@@ -76,6 +76,12 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
 <?php echo Layout::render('list.filter_form', ['view' => $this]); ?>
 <?php endif; ?>
 
+<?php // The visitor's own prices are being prepared: the list did not sort or narrow by a price, said so the order or
+      // an empty list is not taken for the shop's answer. The prices on the cards are the visitor's own already. ?>
+<?php if ($this->pricesPending) : ?>
+<p class="list-prices-notice" role="status"><?php echo Text::_('COM_ALFA_ITEMS_PRICES_PENDING'); ?></p>
+<?php endif; ?>
+
 <?php // THE RESULTS REGION: the pagination and the list. Focusable by its markup (tabindex -1),
       // which an override keeps or drops; list-form.js brings it into view after a filter swap
       // (alfa:results:updated) and on a page the view marks (data-results-reveal: a later page, a submitted filter),

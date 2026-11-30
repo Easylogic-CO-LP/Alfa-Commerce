@@ -16,6 +16,8 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Field\SubformField;
+use Joomla\CMS\Form\FormField;
 use RuntimeException;
 use Throwable;
 
@@ -139,6 +141,13 @@ final class ItemWriteService
      * @since  2.3.0
      */
     private array $warnings = [];
+
+    /**
+     * The state the writer read the product's own prices in ({@see PricesState}), when it sends one.
+     *
+     * @since  2.3.0
+     */
+    private ?string $pricesState = null;
 
     /**
      * @param int $id The product changed; 0 for a new one.
@@ -316,6 +325,22 @@ final class ItemWriteService
     }
 
     /**
+     * The state the writer read the product's own prices in ({@see PricesState::ofItems()}): the save is refused whole,
+     * with PricesStateChanged, when they no longer have it, so a write made on prices someone else changed meanwhile
+     * never overwrites that change unseen ({@see ItemModel::expectPricesState()}).
+     *
+     * @param string $state The state read.
+     *
+     * @since  2.3.0
+     */
+    public function expectPricesState(string $state): self
+    {
+        $this->pricesState = $state;
+
+        return $this;
+    }
+
+    /**
      * Where the write comes from, recorded by the combinations' event (admin, api or sync) and the stock movements.
      *
      * @param string $origin admin, api or sync.
@@ -348,6 +373,10 @@ final class ItemWriteService
             if ($this->form === null && !$this->prepare(model: $model)) {
                 return new ItemWriteResult(saved: false, id: $this->id, refusals: self::errorsOf(model: $model));
             }
+        }
+
+        if ($this->pricesState !== null) {
+            $model->expectPricesState(state: $this->pricesState);
         }
 
         if ($this->graph !== ['values' => [], 'options' => [], 'informational' => null, 'combinations' => []]) {
@@ -463,7 +492,10 @@ final class ItemWriteService
 
     /**
      * A write built in code: on a change, what it leaves out taken from the stored product (the lists the save would
-     * empty, the translated fields in every language); then checked by the item form as the screen's data is.
+     * empty, the translated fields in every language); then checked by the item form as the screen's data is. A stored
+     * value laid back keeps its stored text through the form's filter where that filter reads a date as the user's or
+     * the server's local time and turns it into UTC (the product's publishing dates, its own labels' periods): the
+     * stored date is UTC already, and turning it again would move it by the site's offset.
      *
      * @param ItemModel $model The model the save runs on.
      *
@@ -474,6 +506,7 @@ final class ItemWriteService
     private function prepare(ItemModel $model): bool
     {
         $data = $this->data;
+        $laidBack = [];
 
         if ($this->id > 0) {
             $stored = $model->getItem($this->id);
@@ -501,12 +534,14 @@ final class ItemWriteService
 
                 if (!\array_key_exists($key, $data) && !\in_array($key, self::NEVER_LAID_BACK, true) && isset($stored->$key)) {
                     $data[$key] = $stored->$key;
+                    $laidBack[] = $key;
                 }
             }
 
             foreach (self::KEPT_WHEN_ABSENT as $key) {
                 if (!\array_key_exists($key, $data) && isset($stored->$key)) {
                     $data[$key] = $stored->$key;
+                    $laidBack[] = $key;
                 }
             }
 
@@ -541,10 +576,47 @@ final class ItemWriteService
             return false;
         }
 
+        foreach (array_unique($laidBack) as $key) {
+            if (\array_key_exists($key, $valid) && self::holdsUtcDates(field: $form->getField($key))) {
+                $valid[$key] = $data[$key];
+            }
+        }
+
         $this->data = $valid;
         $this->form = $data;
 
         return true;
+    }
+
+    /**
+     * Whether a field of the item form holds a date its filter reads as the user's or the server's local time and turns
+     * into UTC (user_utc, server_utc): itself, or a field of its subform's rows, at any depth.
+     *
+     * @param FormField|false $field The field, false for a name the form has not.
+     *
+     * @since  2.3.0
+     */
+    private static function holdsUtcDates(FormField|false $field): bool
+    {
+        if ($field === false) {
+            return false;
+        }
+
+        if (\in_array(strtoupper((string) $field->getAttribute('filter')), ['USER_UTC', 'SERVER_UTC'], true)) {
+            return true;
+        }
+
+        if (!$field instanceof SubformField) {
+            return false;
+        }
+
+        foreach ($field->loadSubForm()->getFieldset() as $inner) {
+            if (self::holdsUtcDates(field: $inner)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

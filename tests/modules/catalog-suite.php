@@ -26,7 +26,10 @@
  *         subjects are one read per type; a subject the visitor is not shown makes no tab; only the first tab is
  *         read with the page, the others when opened; thirty chosen subjects are thirty tabs.
  *   [CT5] the three presentations draw for the three kinds: a grid of cards, a slider of cards, a list of rows; an
- *         image never has an empty description, also when the record has neither a description nor a name.
+ *         image never has an empty description, also when the record has neither a description nor a name; a
+ *         category's description is drawn as text, without its content plugins' tokens; a product's row draws under
+ *         its name what a card draws by its title (the Title slot, its labels), from the product the listing read,
+ *         with no read more.
  *   [CT6] the tree marks the visitor's category, opens its branch and no other, draws only the levels asked for,
  *         opens every branch when told to, and shows the counts when asked.
  *   [CT7] the cache: a list of categories is stored per visitor's category, a showcase of cards once; recently
@@ -37,6 +40,9 @@
  *         category's best sellers holds its number of them though the shop's overall best sellers are others;
  *         products that never sold are not best sellers; a stored ranking is one tab's and one audience's, and one
  *         that names a product gone from the listing is ranked again at once.
+ *   [CT11] a tab's label in the page's language: a label kept per language is that language's, a language key in
+ *         it is translated, a language left empty names the tab after what it shows, and a label written as one
+ *         text before the labels were kept per language stands for every language.
  *   [CT9] the source: every rule of the stylesheet is scoped with :where(.mod-alfa-catalog), none is forced, no
  *         class, data attribute or id in a layout or a script carries the alfa- prefix, nothing names another
  *         module, every language key used is defined, and the registry names the files the build made.
@@ -93,6 +99,16 @@ namespace {
 
     define('JPATH_SITE', $docroot);
     define('JPATH_ROOT', $docroot);
+
+    // The component's text helper, the one the module asks for a description without its content plugins' tokens:
+    // beside this suite in the repository, in the component's folder on a site.
+    foreach ([\dirname(__DIR__, 2) . '/site/src/Helper/AlfaHelper.php', $docroot . '/components/com_alfa/src/Helper/AlfaHelper.php'] as $helper) {
+        if (is_file($helper)) {
+            require_once $helper;
+
+            break;
+        }
+    }
 
     /**
      * A file or folder of the module wherever it lives. In the repository everything is beside the module. On a
@@ -186,7 +202,13 @@ namespace {
         /** @var string[] The cache ids asked for, in order. */
         public static array $cacheIds = [];
 
+        /** @var list<array{0: int, 1: string}> The product and the slot of every surface drawn, in order. */
+        public static array $surfaces = [];
+
         public static int $pageCacheExcluded = 0;
+
+        /** The page's language, as Joomla tags it. */
+        public static string $language = 'en-GB';
 
         /** @var int[] */
         public static array $recentlyViewed = [];
@@ -201,6 +223,7 @@ namespace {
             self::$reads = [];
             self::$listings = [];
             self::$cacheIds = [];
+            self::$surfaces = [];
             self::$childReads = [];
             self::$rankings = [];
             self::$rankingIds = [];
@@ -453,10 +476,13 @@ namespace Alfa\Component\Alfa\Site\Helper {
         }
     }
 
+    /** Draws nothing; records which product's slot was drawn. */
     final class Surface
     {
         public static function render(object $owner, mixed $slot): string
         {
+            \Shop::$surfaces[] = [(int) ($owner->id ?? 0), $slot->name];
+
             return '';
         }
 
@@ -541,6 +567,16 @@ namespace Joomla\CMS {
                 public function getInput(): \Joomla\Input\Input
                 {
                     return new \Joomla\Input\Input(\Shop::$request);
+                }
+
+                public function getLanguage(): object
+                {
+                    return new class () {
+                        public function getTag(): string
+                        {
+                            return \Shop::$language;
+                        }
+                    };
                 }
 
                 public function bootComponent(string $component): object
@@ -713,7 +749,7 @@ namespace {
     // The shop: three levels of categories, one of them hidden from this visitor; manufacturers, one hidden, one
     // without a logo; labels; products spread over them.
     Shop::$categories = [
-        1 => ['name' => 'Shoes', 'parent' => 0, 'visible' => true, 'alt' => 'A row of shoes', 'desc' => '<p>Every <b>shoe</b> we sell.</p>'],
+        1 => ['name' => 'Shoes', 'parent' => 0, 'visible' => true, 'alt' => 'A row of shoes', 'desc' => '<p>Every <b>shoe</b> we sell.{alfafield colour}{loadposition promo}</p>'],
         2 => ['name' => 'Bags', 'parent' => 0, 'visible' => true, 'alt' => '', 'desc' => ''],
         3 => ['name' => 'Wholesale', 'parent' => 0, 'visible' => false, 'alt' => '', 'desc' => ''],
         4 => ['name' => 'Running', 'parent' => 1, 'visible' => true, 'alt' => '', 'desc' => ''],
@@ -948,12 +984,22 @@ namespace {
     }
 
     Shop::reset();
+    $params = module_params(shown_as('list', $rows['products']));
+    $groups = AlfaCatalogHelper::getGroups($params, 42);
+    $html = AlfaCatalogHelper::renderGroup($module, $params, $groups[0]);
+    $ids = array_map(static fn (object $item): int => (int) $item->id, $groups[0]['items']);
+    is_same('[CT5] ★ a product\'s row draws its Title slot, the labels a card shows by its title, once per row, from the product the listing read', Shop::$surfaces, array_map(static fn (int $id): array => [$id, 'Title'], $ids));
+    is_same('[CT5] and reads nothing more than the listing', Shop::$reads, ['Items' => 1]);
+    is_same('[CT5] the Title slot sits under the name, inside the row\'s one link', preg_match_all('/<a class="entry-link"[^>]*>\s*(?:<img[^>]*>\s*)?<div class="entry-text">\s*<span class="entry-name">[^<]+<\/span>\s*<\/div>\s*<\/a>/', $html), \count($ids));
+
+    Shop::reset();
     $params = module_params(shown_as('grid', $rows['categories']));
     $html = AlfaCatalogHelper::renderGroup($module, $params, AlfaCatalogHelper::getGroups($params, 42)[0]);
     is_true('[CT5] a category card takes its image\'s own description', str_contains($html, 'alt="A row of shoes"'));
     is_true('[CT5] and the category\'s name where the image has none', str_contains($html, 'alt="Bags"'));
     is_true('[CT5] a category without a name is named by its id', str_contains($html, 'alt="Category 8"'));
     is_true('[CT5] the description is drawn as text', str_contains($html, 'Every shoe we sell.') && !str_contains($html, '<b>shoe</b>'));
+    is_true('[CT5] without its content plugins\' tokens', !str_contains($html, 'alfafield') && !str_contains($html, 'loadposition'));
     is_true('[CT5] the count is drawn in words', str_contains($html, ' products</p>'));
 
     Shop::reset();
@@ -1122,6 +1168,21 @@ namespace {
     $items = AlfaCatalogHelper::getGroups($best(['manufacturers' => [2], 'limit' => 5]), 42)[0]['items'];
     is_same('[CT10] a stored ranking that still holds is used as it is', [array_column($items, 'id'), Shop::$reads], [[89, 88, 86, 85, 83], ['Items' => 1]]);
     Shop::$storedRanking = null;
+
+    // [CT11] The page's language.
+    Shop::reset();
+    $named = static function (string $language, mixed $label): string {
+        Shop::$language = $language;
+
+        return AlfaCatalogHelper::definitions(module_params(['kind' => 'products', 'categories' => [6, 7], 'label' => $label]))[0]['label'];
+    };
+    $perLanguage = ['en_gb' => 'Fresh', 'el_gr' => 'Φρέσκα'];
+    is_same('[CT11] a label kept per language is the page\'s language\'s', [$named('el-GR', $perLanguage), $named('en-GB', $perLanguage)], ['Φρέσκα', 'Fresh']);
+    is_same('[CT11] a language key in it is translated', $named('el-GR', ['el_gr' => 'MOD_ALFA_CATALOG_KIND_PRODUCTS']), \Joomla\CMS\Language\Text::_('MOD_ALFA_CATALOG_KIND_PRODUCTS'));
+    is_same('[CT11] a language left empty names the tab after what it shows', [$named('el-GR', ['en_gb' => 'Fresh', 'el_gr' => ' ']), $named('el-GR', ['en_gb' => 'Fresh'])], ['Boots, Backpacks', 'Boots, Backpacks']);
+    is_same('[CT11] a label written as one text before stands for every language', [$named('el-GR', 'Fresh'), $named('en-GB', 'Fresh')], ['Fresh', 'Fresh']);
+    is_same('[CT11] a row with one tab per subject still names each after its own', array_column(AlfaCatalogHelper::definitions(module_params(['kind' => 'products', 'auto' => 'label', 'labels' => [2, 1], 'label' => $perLanguage])), 'label'), ['Eco', 'Black Friday']);
+    Shop::$language = 'en-GB';
 
     // [CT9] The source.
     $read = static fn (string $file): string => (string) file_get_contents(catalog_path($file));

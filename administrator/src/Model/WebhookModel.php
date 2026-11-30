@@ -17,6 +17,8 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressRefused;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSignature;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -25,7 +27,8 @@ use Joomla\CMS\Language\Text;
  * A webhook's edit model: the address (https, a public host, checked when it is saved), the topics, whether it
  * delivers, and its secret. The secret is made by the shop (32 random bytes as hex) when the webhook is created and
  * whenever staff ask for a new one; it is shown once, in the message after that save, and never again: no read of
- * this model, no list and no REST route returns it. The form is handed a mask that says only whether one is set.
+ * this model, no list and no REST route returns it. It is kept sealed ({@see WebhookSecretVault}); a save whose new
+ * secret cannot be sealed is refused. The form is handed a mask that says only whether one is set.
  *
  * @since  2.3.0
  */
@@ -52,7 +55,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @since  2.3.0
      */
-    private const PROTECTED_COLUMNS = ['kind', 'plugin', 'secret', 'last_attempt_at', 'last_ok', 'last_result', 'created', 'created_by', 'modified', 'modified_by'];
+    private const PROTECTED_COLUMNS = ['kind', 'plugin', 'secret', 'last_attempt_at', 'last_ok', 'last_result', 'last_duration_ms', 'created', 'created_by', 'modified', 'modified_by'];
 
     /**
      * The fields of the form that are not columns: the ask for a new secret, and the mask that stands for the secret.
@@ -186,6 +189,15 @@ class WebhookModel extends AlfaAdminModel
         $now = Factory::getDate()->toSql();
         $secret = $id === 0 || !empty($data['new_secret']) ? WebhookSignature::newSecret() : null;
 
+        // Sealed before anything is saved: a secret that cannot be kept sealed leaves the webhook as it was.
+        try {
+            $kept = $secret === null ? null : WebhookSecretVault::seal(secret: $secret);
+        } catch (WebhookSecretUnavailable $e) {
+            $this->setError(Text::_($e->reason));
+
+            return false;
+        }
+
         foreach (self::FORM_ONLY as $field) {
             unset($data[$field]);
         }
@@ -214,14 +226,15 @@ class WebhookModel extends AlfaAdminModel
             OutboundConsumers::discardTopics(id: $id, topics: array_values(array_diff($before, $topics)));
         }
 
-        // The secret is written after the save, so no listener of the save's events is handed it.
+        // The secret is written after the save, sealed, so no listener of the save's events is handed it; the secret
+        // itself is shown once, here.
         if ($secret !== null) {
             $db = $this->getDatabase();
             $saved = (int) $this->getState($this->getName() . '.id');
             $db->setQuery(
                 $db->getQuery(true)->setQuery(
                     'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('secret') . ' = :secret WHERE ' . $db->quoteName('id') . ' = ' . $saved,
-                )->bind(':secret', $secret),
+                )->bind(':secret', $kept),
             )->execute();
             Factory::getApplication()->enqueueMessage(Text::sprintf('COM_ALFA_WEBHOOK_SECRET_ONCE', $secret), 'warning');
         }

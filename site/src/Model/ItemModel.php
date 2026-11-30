@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemField;
@@ -150,10 +151,10 @@ class ItemModel extends BaseItemModel
 
             if ($data->stock_action == -1) {
                 $data->stock_action = $settings->get('stock_action');
-                $data->stock_low_message = $settings->get('stock_low_message');
-                $data->stock_zero_message = $settings->get('stock_zero_message');
             }
 
+            // The product's own stock messages, else the shop's: the stock action decides what the page does at no
+            // stock, not which text it shows.
             if (empty($data->stock_low_message)) {
                 $data->stock_low_message = $settings->get('stock_low_message');
             }
@@ -209,7 +210,9 @@ class ItemModel extends BaseItemModel
             // line of it.
             $data->shipment_scope = ItemShipments::forItems($this->getDatabase(), [$pk])[$pk] ?? null;
 
-            // The product's own page sections, title and body in the page's language (PageSections draws them).
+            // The page sections that apply to the product, read once per request, and its own sections, title and body in
+            // the page's language (PageSections draws them).
+            $data->pageSections = PageSectionRecords::forItem($this->getDatabase(), array_keys($data->categories));
             $data->sections = ItemSections::forDisplay($this->getDatabase(), $pk);
 
             // Item gallery: the fallback the variant overlay may replace.
@@ -484,13 +487,15 @@ class ItemModel extends BaseItemModel
         Labels::contribute(item: $item, isListing: false);
 
         // Catalogue only, core's last word, after every pass that can change the buy area (the field events, the
-        // feature plugins, the badges): the buy form's slots hold only plain read-only lists of the fields that drew a
-        // surface there, whoever else contributed to them, and the cart main slot is none, whatever a plugin set.
+        // feature plugins, the badges): the buy form's slots lose what anyone contributed to them but the informational
+        // fields, each field the customer chooses that drew a surface there is a plain read-only list at the place its
+        // placement names, and the cart main slot is none, whatever a plugin set.
         if (!($item->sellsOnline ?? true)) {
             $slots = ReadOnlyFields::replace(
                 slots: $item->surfaces instanceof SurfaceMap ? $item->surfaces->toArray() : (array) ($item->surfaces ?? []),
                 fields: (array) $item->fields,
                 buySlots: [ItemSurface::BuyForm->value, ItemSurface::NearAddToCart->value, ItemSurface::Manual->value],
+                placed: true,
             );
             $item->cart = ReadOnlyFields::NO_CART;
             $item->surfaces = new SurfaceMap($slots);

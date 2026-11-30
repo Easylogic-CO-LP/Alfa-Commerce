@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowUsers;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
@@ -78,6 +79,13 @@ class AlfapricesField extends FormField
     private static $previews = [];
 
     /**
+     * @var array<int, int> The item each previewed combination belongs to (0: none), read once a request.
+     *
+     * @since  2.3.0
+     */
+    private static array $combinationItems = [];
+
+    /**
      * Render the field input.
      *
      * @return string
@@ -94,6 +102,7 @@ class AlfapricesField extends FormField
             rows: $rows,
             itemId: $itemId,
             storedMemberships: $itemId > 0 ? self::storedMemberships(itemId: $itemId) : null,
+            presence: $this->getName($this->fieldname . '_posted'),
         );
     }
 
@@ -146,16 +155,27 @@ class AlfapricesField extends FormField
      *                                                                                 item: its stored memberships,
      *                                                                                 which the editor compares
      *                                                                                 with its form's.
+     * @param int $combinationId The variant whose price rows these are (its Studio); 0 for the product's own. Its rows
+     *                           preview under the variant's own discount rules switch.
+     * @param string $presence The name of the editor's presence marker, posted with it whatever rows it holds, so a
+     *                         save tells an editor emptied of every row (remove them) from a form without the editor
+     *                         (keep them); '' for none.
      *
      * @return string HTML
      *
      * @since  2.0.0
      */
-    public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null): string
+    public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null, int $combinationId = 0, string $presence = ''): string
     {
+        // A row's User is Joomla's fancy select searching the accounts as typed (item.priceUsers).
         Factory::getApplication()->getDocument()->getWebAssetManager()
             ->useStyle('com_alfa.prices')
-            ->useScript('com_alfa.prices');
+            ->useScript('com_alfa.prices')
+            ->usePreset('choicesjs')
+            ->useScript('webcomponent.field-fancy-select');
+
+        Text::script('JGLOBAL_SELECT_NO_RESULTS_MATCH');
+        Text::script('JGLOBAL_SELECT_PRESS_TO_SELECT');
 
         // The live coefficient refresh (prices.js -> item.pricePreview)
         // rebuilds the applied-chips line and hints client-side.
@@ -177,7 +197,14 @@ class AlfapricesField extends FormField
             'options' => self::optionsFor(rows: $rows),
             'itemId' => $itemId,
             'storedMemberships' => $storedMemberships,
-            'preview' => static fn (array $row): array => self::rowPreview(itemId: $itemId, row: $row),
+            // A variant's editor names the variant and the switch its rows preview under ('' as the product, '1', '0'),
+            // which prices.js compares with the choice its Studio holds.
+            'variant' => $combinationId > 0 ? [
+                'id' => $combinationId,
+                'rules' => (string) ((new PriceDataLoader())->combinationDiscountSwitch($combinationId) ?? ''),
+            ] : null,
+            'preview' => static fn (array $row): array => self::rowPreview(itemId: $itemId, row: $row, combinationId: $combinationId),
+            'presence' => $presence,
         ]);
     }
 
@@ -301,6 +328,65 @@ class AlfapricesField extends FormField
     }
 
     /**
+     * The pricing context of an any-context price row, the one the product's price card shows its figures for: the
+     * shop's default currency, no place, the anonymous visitor ({@see self::previewContext()}). The items list prices
+     * its Price column under it, each product at its opening quantity as the shop's cards price it.
+     *
+     * @since  2.3.0
+     */
+    public static function anyContext(): PriceContext
+    {
+        return self::previewContext(row: []);
+    }
+
+    /**
+     * The coefficients the variants grid's price cells preview with (combinations.js, com_alfa.combinations.priceCoef):
+     * the product's any-context set (rowPreview()) with its base net, and one more set for each discount rules switch
+     * the variants shown hold (apply, excluded), previewed for a variant that holds it: at most two more previews,
+     * whatever the number of variants. A cell names its set (rulesSet()); the product's serves every variant that
+     * follows the product. The product form's grid and the items list's price window both draw their cells with it.
+     *
+     * @param int $itemId The product.
+     * @param object[] $combinations The variants the grid shows: their id and discount_rules.
+     *
+     * @return array The product's preview with baseNet, and sets: set name => {a, b, discounts}.
+     *
+     * @since  2.3.0
+     */
+    public static function gridCoefficients(int $itemId, array $combinations): array
+    {
+        $coef = self::rowPreview($itemId, []);
+        $coef['baseNet'] = self::baseNet($itemId);
+        $coef['sets'] = [];
+
+        foreach ($combinations as $combination) {
+            $set = self::rulesSet(combination: $combination);
+
+            if ($set !== 'product' && !isset($coef['sets'][$set])) {
+                $preview = self::rowPreview($itemId, [], combinationId: (int) $combination->id);
+                $coef['sets'][$set] = ['a' => $preview['a'], 'b' => $preview['b'], 'discounts' => $preview['discounts']];
+            }
+        }
+
+        return $coef;
+    }
+
+    /**
+     * The coefficient set of the discount rules a variant takes, as a grid cell names it (data-quick-rules): product
+     * while the variant follows the product, apply or excluded by its own switch.
+     *
+     * @param object $combination The variant: its discount_rules (NULL as the product, 1 apply, 0 excluded).
+     *
+     * @since  2.3.0
+     */
+    public static function rulesSet(object $combination): string
+    {
+        $switch = $combination->discount_rules ?? null;
+
+        return $switch === null ? 'product' : ((int) $switch === 1 ? 'apply' : 'excluded');
+    }
+
+    /**
      * The user groups a price row with no customer account previews under: an
      * any-group row prices as the anonymous visitor, the guest group and its
      * parents; a row scoped to group G prices as a member of G, who holds G and
@@ -359,9 +445,19 @@ class AlfapricesField extends FormField
      * Without $unsaved a new item gets the neutral preview the editor renders
      * before it knows the item's categories, and a saved item its stored one.
      *
+     * A variant's own row ($combinationId, its Studio) takes the discount rules
+     * the variant takes: by its own switch as the engine resolves it for the
+     * unit (PriceDataCollection::getUnitDiscountsFor()), the rules even while
+     * the product is excluded, none, or the product's when it follows the
+     * product. The switch is the choice its Studio holds now when given, else
+     * the one it stores.
+     *
      * @param int $itemId The item id (0 = a product not saved yet).
      * @param array $row The price row values.
      * @param UnsavedItem|null $unsaved The product as its item form holds it; its id is $itemId (0 when not saved yet).
+     * @param int $combinationId The variant whose row it is; 0 for the product's own.
+     * @param string|null $variantRules The variant's switch as its Studio holds it: '' as the product, '1' the rules
+     *                                  apply, '0' excluded from every rule; null for the one it stores.
      *
      * Public so ItemController::pricePreview() can serve LIVE coefficient
      * refreshes when a row's dimension selects change in the editor.
@@ -375,11 +471,12 @@ class AlfapricesField extends FormField
      * @return array{a: float, b: float, taxFactor: float, decimals: int, taxes: array, discounts: array, baseNet: float, baseSale: bool, excluded: bool}
      *
      * @throws RuntimeException When the row's currency, rules or base cannot be resolved, or the form's product has no category.
-     * @throws InvalidArgumentException When $unsaved is another product than $itemId.
+     * @throws InvalidArgumentException When $unsaved is another product than $itemId, the combination is not the
+     *                                  item's, or the variant's choice is none of the three.
      *
      * @since  2.0.0
      */
-    public static function rowPreview(int $itemId, array $row, ?UnsavedItem $unsaved = null): array
+    public static function rowPreview(int $itemId, array $row, ?UnsavedItem $unsaved = null, int $combinationId = 0, ?string $variantRules = null): array
     {
         $loader = null;
         $subject = (string) $itemId;
@@ -400,6 +497,12 @@ class AlfapricesField extends FormField
             return ['a' => 1.0, 'b' => 0.0, 'taxFactor' => 1.0, 'decimals' => 2, 'taxes' => [], 'discounts' => [], 'baseNet' => 0.0, 'baseSale' => false, 'excluded' => false];
         }
 
+        // The unit's own switch: a variant's (1, 0, or null as the product), the product's own for its rows.
+        $reader = $loader ?? new PriceDataLoader();
+        $unitSwitch = $combinationId > 0
+            ? self::variantSwitch(itemId: $itemId, combinationId: $combinationId, choice: $variantRules, loader: $reader)
+            : null;
+
         $quantity = self::previewQuantity(row: $row);
         $key = implode('-', [
             $subject,
@@ -408,6 +511,7 @@ class AlfapricesField extends FormField
             (int) ($row['usergroup_id'] ?? 0),
             (int) ($row['user_id'] ?? 0),
             $quantity,
+            $unitSwitch ?? 'product',
         ]);
 
         if (isset(self::$previews[$key])) {
@@ -416,8 +520,8 @@ class AlfapricesField extends FormField
 
         $context = self::previewContext(row: $row);
 
-        $collection = ($loader ?? new PriceDataLoader())->loadBatch(productIds: [$itemId], context: $context);
-        $discounts = $collection->getDiscountsFor($itemId);
+        $collection = $reader->loadBatch(productIds: [$itemId], context: $context);
+        $discounts = $collection->getUnitDiscountsFor($itemId, $unitSwitch);
         $taxes = $collection->getTaxesFor($itemId);
         $engine = new PriceComputationEngine();
 
@@ -466,8 +570,8 @@ class AlfapricesField extends FormField
                 ],
                 $high->getDiscounts()->getApplied(),
             ),
-            // The product's own switch: excluded from every discount rule, so no rule is listed above.
-            'excluded' => !$collection->rulesApplyFor($itemId),
+            // The unit's own switch: excluded from every discount rule, so no rule is listed above.
+            'excluded' => !$collection->rulesApplyForUnit($itemId, $unitSwitch),
         ];
 
         // The base an adjust row applies its delta to, under this same context
@@ -481,10 +585,66 @@ class AlfapricesField extends FormField
     }
 
     /**
+     * The discount rules switch a variant's rows preview under: the choice its Studio holds now when one is given ('' as
+     * the product, '1' the rules apply, '0' excluded from every rule), else the switch it stores, read by the loader
+     * the engine reads it with when it prices the variant. A combination that is not the item's is refused.
+     *
+     * @param int $itemId The item.
+     * @param int $combinationId The variant.
+     * @param string|null $choice The choice its Studio holds; null for the stored switch.
+     * @param PriceDataLoader $loader The preview's loader.
+     *
+     * @return int|null 1 the rules apply, 0 none, null as the product.
+     *
+     * @throws InvalidArgumentException When the combination is not the item's, or the choice is none of the three.
+     *
+     * @since  2.3.0
+     */
+    private static function variantSwitch(int $itemId, int $combinationId, ?string $choice, PriceDataLoader $loader): ?int
+    {
+        if (self::combinationItem(combinationId: $combinationId) !== $itemId) {
+            throw new InvalidArgumentException('The combination is not the item\'s.');
+        }
+
+        return match ($choice) {
+            null => $loader->combinationDiscountSwitch($combinationId),
+            '' => null,
+            '1' => 1,
+            '0' => 0,
+            default => throw new InvalidArgumentException('A variant\'s discount rules choice is empty (as the product), 1 or 0.'),
+        };
+    }
+
+    /**
+     * The item a combination belongs to, read once a request.
+     *
+     * @param int $combinationId The combination.
+     *
+     * @return int The item id; 0 when there is no such combination.
+     *
+     * @since  2.3.0
+     */
+    private static function combinationItem(int $combinationId): int
+    {
+        if (!\array_key_exists($combinationId, self::$combinationItems)) {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            self::$combinationItems[$combinationId] = (int) $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName('item_id'))
+                    ->from($db->quoteName('#__alfa_item_combinations'))
+                    ->where($db->quoteName('id') . ' = ' . $combinationId),
+            )->loadResult();
+        }
+
+        return self::$combinationItems[$combinationId];
+    }
+
+    /**
      * The select option lists, loaded once per request and shared by every
      * editor on the page: the published currencies, the places that are
      * published with every parent place (the market rule of
-     * CategoryPickerPolicy), the user groups and the users.
+     * CategoryPickerPolicy) and the user groups. The accounts are not listed:
+     * a row's User searches them as typed (PriceRowUsers).
      *
      * @return array{currencies: array, places: array, usergroups: array, users: array}
      *
@@ -525,7 +685,9 @@ class AlfapricesField extends FormField
             'currencies' => $currencies,
             'places' => $places,
             'usergroups' => $load('SELECT `id`, `title` AS val FROM `#__usergroups` ORDER BY `lft`'),
-            'users' => $load('SELECT `id`, `name` AS val FROM `#__users` ORDER BY `name`'),
+            // The accounts are searched as typed (PriceRowUsers), never listed whole: an editor names the ones its rows
+            // hold (optionsFor()).
+            'users' => [],
         ];
 
         return self::$options;
@@ -544,8 +706,9 @@ class AlfapricesField extends FormField
      * form unchanged writes it back, and the row never becomes a price for every
      * place because its option was missing.
      *
-     * A held customer group or account that was DELETED is listed the same way,
-     * for the same reason.
+     * The accounts its rows hold are named (users), each row's User offering its
+     * own and searching the others. A held customer group or account that was
+     * DELETED is listed the same way as a deleted place, for the same reason.
      *
      * @param array $rows The editor's rows (assoc arrays or objects).
      *
@@ -575,6 +738,9 @@ class AlfapricesField extends FormField
             );
             $options['placeNotes'][$id] = $deleted ? 'COM_ALFA_PRICE_PLACE_DELETED' : 'COM_ALFA_PRICE_PLACE_NOT_ELIGIBLE';
         }
+
+        // The accounts the rows hold, named; the picker searches every other one.
+        $options['users'] = PriceRowUsers::labels(userIds: $held('user_id'));
 
         // A held customer group or account deleted in Joomla since: listed as "#<id> (deleted)", so the select keeps
         // the row's audience and saving the form unchanged never turns the price into one for every group or customer.

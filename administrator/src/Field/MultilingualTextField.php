@@ -62,6 +62,9 @@ use SimpleXMLElement;
  *          label="COM_ALFA_FIELD_NAME"
  *          required="true" />
  *
+ * hint_from names another field of the form whose value is every input's placeholder, as it is written: a module's
+ * title per language (JSON mode, hint_from="title") shows the module's own title, which a language left empty keeps.
+ *
  * @since  1.0.0
  */
 class MultilingualTextField extends TextField implements MultilingualFieldInterface
@@ -69,6 +72,13 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
     use HasMultilingualNamesTrait;
 
     protected $type = 'MultilingualText';
+
+    /**
+     * The placeholder read from another field of the form (hint_from), shown as it is written; '' for none.
+     *
+     * @since  2.3.0
+     */
+    private string $hintText = '';
 
     //  Lifecycle
 
@@ -206,6 +216,8 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         $languages = LanguageHelper::getLanguages('lang_code');
         $isMultilang = count($languages) > 1;
         $isRequired = $this->required;
+        $hintFrom = (string) ($this->element['hint_from'] ?? '');
+        $this->hintText = $hintFrom !== '' ? trim((string) $this->form->getValue($hintFrom)) : '';
         $defaultLangCode = $this->defaultLangCode();
         $jsonMode = $this->isJsonMode();
 
@@ -350,7 +362,9 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         if ($this->disabled) {
             $attrs['disabled'] = 'disabled';
         }
-        if (!empty($this->hint)) {
+        if ($this->hintText !== '') {
+            $attrs['placeholder'] = $this->hintText;
+        } elseif (!empty($this->hint)) {
             $attrs['placeholder'] = Text::_($this->hint);
         }
 

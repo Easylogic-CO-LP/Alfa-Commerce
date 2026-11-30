@@ -116,7 +116,7 @@ class DisputeModel extends AdminModel
      * @param object $payment The disputed payment.
      * @param object|null $dispute The record; null for record.
      * @param array $values The validated values by the forms' names ('same_as' for same; 'currency', the stated
-     *                      amount's ISO code, from the REST verbs only).
+     *                      amount's ISO code, from the record and change forms and the REST verbs).
      * @param User $user The member of staff.
      *
      * @throws InvalidArgumentException For an act that is not one of them, or a guest.
@@ -267,8 +267,8 @@ class DisputeModel extends AdminModel
      */
     private function facts(DisputeLedger $ledger, object $payment, array $values, Closure $text, Closure $utc): DisputeLedger
     {
-        // The order's currency, unless the REST verb names the currency the bank or the provider stated.
-        $ledger->amount(amount: self::decimal(value: $text('amount')), currency: $text('currency') !== '' ? $text('currency') : self::orderCode(payment: $payment))
+        // The currency the bank or the provider stated, as the form or the REST verb names it; the order's when none is.
+        $ledger->amount(amount: self::decimal(value: $text('amount')), currency: $text('currency') !== '' ? strtoupper($text('currency')) : self::orderCode(payment: $payment))
             ->reason(code: $text('reason_code') !== '' ? $text('reason_code') : DisputeLedger::REASON_OTHER, text: $text('reason_text'))
             ->evidenceDueBy(utc: $utc('evidence_due_by'));
 
@@ -307,7 +307,7 @@ class DisputeModel extends AdminModel
                     ->where($db->quoteName('id') . ' = ' . (int) $payment->id),
             )->loadResult();
 
-            return ['kind' => DisputeLedger::STATE_OPEN, 'amount' => PublishedDecimal::money(money: Money::of($stored, $currency)->abs()), 'reason_code' => DisputeLedger::REASON_OTHER];
+            return ['kind' => DisputeLedger::STATE_OPEN, 'amount' => PublishedDecimal::money(money: Money::of($stored, $currency)->abs()), 'currency' => $currency->getCode(), 'reason_code' => DisputeLedger::REASON_OTHER];
         }
 
         if ($dispute === null) {
@@ -325,7 +325,9 @@ class DisputeModel extends AdminModel
         ];
 
         return match ($act) {
-            'change' => $values,
+            // The amount and the currency the record states: a change of another fact never restates a foreign amount
+            // in the order's currency.
+            'change' => ['amount' => $dispute->stated_amount !== null ? PublishedDecimal::decimal((string) $dispute->stated_amount) : '', 'currency' => (string) $dispute->stated_currency] + $values,
             'close' => ['amount' => $values['amount'], 'fee_returned' => $dispute->fee_returned !== null ? PublishedDecimal::decimal((string) $dispute->fee_returned) : ''],
             'reopen' => ['evidence_due_by' => ''],
             default => [],

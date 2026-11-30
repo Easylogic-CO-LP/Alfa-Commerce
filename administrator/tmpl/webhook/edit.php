@@ -1,9 +1,9 @@
 <?php
 
 /**
- * A webhook's edit screen, a tab a fieldset: General (name, https address, state), Topics (the changes it is told
- * of, each with when it is told) and Security (the signing secret, shown masked and never read back, New secret, and
- * how a request is signed). The secret is made by the shop when the webhook is new or staff press New secret, and
+ * A webhook's edit screen, a tab a fieldset: General (name, https address, state, changes per request), Topics (the
+ * changes it is told of, each with when it is told) and Security (the signing secret, shown masked and never read
+ * back, New secret, and how a request is signed). The secret is made by the shop when the webhook is new or staff press New secret, and
  * shown once in the message after that save. A saved webhook has a fourth tab, Deliveries: each change the shop owed
  * it, as a list of its own in a frame, paged and filtered with Joomla's tools, which post the one form named
  * adminForm, here the webhook's.
@@ -49,6 +49,7 @@ $tab = static fn (string $fieldset): string => Text::_((string) ($fieldsets[$fie
             <?php echo $this->form->renderField('name'); ?>
             <?php echo $this->form->renderField('url'); ?>
             <?php echo $this->form->renderField('state'); ?>
+            <?php echo $this->form->renderField('batch_size'); ?>
         </div>
         <div class="col-lg-5">
             <?php echo $this->form->renderField('about'); ?>
@@ -57,6 +58,9 @@ $tab = static fn (string $fieldset): string => Text::_((string) ($fieldsets[$fie
                     <?php echo Text::_('COM_ALFA_WEBHOOK_LAST_DELIVERY'); ?>
                     <span class="nowrap"><?php echo HTMLHelper::_('date', (string) $item->last_attempt_at, Text::_('DATE_FORMAT_LC6')); ?></span>,
                     <span class="badge <?php echo (int) $item->last_ok === 1 ? 'bg-success' : 'bg-warning text-dark'; ?>"><?php echo $this->escape(str_starts_with((string) $item->last_result, 'COM_ALFA_') ? Text::_((string) $item->last_result) : (string) $item->last_result); ?></span>
+                    <?php if (($item->last_duration_ms ?? null) !== null) : ?>
+                        <span class="text-muted nowrap"><?php echo Text::sprintf('COM_ALFA_OUTBOUND_TOOK_MS', (int) $item->last_duration_ms); ?></span>
+                    <?php endif; ?>
                 </p>
             <?php endif; ?>
         </div>

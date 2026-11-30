@@ -121,7 +121,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
     /**
      * Alfa's Options as they were when a save of them began ({@see self::onExtensionBeforeSave()}), so the save can ask
-     * the one rule for online sales with what it changed. Request memory only; null when no such save began.
+     * the one rule for the stored guest pages, and the stock settings' follow-up, with what it changed. Request memory
+     * only; null when no such save began.
      *
      * @var array<string, mixed>|null
      *
@@ -1100,12 +1101,13 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             if ($component === 'com_alfa') {
                 $this->invalidateSetup('com_alfa options saved');
 
-                // Online sales switched on or off: the one rule of every write of the Options
-                // (ComponentOptions::followOnlineSales()). Joomla's Options save writes the row itself, not through
-                // ComponentOptions::write(), so this save asks it here, with the Options it found before.
+                // Online sales or the missing translation rule changed: the one rule of every write of the Options
+                // for the stored guest pages (ComponentOptions::followStoredPages()). Joomla's Options save writes the
+                // row itself, not through ComponentOptions::write(), so this save asks it here, with the Options it
+                // found before.
                 if ($this->alfaOptionsBeforeSave !== null) {
                     $after = (new Registry((string) ($item->params ?? '{}')))->toArray();
-                    ComponentOptions::followOnlineSales(
+                    ComponentOptions::followStoredPages(
                         before: $this->alfaOptionsBeforeSave,
                         after: $after,
                     );
@@ -1406,8 +1408,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * between would see them replaced or would set them on a shop that is not whole. Joomla's Options
      * save stops on a false result (com_config ComponentModel::save()).
      *
-     * It also keeps the Options as they were before the save, for the one rule of online sales
-     * ({@see ComponentOptions::followOnlineSales()}) the save after it asks: Joomla's Options save writes
+     * It also keeps the Options as they were before the save, for the one rule of the stored guest pages
+     * ({@see ComponentOptions::followStoredPages()}) the save after it asks: Joomla's Options save writes
      * the row itself, never through ComponentOptions::write(), which asks the rule for every other write.
      *
      * @param Event $event The save event (Joomla's BeforeSaveEvent): context, the extension table.

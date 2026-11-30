@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SeededNames;
 use InvalidArgumentException;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Form\Form;
@@ -114,6 +115,53 @@ class MultilingualHelper
 
     /** Joomla log category for every log() call in this class. */
     private const LOG_CATEGORY = 'com_alfa.multilingual';
+
+    /**
+     * The Option (Options > General > Languages) that says what the storefront shows where a content text
+     * ({@see self::CONTENT_TEXTS}) has no translation in the page's language.
+     *
+     * @since  2.3.0
+     */
+    public const MISSING_TEXT_OPTION = 'missing_text_translation';
+
+    /**
+     * The Option's value: the text of the shop's default language is shown (the default).
+     *
+     * @since  2.3.0
+     */
+    public const MISSING_TEXT_DEFAULT = 'default';
+
+    /**
+     * The Option's value: nothing is shown, as if the text were empty.
+     *
+     * @since  2.3.0
+     */
+    public const MISSING_TEXT_EMPTY = 'empty';
+
+    /**
+     * The translated columns that are a record's content the shop writes, by language table: the descriptions, the
+     * meta descriptions and a product page section's body. Where the page's language has no text of its own, the
+     * storefront shows the default language's text only when the shop's Options say so
+     * ({@see self::contentTextFallsBack()}). Every other translated column (a name, a title, an alias, a stock message)
+     * always falls back to the default language: a record is never shown without its name. The translated reads
+     * {@see self::addMultilingualJoinToQuery()}, {@see self::getRecordsByIds()} and {@see self::getTranslatedValue()}
+     * apply it; a text kept as a {language: text} map is read with {@see self::resolveTextMap()}.
+     *
+     * @var array<string, list<string>>
+     *
+     * @since  2.3.0
+     */
+    public const CONTENT_TEXTS = [
+        '#__alfa_items' => ['short_desc', 'full_desc', 'meta_desc'],
+        // A variant's own descriptions, shown over its product's: without one, the product's own shows.
+        '#__alfa_item_combinations' => ['short_desc', 'full_desc'],
+        '#__alfa_categories' => ['desc', 'meta_desc'],
+        '#__alfa_manufacturers' => ['desc', 'meta_desc'],
+        // A product's own page section: its body; its title is a name.
+        '#__alfa_item_sections' => ['body'],
+        // A page section of the shop (the Page sections screen): its body; its title is a name.
+        '#__alfa_page_sections' => ['body'],
+    ];
 
     /**
      * Request-scoped content language, set by the API dispatcher from ?lang=.
@@ -1233,12 +1281,49 @@ class MultilingualHelper
     }
 
     /**
+     * Whether a content text ({@see self::CONTENT_TEXTS}) without a translation in the page's language shows the
+     * default language's text: on the storefront, as the shop's Options say (When a translation is missing in a
+     * text); everywhere else always, so the administrator, the REST API and the command line read each text as they
+     * always have.
+     *
+     * @since  2.3.0
+     */
+    public static function contentTextFallsBack(): bool
+    {
+        try {
+            if (!Factory::getApplication()->isClient('site')) {
+                return true;
+            }
+        } catch (Throwable) {
+            return true;
+        }
+
+        return ComponentHelper::getParams('com_alfa')->get(self::MISSING_TEXT_OPTION, self::MISSING_TEXT_DEFAULT) !== self::MISSING_TEXT_EMPTY;
+    }
+
+    /**
+     * Whether a translated column, read where the page's language has no value, takes the default language's: always,
+     * except a content text on a storefront whose Options leave a missing translation empty.
+     *
+     * @param string $langTableBase The base of the language tables (e.g. "#__alfa_items").
+     * @param string $field The column.
+     *
+     * @since  2.3.0
+     */
+    private static function fallsBack(string $langTableBase, string $field): bool
+    {
+        return !\in_array($field, self::CONTENT_TEXTS[$langTableBase] ?? [], true) || self::contentTextFallsBack();
+    }
+
+    /**
      * Add per-language LEFT JOINs to a list-view query.
      *
      * Joins the current-language table and, when it differs from the default,
      * also the default-language table. The COALESCE reads ONLY from language
      * tables; it does NOT fall back to the main table column because
-     * translatable fields no longer exist there.
+     * translatable fields no longer exist there. A content text
+     * ({@see self::CONTENT_TEXTS}) reads the default language only where
+     * {@see self::contentTextFallsBack()} says so.
      *
      * LEFT JOIN (not INNER JOIN) is intentional: records without a translation
      * row must still appear in list views.
@@ -1316,7 +1401,7 @@ class MultilingualHelper
                 $parts[] = "NULLIF(`{$currentTag}`.`{$field}`, '')";
             }
 
-            if ($hasDefault && in_array($field, $defaultCols, true)) {
+            if ($hasDefault && in_array($field, $defaultCols, true) && self::fallsBack(langTableBase: $langTableBase, field: $field)) {
                 $parts[] = "NULLIF(`lang_default`.`{$field}`, '')";
             }
 
@@ -1418,7 +1503,9 @@ class MultilingualHelper
      * $langFields (translatable)
      *   Columns whose value differs per language, e.g. name, description.
      *   When $langTableBase is set: resolved through lang tables via COALESCE:
-     *     current language -> default language -> empty string.
+     *     current language -> default language -> empty string;
+     *     a content text ({@see self::CONTENT_TEXTS}) skips the default language
+     *     where {@see self::contentTextFallsBack()} says so.
      *   When $langTableBase is '' (non-translatable table such as Joomla core #__users):
      *     selected directly from $table; no lang join performed.
      *
@@ -1523,7 +1610,8 @@ class MultilingualHelper
                 if ($currentExists) {
                     $parts[] = 'NULLIF(' . $db->qn("lc.{$field}") . ", '')";
                 }
-                if ($hasDefault) {
+                // A content text reads the default language only where the storefront shows it.
+                if ($hasDefault && self::fallsBack(langTableBase: $langTableBase, field: $field)) {
                     $parts[] = 'NULLIF(' . $db->qn("ld.{$field}") . ", '')";
                 }
 
@@ -2191,6 +2279,39 @@ class MultilingualHelper
     }
 
     /**
+     * Resolve a {language: text} map of content the shop writes (a product's own label, a page section's body) to one
+     * string, as {@see self::resolveLangMap()} does, except where the language has no text: the default language's, or
+     * the first non-empty entry, is taken only where {@see self::contentTextFallsBack()} says so, else the text is
+     * empty. A plain text that is not a map has no languages, so it is the text in every language.
+     *
+     * @param mixed $map JSON string / array / object of normalised tag => text, or a plain text.
+     * @param string $lang Target language (lang_code or snake); '' = current request language.
+     *
+     * @since  2.3.0
+     */
+    public static function resolveTextMap($map, string $lang = ''): string
+    {
+        if (is_string($map)) {
+            $decoded = json_decode($map, true);
+
+            if (!is_array($decoded)) {
+                return $map;
+            }
+
+            $map = $decoded;
+        }
+
+        if (self::contentTextFallsBack()) {
+            return self::resolveLangMap(map: $map, lang: $lang);
+        }
+
+        $map = (array) $map;
+        $tag = $lang !== '' ? self::normaliseTag(tag: $lang) : self::getCurrentLanguageTag();
+
+        return !empty($map[$tag]) ? (string) $map[$tag] : '';
+    }
+
+    /**
      * Pick a value from a multilingual map: target language -> default language ->
      * first non-empty -> ''.
      *
@@ -2221,7 +2342,9 @@ class MultilingualHelper
 
     /**
      * Resolve a single translatable field for one record in a SPECIFIC language,
-     * falling back to the default language, then to ''.
+     * falling back to the default language, then to ''. A content text
+     * ({@see self::CONTENT_TEXTS}) falls back only where
+     * {@see self::contentTextFallsBack()} says so.
      *
      * Unlike addMultilingualJoinToQuery() (which always reads the CURRENT request
      * language), this targets an explicit tag. The router / language-switch
@@ -2254,13 +2377,13 @@ class MultilingualHelper
         $tag = $langTag !== '' ? self::normaliseTag(tag: $langTag) : self::getCurrentLanguageTag();
         $default = self::getDefaultLanguageTag();
 
-        // Target language first, then the default; first non-empty wins.
+        // Target language first, then the default where the field falls back; first non-empty wins.
         return self::readFirstFilledField(
             id:                $id,
             tableName:         $tableName,
             primaryColumnName: $primaryColumnName,
             field:             $field,
-            langTags:          array_values(array_unique([$tag, $default])),
+            langTags:          self::fallsBack(langTableBase: $tableName, field: $field) ? array_values(array_unique([$tag, $default])) : [$tag],
         );
     }
 
@@ -2693,6 +2816,12 @@ class MultilingualHelper
      * is empty (or whose lang row is missing entirely) is set to that source.
      * Existing non-empty translations are NEVER overwritten.
      *
+     * With $defaultOnly the source is the default language's value alone, and the
+     * default language is never filled from another: for the tables whose rows the
+     * storefront reads with the default language's fallback and whose language rows
+     * may hold an override of another record's text (a variant's of its product), a
+     * text written in another language only stays in that language.
+     *
      * Alias / slug fields ($aliasFields) take part too: an empty alias is
      * copied from a sibling language that HAS one; if no language has it, it is
      * left empty (never invented from the name). Because copying a slug into
@@ -2714,6 +2843,7 @@ class MultilingualHelper
      * @param int $offset Record offset into the main table (default 0).
      * @param int $limit Records per chunk; 0 = all in one pass.
      * @param string $mainPrimaryColumn PK of the main table (default 'id').
+     * @param bool $defaultOnly Whether the default language alone is the source.
      *
      * @return array ['written' => int, 'processed' => int, 'total' => int].
      *
@@ -2728,6 +2858,7 @@ class MultilingualHelper
         int $offset = 0,
         int $limit = 0,
         string $mainPrimaryColumn = 'id',
+        bool $defaultOnly = false,
     ): array {
         self::assertSafeIdentifier(name: $primaryColumnName, callerMethod: __METHOD__);
         self::assertSafeIdentifier(name: $mainPrimaryColumn, callerMethod: __METHOD__);
@@ -2778,6 +2909,9 @@ class MultilingualHelper
             return $result;
         }
 
+        // The languages a text is taken from, in priority order.
+        $sourceTables = $defaultOnly ? array_intersect_key($langTables, [$defaultTag => true]) : $langTables;
+
         // The chunk of record IDs to process (from the main table, by PK order).
         $idQuery = $db->getQuery(true)
             ->select($db->qn($mainPrimaryColumn))
@@ -2815,7 +2949,7 @@ class MultilingualHelper
             foreach ($fields as $field) {
                 // Source = first non-empty value in priority order.
                 $source = '';
-                foreach ($langTables as $langCode => $langTableName) {
+                foreach ($sourceTables as $langCode => $langTableName) {
                     $val = (string) ($data[$langCode][$id][$field] ?? '');
                     if ($val !== '') {
                         $source = $val;

@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Joomla\CMS\Factory;
 use stdClass;
 use Throwable;
@@ -244,7 +245,8 @@ final class ReconciliationFacts
      * The same four figures as a pool, from the same arithmetic, plus what the
      * member is: its pool, its source id (the order line for items, the
      * ledger source for charges; 0 for the net shipping member) and the name
-     * its documents printed, so a surface can say which one disagrees.
+     * its documents printed, so a surface can say which one disagrees. The
+     * caller adds `documents`: the issued sales documents whose lines name it.
      *
      * @param string $poolName The pool it belongs to.
      * @param int $source Its identity.
@@ -405,7 +407,8 @@ final class ReconciliationFacts
      *   contributions   #__alfa_order_contributions, with their tax_rate
      *   rules           #__alfa_order_cart_rule the order applies (not
      *                   soft-deleted), with their discount_class
-     *   documents       #__alfa_documents for this order
+     *   documents       #__alfa_documents for this order, with the number
+     *                   each was issued under
      *   document_items  #__alfa_document_items of those documents, with
      *                   the name each printed
      *   refunds         settled refund rows keyed by the credit document
@@ -513,6 +516,10 @@ final class ReconciliationFacts
         $discountGiven = [];
         $discountTakenBack = [];
         $salesQuantity = [];
+        // The issued sales documents whose lines name each source, and those whose shipping-class rule lines take part
+        // in the net shipping: what a member that claims more than the order holds is corrected from.
+        $sourceDocuments = [];
+        $shippingRuleDocuments = [];
 
         foreach ($documentItems as $item) {
             $documentId = (int) $item->id_document;
@@ -548,6 +555,10 @@ final class ReconciliationFacts
 
                 $sourceLabel[$key][$source] ??= (string) ($item->name ?? '');
 
+                if ($pool === DocumentHelper::POOL_SALES) {
+                    $sourceDocuments[$key][$source][$documentId] = true;
+                }
+
                 continue;
             }
 
@@ -569,11 +580,19 @@ final class ReconciliationFacts
                 if ($key === 'discounts' && isset($shippingRules[$source])) {
                     $shippingRuleClaims[$pool] = ($shippingRuleClaims[$pool] ?? 0) + $amount;
 
+                    if ($pool === DocumentHelper::POOL_SALES) {
+                        $shippingRuleDocuments[$documentId] = true;
+                    }
+
                     continue;
                 }
 
                 $sourceConsumed[$pool][$key][$source] = ($sourceConsumed[$pool][$key][$source] ?? 0) + $amount;
                 $sourceLabel[$key][$source] ??= (string) ($item->name ?? '');
+
+                if ($pool === DocumentHelper::POOL_SALES) {
+                    $sourceDocuments[$key][$source][$documentId] = true;
+                }
             }
         }
 
@@ -653,6 +672,7 @@ final class ReconciliationFacts
                     );
                 $documented += $documentedOf;
                 $member = self::member($poolName, $source, $capacityOf, $documentedOf, $sourceLabel[$poolName][$source] ?? '', $currency);
+                $member->documents = self::documentIds($sourceDocuments[$poolName][$source] ?? []);
 
                 if ($poolName === 'discounts') {
                     $member->state = self::discountState($capacityOf, $documentedOf, $goodsInvoiced);
@@ -669,7 +689,9 @@ final class ReconciliationFacts
                 );
 
                 if ($netShipping) {
-                    $members = [self::member($poolName, 0, $salesCapacity[$poolName], $documented, '', $currency)];
+                    $net = self::member($poolName, 0, $salesCapacity[$poolName], $documented, '', $currency);
+                    $net->documents = self::documentIds(array_replace($shippingRuleDocuments, ...array_values($sourceDocuments['shipping'] ?? [])));
+                    $members = [$net];
                 }
             }
 
@@ -782,7 +804,7 @@ final class ReconciliationFacts
             if (isset($chargeSources[$lineType])) {
                 $source = $chargeSources[$lineType][(int) ($item->id_source ?? 0)] ?? null;
                 $charge = $source !== null && $poolOfDocument[$documentId] === DocumentHelper::POOL_SALES
-                    ? self::chargeRateMismatch($item, $source)
+                    ? self::chargeRateMismatch($item, $source, $currency)
                     : null;
 
                 if ($charge !== null) {
@@ -950,6 +972,48 @@ final class ReconciliationFacts
         $facts->reconciliation_reasons = array_values(array_unique($facts->reconciliation_reasons));
         $facts->needs_reconciliation = $facts->reconciliation_reasons !== [];
 
+        // WHICH DOCUMENTS DIFFER, named so a surface can open the one to act on
+        // from: the issued sales documents whose lines name a member that
+        // claims more than the order holds (a correcting document is issued
+        // from one of them), and the documents a mismatch names (no amount
+        // corrects those: they are voided and replaced). A member no document
+        // names (a discount the order came to give after its documents) is
+        // corrected from any sales document, so every one is named. In id
+        // order, each once, with what it is named for.
+        $salesDocuments = [];
+
+        foreach ($issued as $document) {
+            if (($poolOfDocument[(int) $document->id] ?? '') === DocumentHelper::POOL_SALES) {
+                $salesDocuments[(int) $document->id] = true;
+            }
+        }
+
+        $differing = [];
+
+        foreach ($salesPools as $entry) {
+            foreach ($entry->anomalies as $member) {
+                foreach ($member->documents !== [] ? $member->documents : array_keys($salesDocuments) as $documentId) {
+                    $differing[$documentId]['over_claims'] = true;
+                }
+            }
+        }
+
+        foreach ($facts->mismatches as $mismatch) {
+            $differing[(int) $mismatch->id_document]['mismatches'] = true;
+        }
+
+        ksort($differing);
+        $facts->differing_documents = [];
+
+        foreach ($differing as $documentId => $why) {
+            $entry = new stdClass();
+            $entry->id = (int) $documentId;
+            $entry->number = self::numberOf($documentId, $issued);
+            $entry->over_claims = isset($why['over_claims']);
+            $entry->mismatches = isset($why['mismatches']);
+            $facts->differing_documents[] = $entry;
+        }
+
         // The payment axis, carried and never re-derived
         $paymentFacts = $rows['payment_facts'] ?? null;
         $facts->overpaid = (bool) ($paymentFacts->overpaid ?? false);
@@ -1000,34 +1064,68 @@ final class ReconciliationFacts
         return '';
     }
 
+    /** The number an issued document was issued under, by id; its id when it carries none. */
+    private static function numberOf(int $documentId, array $issued): string
+    {
+        foreach ($issued as $document) {
+            if ((int) $document->id === $documentId) {
+                $number = trim((string) ($document->number_formatted ?? ''));
+
+                return $number !== '' ? $number : '#' . $documentId;
+            }
+        }
+
+        return '#' . $documentId;
+    }
+
+    /**
+     * Document ids from a set keyed by id, in id order.
+     *
+     * @param array<int, true> $set The ids, as keys.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    private static function documentIds(array $set): array
+    {
+        $ids = array_map('intval', array_keys($set));
+        sort($ids);
+
+        return $ids;
+    }
+
     /**
      * A sales charge line whose frozen tax rate its source now contradicts, or null.
      *
      * A changed rate is semantic drift, shown as such and never cleared
      * with money. A fee and a parcel each store the rate they were charged at,
      * compared as the stored decimals exactly as an item line's is: a parcel
-     * re-rated after its invoice disagrees with it, whatever its amounts.
+     * re-rated after its invoice disagrees with it, whatever its amounts. A
+     * parcel whose charge is split over several rates is documented one line
+     * per part, and each line's rate is one of its parts' rates.
      *
      * @param object $item The issued sales document's charge line.
      * @param object $source The parcel or fee the order still carries.
+     * @param Currency $currency The order's currency, which a parcel's parts are money of.
      *
      * @return stdClass|null A MISMATCH_TAX_RATE entry, or null when consistent.
      *
      * @since  2.0.0
      */
-    private static function chargeRateMismatch(object $item, object $source): ?stdClass
+    private static function chargeRateMismatch(object $item, object $source, Currency $currency): ?stdClass
     {
         $documentRate = number_format((float) ($item->tax_rate ?? 0), 3, '.', '');
-        $orderRate = number_format(
-            (float) ((string) $item->line_type === DocumentHelper::LINE_FEE ? ($source->tax_rate ?? 0) : ($source->shipping_tax_rate ?? 0)),
-            3,
-            '.',
-            '',
-        );
+        $isFee = (string) $item->line_type === DocumentHelper::LINE_FEE;
+        // Parts that are not a parcel's own are none: its stated rate is then all it carries.
+        $parts = $isFee ? [] : (ShippingTaxPart::listOf(value: (string) ($source->shipping_tax_parts ?? '[]'), currency: $currency) ?? []);
+        $orderRates = $parts !== []
+            ? array_map(static fn (ShippingTaxPart $part): string => number_format((float) $part->rate, 3, '.', ''), $parts)
+            : [number_format((float) ($isFee ? ($source->tax_rate ?? 0) : ($source->shipping_tax_rate ?? 0)), 3, '.', '')];
 
-        return $orderRate === $documentRate
+        return \in_array($documentRate, $orderRates, true)
             ? null
-            : self::mismatch(self::MISMATCH_TAX_RATE, (int) $item->id_document, $item, $orderRate, $documentRate);
+            : self::mismatch(self::MISMATCH_TAX_RATE, (int) $item->id_document, $item, implode(', ', $orderRates), $documentRate);
     }
 
     /**
@@ -1107,7 +1205,7 @@ final class ReconciliationFacts
         // The SAME population rule the totals and the charge pools use: a
         // cancelled or returned parcel is not a charge the order still carries.
         $shipments = self::groupByOrder($db->setQuery(
-            "SELECT id, id_order, shipping_cost_tax_incl, shipping_cost_tax_excl, shipping_tax_rate
+            "SELECT id, id_order, shipping_cost_tax_incl, shipping_cost_tax_excl, shipping_tax_rate, shipping_tax_parts
                FROM `#__alfa_order_shipments`
               WHERE id_order IN ({$list}) AND status NOT IN ('cancelled', 'returned')",
         )->loadObjectList() ?: []);
@@ -1127,7 +1225,7 @@ final class ReconciliationFacts
 
         // [6] the documents
         $documentRows = $db->setQuery(
-            "SELECT id, id_order, doc_type, status, id_corrects, currency_scale, total_tax_incl
+            "SELECT id, id_order, doc_type, status, id_corrects, currency_scale, total_tax_incl, number_formatted
                FROM `#__alfa_documents` WHERE id_order IN ({$list})",
         )->loadObjectList() ?: [];
 
