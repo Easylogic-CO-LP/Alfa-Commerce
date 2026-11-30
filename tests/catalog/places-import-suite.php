@@ -25,6 +25,10 @@
  *         the shop did; a code the list changed follows the list.
  *   [PI8] ★ a place the list no longer has is marked retired, kept with its names, state and parent; the release that
  *         has it again clears the mark.
+ *   [PI9] ★ a row an earlier installation wrote for a place that is no country of the list, still exactly as written
+ *         (its id, two letters and name), is a place the list dropped: its two letters become its key, it is marked
+ *         retired and named so, its names, state and parent kept, never the shop's own; one the shop renamed stays the
+ *         shop's own; a code of the list is never taken; later releases keep it retired.
  *   [PL1] ★ loading a country's regions downloads its file once, links the shop's own region by its code (keeping its
  *         name), adds the others unpublished under their parents; loading again adds nothing.
  *   [PL2] ★ a download that fails, or that brings another file, changes nothing and says so.
@@ -274,6 +278,12 @@ try {
     $d = $place(['code2' => 'QD', 'code3' => 'QDA', 'state' => 1], 'My own place ' . $run);
     $e = $place(['parent_id' => $a, 'subdivision_code' => 'QX-A'], 'Area A');
 
+    // Rows an earlier installation wrote that are no country of the list: one still exactly so, one the shop renamed;
+    // and an entry naming a code of the list, which is never taken.
+    $dropped = $place(['code2' => 'QT', 'code3' => 'QTA'], 'Old Qt');
+    $renamed = $place(['code2' => 'QS', 'code3' => 'QSA'], 'Our Qs');
+    $earlier = [$dropped => ['Old Qt', 'QT', 'QTA'], $renamed => ['Old Qs', 'QS', 'QSA'], $v1 => ['Qv one', 'QV', 'QVA']];
+
     $en = ['QX' => 'Qx Land', 'QY' => 'Qy Land', 'QZ' => 'Qz Land', 'QV' => 'Qv Land', 'QW' => 'Qw Land', 'QX-A' => 'Area A', 'QX-B' => 'Area B'];
     $el = ['QX' => 'Χώρα Qx', 'QY' => 'Χώρα Qy', 'QZ' => 'Χώρα Qz', 'QV' => 'Χώρα Qv', 'QW' => 'Χώρα Qw', 'QX-A' => 'Περιοχή Α', 'QX-B' => 'Περιοχή Β'];
     $qzRegions = [
@@ -292,8 +302,16 @@ try {
     );
 
     PlaceTree::forget();
-    $report = (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder1)))->applyPackage();
+    $report = (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder1), earlierDropped: $earlier))->applyPackage();
     PlaceTree::forget();
+
+    $rowDropped = $rowOf($dropped);
+    check('[PI9] ★ an earlier installation\'s row the list dropped, still exactly as written: its two letters as its key, marked retired and named so, its names and state kept, never the shop\'s own',
+        [$rowDropped['source_key'] ?? null, $rowDropped['source_retired'] ?? null, (int) ($rowDropped['state'] ?? -1), (int) ($rowDropped['parent_id'] ?? -1), $namesOf($dropped), $report['retired'][$dropped] ?? null],
+        ['QT', gmdate('Y-m-d'), 0, 0, array_fill_keys($suffixes, 'Old Qt'), 'Old Qt']);
+    check('[PI9] ★ one the shop renamed stays the shop\'s own; a code of the list is never taken by such a row',
+        [$rowOf($renamed)['source_key'], $rowOf($renamed)['source_retired'], $namesOf($renamed), $rowOf($v1)['source_key']],
+        [null, null, array_fill_keys($suffixes, 'Our Qs'), null]);
 
     $rowA = $rowOf($a);
     check('[PI1] ★ a country named as the list names it keeps its id and its state, and gets the list\'s key and names in every language',
@@ -364,6 +382,7 @@ try {
     );
     (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder3)))->applyPackage();
     check('[PI8] the release that has it again clears the mark', $rowOf($b)['source_retired'], null);
+    check('[PI9] later releases keep the earlier row retired, with its key', [$rowOf($dropped)['source_key'], $rowOf($dropped)['source_retired']], ['QT', gmdate('Y-m-d')]);
 
     // [PL1] Load regions: the shop's own region of QZ, then the download.
     $qzId = (int) $byKey('QZ')['id'];
