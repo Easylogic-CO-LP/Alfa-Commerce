@@ -101,7 +101,7 @@ $entry = (string) $db->setQuery(
     'SELECT MAX(' . $db->quoteName('created') . ') FROM ' . $db->quoteName('#__alfa_order_activity_log') . ' WHERE ' . $db->quoteName('id_order') . ' = ' . $fresh,
 )->loadResult();
 $ids = static fn (array $answer): array => array_map(static fn (array $row): int => (int) $row['id'], (array) ($answer['json']['data'] ?? []));
-$since = static fn (string $bound): array => $ids($call('GET', 'v1/alfa/orders?filter[changed_since]=' . rawurlencode($bound) . '&list[limit]=100'));
+$since = static fn (string $bound): array => $ids($call('GET', 'v1/alfa/orders?filter[changed_since]=' . rawurlencode($bound) . '&page[limit]=100'));
 $minuteAgo = $since(gmdate('Y-m-d\TH:i:s\Z', time() - 60));
 $withinSecond = $since(str_replace(' ', 'T', $entry) . '.900000Z');
 $k->check('[S1] changed_since lists the order changed at or after the bound, leaves out the one changed before, keeps the bound\'s second, and refuses a bound that is not a date', [
