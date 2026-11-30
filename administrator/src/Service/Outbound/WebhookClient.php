@@ -11,12 +11,15 @@ namespace Alfa\Component\Alfa\Administrator\Service\Outbound;
 
 \defined('_JEXEC') or die;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use RuntimeException;
 
 /**
  * The POST of a webhook's request to the address the guard vetted, and to no other: the connection is pinned to the
  * vetted address (the host name still sent, so TLS checks the receiver's certificate against it), redirects are not
- * followed, the connection is given 5 seconds and the whole request 15.
+ * followed, the connection is given 5 seconds and the whole request 15. A Retry-After the answer carries is read in
+ * seconds or as an HTTP date.
  *
  * @since  2.3.0
  */
@@ -78,8 +81,8 @@ final class WebhookClient
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$retryAfter): int {
-                if (preg_match('/^Retry-After:\s*(\d{1,7})\s*$/i', $line, $match) === 1) {
-                    $retryAfter = (int) $match[1];
+                if (preg_match('/^Retry-After:(.*)$/is', rtrim($line, "\r\n"), $match) === 1) {
+                    $retryAfter = self::retryAfter(value: $match[1], now: time());
                 }
 
                 return \strlen($line);
@@ -101,5 +104,46 @@ final class WebhookClient
             'error' => $error,
             'retryAfter' => $retryAfter,
         ];
+    }
+
+    /**
+     * The seconds a Retry-After asks to wait: a number of seconds, or an HTTP date (the IMF fixed date, the RFC 850
+     * date or the asctime date, in GMT) less the moment it is read, a date passed asking for none. The day's name the
+     * date leads with is not read: the day, month and year say the date. An RFC 850 year of two digits is the latest
+     * year ending in them that is not more than 50 years ahead. Null for a value that is neither.
+     *
+     * @param string $value The header's value.
+     * @param int $now The moment it is read, Unix seconds.
+     *
+     * @since  2.3.0
+     */
+    public static function retryAfter(string $value, int $now): ?int
+    {
+        $value = trim(preg_replace('/\s+/', ' ', $value) ?? '');
+
+        if (preg_match('/^\d{1,10}$/D', $value) === 1) {
+            return (int) $value;
+        }
+
+        if (preg_match('/^[A-Za-z]{3}, (\d{2}) ([A-Za-z]{3}) (\d{4}) (\d{2}:\d{2}:\d{2}) GMT$/D', $value, $m) === 1) {
+            [$day, $month, $year, $time] = [$m[1], $m[2], (int) $m[3], $m[4]];
+        } elseif (preg_match('/^[A-Za-z]+, (\d{2})-([A-Za-z]{3})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/D', $value, $m) === 1) {
+            $year = 2000 + (int) $m[3];
+            $year -= $year > (int) gmdate('Y', $now) + 50 ? 100 : 0;
+            [$day, $month, $time] = [$m[1], $m[2], $m[4]];
+        } elseif (preg_match('/^[A-Za-z]{3} ([A-Za-z]{3}) (\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/D', $value, $m) === 1) {
+            [$month, $day, $time, $year] = [$m[1], $m[2], $m[3], (int) $m[4]];
+        } else {
+            return null;
+        }
+
+        $date = DateTimeImmutable::createFromFormat('!j M Y H:i:s', (int) $day . ' ' . $month . ' ' . $year . ' ' . $time, new DateTimeZone('UTC'));
+        $errors = DateTimeImmutable::getLastErrors();
+
+        if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            return null;
+        }
+
+        return max(0, $date->getTimestamp() - $now);
     }
 }

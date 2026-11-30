@@ -43,6 +43,20 @@
         </field>
 
         <field
+                name="batch_size"
+                type="number"
+                min="1"
+                max="100"
+                step="1"
+                default="100"
+                required="true"
+                validate="number"
+                filter="integer"
+                label="COM_ALFA_WEBHOOK_FIELD_BATCH_SIZE"
+                description="COM_ALFA_WEBHOOK_FIELD_BATCH_SIZE_DESC"
+        />
+
+        <field
                 name="about"
                 type="note"
                 class="alert alert-info"

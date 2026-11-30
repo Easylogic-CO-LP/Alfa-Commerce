@@ -547,3 +547,10 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
 -- An order's e-mails at its placement: the request a customer waits for leaves them to the background, due for the
 -- runner at once.
 ALTER TABLE `#__alfa_tasks` ADD COLUMN `background` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: 1 = the request that wrote it left it to the background instead of running it (an order''s e-mails at its placement): due for the runner at once, not after the grace' AFTER `cancel_requested` /** CAN FAIL **/;
+
+-- A webhook's batch size (a 413 answer halves it), and each attempt's moment, length and the change as it was told.
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `batch_size` smallint(5) UNSIGNED NOT NULL DEFAULT 100 COMMENT 'The most changes one batch carries, 1 to 100: set on the webhook''s screen, halved by a webhook''s 413 answer' AFTER `topics` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `last_duration_ms` int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds the last attempt or test took; NULL before the first, or when nothing was sent' AFTER `last_result` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `last_attempt_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the change was last handed to its consumer; NULL before the first' AFTER `last_error` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `last_duration_ms` int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds that hand-over took: the request of its whole batch' AFTER `last_attempt_at` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `sent_json` text NULL DEFAULT NULL COMMENT 'The change as it was told on that hand-over, JSON: what staff read as sent' AFTER `last_duration_ms` /** CAN FAIL **/;

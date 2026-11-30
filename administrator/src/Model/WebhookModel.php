@@ -55,7 +55,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @since  2.3.0
      */
-    private const PROTECTED_COLUMNS = ['kind', 'plugin', 'secret', 'last_attempt_at', 'last_ok', 'last_result', 'created', 'created_by', 'modified', 'modified_by'];
+    private const PROTECTED_COLUMNS = ['kind', 'plugin', 'secret', 'last_attempt_at', 'last_ok', 'last_result', 'last_duration_ms', 'created', 'created_by', 'modified', 'modified_by'];
 
     /**
      * The fields of the form that are not columns: the ask for a new secret, and the mask that stands for the secret.

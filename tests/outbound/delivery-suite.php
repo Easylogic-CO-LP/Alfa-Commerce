@@ -14,8 +14,19 @@
  *        since, and the count says so;
  *   D5   the waiting changes of a topic the consumer drops are discarded with the reason;
  *   D6   order.created tells the status recorded with the change, not the order's status of the moment;
- *   D9   a webhook's 401 and 403 are retried on the backoff (a key being changed, a passing access problem), the
- *        status kept for staff; a 404 is given up at once; a 401 met on the last retry is given up, the cap unchanged;
+ *   D9   a webhook's 401 and 403 are retried on the backoff, spread by up to a tenth either way (a key being
+ *        changed, a passing access problem), the status kept for staff; a 404 is given up at once; a 401 met on the
+ *        last retry is given up, the cap unchanged;
+ *   D10  the body leads with the payload's version, then the shop, the moment and the changes;
+ *   D11  a change handed over keeps the moment, how long it took and its own part of the body; the consumer keeps how
+ *        long its last attempt took;
+ *   D12  a request carries at most the webhook's batch size, the change left going with the next request;
+ *   D13  a body at its bound carries the changes that fit (one at least); the change past it waits due at once,
+ *        standing for its unit, with no attempt counted or kept;
+ *   D14  a 413 leaves the batch due at once with no attempt counted and halves the webhook's batch size, again on the
+ *        next 413, and a single change answered 413 is given up;
+ *   D15  a Retry-After given as an HTTP date further than the step is the wait; the three date forms, seconds, a date
+ *        passed and a value that is neither are read as such;
  *   D8   the retention pass removes settled rows past their keeping of a paused consumer too;
  *   V1   a webhook's secret is kept sealed, never as made, and opens to what was sealed; the signature a request
  *        carries is made with the secret opened, which the receiver verifies;
@@ -60,6 +71,7 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundValues;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookClient;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSignature;
@@ -254,7 +266,8 @@ try {
         $refused = $row(OutboundTopics::STOCK, $product + 10 + $offset);
         $deliver($answer($status));
         $check("D9a a {$status} is retried: the change waits with one attempt counted", [$read($refused)['state'], (int) $read($refused)['attempts']], [OutboundDelivery::STATE_PENDING, 1]);
-        $check('D9b its next try waits the first backoff step', $waitOf($refused) > Tasks::BACKOFF_SECONDS[0] - 10 && $waitOf($refused) <= Tasks::BACKOFF_SECONDS[0], true);
+        $spread = intdiv(Tasks::BACKOFF_SECONDS[0], 10);
+        $check('D9b its next try waits the first backoff step, spread by up to a tenth', $waitOf($refused) >= Tasks::BACKOFF_SECONDS[0] - $spread - 5 && $waitOf($refused) <= Tasks::BACKOFF_SECONDS[0] + $spread, true);
         $check("D9c the {$status} and the start of the answer are kept for staff", $read($refused)['last_error'], 'HTTP ' . $status . ': suite');
     }
 
@@ -268,6 +281,114 @@ try {
     $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET ' . $db->quoteName('attempts') . ' = ' . OutboundDelivery::RETRIES . ' WHERE ' . $db->quoteName('id') . ' = ' . $last)->execute();
     $deliver($answer(401));
     $check('D9e a 401 met on the last retry is given up: the cap is the same for it', [$read($last)['state'], (int) $read($last)['attempts']], [OutboundDelivery::STATE_DEAD, OutboundDelivery::RETRIES + 1]);
+
+    // ── D10 to D15: the body, the batch, the bound, 413 and Retry-After ────
+    echo "D10 the body\n";
+
+    $vetted = static fn (string $url): array => ['host' => 'suite.invalid', 'port' => 443, 'ip' => '192.0.2.1'];
+    $batchSize = static function (?int $size = null) use ($db, $consumer): int {
+        if ($size !== null) {
+            $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('batch_size') . ' = ' . $size . ' WHERE ' . $db->quoteName('id') . ' = ' . $consumer)->execute();
+        }
+
+        return (int) OutboundConsumers::find(id: $consumer)->batch_size;
+    };
+    $changesIn = static fn (string $body): int => \count(json_decode($body, true)['changes'] ?? []);
+
+    $setAside();
+    $enveloped = $row(OutboundTopics::STOCK, $product + 30);
+    $body = '';
+    $deliver(static function (string $sent) use (&$body, $ok): array {
+        $body = $sent;
+
+        return $ok($sent);
+    });
+    $decoded = json_decode($body, true) ?: [];
+    $check('D10a the body leads with its version, then the shop, the moment and the changes', array_keys($decoded), ['version', 'shop', 'sent_at', 'changes']);
+    $check('D10b the version is the payload\'s', $decoded['version'] ?? null, OutboundDelivery::PAYLOAD_VERSION);
+
+    echo "D11 what an attempt keeps\n";
+
+    $facts = $read($enveloped);
+    $check('D11a the change keeps the moment of its hand-over and how long it took', [$facts['last_attempt_at'] !== null, $facts['last_duration_ms'] !== null && (int) $facts['last_duration_ms'] >= 0], [true, true]);
+    $check('D11b it keeps the change as it was told, its own part of the body', json_decode((string) $facts['sent_json'], true), $decoded['changes'][0] ?? 'missing');
+    $check('D11c the consumer keeps how long its last attempt took', OutboundConsumers::find(id: $consumer)->last_duration_ms !== null, true);
+
+    echo "D12 the batch size\n";
+
+    $setAside();
+    $batchSize(2);
+    $third = [$row(OutboundTopics::STOCK, $product + 31), $row(OutboundTopics::STOCK, $product + 32), $row(OutboundTopics::STOCK, $product + 33)][2];
+    $counts = [];
+    $count = static function (string $sent) use (&$counts, $changesIn, $ok): array {
+        $counts[] = $changesIn($sent);
+
+        return $ok($sent);
+    };
+    $result = $deliver($count);
+    $check('D12a a request carries at most the batch size, and more is due', [$counts, $result['more'], $read($third)['state']], [[2], true, OutboundDelivery::STATE_PENDING]);
+    $deliver($count);
+    $check('D12b the change left goes with the next request', [$counts, $read($third)['state']], [[2, 1], OutboundDelivery::STATE_SENT]);
+    $batchSize(OutboundDelivery::BATCH);
+
+    echo "D13 the body's bound\n";
+
+    $setAside();
+    $row(OutboundTopics::STOCK, $product + 34);
+    $past = $row(OutboundTopics::STOCK, $product + 35);
+    $counts = [];
+    $result = (new OutboundDelivery(
+        vet: $vetted,
+        post: static fn (string $url, array $pinned, string $body, array $headers): array => $count($body),
+        bodyBytes: 1,
+    ))->run(consumerId: $consumer);
+    $check('D13a a body at its bound carries the changes that fit, one at least', [$counts, $result['units'], $result['more']], [[1], 1, true]);
+    $check(
+        'D13b the change past the bound waits due at once, standing for its unit, no attempt counted or kept',
+        [$read($past)['state'], (int) $read($past)['pending'], (int) $read($past)['attempts'], $read($past)['next_attempt_at'], $read($past)['last_attempt_at']],
+        [OutboundDelivery::STATE_PENDING, 1, 0, null, null],
+    );
+
+    echo "D14 413\n";
+
+    $setAside();
+    $four = [$row(OutboundTopics::STOCK, $product + 40), $row(OutboundTopics::STOCK, $product + 41), $row(OutboundTopics::STOCK, $product + 42), $row(OutboundTopics::STOCK, $product + 43)];
+    $counts = [];
+    $tooLarge = static function (string $sent) use (&$counts, $changesIn): array {
+        $counts[] = $changesIn($sent);
+
+        return ['status' => 413, 'body' => 'suite', 'error' => '', 'retryAfter' => null];
+    };
+    $deliver($tooLarge);
+    $check(
+        'D14a a 413 leaves the batch due at once, no attempt counted, the answer kept',
+        array_map(static fn (int $id): array => [$read($id)['state'], (int) $read($id)['attempts'], $read($id)['next_attempt_at'], $read($id)['last_error']], $four),
+        array_fill(0, 4, [OutboundDelivery::STATE_PENDING, 0, null, 'HTTP 413: suite']),
+    );
+    $check('D14b the webhook\'s batch size is halved', $batchSize(), 2);
+    $deliver($tooLarge);
+    $check('D14c the next request carries half as many, and a 413 halves the size again', [$counts, $batchSize()], [[4, 2], 1]);
+    $deliver($tooLarge);
+    $check('D14d a single change answered 413 is given up', [$counts, $read($four[0])['state'], $read($four[0])['last_error']], [[4, 2, 1], OutboundDelivery::STATE_DEAD, 'HTTP 413: suite']);
+    $batchSize(OutboundDelivery::BATCH);
+
+    echo "D15 Retry-After\n";
+
+    $setAside();
+    $asked = $row(OutboundTopics::STOCK, $product + 44);
+    $deliver(static fn (string $body): array => ['status' => 503, 'body' => '', 'error' => '', 'retryAfter' => WebhookClient::retryAfter(value: gmdate('D, d M Y H:i:s', time() + 600) . ' GMT', now: time())]);
+    $check('D15a a Retry-After date further than the backoff step is the wait', $waitOf($asked) >= 590 && $waitOf($asked) <= 600, true);
+    $then = gmmktime(8, 49, 0, 11, 6, 1994);
+    $check(
+        'D15b the IMF date, the RFC 850 date and the asctime date read the same seconds',
+        [WebhookClient::retryAfter(value: 'Sun, 06 Nov 1994 08:49:37 GMT', now: $then), WebhookClient::retryAfter(value: 'Sunday, 06-Nov-94 08:49:37 GMT', now: $then), WebhookClient::retryAfter(value: 'Sun Nov  6 08:49:37 1994', now: $then)],
+        [37, 37, 37],
+    );
+    $check(
+        'D15c seconds are seconds, a date passed asks for none, anything else is nothing',
+        [WebhookClient::retryAfter(value: ' 120 ', now: $then), WebhookClient::retryAfter(value: 'Sun, 06 Nov 1994 08:00:00 GMT', now: $then), WebhookClient::retryAfter(value: 'soon', now: $then), WebhookClient::retryAfter(value: '1.5', now: $then)],
+        [120, 0, null, null],
+    );
 
     // ── V: the secret kept sealed ───────────────────────────────────────────
     echo "V the secret kept sealed\n";

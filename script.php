@@ -293,8 +293,15 @@ class com_alfaInstallerScript extends InstallerScript
             'rank' => ["tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'running' THEN 0 WHEN 'pending' THEN 1 WHEN 'failed' THEN 2 WHEN 'held' THEN 2 ELSE 3 END) STORED COMMENT 'The Background screen''s order: running, waiting, needs attention, finished; indexed with id'", 'cancel_requested'],
             'background' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: 1 = the request that wrote it left it to the background instead of running it (an order''s e-mails at its placement): due for the runner at once, not after the grace'", 'cancel_requested'],
         ],
+        '#__alfa_outbound_consumers' => [
+            'batch_size' => ["smallint(5) UNSIGNED NOT NULL DEFAULT 100 COMMENT 'The most changes one batch carries, 1 to 100: set on the webhook''s screen, halved by a webhook''s 413 answer'", 'topics'],
+            'last_duration_ms' => ["int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds the last attempt or test took; NULL before the first, or when nothing was sent'", 'last_result'],
+        ],
         '#__alfa_outbound_deliveries' => [
             'rank' => ["tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'pending' THEN 0 WHEN 'dead' THEN 1 ELSE 2 END) STORED COMMENT 'The Background screen''s order: waiting (running while its job runs), given up, finished; indexed with id'", 'dead_at'],
+            'last_attempt_at' => ["datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the change was last handed to its consumer; NULL before the first'", 'last_error'],
+            'last_duration_ms' => ["int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds that hand-over took: the request of its whole batch'", 'last_attempt_at'],
+            'sent_json' => ["text NULL DEFAULT NULL COMMENT 'The change as it was told on that hand-over, JSON: what staff read as sent'", 'last_duration_ms'],
         ],
         '#__alfa_order_payments' => [
             'id_dispute' => ["int(11) DEFAULT NULL COMMENT 'Chargeback or reversal: the dispute that booked this row; written once, by the ledger'", 'id_reversed_payment'],

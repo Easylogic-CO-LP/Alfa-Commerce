@@ -145,7 +145,7 @@ final class OutboundConsumers
         $rows = [];
 
         foreach ($db->setQuery(
-            'SELECT ' . implode(', ', $db->quoteName(['id', 'kind', 'plugin', 'name', 'url', 'topics', 'state', 'last_attempt_at', 'last_ok', 'last_result']))
+            'SELECT ' . implode(', ', $db->quoteName(['id', 'kind', 'plugin', 'name', 'url', 'topics', 'state', 'last_attempt_at', 'last_ok', 'last_result', 'last_duration_ms']))
             . ' FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' ORDER BY ' . $db->quoteName('name') . ', ' . $db->quoteName('id'),
         )->loadObjectList() ?: [] as $consumer) {
             $id = (int) $consumer->id;
@@ -162,6 +162,7 @@ final class OutboundConsumers
                 'lastAttemptAt' => $consumer->last_attempt_at === null ? '' : (string) $consumer->last_attempt_at,
                 'lastOk' => $consumer->last_ok === null ? null : (int) $consumer->last_ok === 1,
                 'lastResult' => (string) $consumer->last_result,
+                'lastDurationMs' => $consumer->last_duration_ms === null ? null : (int) $consumer->last_duration_ms,
             ];
         }
 
@@ -430,23 +431,43 @@ final class OutboundConsumers
     }
 
     /**
-     * Note a consumer's last attempt and what it answered.
+     * Note a consumer's last attempt, what it answered and how long it took.
      *
      * @param int $id The consumer.
      * @param bool $ok Whether it was taken.
      * @param string $result The answer, or why it failed.
+     * @param int|null $took Milliseconds the request or the hand-over took; null when nothing was sent.
      *
      * @since  2.3.0
      */
-    public static function noteAttempt(int $id, bool $ok, string $result): void
+    public static function noteAttempt(int $id, bool $ok, string $result, ?int $took): void
     {
         $db = self::db();
         $result = substr($result, 0, 500);
         $db->setQuery(
             $db->getQuery(true)->setQuery(
                 'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('last_attempt_at') . ' = UTC_TIMESTAMP(6), '
-                . $db->quoteName('last_ok') . ' = ' . ($ok ? 1 : 0) . ', ' . $db->quoteName('last_result') . ' = :result WHERE ' . $db->quoteName('id') . ' = ' . $id,
+                . $db->quoteName('last_ok') . ' = ' . ($ok ? 1 : 0) . ', ' . $db->quoteName('last_result') . ' = :result, '
+                . $db->quoteName('last_duration_ms') . ' = ' . ($took === null ? 'NULL' : max(0, $took)) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id,
             )->bind(':result', $result),
+        )->execute();
+    }
+
+    /**
+     * Lower a webhook's batch size, as a 413 asks: never raised here, and never below one change.
+     *
+     * @param int $id The consumer.
+     * @param int $size The most changes a request carries from now on.
+     *
+     * @since  2.3.0
+     */
+    public static function lowerBatch(int $id, int $size): void
+    {
+        $db = self::db();
+        $size = max(1, $size);
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('batch_size') . ' = ' . $size
+            . ' WHERE ' . $db->quoteName('id') . ' = ' . $id . ' AND ' . $db->quoteName('batch_size') . ' > ' . $size,
         )->execute();
     }
 
@@ -517,9 +538,12 @@ final class OutboundConsumers
         }
 
         $body = OutboundDelivery::body(changes: [['id' => 0, 'topic' => OutboundTopics::PING, 'occurred_at' => gmdate('Y-m-d\TH:i:s.000000\Z')]]);
+        $took = null;
 
         try {
+            $started = hrtime(true);
             $answer = $delivery->post(consumer: $consumer, body: $body, deliveryId: 'test');
+            $took = (int) intdiv(hrtime(true) - $started, 1000000);
             $ok = $answer['status'] >= 200 && $answer['status'] < 300;
             $result = $answer['status'] === 0 ? 'No answer: ' . $answer['error'] : 'HTTP ' . $answer['status'] . ($ok || $answer['body'] === '' ? '' : ': ' . $answer['body']);
         } catch (OutboundAddressRefused | WebhookSecretUnavailable $e) {
@@ -527,7 +551,7 @@ final class OutboundConsumers
             $result = $e->reason;
         }
 
-        self::noteAttempt(id: $id, ok: $ok, result: $result);
+        self::noteAttempt(id: $id, ok: $ok, result: $result, took: $took);
 
         return ['ok' => $ok, 'result' => $result];
     }
