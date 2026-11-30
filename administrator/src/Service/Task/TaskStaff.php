@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -454,7 +455,8 @@ final class TaskStaff
     }
 
     /**
-     * The report of a stored result's job once it is done: the sentence its result holds; null for any other job.
+     * The report of a stored result's job once it is done: the sentence its result holds, kept as its keys and
+     * parameters and said here in the reader's language; null for any other job.
      *
      * @param array<string, mixed> $row The row.
      *
@@ -470,7 +472,11 @@ final class TaskStaff
 
         $result = json_decode((string) $row['result'], true);
 
-        return \is_array($result) && \is_array($result['counts'] ?? null) && \is_string($result['sentence'] ?? null) ? ['sentence' => $result['sentence']] : null;
+        if (!\is_array($result) || !\is_array($result['counts'] ?? null) || !\array_key_exists('sentence', $result)) {
+            return null;
+        }
+
+        return ['sentence' => NotificationText::read(text: NotificationText::unpack($result['sentence']))];
     }
 
     /**

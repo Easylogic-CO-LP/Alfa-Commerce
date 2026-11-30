@@ -293,7 +293,7 @@ try {
     $told = ConditionNotice::told(key: StockAuditNotice::KEY);
     $row = $tile();
     $check('IA8 ★ the bell names the categories found', $told, ['ledger_missing', 'physical_mismatch']);
-    $check('IA9 ★ the Stock tile: the total its figure, a line a category and the state\'s line, the check again action', [$row !== null, $row['value'] ?? null, \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 3, true]);
+    $check('IA9 ★ the Stock tile: the total its figure, where the check stands its sentence, a line a category, Check again its secondary action', [$row !== null, $row['value'] ?? null, \count((array) ($row['lines'] ?? [])), (string) ($row['text'] ?? '') !== '', (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 2, true, true]);
 
     $clean = ['sections' => array_fill_keys($sections, ['count' => 0])] + (array) $store->summary();
     $store->store(summary: $clean, rowsBySection: []);

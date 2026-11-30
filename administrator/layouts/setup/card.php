@@ -32,9 +32,10 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
-use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 
@@ -108,13 +109,13 @@ $stored = (array) ($displayData['stored'] ?? []);
 $storedState = (string) ($stored['state'] ?? StoredResult::STATE_NEVER);
 $checking = $storedState === StoredResult::STATE_RUNNING;
 $keptAt = (string) ($stored['summary']['finished_at'] ?? '');
-$moment = static fn (string $utc): string => $utc === '' ? '-' : HTMLHelper::_('date', $utc, Text::_('DATE_FORMAT_LC5'));
+// Its moments as every stored line says them: how long ago, then when (StoredMoment).
 $storedLine = match ($storedState) {
     StoredResult::STATE_RUNNING => Text::_('COM_ALFA_SETUP_CARD_CHECKING'),
     StoredResult::STATE_FAILED => Text::sprintf('COM_ALFA_STORED_STATE_FAILED', htmlspecialchars((string) ($stored['failure'] ?? ''), ENT_QUOTES, 'UTF-8')),
-    StoredResult::STATE_STALE => Text::sprintf('COM_ALFA_STORED_STATE_STALE', $moment((string) ($stored['stale_since'] ?? ''))),
+    StoredResult::STATE_STALE => Text::sprintf('COM_ALFA_STORED_STATE_STALE', StoredMoment::when(utc: (string) ($stored['stale_since'] ?? ''))),
     StoredResult::STATE_NEVER => Text::_('COM_ALFA_STORED_STATE_NEVER'),
-    default => Text::sprintf('COM_ALFA_STORED_CHECKED', $moment($keptAt), $keptAt === '' ? '' : HTMLHelper::_('date.relative', $keptAt)),
+    default => Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $keptAt)),
 };
 ?>
 <section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>" data-checking="<?php echo $checking ? '1' : '0'; ?>">
@@ -195,7 +196,8 @@ $storedLine = match ($storedState) {
                                 <span class="setup-item-tier"><?php echo Text::_('COM_ALFA_SETUP_TIER_' . strtoupper((string) ($row['tier'] ?? ''))); ?></span>
                             <?php endif; ?>
                             <?php if (!$isPass && (string) ($row['reason'] ?? '') !== '') : ?>
-                                <?php $reasonArgs = array_map(static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'), (array) ($row['reason_args'] ?? [])); ?>
+                                <?php // Each value as the job kept it: plain text, or a core text's parameter said in the reader's language. ?>
+                                <?php $reasonArgs = array_map(static fn ($value): string => htmlspecialchars(NotificationText::readParameter($value), ENT_QUOTES, 'UTF-8'), (array) ($row['reason_args'] ?? [])); ?>
                                 <span class="setup-item-reason"><?php echo $reasonArgs === [] ? Text::_((string) $row['reason']) : Text::sprintf((string) $row['reason'], ...$reasonArgs); ?></span>
                             <?php endif; ?>
                             <?php if ((string) ($row['note'] ?? '') !== '') : ?>
@@ -230,7 +232,7 @@ $storedLine = match ($storedState) {
                                                     data-provision-answer="<?php echo htmlspecialchars((string) $choice['name'], ENT_QUOTES, 'UTF-8'); ?>"
                                                     title="<?php echo htmlspecialchars(Text::_((string) $choice['label']), ENT_QUOTES, 'UTF-8'); ?>">
                                                 <?php foreach ($choice['options'] as $value => $text) : ?>
-                                                    <option value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); ?></option>
+                                                    <option value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(NotificationText::readParameter($text), ENT_QUOTES, 'UTF-8'); ?></option>
                                                 <?php endforeach; ?>
                                             </select>
                                         </label>

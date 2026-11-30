@@ -30,6 +30,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -103,14 +104,14 @@ $stateClass = match ($state) {
                 PriceAuditStore::STATE_NEVER => Text::_('COM_ALFA_PRICE_AUDIT_STATE_NEVER'),
                 PriceAuditStore::STATE_RUNNING => Text::_('COM_ALFA_PRICE_AUDIT_STATE_RUNNING'),
                 PriceAuditStore::STATE_FAILED => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_FAILED', (string) $status['failure']),
-                PriceAuditStore::STATE_STALE => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_STALE', $date((string) $status['stale_since'])),
-                default => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_COMPLETE', $date((string) ($summary['finished_at'] ?? ''))),
+                PriceAuditStore::STATE_STALE => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_STALE', StoredMoment::when(utc: (string) $status['stale_since'])),
+                default => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_COMPLETE', StoredMoment::when(utc: (string) ($summary['finished_at'] ?? ''))),
             }; ?>
             <?php if ($summary !== null && $state !== PriceAuditStore::STATE_COMPLETE) : ?>
-                <span class="d-block small"><?php echo Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_COMPLETE', $date((string) ($summary['finished_at'] ?? ''))); ?></span>
+                <span class="d-block small"><?php echo Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_COMPLETE', StoredMoment::when(utc: (string) ($summary['finished_at'] ?? ''))); ?></span>
             <?php endif; ?>
             <span class="d-block small text-muted">
-                <?php echo $status['scheduled'] ? Text::sprintf('COM_ALFA_PRICE_AUDIT_NEXT_RUN', $date((string) $status['next_run_at'])) : Text::_('COM_ALFA_PRICE_AUDIT_NOT_SCHEDULED'); ?>
+                <?php echo $status['scheduled'] ? Text::sprintf('COM_ALFA_PRICE_AUDIT_NEXT_RUN', StoredMoment::date(utc: (string) $status['next_run_at'])) : Text::_('COM_ALFA_PRICE_AUDIT_NOT_SCHEDULED'); ?>
             </span>
         </div>
         <form method="post" action="<?php echo Route::_('index.php?option=com_alfa&task=priceaudit.recheck'); ?>" class="mb-0">

@@ -610,12 +610,7 @@ class ItemsModel extends UrlListModel
         // SEARCH. A programmatic caller (CatalogSearchService) never sees this at all:
         // under `ignore_request` this method does not run, and the caller's own declared
         // intent is the only one the model carries.
-        $this->setState(
-            'search.intent',
-            RequestScalar::int($this->app->getInput(), 'limitstart', 0) > 0
-                ? SearchIntent::CONTINUATION->value
-                : SearchIntent::SEARCH->value,
-        );
+        $this->setState('search.intent', SearchIntent::ofListingPage(offset: RequestScalar::int($this->app->getInput(), 'limitstart', 0))->value);
 
         // EVERY PAGE OF A REQUEST-DRIVEN LISTING IS A RENDERED RESULT SET: its read
         // carries a ResultSetContext, so a provider may mint a handle for any of its pages.

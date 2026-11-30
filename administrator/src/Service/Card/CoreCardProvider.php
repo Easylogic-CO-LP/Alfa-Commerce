@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
@@ -28,6 +29,7 @@ use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardStatsService;
 use Alfa\Component\Alfa\Administrator\Service\Stats\StatsCards;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerHealth;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -98,6 +100,14 @@ final class CoreCardProvider
      * @since  2.2.0
      */
     private const ACTIVE_JOBS = 5;
+
+    /**
+     * The most kinds of finding an attention tile names, a display limit: the largest, then "and N more" leading to the
+     * page that lists every one, so every tile keeps one shape.
+     *
+     * @since  2.3.0
+     */
+    public const TILE_LINES = 3;
 
     /**
      * @var string The background-work card's title, on the Dashboard and in its refresh by the staff kick.
@@ -414,7 +424,7 @@ final class CoreCardProvider
                 'unfulfilled' => [
                     'severity' => 'danger',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNFULFILLED'),
-                    'value' => number_format($finding['count']),
+                    'value' => StatsCards::count($finding['count']),
                     'text' => Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_UNFULFILLED', $money, (int) $extra['hours']) . $others((int) ($extra['others'] ?? 0)) . $noCurrency((int) ($extra['noCurrency'] ?? 0)),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'),
                     'url' => $list('orders', ['payment' => 'paid', 'fulfilment' => 'unshipped', 'waiting' => 'untouched_48', 'date_range' => '', 'date_start' => '', 'date_end' => '']),
@@ -423,7 +433,7 @@ final class CoreCardProvider
                 'unpaid' => [
                     'severity' => 'warning',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNPAID'),
-                    'value' => number_format($finding['count']),
+                    'value' => StatsCards::count($finding['count']),
                     'text' => Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_UNPAID', $money, (int) $extra['hours']) . $others((int) ($extra['others'] ?? 0)) . $noCurrency((int) ($extra['noCurrency'] ?? 0)),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'),
                     'url' => $list('orders', ['payment' => 'unpaid', 'waiting' => 'placed_48', 'date_range' => $window]),
@@ -433,7 +443,7 @@ final class CoreCardProvider
                 'gateway' => [
                     'severity' => 'warning',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_GATEWAY'),
-                    'value' => number_format($finding['count']),
+                    'value' => StatsCards::count($finding['count']),
                     'text' => Text::sprintf(
                         'COM_ALFA_DASHCARD_ATTENTION_GATEWAY',
                         (int) $extra['total'],
@@ -446,7 +456,7 @@ final class CoreCardProvider
                 'failed' => [
                     'severity' => 'warning',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_FAILED'),
-                    'value' => number_format($finding['count']),
+                    'value' => StatsCards::count($finding['count']),
                     'text' => Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_FAILED', $money, $days),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'),
                     'url' => $list('orders', ['payment' => 'failed', 'date_range' => $window]),
@@ -455,10 +465,10 @@ final class CoreCardProvider
                 'bestseller' => [
                     'severity' => 'info',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_BESTSELLER'),
-                    'value' => number_format($finding['count']),
+                    'value' => StatsCards::count($finding['count']),
                     'text' => Text::sprintf(
                         'COM_ALFA_DASHCARD_ATTENTION_BESTSELLER',
-                        (string) $extra['name'],
+                        NotificationText::readParameter($extra['name'] ?? ''),
                         $money,
                     ) . ((int) ($extra['more'] ?? 0) > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_BESTSELLER_MORE', (int) $extra['more']) : ''),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEM'),
@@ -467,7 +477,7 @@ final class CoreCardProvider
                 'outofstock' => [
                     'severity' => 'info',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_OUTOFSTOCK'),
-                    'value' => number_format($finding['count']),
+                    'value' => StatsCards::count($finding['count']),
                     'text' => Text::_('COM_ALFA_DASHCARD_ATTENTION_OUTOFSTOCK'),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEMS'),
                     'url' => $list('items', ['stock' => 'out', 'state' => 1]),
@@ -489,7 +499,7 @@ final class CoreCardProvider
                 'refunds' => [
                     'severity' => 'warning',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_REFUNDS'),
-                    'value' => '+' . number_format($finding['count']) . '%',
+                    'value' => '+' . StatsCards::count($finding['count']) . '%',
                     'text' => Text::sprintf(
                         'COM_ALFA_DASHCARD_ATTENTION_REFUNDS',
                         $money,
@@ -499,42 +509,40 @@ final class CoreCardProvider
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_DOCUMENTS'),
                     'url' => $list('orders', ['payment' => 'refunded', 'date_range' => $window]),
                 ],
-                // The price check as its job last stored it, here only when it has something to act on: the total
-                // of the findings as the figure (none when a failed run is all there is to tell), each kind on its own
-                // line leading to its section of the price check, where the check stands as the last line, the page
-                // itself as the verb, and the same job queued again as the action.
+                // The stored results' tiles have every tile's shape: the findings as the figure (none when a failed run
+                // is all there is to tell), where the check stands as the sentence, the largest kinds as at most three
+                // lines with "and N more" (each leading to its own place; the page lists every kind), the same job
+                // queued again as the secondary action, and the page as the verb, last, as on every tile.
+                // The price check as its job last stored it, here only when it has something to act on.
                 'prices' => [
                     'severity' => (string) ($extra['state'] ?? '') === PriceAuditStore::STATE_FAILED ? 'danger' : 'warning',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_PRICES'),
-                    'value' => $finding['count'] > 0 ? number_format($finding['count']) : '',
-                    'text' => '',
-                    'lines' => $this->priceLines(extra: $extra),
+                    'value' => $finding['count'] > 0 ? StatsCards::count($finding['count']) : '',
+                    'text' => self::storedStateLine(extra: $extra, staleKey: 'COM_ALFA_PRICE_AUDIT_STATE_STALE'),
+                    'lines' => self::firstLines(lines: $this->priceLines(extra: $extra), page: Route::_('index.php?option=com_alfa&view=priceaudit', false)),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_PRICES'),
                     'url' => Route::_('index.php?option=com_alfa&view=priceaudit', false),
                     'action' => ['url' => Route::_('index.php?option=com_alfa&task=priceaudit.recheck', false), 'label' => Text::_('COM_ALFA_PRICE_AUDIT_RECHECK')],
                 ],
-                // The stock check as its job last kept it, by the same rule: the inconsistencies as the figure, a line a
-                // category leading to its section of the stock check, where the check stands last, and the same job
-                // queued again as the action.
+                // The stock check as its job last kept it, by the same rule.
                 'stock' => [
                     'severity' => (string) ($extra['state'] ?? '') === StockAuditStore::STATE_FAILED ? 'danger' : 'warning',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK'),
-                    'value' => $finding['count'] > 0 ? number_format($finding['count']) : '',
-                    'text' => '',
-                    'lines' => $this->stockLines(extra: $extra),
+                    'value' => $finding['count'] > 0 ? StatsCards::count($finding['count']) : '',
+                    'text' => self::storedStateLine(extra: $extra, staleKey: 'COM_ALFA_STOCK_AUDIT_STATE_STALE'),
+                    'lines' => self::firstLines(lines: $this->stockLines(extra: $extra), page: Route::_('index.php?option=com_alfa&view=inventoryaudit', false)),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_STOCK'),
                     'url' => Route::_('index.php?option=com_alfa&view=inventoryaudit', false),
                     'action' => ['url' => Route::_('index.php?option=com_alfa&task=inventoryaudit.recheck', false), 'label' => Text::_('COM_ALFA_STORED_RECHECK')],
                 ],
-                // The orders' reconciliation check as its job last kept it: the orders it lists as the figure, a line a
-                // kind leading to the orders list with that filter on, where the check stands last, and the same job
-                // queued again as the action.
+                // The orders' reconciliation check as its job last kept it, by the same rule: its kinds lead to the
+                // orders list with that filter on.
                 'reconciliation' => [
                     'severity' => (string) ($extra['state'] ?? '') === ReconciliationStore::STATE_FAILED || isset($extra['counts'][ReconciliationStore::SECTION_NEEDS]) ? 'danger' : 'warning',
                     'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_RECONCILIATION'),
-                    'value' => $finding['count'] > 0 ? number_format($finding['count']) : '',
-                    'text' => '',
-                    'lines' => $this->reconciliationLines(extra: $extra, list: $list),
+                    'value' => $finding['count'] > 0 ? StatsCards::count($finding['count']) : '',
+                    'text' => self::storedStateLine(extra: $extra, staleKey: 'COM_ALFA_RECONCILIATION_STATE_STALE'),
+                    'lines' => self::firstLines(lines: $this->reconciliationLines(extra: $extra, list: $list), page: $list('orders', ['reconciliation' => 1, 'date_range' => '', 'date_start' => '', 'date_end' => ''])),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'),
                     'url' => $list('orders', [(isset($extra['counts'][ReconciliationStore::SECTION_OVERPAID]) && !isset($extra['counts'][ReconciliationStore::SECTION_NEEDS]) ? 'overpaid' : 'reconciliation') => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']),
                     'action' => ['url' => Route::_('index.php?option=com_alfa&task=orders.recheckReconciliation', false), 'label' => Text::_('COM_ALFA_STORED_RECHECK')],
@@ -552,9 +560,8 @@ final class CoreCardProvider
     }
 
     /**
-     * The Prices tile's lines: one short phrase a kind of finding, with its count, each leading to that section of the
-     * price check (its anchor on the page); last, where the check stands (when it ran, out of date since, running, or
-     * failed with its reason in short), leading to the page. A check never run has no tile, so no line for it.
+     * The Prices tile's lines: one short phrase a kind of finding with its count, the largest first, each leading to
+     * that section of the price check (its anchor on the page). A check never run has no tile, so no line for it.
      *
      * @param array $extra The signal's extra: counts, building, share, state, finished_at, stale_since, failure (its
      *                     short form), percent.
@@ -570,30 +577,19 @@ final class CoreCardProvider
         $building = (bool) ($extra['building'] ?? false);
         $share = (string) ($extra['share'] ?? PriceAudit::LARGE_SHARE_DEFAULT);
 
-        foreach ((array) ($extra['counts'] ?? []) as $key => $count) {
+        foreach (self::largestFirst(counts: (array) ($extra['counts'] ?? [])) as $key => $count) {
             $lines[] = [
-                'text' => PriceAudit::sentenceOf(counts: [(string) $key => (int) $count], building: $building, share: $share),
+                'text' => NotificationText::readParameter(PriceAudit::sentenceOf(counts: [(string) $key => (int) $count], building: $building, share: $share)),
                 'url' => $page . '#price-audit-' . (string) $key,
             ];
         }
-
-        $date = static fn (string $utc): string => $utc === '' ? '-' : HTMLHelper::_('date', $utc, Text::_('DATE_FORMAT_LC5'));
-        $lines[] = [
-            'text' => match ((string) ($extra['state'] ?? '')) {
-                PriceAuditStore::STATE_RUNNING => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_RUNNING_PERCENT', (int) ($extra['percent'] ?? 0)),
-                PriceAuditStore::STATE_FAILED => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_FAILED', (string) ($extra['failure'] ?? '')),
-                PriceAuditStore::STATE_STALE => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_STALE', $date((string) ($extra['stale_since'] ?? ''))),
-                default => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_COMPLETE', $date((string) ($extra['finished_at'] ?? ''))),
-            },
-            'url' => $page,
-        ];
 
         return $lines;
     }
 
     /**
-     * The Stock tile's lines: one a category of inconsistency, with its count, each leading to that section of the stock
-     * check; last, where the check stands, leading to the page. A check never run has no tile, so no line for it.
+     * The Stock tile's lines: one a category of inconsistency with its count, the largest first, each leading to that
+     * section of the stock check. A check never run has no tile, so no line for it.
      *
      * @param array $extra The signal's extra: counts, state, finished_at, stale_since, failure (its short form), percent.
      *
@@ -606,21 +602,19 @@ final class CoreCardProvider
         $page = Route::_('index.php?option=com_alfa&view=inventoryaudit', false);
         $lines = [];
 
-        foreach ((array) ($extra['counts'] ?? []) as $category => $count) {
+        foreach (self::largestFirst(counts: (array) ($extra['counts'] ?? [])) as $category => $count) {
             $lines[] = [
-                'text' => StockAuditStore::sentence(counts: [(string) $category => (int) $count]),
+                'text' => NotificationText::readParameter(StockAuditStore::sentence(counts: [(string) $category => (int) $count])),
                 'url' => $page . '&section=' . (string) $category . '#inventory-audit-section-' . (string) $category,
             ];
         }
-
-        $lines[] = ['text' => self::storedStateLine(extra: $extra, staleKey: 'COM_ALFA_STOCK_AUDIT_STATE_STALE'), 'url' => $page];
 
         return $lines;
     }
 
     /**
      * The Reconciliation tile's lines: one a kind (the orders that need reconciliation, the overpaid ones) with its
-     * count, each leading to the orders list with that filter on; last, where the check stands.
+     * count, the largest first, each leading to the orders list with that filter on.
      *
      * @param array $extra The signal's extra: counts, state, finished_at, stale_since, failure, percent.
      * @param callable $list fn(string $view, array $filter): string, the list's link with its filter.
@@ -633,24 +627,58 @@ final class CoreCardProvider
     {
         $lines = [];
 
-        foreach ((array) ($extra['counts'] ?? []) as $section => $count) {
+        foreach (self::largestFirst(counts: (array) ($extra['counts'] ?? [])) as $section => $count) {
             $lines[] = [
-                'text' => ReconciliationStore::sentence(counts: [(string) $section => (int) $count]),
+                'text' => NotificationText::readParameter(ReconciliationStore::sentence(counts: [(string) $section => (int) $count])),
                 'url' => $list('orders', [($section === ReconciliationStore::SECTION_NEEDS ? 'reconciliation' : 'overpaid') => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']),
             ];
         }
-
-        $lines[] = [
-            'text' => self::storedStateLine(extra: $extra, staleKey: 'COM_ALFA_RECONCILIATION_STATE_STALE'),
-            'url' => $list('orders', ['reconciliation' => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']),
-        ];
 
         return $lines;
     }
 
     /**
-     * Where a stored result stands, as a tile's last line: running with how far, failed with the reason in short, out of
-     * date since a change, or checked at a moment.
+     * Kinds of finding by their counts, the largest first (in their own order where two are equal).
+     *
+     * @param array<string, int> $counts The kinds and their counts.
+     *
+     * @return array<string, int>
+     *
+     * @since  2.3.0
+     */
+    private static function largestFirst(array $counts): array
+    {
+        arsort($counts, SORT_NUMERIC);
+
+        return $counts;
+    }
+
+    /**
+     * A tile's lines as every tile holds them: at most TILE_LINES, the first (the largest), and "and N more" leading to
+     * the page that lists every one when there are more, so one check's many kinds never make its tile another shape.
+     *
+     * @param list<array{text: string, url: string}> $lines The tile's lines, the largest first.
+     * @param string $page Where every line is listed.
+     *
+     * @return list<array{text: string, url: string}>
+     *
+     * @since  2.3.0
+     */
+    private static function firstLines(array $lines, string $page): array
+    {
+        if (\count($lines) <= self::TILE_LINES) {
+            return $lines;
+        }
+
+        return [
+            ...\array_slice($lines, 0, self::TILE_LINES),
+            ['text' => Text::plural('COM_ALFA_DASHCARD_ATTENTION_LINES_MORE', \count($lines) - self::TILE_LINES), 'url' => $page],
+        ];
+    }
+
+    /**
+     * Where a stored result stands, as its tile's sentence: running with how far, failed with the reason in short, out
+     * of date since a change, or checked how long ago and when (StoredMoment).
      *
      * @param array $extra The signal's extra: state, finished_at, stale_since, failure, percent.
      * @param string $staleKey The words of the out of date state, which name what changed.
@@ -659,13 +687,11 @@ final class CoreCardProvider
      */
     private static function storedStateLine(array $extra, string $staleKey): string
     {
-        $date = static fn (string $utc): string => $utc === '' ? '-' : HTMLHelper::_('date', $utc, Text::_('DATE_FORMAT_LC5'));
-
         return match ((string) ($extra['state'] ?? '')) {
             StoredResult::STATE_RUNNING => Text::sprintf('COM_ALFA_STORED_STATE_RUNNING_PERCENT', (int) ($extra['percent'] ?? 0)),
             StoredResult::STATE_FAILED => Text::sprintf('COM_ALFA_STORED_STATE_FAILED', (string) ($extra['failure'] ?? '')),
-            StoredResult::STATE_STALE => Text::sprintf($staleKey, $date((string) ($extra['stale_since'] ?? ''))),
-            default => Text::sprintf('COM_ALFA_STORED_CHECKED', $date((string) ($extra['finished_at'] ?? '')), (string) ($extra['finished_at'] ?? '') === '' ? '' : HTMLHelper::_('date.relative', (string) $extra['finished_at'])),
+            StoredResult::STATE_STALE => Text::sprintf($staleKey, StoredMoment::when(utc: (string) ($extra['stale_since'] ?? ''))),
+            default => Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: (string) ($extra['finished_at'] ?? ''))),
         };
     }
 
@@ -700,7 +726,7 @@ final class CoreCardProvider
     {
         $value = $this->figures()['tiles'][$name] ?? null;
 
-        return $value === null ? '-' : number_format((int) $value);
+        return $value === null ? '-' : StatsCards::count((int) $value);
     }
 
     /**

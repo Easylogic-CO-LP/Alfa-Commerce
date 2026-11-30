@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Setup;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SignUpHelper;
 use Joomla\CMS\Factory;
@@ -241,16 +242,17 @@ final class MenuProvisioningService
 
     /**
      * The site's menus, menutype => title, for the "where should these go?" question.
-     * The empty key offers our own menu, created on demand.
+     * The empty key offers our own menu, created on demand, named by a parameter of a core text: the setup checklist's
+     * job keeps the options, and the card says it in its reader's language.
      *
-     * @return array<string, string>
+     * @return array<string, string|array>
      *
      * @since  2.0.0
      */
     public static function menuOptions(): array
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
-        $options = ['' => Text::_('COM_ALFA_SETUP_MENU_TARGET_OWN')];
+        $options = ['' => NotificationText::key('COM_ALFA_SETUP_MENU_TARGET_OWN')];
 
         try {
             foreach ((array) $db->setQuery(

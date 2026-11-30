@@ -13,7 +13,10 @@
  *        the two compare like with like; none when that answer found every match;
  *   SN4  ★ the listing says it where the results are (inside the region a filter swaps), and its region's name says it;
  *   SN5  ★ the REST catalogue says it in meta.warnings (code search_limit, the cap in its detail), after the answer's
- *        other warnings, and adds none when the search found every match.
+ *        other warnings, and adds none when the search found every match;
+ *   SN6  ★ the REST catalogue list is a listing, never a type-ahead: its pages declare the search expressed, then
+ *        continued, as the storefront's listing declares them, and its search asks the listing's 1000 candidates on its
+ *        first page and on a later one (read from the request's memo of searches, whatever the shop's products match).
  *
  * Read only: the shop's own products are searched, nothing is written.
  *
@@ -42,12 +45,14 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Search\MemoizedSearchProvider;
 use Alfa\Component\Alfa\Administrator\Service\Search\QueryNormalizer;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchIntent;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchProviderFactory;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchQuery;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndexProvider;
+use Alfa\Component\Alfa\Api\Controller\CatalogitemsController;
 use Alfa\Component\Alfa\Api\Model\CatalogitemsModel;
 use Alfa\Component\Alfa\Api\View\Catalogitems\JsonapiView as CatalogApiView;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
@@ -195,6 +200,43 @@ $check('SN5 ★ a search past the cap: the page bound\'s warning, then search_li
 $check('SN5 ★ its detail names the cap', (string) ($capped[1]['detail'] ?? ''), Text::sprintf('COM_ALFA_API_SEARCH_LIMIT', ItemsModel::SEARCH_CANDIDATE_LIMIT));
 $check('SN5 ★ the detail is the shop\'s words, the cap in them', str_contains((string) ($capped[1]['detail'] ?? ''), (string) ItemsModel::SEARCH_CANDIDATE_LIMIT), true);
 $check('SN5 ★ a search that found every match adds no warning', array_column((array) ($restMeta(null)['warnings'] ?? []), 'code'), ['page_limit']);
+
+// ── SN6 ──────────────────────────────────────────────────────────────────────
+echo "SN6 the REST catalogue list is a listing\n";
+$check('SN6 ★ a listing page declares the search expressed first, continued after, never a type-ahead', [SearchIntent::ofListingPage(0), SearchIntent::ofListingPage(CatalogitemsController::LIST_PAGE_MOST)], [SearchIntent::SEARCH, SearchIntent::CONTINUATION]);
+$controller = (string) file_get_contents(JPATH_API . '/components/com_alfa/src/Controller/CatalogitemsController.php');
+$check('SN6 ★ the REST catalogue declares it for its search, as the storefront listing does', [str_contains($controller, "\$this->modelState->set('search.intent', SearchIntent::ofListingPage("), str_contains($source, "\$this->setState('search.intent', SearchIntent::ofListingPage(")], [true, true]);
+
+// The search a page of the REST catalogue asks, as its controller leaves the model's state: the limit and the intent
+// in the key the request's memo of searches keeps it under (scope, language, limit, user, groups, entity, intent,
+// context, keyword).
+$memo = new \ReflectionProperty(MemoizedSearchProvider::class, 'cache');
+$probe = 'sncapprobe' . random_int(1000, 9999);
+$askedBy = static function (int $offset) use ($memo, $probe): array {
+    $model = new CatalogitemsModel(['ignore_request' => true]);
+    $model->setState('filter.search', $probe);
+    $model->setState('search.intent', SearchIntent::ofListingPage(offset: $offset)->value);
+    $model->setState('filter.state', '1');
+    $model->setState('list.limit', CatalogitemsController::LIST_PAGE_MOST);
+    $model->setState('list.start', $offset);
+    $model->getItems();
+    $asked = [];
+
+    foreach (array_keys((array) $memo->getValue()) as $key) {
+        $parts = explode('|', (string) $key);
+
+        if (end($parts) === $probe) {
+            $asked[] = [(int) ($parts[2] ?? 0), (string) ($parts[6] ?? '')];
+        }
+    }
+
+    return $asked;
+};
+$first = $askedBy(0);
+$later = $askedBy(CatalogitemsController::LIST_PAGE_MOST);
+$check('SN6 ★ the first page asks the listing\'s candidates as the search expressed', \in_array([ItemsModel::SEARCH_CANDIDATE_LIMIT, SearchIntent::SEARCH->value], $first, true), true);
+$check('SN6 ★ a later page asks them as that search continued', \in_array([ItemsModel::SEARCH_CANDIDATE_LIMIT, SearchIntent::CONTINUATION->value], $later, true), true);
+$check('SN6 ★ no page of the list asks a type-ahead\'s few', array_values(array_filter([...$first, ...$later], static fn (array $one): bool => $one[1] === SearchIntent::TYPEAHEAD->value)), []);
 
 echo "\nsearch candidates: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

@@ -248,7 +248,16 @@
 
    Every finding is on the table: a grid, not a strip, so nothing folds and nothing
    is cut. The wrapper card steps aside (no chrome) so the tiles ARE the cards, sitting
-   on the page the way the metric tiles under them do.
+   on the page the way the metric tiles under them do. Every tile has one shape and one
+   size, and no tile spans a row, so none leaves a hole beside it.
+
+   The strip's own width decides its columns (the card is its container): one column at
+   a phone's width, each tile as tall as its own content (equal heights there would only
+   add empty space); two at a tablet's; at a desktop's, the rows balanced by the number
+   of tiles the strip carries (data-tiles, set by its layout), so no row is left half
+   empty: up to four in one row, five and six in rows of three, seven and eight in rows
+   of four, nine in three rows of three, more in rows of four. From two columns up every
+   row is as tall as the tallest tile.
 
    A tile is a ticket: the kind of trouble (eyebrow), how much (the figure), what it
    means (the sentence), where to deal with it (the verb). The WEIGHT is the tint of
@@ -257,6 +266,7 @@
    needs nothing of its own and the row still reads as a page, not a warning wall. */
 
 :where(#alfa-app) .dash-card:has(> .attention) {
+    container-type: inline-size;
     gap: 0.6rem;
     padding: 0;
     background: transparent;
@@ -271,8 +281,33 @@
 
 :where(#alfa-app) .attention {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--alfa-cards-gap, 0.75rem);
+}
+
+@container (min-width: 31rem) {
+    :where(#alfa-app) .attention {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 1fr;
+    }
+}
+
+@container (min-width: 60rem) {
+    :where(#alfa-app) .attention {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    :where(#alfa-app) .attention[data-tiles="1"] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    :where(#alfa-app) .attention[data-tiles="2"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    :where(#alfa-app) .attention:is([data-tiles="3"], [data-tiles="5"], [data-tiles="6"], [data-tiles="9"]) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 
 :where(#alfa-app) .attention-tile {
@@ -333,6 +368,7 @@
 }
 
 :where(#alfa-app) .attention-figure {
+    min-block-size: 1.05em;
     font-size: 1.85rem;
     font-weight: 600;
     line-height: 1.05;
@@ -340,26 +376,18 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* The sentence takes whatever height is left, so every verb in a row sits on the
-   same baseline whatever the tile above it had to say. */
 /* Ink on a tint: the severity's own emphasis colour, which Atum keeps readable on
    the matching subtle background in both schemes. */
 :where(#alfa-app) .attention-text {
-    flex: 1;
     font-size: 0.83rem;
     line-height: 1.4;
     color: var(--alfa-attention-ink);
     opacity: 0.88;
 }
 
-/* A tile with one fact a line (the kinds of a finding, each its own link): the lines take the sentence's place, and
-   with more than two of them the tile spans the row, so the links never crowd one column. */
-:where(#alfa-app) .attention-tile-wide {
-    grid-column: 1 / -1;
-}
-
+/* A tile's lines of detail (the kinds of a finding, each its own link, at most three and "and N more"), under its
+   sentence. */
 :where(#alfa-app) .attention-lines {
-    flex: 1;
     display: grid;
     gap: 0.25rem;
     margin: 0;
@@ -382,14 +410,59 @@
     text-decoration-color: var(--alfa-attention-edge);
 }
 
+/* A tile's foot, at the bottom of every tile: the secondary action first where the tile has one (Check again), then
+   the verb with its arrow, last and in the same place on every tile, so every verb in a row is on one line whatever
+   the tile above it says. */
+:where(#alfa-app) .attention-foot {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.2rem;
+    margin-top: auto;
+    padding-top: 0.35rem;
+}
+
+:where(#alfa-app) .attention-action {
+    margin: 0;
+}
+
+/* The secondary action is a quiet link in the tile's own ink, as its lines are; the verb under it stays the tile's way
+   out. */
+:where(#alfa-app) .attention-recheck {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 0.8rem;
+    color: var(--alfa-attention-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--alfa-attention-line);
+    text-underline-offset: 0.15em;
+    cursor: pointer;
+}
+
+:where(#alfa-app) .attention-recheck:hover,
+:where(#alfa-app) .attention-recheck:focus-visible {
+    text-decoration-color: var(--alfa-attention-edge);
+}
+
+/* The verb reads the same on every tile, whether the whole tile is the link or the verb is. */
 :where(#alfa-app) .attention-go {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
-    margin-top: 0.35rem;
+    text-decoration: none;
     font-size: 0.8rem;
     font-weight: 600;
     color: var(--alfa-attention-ink);
+}
+
+:where(#alfa-app) a.attention-go:hover,
+:where(#alfa-app) a.attention-go:focus-visible {
+    color: var(--alfa-attention-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--alfa-attention-edge);
+    text-underline-offset: 0.15em;
 }
 
 :where(#alfa-app) .attention-go::after {

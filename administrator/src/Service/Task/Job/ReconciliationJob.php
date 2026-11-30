@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationNotice;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
@@ -158,9 +159,11 @@ final class ReconciliationJob extends StoredResultJob implements TaskSettleListe
         }
     }
 
-    protected function sentence(array $summary): string
+    protected function sentence(array $summary): ?NotificationText
     {
-        return ReconciliationStore::sentence(counts: ReconciliationStore::counts(summary: $summary));
+        $counts = ReconciliationStore::counts(summary: $summary);
+
+        return $counts === [] ? null : NotificationText::of(NotificationText::SENTENCES, ReconciliationStore::sentence(counts: $counts));
     }
 
     /**
@@ -172,7 +175,6 @@ final class ReconciliationJob extends StoredResultJob implements TaskSettleListe
      */
     public function settled(TaskSettlement $settlement): void
     {
-        self::loadLanguage();
         ReconciliationNotice::follow(status: (new ReconciliationStore())->status());
     }
 

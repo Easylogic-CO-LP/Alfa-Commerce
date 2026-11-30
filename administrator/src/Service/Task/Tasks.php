@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -1789,16 +1790,49 @@ final class Tasks
      */
     public static function errorText(string $stored): string
     {
+        $error = self::ownError(stored: $stored);
+
+        return $error === null ? $stored : Text::sprintf($error['key'], ...$error['args']);
+    }
+
+    /**
+     * A stored failure as words a notice keeps: a failure of the work's own as its key and arguments, said in the
+     * language of whoever reads the notice, any other stored line in short, as it was stored. A notice raised by a job
+     * keeps these, never the failure said in the language the job happened to run in.
+     *
+     * @param string $stored The stored line.
+     *
+     * @since  2.3.0
+     */
+    public static function errorWords(string $stored): NotificationText|string
+    {
+        $error = self::ownError(stored: $stored);
+
+        return $error === null ? TaskDocument::shortError(error: $stored) : NotificationText::of($error['key'], ...$error['args']);
+    }
+
+    /**
+     * A stored failure of the work's own: its key and the arguments the key takes; null for any other stored line.
+     *
+     * @param string $stored The stored line.
+     *
+     * @return array{key: string, args: list<int|string>}|null
+     *
+     * @since  2.3.0
+     */
+    private static function ownError(string $stored): ?array
+    {
         $error = str_starts_with($stored, '{"key":"' . self::ERROR_KEY_PREFIX) ? json_decode($stored, true) : null;
 
         if (!\is_array($error) || !\is_string($error['key'] ?? null) || !\is_array($error['args'] ?? null)
             || preg_match('/^' . self::ERROR_KEY_PREFIX . '[A-Z0-9_]+$/', $error['key']) !== 1) {
-            return $stored;
+            return null;
         }
 
-        $arguments = array_values(array_filter($error['args'], static fn (mixed $argument): bool => \is_int($argument) || \is_string($argument)));
-
-        return Text::sprintf($error['key'], ...$arguments);
+        return [
+            'key' => $error['key'],
+            'args' => array_values(array_filter($error['args'], static fn (mixed $argument): bool => \is_int($argument) || \is_string($argument))),
+        ];
     }
 
     /**

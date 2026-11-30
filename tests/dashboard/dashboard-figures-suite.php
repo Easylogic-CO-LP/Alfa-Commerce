@@ -17,7 +17,19 @@
  *        Dashboard opened on figures out of date for longer than the refresh minutes owes a run, a newer one does not;
  *   DF7  ★ the writes the figures read mark them: an admin save the cards watch, an order placed, a status moved, a
  *        payment or a document (through the reconciliation mark);
- *   DF8  ★ Refresh twice queues one job.
+ *   DF8  ★ Refresh twice queues one job;
+ *   DF9  ★ a stored line says its moment plainly: how long ago in whole minutes, hours or days, then when in the short
+ *        date format, never Joomla's relative sentence with its full stop; the Dashboard's figures line reads "The
+ *        figures were updated 1 minute ago (30/11, 12:39) · Refresh now";
+ *   DF10 ★ every attention tile has one shape: the Stock tile of nine kinds is its figure, one sentence (where the
+ *        check stands), the three largest kinds and "and 6 more", then its foot, Check again first and its link last
+ *        with the arrow every tile's link has; the strip renders no tile wider than another, and every tile's link last;
+ *   DF11 ★ the strip's columns follow its width and its number of tiles, in native CSS: one column with natural heights
+ *        at a phone's width, two at a tablet's, and at a desktop's the rows balanced by the count the strip carries
+ *        (1 to 4 in one row, 5 and 6 in rows of 3, 7 and 8 in rows of 4, 9 in rows of 3, more in rows of 4); from
+ *        two columns up the rows are as tall as the tallest tile; nothing spans a row; the minified copy in step;
+ *   DF12 ★ counts are grouped as the reader's language groups numbers, on a tile's figure and inside its lines
+ *        (6,382 in English, 6.382 in Greek where the shop has the Greek pack).
  *
  * Everything runs inside one transaction that is rolled back; a census of the touched tables is taken before and
  * after on a second connection.
@@ -47,11 +59,14 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFigures;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardStatsService;
 use Alfa\Component\Alfa\Administrator\Service\Stats\StatsCards;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\DashboardFiguresJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
@@ -60,7 +75,10 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\HTML\HTMLHelper;
+use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
@@ -279,6 +297,165 @@ try {
     $first = DashboardFiguresJob::enqueue();
     $second = DashboardFiguresJob::enqueue();
     $check('DF8 ★ running while a job waits; a second ask joins it', [$store->status()['state'], $second->id, $second->joined], [StoredResult::STATE_RUNNING, $first->id, true]);
+
+    // ── DF9 ───────────────────────────────────────────────────────────────────
+    echo "DF9 how a stored line says its moment\n";
+    $now = time();
+    $ago = static fn (int $seconds): string => gmdate('Y-m-d H:i:s', $now - $seconds);
+    $check(
+        'DF9 ★ how long ago, in whole minutes, hours or days',
+        [StoredMoment::ago(utc: $ago(30), now: $now), StoredMoment::ago(utc: $ago(61), now: $now), StoredMoment::ago(utc: $ago(7200), now: $now), StoredMoment::ago(utc: $ago(3 * 86400 + 5), now: $now)],
+        [Text::_('COM_ALFA_STORED_AGO_NOW'), Text::plural('COM_ALFA_STORED_AGO_MINUTES', 1), Text::plural('COM_ALFA_STORED_AGO_HOURS', 2), Text::plural('COM_ALFA_STORED_AGO_DAYS', 3)],
+    );
+    $when = StoredMoment::when(utc: $ago(540), now: $now);
+    $check('DF9 ★ then when, in the short date format, no stray full stop', [$when, str_contains($when, '.)')], [Text::plural('COM_ALFA_STORED_AGO_MINUTES', 9) . ' (' . HTMLHelper::_('date', $ago(540), Text::_('COM_ALFA_STORED_DATE_FORMAT')) . ')', false]);
+    $figuresLine = LayoutHelper::render('stored.state', [
+        'status' => ['state' => StoredResult::STATE_COMPLETE, 'summary' => ['finished_at' => $ago(60)], 'stale_since' => null, 'job' => null, 'failure' => '', 'scheduled' => false],
+        'recheck' => 'index.php?option=com_alfa&task=dashboard.refreshFigures',
+        'compact' => true,
+        'follow' => false,
+        'words' => ['never' => 'COM_ALFA_DASHBOARD_FIGURES_NEVER', 'running' => 'COM_ALFA_DASHBOARD_FIGURES_RUNNING', 'complete' => 'COM_ALFA_DASHBOARD_FIGURES_AS_OF', 'stale' => 'COM_ALFA_DASHBOARD_FIGURES_STALE', 'recheck' => 'COM_ALFA_DASHBOARD_FIGURES_REFRESH'],
+    ], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
+    $said = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($figuresLine), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    $check('DF9 ★ the figures line says plainly what it is, then Refresh now', $said, Text::sprintf('COM_ALFA_DASHBOARD_FIGURES_AS_OF', StoredMoment::when(utc: $ago(60))) . ' · ' . Text::_('COM_ALFA_DASHBOARD_FIGURES_REFRESH'));
+
+    // ── DF10 ──────────────────────────────────────────────────────────────────
+    echo "DF10 every attention tile has one shape\n";
+    // A kept stock check of nine kinds, inside the transaction: its tile on the strip as the provider builds it.
+    $kinds = \array_slice(InventoryIntegrityReader::CATEGORIES, 0, 9);
+    $kindCounts = array_combine($kinds, [5, 6382, 12, 3, 40, 1, 2, 7, 9]);
+    $stockStore = new StockAuditStore(db: $db);
+    $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'stock\\_audit.%'")->execute();
+    $stockStore->store(summary: ['run' => 'suite', 'now' => $ago(600), 'finished_at' => $ago(540), 'version' => PHP_INT_MAX, 'sections' => array_map(static fn (int $count): array => ['count' => $count], $kindCounts)], rowsBySection: []);
+    $strip = (array) ($card('attentionCard')['rows'] ?? []);
+    $stockTile = null;
+
+    foreach ($strip as $row) {
+        if (($row['kind'] ?? '') === Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK')) {
+            $stockTile = $row;
+        }
+    }
+
+    $largest = $kindCounts;
+    arsort($largest);
+    $categoryOf = static fn (string $kind): string => Text::_('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($kind));
+    $lineTexts = array_column((array) ($stockTile['lines'] ?? []), 'text');
+    $check('DF10 ★ the Stock tile: its figure and one sentence, where the check stands', [$stockTile['value'] ?? null, $stockTile['text'] ?? null], [StatsCards::count(array_sum($kindCounts)), Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(540)))]);
+    $check(
+        'DF10 ★ the three largest kinds, then "and 6 more" to the page; Check again its secondary action',
+        [\count($lineTexts), array_map(static fn (string $text): bool => true, \array_slice($lineTexts, 0, 3)), str_starts_with((string) ($lineTexts[0] ?? ''), $categoryOf((string) array_key_first($largest))), $lineTexts[3] ?? null, (string) ($stockTile['action']['label'] ?? '')],
+        [CoreCardProvider::TILE_LINES + 1, [true, true, true], true, Text::plural('COM_ALFA_DASHCARD_ATTENTION_LINES_MORE', 6), Text::_('COM_ALFA_STORED_RECHECK')],
+    );
+    $stripHtml = LayoutHelper::render('card.attention', ['title' => 'COM_ALFA_DASHCARD_ATTENTION', 'data' => ['rows' => $strip]], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
+    $withAction = \count(array_filter($strip, static fn (array $row): bool => (string) ($row['action']['url'] ?? '') !== ''));
+    $check(
+        'DF10 ★ every tile its kind, a figure and one foot; none wider than another; a form for each secondary action; the strip carries its count',
+        [substr_count($stripHtml, 'class="attention-tile"'), substr_count($stripHtml, 'class="attention-figure"'), substr_count($stripHtml, 'class="attention-foot"'), substr_count($stripHtml, 'attention-tile-wide'), substr_count($stripHtml, '<form'), str_contains($stripHtml, 'data-tiles="' . \count($strip) . '"')],
+        [\count($strip), \count($strip), \count($strip), 0, $withAction, true],
+    );
+    // In each foot, the secondary action first and the link last.
+    $feet = array_slice(explode('class="attention-foot"', $stripHtml), 1);
+    $lastIsLink = array_map(static function (string $foot): bool {
+        $foot = substr($foot, 0, (int) strpos($foot, '</div>'));
+        $form = strpos($foot, '<form');
+
+        return $form === false || $form < (int) strrpos($foot, 'attention-go');
+    }, $feet);
+    $check('DF10 ★ every foot: the secondary action first, the link with its arrow last', array_unique($lastIsLink), [true]);
+
+    // ── DF11 ──────────────────────────────────────────────────────────────────
+    echo "DF11 the strip's grid\n";
+    $css = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/css/admin/charts.css');
+    $min = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/css/admin/charts.min.css');
+    // A container block of the stylesheet by its condition: its text between the braces.
+    $block = static function (string $css, string $condition): string {
+        $at = strpos($css, '@container (' . $condition . ') {');
+
+        if ($at === false) {
+            return '';
+        }
+
+        $open = (int) strpos($css, '{', $at);
+
+        for ($depth = 0, $i = $open; $i < \strlen($css); $i++) {
+            $depth += $css[$i] === '{' ? 1 : ($css[$i] === '}' ? -1 : 0);
+
+            if ($depth === 0) {
+                return substr($css, $open + 1, $i - $open - 1);
+            }
+        }
+
+        return '';
+    };
+    $base = substr($css, (int) strpos($css, ':where(#alfa-app) .attention {'), 200);
+    $base = substr($base, 0, (int) strpos($base, '}'));
+    $tablet = $block($css, 'min-width: 31rem');
+    $desktop = $block($css, 'min-width: 60rem');
+    // The columns the desktop's rules give a strip of n tiles: the rule that names its count, else the strip's own.
+    $columnsAt = static function (int $tiles) use ($desktop): int {
+        $columns = 0;
+
+        foreach (explode('}', $desktop) as $rule) {
+            [$selector, $body] = array_pad(explode('{', $rule, 2), 2, '');
+            $repeat = preg_match('/grid-template-columns:\s*(?:repeat\((\d+)|minmax)/', $body, $found) === 1 ? (int) ($found[1] ?? 1 ?: 1) : 0;
+
+            if ($repeat === 0) {
+                continue;
+            }
+
+            if (str_contains($selector, '[data-tiles="' . $tiles . '"]')) {
+                return $repeat;
+            }
+
+            if (!str_contains($selector, '[data-tiles=')) {
+                $columns = $repeat;
+            }
+        }
+
+        return $columns;
+    };
+    $balance = [];
+
+    foreach (range(1, 12) as $tiles) {
+        $balance[$tiles] = $columnsAt($tiles);
+    }
+
+    $check(
+        'DF11 ★ a phone\'s width: one column, natural heights; a tablet\'s: two, rows as tall as the tallest; the card is the container',
+        [str_contains($base, 'grid-template-columns: minmax(0, 1fr);'), str_contains($base, 'grid-auto-rows'), str_contains($tablet, 'repeat(2, minmax(0, 1fr))'), str_contains($tablet, 'grid-auto-rows: 1fr;'), str_contains($css, "container-type: inline-size;")],
+        [true, false, true, true, true],
+    );
+    $check(
+        'DF11 ★ a desktop\'s width: the rows balanced by the count, 1 to 4 in one row, 5 and 6 by 3, 7 and 8 by 4, 9 by 3, more by 4',
+        $balance,
+        [1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 3, 6 => 3, 7 => 4, 8 => 4, 9 => 3, 10 => 4, 11 => 4, 12 => 4],
+    );
+    $check('DF11 ★ nothing spans a row; the minified copy has both widths\' rules', [str_contains($css, 'grid-column'), str_contains($min, '@container (min-width:31rem)'), str_contains($min, '@container (min-width:60rem)')], [false, true, true]);
+
+    // ── DF12 ──────────────────────────────────────────────────────────────────
+    echo "DF12 counts in the reader's language\n";
+    $sixThousand = $categoryOf((string) array_key_first($largest)) . ': ' . StatsCards::count(6382);
+    $check('DF12 ★ grouped on the figure and inside the lines (English)', [StatsCards::count(6382), $lineTexts[0] ?? null], ['6,382', $sixThousand]);
+
+    if (!is_file(JPATH_ADMINISTRATOR . '/language/el-GR/com_alfa.ini')) {
+        echo "  skip  DF12 Greek: the shop has no Greek pack of the component\n";
+    } else {
+        $greek = new Language('el-GR', false);
+        $greek->load('joomla', JPATH_ADMINISTRATOR);
+        $greek->load('com_alfa', JPATH_ADMINISTRATOR);
+        $english = $app->getLanguage();
+        $app->loadLanguage($greek);
+        Factory::$language = $greek;
+
+        try {
+            $greekCount = StatsCards::count(6382);
+        } finally {
+            $app->loadLanguage($english);
+            Factory::$language = $english;
+        }
+
+        $check('DF12 ★ grouped as Greek groups numbers for a Greek reader', $greekCount, number_format(6382, 0, $greek->_('DECIMALS_SEPARATOR'), $greek->_('THOUSANDS_SEPARATOR')));
+    }
 } finally {
     $db->transactionRollback();
 }

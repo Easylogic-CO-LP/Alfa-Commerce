@@ -107,6 +107,21 @@ enum SearchIntent: string
     }
 
     /**
+     * The intent of one page of a results listing: the first page is the search expressed, every page after it that
+     * same search continued, so the search is recorded once. Every page of a listing reads the listing's candidates;
+     * only a type-ahead reads the suggestions' few. The storefront's listing and the REST catalogue list declare their
+     * pages with it.
+     *
+     * @param int $offset Where the page starts: 0 for the first.
+     *
+     * @since  2.3.0
+     */
+    public static function ofListingPage(int $offset): self
+    {
+        return $offset > 0 ? self::CONTINUATION : self::SEARCH;
+    }
+
+    /**
      * Resolve a declared value, falling back to the safe default.
      *
      * Used where the intent arrives as a string (model state or a request parameter), so

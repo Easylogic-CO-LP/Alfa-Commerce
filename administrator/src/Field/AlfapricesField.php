@@ -566,6 +566,7 @@ class AlfapricesField extends FormField
             ),
             'discounts' => array_map(
                 static fn ($discount) => [
+                    'id' => (int) $discount->id,
                     'name' => $discount->name,
                     'percent' => $discount->percent,
                     'type' => $discount->type,

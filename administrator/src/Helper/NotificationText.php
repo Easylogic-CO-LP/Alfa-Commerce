@@ -60,11 +60,12 @@ final class NotificationText implements JsonSerializable
     public const SENTENCES = 'COM_ALFA_NOTIFY_JOIN';
 
     /**
-     * How deep parameters may nest.
+     * How deep parameters may nest: a notice of a stored result says, among its sentences, the kept counts, each with
+     * its values (a share as a number and its sign), six levels down.
      *
      * @since  2.1.4
      */
-    private const DEPTH = 4;
+    private const DEPTH = 6;
 
     /**
      * The languages made for rendering, by tag, each with the domains loaded into it.
@@ -413,6 +414,59 @@ final class NotificationText implements JsonSerializable
         }
 
         return trim($text->key . ' ' . implode(' ', array_filter($text->args, 'is_scalar')));
+    }
+
+    /**
+     * The text as a parameter of another text of its domain (a nested key with its parameters): what a kept sentence
+     * is when a notice or a longer sentence says it.
+     *
+     * @return array{k: string, a: list<mixed>}
+     *
+     * @since  2.3.0
+     */
+    public function parameter(): array
+    {
+        return self::key($this->key, ...$this->args);
+    }
+
+    /**
+     * A text for the reader of this request: in the reader's language (the request's, the text's domain and core's
+     * texts loaded), else as its snapshot says it; literal text as it is. How a kept result's words are read: the job
+     * that kept them stored the key and its parameters, never words of the language it happened to run in.
+     *
+     * @param self|string $text The text, or literal text.
+     *
+     * @since  2.3.0
+     */
+    public static function read(self|string $text): string
+    {
+        if (!$text instanceof self) {
+            return $text;
+        }
+
+        $language = self::reader(domain: $text->domain);
+        $said = $language === null ? null : self::say(
+            language: $language,
+            key: $text->key,
+            args: $text->args,
+            contentTag: MultilingualHelper::normaliseTag(tag: (string) $language->getTag()),
+            depth: 0,
+        );
+
+        return $said ?? self::snapshot(text: $text);
+    }
+
+    /**
+     * One kept value for the reader of this request: a parameter (key(), plural(), number(), content(), join()) said
+     * in the reader's language, a literal as it is.
+     *
+     * @param mixed $parameter The value: a parameter of a core text, or a literal.
+     *
+     * @since  2.3.0
+     */
+    public static function readParameter(mixed $parameter): string
+    {
+        return \is_array($parameter) ? self::read(text: self::of(self::SENTENCES, $parameter)) : (string) ($parameter ?? '');
     }
 
     /**
