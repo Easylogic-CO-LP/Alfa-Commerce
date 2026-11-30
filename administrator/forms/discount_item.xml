@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One row of a discount's or a tax's product list (DiscountItemsField): a product picked in the products modal. -->
+<!-- One row of a discount rule's product list (DiscountItemsField): a product picked in the products modal, and the
+     whole of it or one of its variants (DiscountVariantField). A tax's rows are tax_item.xml. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <field name="item_id" type="Modal_Item" filter="integer"
            select="true" new="false" edit="false" clear="false"
            label="COM_ALFA_FORM_LBL_DISCOUNT_ITEM"/>
+    <field name="combination_id" type="DiscountVariant"
+           label="COM_ALFA_FORM_LBL_DISCOUNT_UNIT"/>
 </form>

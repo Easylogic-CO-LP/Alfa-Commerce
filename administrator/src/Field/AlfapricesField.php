@@ -449,8 +449,9 @@ class AlfapricesField extends FormField
      * the variant takes: by its own switch as the engine resolves it for the
      * unit (PriceDataCollection::getUnitDiscountsFor()), the rules even while
      * the product is excluded, none, or the product's when it follows the
-     * product. The switch is the choice its Studio holds now when given, else
-     * the one it stores.
+     * product; of those, the rules that take in the variant (a rule naming
+     * other variants does not, nor one whose exception names it). The switch
+     * is the choice its Studio holds now when given, else the one it stores.
      *
      * @param int $itemId The item id (0 = a product not saved yet).
      * @param array $row The price row values.
@@ -512,6 +513,8 @@ class AlfapricesField extends FormField
             (int) ($row['user_id'] ?? 0),
             $quantity,
             $unitSwitch ?? 'product',
+            // A rule may name one variant: the unit is part of what is previewed.
+            $combinationId,
         ]);
 
         if (isset(self::$previews[$key])) {
@@ -521,7 +524,7 @@ class AlfapricesField extends FormField
         $context = self::previewContext(row: $row);
 
         $collection = $reader->loadBatch(productIds: [$itemId], context: $context);
-        $discounts = $collection->getUnitDiscountsFor($itemId, $unitSwitch);
+        $discounts = $collection->getUnitDiscountsFor($itemId, $unitSwitch, $combinationId);
         $taxes = $collection->getTaxesFor($itemId);
         $engine = new PriceComputationEngine();
 

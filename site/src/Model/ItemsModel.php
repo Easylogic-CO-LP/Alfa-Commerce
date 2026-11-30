@@ -1751,9 +1751,9 @@ class ItemsModel extends UrlListModel
      *
      * The index holds a row per pricing context, product, combination and period (PriceIndexSyncService); the read
      * takes, by key, the row of the visitor's context ({@see PriceIndexSyncService::readContext()}) whose price the
-     * product's card shows (#__alfa_items.price_combination_id: the combination the card opens on when it has price rows
-     * of its own, else 0, the product's own row), in the period that holds this moment: one row a product, alias pf,
-     * with the columns of the index. A customer with prices of
+     * product's card shows (#__alfa_items.price_combination_id: the combination the card opens on when it is priced
+     * apart from the product, else 0, the product's own row), in the period that holds this moment: one row a product,
+     * alias pf, with the columns of the index. A customer with prices of
      * their own reads their context's row where it has one and the set's otherwise. A product with no valid price for
      * the visitor has a row whose figures are NULL. A left join, so every product is listed and a sort by a figure
      * places one with none last; with $pricedOnly, the read that filters by a price, an inner join, and the filters'

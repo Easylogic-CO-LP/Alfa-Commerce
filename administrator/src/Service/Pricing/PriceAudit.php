@@ -822,8 +822,9 @@ final class PriceAudit
                     . ' AND ' . RuleReach::sql(kind: RuleReach::TAX, ruleId: $db->quoteName('t.id'), itemId: $db->quoteName('a.id'), groupIds: $this->context['groups'], now: $this->now) . '))';
 
             case self::SECTION_STACKED:
+                // The rules on the product's own price (its index row 0): a rule naming only variants of it is not one.
                 $reaching = ' FROM ' . $db->quoteName('#__alfa_discounts', 'd') . ' WHERE ' . $this->activeDiscountSql()
-                    . ' AND ' . RuleReach::sql(kind: RuleReach::DISCOUNT, ruleId: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'), groupIds: $this->context['groups'], now: $this->now);
+                    . ' AND ' . RuleReach::sql(kind: RuleReach::DISCOUNT, ruleId: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'), groupIds: $this->context['groups'], now: $this->now, productItself: true);
 
                 return '(SELECT ' . $db->quoteName('a.id', 'item_id') . ', ' . $db->quoteName('i.discount_percent')
                     . ', (SELECT GROUP_CONCAT(' . $db->quoteName('d.id') . ' ORDER BY ' . $db->quoteName('d.ordering') . ', ' . $db->quoteName('d.id') . ')' . $reaching . ') AS rule_ids'

@@ -518,30 +518,40 @@ CREATE TABLE IF NOT EXISTS `#__alfa_discount_users` (
 --
 -- Table structure for table `#__alfa_discount_items`
 --
--- The products a discount rule names: the rule reaches these alone, within its other scope parts. No row = every
--- product the other parts take in. Written by the discount's save; a product's delete removes its rows, refused while
--- a rule names no other product (RuleScopeGuard).
+-- The products a discount rule names, each whole (combination_id NULL) or one of its variants: the rule reaches these
+-- alone, within its other scope parts, a variant row that variant alone. No row = every product the other parts take
+-- in. Written by the discount's save; a product's delete removes its rows, refused while a rule names no other product
+-- (RuleScopeGuard); a variant's removal removes its rows, refused while a rule names nothing else (DiscountUnits).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_discount_items` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `discount_id` int(11) NOT NULL,
   `item_id` int(11) NOT NULL,
-  PRIMARY KEY (`discount_id`, `item_id`),
-  KEY `idx_item_id` (`item_id`)
+  `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule names; NULL for the whole product',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`),
+  KEY `idx_item_id` (`item_id`),
+  KEY `idx_combination_id` (`combination_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Table structure for table `#__alfa_discount_excluded_items`
 --
--- The products a discount rule never reaches, whatever its scope takes in. Written by the discount's save; a
--- product's delete removes its rows.
+-- The products a discount rule never reaches, whatever its scope takes in, each whole (combination_id NULL) or one of
+-- its variants: a variant row leaves that variant out and keeps the others. Written by the discount's save; a
+-- product's delete removes its rows, a variant's removal its variant rows.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_discount_excluded_items` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `discount_id` int(11) NOT NULL,
   `item_id` int(11) NOT NULL,
-  PRIMARY KEY (`discount_id`, `item_id`),
-  KEY `idx_item_id` (`item_id`)
+  `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule leaves out; NULL for the whole product',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`),
+  KEY `idx_item_id` (`item_id`),
+  KEY `idx_combination_id` (`combination_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -1191,7 +1201,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   `ordering` int(11) DEFAULT 0,
   `projection_dirty_at` datetime(6) NULL DEFAULT NULL COMMENT 'When a rebuild of this item projections was found owed and not yet done; NULL = current',
   `opening_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination the product''s listing card opens on (the card''s own rule over its published combinations and their stock verdicts); 0 = none. Kept by the inventory commands, the price index writer and the stock settings',
-  `price_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination whose price the listing card shows: the opening combination when it has price rows of its own, else 0 (the product''s own price). Kept with opening_combination_id; the listing reads its price index row by it',
+  `price_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination whose price the listing card shows: the opening combination when it is priced apart (price rows of its own, its own discount rules switch, or a discount rule naming it), else 0 (the product''s own price). Kept with opening_combination_id; the listing reads its price index row by it',
   PRIMARY KEY (`id`),
   KEY `idx_available_quantity` (`available_quantity`),
   KEY `idx_state` (`state`),
@@ -1506,16 +1516,17 @@ CREATE TABLE IF NOT EXISTS `#__alfa_price_contexts` (
 -- Table structure for table `#__alfa_items_price_index`
 --
 -- The resolved price of every unit a product sells in every pricing context and period, at the product's opening
--- quantity: the product itself (combination_id 0), always, and each published combination with price rows of its own (a
--- combination without them is priced from the product's rows). Every unit has a row in every prepared context for every
--- period; a unit with no valid price has NULL figures, an explicit price of 0 the figure 0. Rebuildable from
--- #__alfa_items_prices and the rules; written by PriceIndexSyncService only.
+-- quantity: the product itself (combination_id 0), always, and each published combination priced apart from it, by price
+-- rows of its own, its own discount rules switch or a discount rule naming it (any other combination is priced as the
+-- product is). Every unit has a row in every prepared context for every period; a unit with no valid price has NULL
+-- figures, an explicit price of 0 the figure 0. Rebuildable from #__alfa_items_prices and the rules; written by
+-- PriceIndexSyncService only.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_items_price_index` (
   `context_id` int(10) UNSIGNED NOT NULL COMMENT '#__alfa_price_contexts.id',
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'FK to #__alfa_items.id',
-  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The published combination with price rows of its own that the row prices; 0 = the product itself, the price of every combination without its own price rows',
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The published combination priced apart (price rows of its own, its own discount rules switch, or a discount rule naming it) that the row prices; 0 = the product itself, the price of every combination without a row of its own',
   `valid_from` datetime NOT NULL DEFAULT '1000-01-01 00:00:00' COMMENT 'Period start; the epoch sentinel for the period that is live when the row is written',
   `valid_until` datetime DEFAULT NULL COMMENT 'Period end, the next edge; NULL = open-ended',
   `base_price` decimal(24,8) DEFAULT NULL COMMENT 'Unit price before discounts and tax; NULL = no valid price',

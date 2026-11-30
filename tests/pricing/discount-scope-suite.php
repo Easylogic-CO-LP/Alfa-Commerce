@@ -24,7 +24,8 @@
  *         never new (made today) is reached.
  *   [SC5] NewProducts judges the product's own choice first, then the date, the days and the counted-from setting;
  *         the table refuses a rule with its own days and none given.
- *   [SC6] the product list field reads ids, rows and JSON alike; the saved rule answers ids for every list.
+ *   [SC6] the product list field reads ids, rows and JSON alike, a row naming the whole product or one of its
+ *         variants; the saved rule answers its two product lists as units {item_id, combination_id}.
  *   [SC7] ★ deleting the only product a rule names is refused, naming the rule.
  *   [SC8] (needs a prepared price index context) the product's index periods end where the rule's days end; a
  *         product never new, made today, has no period ending there and its price takes both rules now; a product
@@ -44,15 +45,30 @@
  *   [SC11] ★ a rule naming a product under Products and under Except: products, and a rule naming a category under
  *         Categories and under Except: categories, are saved, each with the one warning that names it and says the
  *         exception wins; the reach leaves out the product, and the products of the category, and keeps the rest.
+ *   [SC13] ★ a rule naming one variant of a product takes that variant alone: the engine prices it by that rule,
+ *         and the product itself and the other variant keep theirs; a rule naming the product whole and excepting its
+ *         second variant takes the product and the first variant and leaves the second as it was; each unit is charged
+ *         the same on the index's path and the cart's. A variant either list names, or whose own Discount rules switch
+ *         is set, is priced apart from its product:
+ *         (with a prepared price index context) it has a row of its own in the index, the index records each rule
+ *         beside the unit it priced, and the card's price combination is the variant it opens on.
+ *   [SC14] ★ the reach counts the product for both rules, and the Reach list names the variant each takes alone or
+ *         leaves out; two rules stack on the product only through a unit both take in; the saved rule answers its
+ *         units; a variant under Products while Except: products names it is saved with the warning that names the
+ *         product and the variant, reaches nothing and counts the product as excluded by the rule; a variant that is
+ *         not the product's is refused, naming it.
+ *   [SC15] ★ a variant a rule names alone is not removed from under it, naming the rule; a variant a rule only leaves
+ *         out, or names beside another product, is removed, its rows going with it and the rule's other rows staying.
  *   [RR1] ★ the reach the Reach list, the reach check, the price check and the product list's rule filter count by
  *         (RuleReach) reads the rule's products: the rule naming one product reaches that one alone, its live Reach
  *         count says one, and the product list filtered to the rule lists it alone.
  *   [RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes.
- *   [RR3] ★ the reach leaves out the product whose own switch takes it out of every rule.
+ *   [RR3] ★ the reach leaves out the product whose own switch takes it out of every rule when no variant of it takes
+ *         them on its own, and counts the one with a variant set to take them, as the engine prices that variant.
  *   [RR4] ★ the reach follows the rule's new-products choice: its own days, and the shop's days at none and at ten;
  *         and the product's own New choice: always new left out, never new reached.
- *   [RR5] ★ for every rule and product of the run the reach says what the engine applied, on the product side alone
- *         and for the anonymous visitor.
+ *   [RR5] ★ for every rule and product of the run the reach says what the engine applied to some unit of the product
+ *         (itself, or a published variant by its own switch), on the product side alone and for the anonymous visitor.
  *   [RR6] the reach check's stack counts name only rules that reach the same product (read when every rule is
  *         compared).
  *   [MG1] ★ a per-language key of a field the form does not translate is not recovered from the post, every other
@@ -85,11 +101,12 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
-use Alfa\Component\Alfa\Administrator\Field\DiscountItemsField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper as Multilingual;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountExclusions;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
@@ -97,6 +114,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
+use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
@@ -220,9 +238,14 @@ check('[MG1] ★ the form\'s translated fields are recovered, a language key of 
 check('[MG1] the declared fields of the discount table carry no alias; the product table does', [\in_array('alias', Multilingual::declaredFields('#__alfa_discounts') ?? [], true), \in_array('alias', Multilingual::declaredFields('#__alfa_items') ?? [], true), Multilingual::declaredFields('#__alfa_nothing_here')], [false, true, null]);
 
 echo "\nthe product list field\n";
-check('[SC6] the field reads ids, rows, objects and JSON alike, each product once, nothing for a row left empty',
-    [DiscountItemsField::ids([5, '7', ['item_id' => 9], (object) ['item_id' => 11], 'x', ['item_id' => 0], 5]), DiscountItemsField::ids('[3, {"item_id": 4}]'), DiscountItemsField::ids('')],
-    [[5, 7, 9, 11], [3, 4], []]);
+$whole = static fn (int $id): array => ['item_id' => $id, 'combination_id' => null];
+check('[SC6] the field reads ids, rows, objects and JSON alike, each unit once, a row with a variant apart from its whole product, nothing for a row left empty',
+    [
+        DiscountUnits::parse([5, '7', ['item_id' => 9], (object) ['item_id' => 11], 'x', ['item_id' => 0], 5, ['item_id' => 9, 'combination_id' => '3'], ['item_id' => 9, 'combination_id' => '']]),
+        DiscountUnits::parse('[3, {"item_id": 4, "combination_id": 8}]'),
+        DiscountUnits::parse(''),
+    ],
+    [[$whole(5), $whole(7), $whole(9), $whole(11), ['item_id' => 9, 'combination_id' => 3]], [$whole(3), ['item_id' => 4, 'combination_id' => 8]], []]);
 
 // The shop's own categories the fixtures live in.
 $categories = array_map('intval', $db->setQuery("SELECT c.id FROM `{$p}alfa_categories` c WHERE c.state = 1 ORDER BY c.id", 0, 2)->loadColumn());
@@ -325,6 +348,8 @@ try {
     $pExcl = $product('excl', $catA);
     $pCatExcl = $product('catexcl', $catB);
     $pSwitch = $product('switch', $catA, 0);
+    // A product switched out of every rule with no variant: no unit of it takes them.
+    $pOff = $product('off', $catA, 0);
     $pNew = $product('new', $catA);
     $pOld = $product('old', $catA);
     // A product of category A with its own sale: the sale stands in for every rule.
@@ -355,24 +380,30 @@ try {
         'product' => $db->setQuery("SELECT name, alias FROM `{$p}alfa_items_{$defaultKey}` WHERE id_item = {$pIn}")->loadAssoc(),
     ];
 
-    echo "fixture ids: items={$pIn},{$pOut},{$pExcl},{$pCatExcl},{$pSwitch},{$pNew},{$pOld},{$pAlways},{$pNever} variants={$vApply},{$vExcluded} discounts={$d1},{$d2},{$d3},{$d4},{$gStray} (inside the rolled-back transaction)\n";
+    echo "fixture ids: items={$pIn},{$pOut},{$pExcl},{$pCatExcl},{$pSwitch},{$pOff},{$pNew},{$pOld},{$pAlways},{$pNever} variants={$vApply},{$vExcluded} discounts={$d1},{$d2},{$d3},{$d4},{$gStray} (inside the rolled-back transaction)\n";
 
     $context = PriceContext::forIndex(currencyId: Currency::getDefault()->getId(), placeId: 0, usergroupId: 0)->withCustomer(customer: new User());
-    $items = [$pIn, $pOut, $pExcl, $pCatExcl, $pSwitch, $pNew, $pOld, $pAlways, $pNever];
+    $items = [$pIn, $pOut, $pExcl, $pCatExcl, $pSwitch, $pOff, $pNew, $pOld, $pAlways, $pNever];
 
-    /** The rules of this run matched to a product by their scope and exclusions, and after the product's switch. */
-    $matched = static function (int $itemId, array $mine) use ($context, $items): array {
+    /** The rules of this run matched to a product by their scope and exclusions, after the product's switch, and
+     *  applied to some unit of it: itself, or a published variant by its own switch. */
+    $matched = static function (int $itemId, array $mine) use ($context, $items, $db, $p): array {
         PriceDataLoader::forgetLoaded();
         $data = (new PriceDataLoader())->loadBatch($items, $context);
         $ids = static fn (array $rows): array => array_values(array_intersect(array_map(static fn (object $row): int => (int) $row->id, $rows), $mine));
+        $units = $ids($data->getDiscountsFor($itemId));
 
-        return ['rules' => $ids($data->getRuleDiscountsFor($itemId)), 'applied' => $ids($data->getDiscountsFor($itemId)), 'apply' => $data->rulesApplyFor($itemId)];
+        foreach ($db->setQuery("SELECT id, discount_rules FROM `{$p}alfa_item_combinations` WHERE item_id = {$itemId} AND state = 1")->loadObjectList() ?: [] as $variant) {
+            $units = array_merge($units, $ids($data->getUnitDiscountsFor($itemId, $variant->discount_rules === null ? null : (int) $variant->discount_rules, (int) $variant->id)));
+        }
+
+        return ['rules' => $ids($data->getRuleDiscountsFor($itemId)), 'applied' => $ids($data->getDiscountsFor($itemId)), 'apply' => $data->rulesApplyFor($itemId), 'units' => array_values(array_unique($units))];
     };
     $mine = [$d1, $d2, $d3, $d4];
 
     $reach = [];
 
-    foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
+    foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'off' => $pOff, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
         $reach[$name] = $matched($id, $mine);
     }
 
@@ -387,11 +418,11 @@ try {
     $counted = [];
 
     foreach (['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4] as $ruleName => $ruleId) {
-        foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
+        foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'off' => $pOff, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
             $counted[$ruleName][$name] = [
                 'product' => $reaches($ruleId, $id),
                 'visitor' => $reaches($ruleId, $id, true),
-                'engine' => \in_array($ruleId, $reach[$name]['applied'], true),
+                'engine' => \in_array($ruleId, $reach[$name]['units'], true),
             ];
         }
     }
@@ -682,11 +713,141 @@ try {
         $forgetReads();
     }
 
+    // [SC13] [SC14] [SC15] A product with two variants and rules naming them, made last so no reading above sees them:
+    // D7 names the first variant alone; D8 names the product whole and leaves the second variant out. Both are set to
+    // only this and put first in the order, so a unit's charged price says which of the two it took, whatever other
+    // rules reach its category; a unit neither takes keeps the price it had before them.
+    $pVar = $product('var', $catA);
+    $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$pVar}, 'ds-{$run}-v1', 'DS-{$run}-V1', 1), ({$pVar}, 'ds-{$run}-v2', 'DS-{$run}-V2', 1)")->execute();
+    [$vOne, $vTwo] = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$pVar} ORDER BY id")->loadColumn());
+
+    /** Each unit of the product as the index's path and the cart's path price it: after discounts as a share of its base
+     *  price before them (the shop's prices may hold their tax), the rules, charged. */
+    $unitsOf = static function () use ($pVar, $vOne, $vTwo, $context): array {
+        PriceDataLoader::forgetLoaded();
+        $units = (new PriceCalculator())->calculateUnits([$pVar => [0, $vOne, $vTwo]], 1, $context);
+        $out = [];
+
+        foreach ([0, $vOne, $vTwo] as $combinationId) {
+            $unit = $units[$pVar][$combinationId];
+            $cart = (new PriceCalculator())->calculate(productIds: $pVar, quantities: 1, context: $context, selection: new VariantSelection(combinationId: $combinationId));
+            $out[$combinationId] = [
+                'subtotal' => round((float) $unit->getSubtotalPrice()->getAmount(), 2),
+                'share' => (float) $unit->getBasePrice()->getAmount() > 0 ? round((float) $unit->getSubtotalPrice()->getAmount() / (float) $unit->getBasePrice()->getAmount(), 2) : null,
+                'applied' => array_map(static fn ($discount): int => (int) $discount->id, $unit->getDiscounts()->getApplied()),
+                'charged' => [round((float) $unit->getPrice()->getAmount(), 2), round((float) $cart->getPrice()->getAmount(), 2)],
+            ];
+        }
+
+        return $out;
+    };
+    /** A product's variants priced apart from it, as the index and the card's price combination judge them. */
+    $apart = static fn (int $itemId): array => array_map('intval', $db->setQuery(
+        "SELECT oc.id FROM `{$p}alfa_item_combinations` oc WHERE oc.item_id = {$itemId} AND " . PriceIndexSyncService::ownPriceSql(combinationAlias: 'oc') . ' ORDER BY oc.id',
+    )->loadColumn() ?: []);
+    $apartBefore = $apart($pVar);
+    $unitsBefore = $unitsOf();
+    $byOne = $warningsOf(['tag' => 'D7', 'value' => '10', 'behavior' => 0, 'categories' => [$catA], 'items' => [['item_id' => $pVar, 'combination_id' => $vOne]]]);
+    $byWhole = $warningsOf(['tag' => 'D8', 'value' => '30', 'behavior' => 0, 'categories' => [$catA], 'items' => [$pVar], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vTwo]]]);
+    [$d7, $d8] = [$byOne['id'], $byWhole['id']];
+    $db->setQuery("UPDATE `{$p}alfa_discounts` SET ordering = -1000 WHERE id IN ({$d7}, {$d8})")->execute();
+    $unitsAfter = $unitsOf();
+    $ours = static fn (array $unit): array => array_values(array_intersect($unit['applied'], [$d7, $d8]));
+    $indexed = null;
+
+    $pointer = null;
+    $rowsOfUnits = null;
+
+    if (isset($visitorContext)) {
+        (new PriceIndexSyncService())->syncItems([$pVar]);
+        $at = $db->quote(ActiveDateCondition::now());
+        $indexed = [0 => [], $vOne => [], $vTwo => []];
+        $rowsOfUnits = array_map('intval', $db->setQuery(
+            "SELECT combination_id FROM `{$p}alfa_items_price_index` WHERE context_id = {$visitorContext} AND item_id = {$pVar}"
+            . " AND valid_from <= {$at} AND (valid_until IS NULL OR valid_until > {$at}) ORDER BY combination_id",
+        )->loadColumn() ?: []);
+        $pointer = $db->setQuery("SELECT opening_combination_id, price_combination_id FROM `{$p}alfa_items` WHERE id = {$pVar}")->loadRow();
+
+        foreach ($db->setQuery(
+            "SELECT d.combination_id, d.discount_id FROM `{$p}alfa_items_price_index_discounts` d"
+            . " INNER JOIN `{$p}alfa_items_price_index` i ON i.context_id = d.context_id AND i.item_id = d.item_id AND i.combination_id = d.combination_id AND i.valid_from = d.valid_from"
+            . " WHERE d.context_id = {$visitorContext} AND d.item_id = {$pVar} AND d.discount_id IN ({$d7}, {$d8})"
+            . " AND i.valid_from <= {$at} AND (i.valid_until IS NULL OR i.valid_until > {$at}) ORDER BY d.combination_id, d.discount_id",
+        )->loadObjectList() ?: [] as $row) {
+            $indexed[(int) $row->combination_id][] = (int) $row->discount_id;
+        }
+    }
+
+    $savedD8 = $factory->createModel('Discount', 'Administrator', ['ignore_request' => true])->getItem($d8);
+    $variantRules = [
+        'units' => [
+            'one' => [$unitsAfter[$vOne]['share'], $ours($unitsAfter[$vOne])],
+            'itself' => [$unitsAfter[0]['share'], $ours($unitsAfter[0])],
+            'two' => [$unitsAfter[$vTwo]['subtotal'] === $unitsBefore[$vTwo]['subtotal'], $ours($unitsAfter[$vTwo])],
+        ],
+        'paths' => array_map(static fn (array $unit): bool => $unit['charged'][0] === $unit['charged'][1], array_values($unitsAfter)),
+        'apart' => [$apartBefore, $apart($pVar)],
+        // The excluded product's two variants, one set to take the rules and one excluded from all: their own switches.
+        'switched' => $apart($pSwitch),
+        'indexed' => $indexed,
+        'rowsOfUnits' => $rowsOfUnits,
+        'pointer' => $pointer === null ? null : array_map('intval', $pointer),
+        'reach' => [$reaches($d7, $pVar), $reaches($d8, $pVar)],
+        'notes' => [DiscountUnits::variantsOf(db: $db, discountId: $d7, itemIds: [$pVar]), DiscountUnits::variantsOf(db: $db, discountId: $d8, itemIds: [$pVar])],
+        'saved' => ['items' => $savedD8->items, 'excluded_items' => $savedD8->excluded_items],
+        'quiet' => [\count($warned($byOne['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS')), \count($warned($byWhole['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS'))],
+    ];
+
+    // [SC14] what two rules stack on: a product counts only through a unit both take in. D11 names the second variant
+    // beside another product of the run, so it reaches the product through that variant alone.
+    $d11 = $saveRule(['tag' => 'D11', 'value' => '1', 'categories' => [$catA], 'items' => [['item_id' => $pVar, 'combination_id' => $vTwo], $pIn]]);
+    $reachCheck = new DiscountReach(db: $db);
+    $stackedOn = static fn (int $ruleId, int $otherId): int => (int) (array_column($reachCheck->stacksWith(discountId: $ruleId, others: [(object) ['id' => $otherId, 'name' => '']]), 'count')[0] ?? 0);
+    $variantRules['stacks'] = [$stackedOn($d7, $d11), $stackedOn($d8, $d11), $stackedOn($d7, $d8)];
+
+    // [SC15] the removal of a variant, as the variants grid's save asks it inside its transaction.
+    $removalOf = static function (array $combinationIds) use ($db): string {
+        try {
+            DiscountUnits::forgetCombinations(db: $db, combinationIds: $combinationIds);
+
+            return 'removed';
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+    };
+    $variantRules['removal'] = [
+        'named' => $removalOf([$vOne]),
+        'namedRows' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_discount_items` WHERE discount_id = {$d7} AND combination_id = {$vOne}")->loadResult(),
+        'excepted' => $removalOf([$vTwo]),
+        'exceptedRows' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_discount_excluded_items` WHERE discount_id = {$d8} AND combination_id = {$vTwo}")->loadResult(),
+        'besideRows' => [
+            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_discount_items` WHERE discount_id = {$d11} AND combination_id = {$vTwo}")->loadResult(),
+            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_discount_items` WHERE discount_id = {$d11} AND item_id = {$pIn} AND combination_id IS NULL")->loadResult(),
+        ],
+    ];
+
+    // [SC14] a variant under Products while Except: products names it; then a variant of another product.
+    $byClash = $warningsOf(['tag' => 'D9', 'value' => '2', 'categories' => [$catA], 'items' => [['item_id' => $pVar, 'combination_id' => $vOne]], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vOne]]]);
+    $variantRules['clash'] = [
+        'warning' => $warned($byClash['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS')[0] ?? '',
+        'reach' => $reaches($byClash['id'], $pVar),
+        'exclusions' => (new DiscountExclusions(db: $db))->counts(discountId: $byClash['id']),
+    ];
+
+    try {
+        $saveRule(['tag' => 'D10', 'value' => '2', 'categories' => [$catA], 'items' => [['item_id' => $pVar, 'combination_id' => $vApply]]]);
+        $variantRules['stranger'] = 'saved';
+    } catch (\RuntimeException $e) {
+        $variantRules['stranger'] = $e->getMessage();
+    }
+
+    $variantRules['ids'] = ['d7' => $d7, 'd8' => $d8, 'var' => $pVar, 'one' => $vOne, 'two' => $vTwo, 'apply' => $vApply];
+
     $result = ['reach' => $reach, 'shopTen' => $shopTen, 'switches' => $switches, 'variants' => $variants, 'saved' => $savedShape, 'savedD3' => [(int) $savedD3->new_products, (int) $savedD3->new_days],
         'delete' => ['result' => $deleted, 'named' => str_contains($deleteError, 'DS disposable rule D1 ' . $run), 'kept' => $stillThere], 'edge' => $edge,
         'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
         'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule, 'readiness' => $readiness,
-        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run];
+        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run, 'variantRules' => $variantRules];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -730,7 +891,8 @@ if (isset($result['error'])) {
     check('[RR1] ★ the product list filtered to the rule lists that product alone', $result['listed'], [$result['ids']['in']]);
     check('[RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes, and keeps the others',
         [$c['d2']['excl']['product'], $c['d2']['catexcl']['product'], $c['d2']['in']['product'], $c['d2']['out']['product']], [false, false, true, true]);
-    check('[RR3] ★ the reach leaves out the product whose own switch takes it out of every rule', [$c['d2']['switch']['product'], $c['d4']['switch']['product']], [false, false]);
+    check('[RR3] ★ the reach leaves out the product whose own switch takes it out of every rule when no variant of it takes them on its own', [$c['d2']['off']['product'], $c['d4']['off']['product']], [false, false]);
+    check('[RR3] ★ and counts the product switched out with a variant set to take them, as the engine prices that variant', [$c['d2']['switch']['product'], $c['d4']['switch']['product'], $c['d2']['switch']['engine'], $c['d4']['switch']['engine']], [true, true, true, true]);
     check('[RR4] ★ a rule leaving new products out for seven days of its own does not reach the product made today and reaches the one made thirty days ago', [$c['d3']['new']['product'], $c['d3']['old']['product']], [false, true]);
     check('[RR4] ★ a rule on the shop\'s days reaches both while the shop counts no product as new', [$c['d4']['new']['product'], $c['d4']['old']['product']], [true, true]);
     check('[RR4] ★ and leaves the product made today out once the shop counts ten days', $result['shopTen']['counted'], [false, true]);
@@ -761,8 +923,47 @@ if (isset($result['error'])) {
     check('[SC11] ★ the product exception wins: the rule reaches the product only under Products and not the product in both lists', $clash['reachProducts'], [true, false]);
     check('[SC11] ★ the category exception wins: the rule reaches a product of the category only under Categories and not a product of the category in both lists', $clash['reachCategories'], [true, false]);
 
+    echo "\na rule naming a variant\n";
+    $vr = $result['variantRules'];
+    ['d7' => $d7, 'd8' => $d8, 'var' => $pVar, 'one' => $vOne, 'two' => $vTwo, 'apply' => $vApply] = $vr['ids'];
+    check('[SC13] ★ the rule naming the first variant alone (10%) prices that variant: nine tenths of its base after discounts, by that rule alone', $vr['units']['one'], [0.9, [$d7]]);
+    check('[SC13] ★ the rule naming the product whole (30%) and excepting the second variant prices the product itself: seven tenths of its base, by that rule alone', $vr['units']['itself'], [0.7, [$d8]]);
+    check('[SC13] ★ the second variant takes neither rule and keeps the price it had before them', $vr['units']['two'], [true, []]);
+    check('[SC13] ★ each unit is charged the same on the index\'s path and the cart\'s', $vr['paths'], [true, true, true]);
+
+    check('[SC13] ★ a variant either list names is priced apart from its product: none before the rules, both after', $vr['apart'], [[], [$vOne, $vTwo]]);
+    check('[SC13] ★ a variant whose own Discount rules switch is set is priced apart too, whether it takes the rules or is excluded from all', $vr['switched'], [$vApply, $vExcluded]);
+
+    if ($vr['indexed'] === null) {
+        echo "  skip [SC13] the price index holds no prepared context for this process's visitor on this shop\n";
+    } else {
+        check('[SC13] ★ the index holds a row now for the product itself and for each variant a rule names', $vr['rowsOfUnits'], [0, $vOne, $vTwo]);
+        check('[SC13] ★ the index records each rule beside the unit it priced: the product whole rule on the product itself, the variant rule on its variant, none on the variant both leave', [$vr['indexed'][0], $vr['indexed'][$vOne], $vr['indexed'][$vTwo]], [[$d8], [$d7], []]);
+
+        // The fixture's variants have no values, so the card's own rule may open it on none of them.
+        if (!\in_array($vr['pointer'][0], [$vOne, $vTwo], true)) {
+            echo "  skip [SC13] the card opens on no variant of the fixture product, so its price combination is not judged\n";
+        } else {
+            check('[SC13] ★ the card\'s price combination is the variant it opens on, priced apart now that a rule names it', $vr['pointer'][1], $vr['pointer'][0]);
+        }
+    }
+
+    check('[SC14] ★ the reach counts the product for both rules', $vr['reach'], [true, true]);
+    check('[SC14] ★ the Reach list names the variant the first rule takes alone and the variant the second leaves out', $vr['notes'], [[$pVar => ['only' => ['#' . $vOne], 'except' => []]], [$pVar => ['only' => [], 'except' => ['#' . $vTwo]]]]);
+    check('[SC14] ★ two rules stack on a product only through a unit both take in: none between the rule naming the first variant and the one naming the second, none between the rule excepting the second and the one naming it, one product between the two rules taking the first',
+        $vr['stacks'], [0, 0, 1]);
+    check('[SC14] the saved rule answers its units: the product whole, and the variant it leaves out', $vr['saved'], ['items' => [['item_id' => $pVar, 'combination_id' => null]], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vTwo]]]);
+    check('[SC14] neither rule is warned: a whole product beside an exception of one of its variants is no clash', $vr['quiet'], [0, 0]);
+    check('[SC14] ★ a variant under Products while Except: products names it is saved with the warning that names the product and the variant, and the rule reaches nothing of it',
+        [str_contains($vr['clash']['warning'], 'DS disposable var ' . $result['run'] . ': #' . $vOne), $vr['clash']['reach']], [true, false]);
+    check('[SC14] the rule that names a variant and leaves it out counts the product as excluded by the rule', $vr['clash']['exclusions'], ['by_rule' => 1, 'own' => 0]);
+    check('[SC14] ★ a variant of another product is refused, naming it', [str_contains($vr['stranger'], (string) strstr(\Joomla\CMS\Language\Text::_('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT'), '%s', true)), str_contains($vr['stranger'], '#' . $vApply)], [true, true]);
+    check('[SC15] ★ the variant a rule names alone is not removed, naming the rule, and its row stays', [str_contains($vr['removal']['named'], 'DS disposable rule D7 ' . $result['run']), $vr['removal']['namedRows']], [true, 1]);
+    check('[SC15] ★ the variant a rule only leaves out, or names beside another product, is removed: the exception row and the variant row go, the rule\'s other product stays',
+        [$vr['removal']['excepted'], $vr['removal']['exceptedRows'], $vr['removal']['besideRows']], ['removed', 0, [0, 1]]);
+
     echo "\nthe saved rule\n";
-    check('[SC6] the saved rule answers ids for its products, its excluded products and its excluded categories, and its new-products choice', $result['saved'], ['items' => [], 'excluded_items' => [$pExcl], 'excluded_categories' => [$catB], 'new' => [0, 0]]);
+    check('[SC6] the saved rule answers units for its products and its excluded products, ids for its excluded categories, and its new-products choice', $result['saved'], ['items' => [], 'excluded_items' => [['item_id' => $pExcl, 'combination_id' => null]], 'excluded_categories' => [$catB], 'new' => [0, 0]]);
     check('[SC6] the rule with its own days keeps them', $result['savedD3'], [2, 7]);
 
     echo "\nthe language keys a save takes\n";

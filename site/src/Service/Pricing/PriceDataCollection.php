@@ -11,6 +11,16 @@ namespace Alfa\Component\Alfa\Site\Service\Pricing;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
+
+/**
+ * The price rows, discount rules and taxes loaded for a batch of products under one pricing context. A discount rule
+ * row carries what the rule names of the product (unit_only, unit_except: DiscountUnits): the rules a unit takes are
+ * the rows that take in that unit, so a rule naming one variant of a product prices that variant alone, and an
+ * exception naming a variant leaves that variant out.
+ *
+ * @since  1.0.0
+ */
 class PriceDataCollection
 {
     protected $prices = [];
@@ -66,7 +76,8 @@ class PriceDataCollection
     }
 
     /**
-     * Get the discount rows for a product.
+     * The discount rules of the product itself (its unit 0), its own switch applied: not a rule that names only
+     * variants of it.
      *
      * @param int $productId The product id.
      *
@@ -75,7 +86,7 @@ class PriceDataCollection
      */
     public function getDiscountsFor(int $productId): array
     {
-        return $this->discounts[$productId] ?? [];
+        return self::forUnit(rules: $this->discounts[$productId] ?? [], combinationId: 0);
     }
 
     /**
@@ -92,7 +103,7 @@ class PriceDataCollection
     }
 
     /**
-     * The discount rules matched to a product by their scope, before its own switch.
+     * The discount rules matched to a product by their scope, before its own switch, whatever units of it they name.
      *
      * @since  2.3.0
      */
@@ -116,20 +127,42 @@ class PriceDataCollection
      * while the product is excluded; 0 none; null the product's, its own switch applied (the product itself, or a
      * combination that follows it).
      *
+     * Of those, the ones that take in the unit: a rule naming other variants of the product does not, nor one whose
+     * exception names this one.
+     *
      * @param int $productId The product.
      * @param int|null $switch The unit's own switch.
+     * @param int $combinationId The unit: a combination of the product, or 0 for the product itself.
      *
      * @return object[]
      *
      * @since  2.3.0
      */
-    public function getUnitDiscountsFor(int $productId, ?int $switch): array
+    public function getUnitDiscountsFor(int $productId, ?int $switch, int $combinationId = 0): array
     {
-        return match ($switch) {
-            0 => [],
-            1 => $this->getRuleDiscountsFor($productId),
-            default => $this->getDiscountsFor($productId),
-        };
+        return self::forUnit(
+            rules: match ($switch) {
+                0 => [],
+                1 => $this->getRuleDiscountsFor($productId),
+                default => $this->discounts[$productId] ?? [],
+            },
+            combinationId: $combinationId,
+        );
+    }
+
+    /**
+     * The rules that take in one unit (DiscountUnits::reaches()), in their order.
+     *
+     * @param object[] $rules The rule rows.
+     * @param int $combinationId The unit.
+     *
+     * @return object[]
+     *
+     * @since  2.3.0
+     */
+    private static function forUnit(array $rules, int $combinationId): array
+    {
+        return array_values(array_filter($rules, static fn (object $rule): bool => DiscountUnits::reaches(rule: $rule, combinationId: $combinationId)));
     }
 
     /**

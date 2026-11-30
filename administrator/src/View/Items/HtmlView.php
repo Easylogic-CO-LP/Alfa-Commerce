@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
@@ -58,6 +59,15 @@ class HtmlView extends BaseHtmlView
      * @since  2.3.0
      */
     public ?array $reach = null;
+
+    /**
+     * The Reach layout's variant notes, for the products of the page the rule names by their variants: the variants it
+     * alone reaches and the variants it leaves out, by label (DiscountUnits::variantsOf()).
+     *
+     * @var array<int, array{only: list<string>, except: list<string>}>
+     * @since  2.3.0
+     */
+    public array $reachVariants = [];
 
     /**
      * The Price column: each product's figure of the page, by product id (ItemListPrices); null when it could not be
@@ -163,6 +173,12 @@ class HtmlView extends BaseHtmlView
 
         if ($standing !== null) {
             $this->reach = ['id' => $discountId, 'standing' => $standing, 'count' => $reach->reached(discountId: $discountId)];
+            // The page's products only: what the rule names of them by their variants.
+            $this->reachVariants = DiscountUnits::variantsOf(
+                db: Factory::getContainer()->get(DatabaseInterface::class),
+                discountId: $discountId,
+                itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
+            );
         }
     }
 
