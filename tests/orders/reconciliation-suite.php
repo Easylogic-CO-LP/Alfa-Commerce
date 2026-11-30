@@ -22,8 +22,9 @@
  *   RC10 ★ the REST orders list reads the same model, so its two filters answer from the kept result too, and its
  *        meta.reconciliation says where the check stands and when it finished; without either filter it says nothing.
  *
- * Everything runs inside one transaction that is rolled back; a census of the touched tables is taken before and
- * after on a second connection.
+ * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
+ * and after on a second connection: the check's kept rows and marks, its jobs and its bell, counted by their names,
+ * since the runner writes the rest of those tables meanwhile (harness BackgroundTables).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/reconciliation-suite.php
  *
@@ -123,12 +124,17 @@ $oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
     'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
     'database' => $config->get('db'), 'prefix' => $p,
 ]);
-$tables = ['#__alfa_meta', '#__alfa_tasks', '#__alfa_notifications'];
-$census = static function () use ($oracle, $tables): array {
+// The rows the run reaches, by their names: the tables hold the runner's other work too.
+$reached = [
+    'the check\'s kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'order\\_reconciliation.%'",
+    'its jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(ReconciliationJob::NAME),
+    'its bell' => 'SELECT COUNT(*) FROM `#__alfa_notifications` WHERE dedup_key = ' . $oracle->quote(ReconciliationNotice::KEY),
+];
+$census = static function () use ($oracle, $reached): array {
     $counts = [];
 
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
+    foreach ($reached as $what => $sql) {
+        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
     }
 
     return $counts;
@@ -334,7 +340,7 @@ try {
 }
 
 echo "census\n";
-$check('every table counted is as it was (second connection)', $census(), $before);
+$check('every row the run reaches is as it was (second connection)', $census(), $before);
 
 echo "\nreconciliation: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

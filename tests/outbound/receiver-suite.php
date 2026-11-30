@@ -38,8 +38,9 @@
  * Disposable data only: one webhook consumer of its own, paused but while the suite delivers (so the shop's runner and
  * the shop's changes leave it alone), its delivery rows, the delivery job rows and the notice its changes raise, and a
  * folder of its own in the system's temporary folder for the receiver; every one removed at the end, the receiver
- * stopped, and a census of the tables before and after fails the run on any difference. No order or product of the
- * shop is touched: the subjects are ids past the highest.
+ * stopped, and a census of the tables before and after fails the run on any difference (of the task queue and the
+ * bells, which the runner writes meanwhile, the consumer's own rows: harness BackgroundTables). No order or product of
+ * the shop is touched: the subjects are ids past the highest.
  *
  * Run from the docroot:
  *
@@ -130,13 +131,23 @@ $freePort = static function (): int {
     return $port;
 };
 
-$tables = [OutboundFeed::CONSUMERS, OutboundFeed::DELIVERIES, Tasks::TABLE, '#__alfa_notifications'];
-$census = static function () use ($db, $tables): array {
+$tables = [OutboundFeed::CONSUMERS, OutboundFeed::DELIVERIES];
+$consumer = 0;
+$census = static function () use ($db, $tables, &$consumer): array {
     $counts = [];
 
     foreach ($tables as $table) {
         $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table))->loadResult();
     }
+
+    // Of the task queue and the bells, the suite's consumer's own: they hold the runner's other work too.
+    $id = (int) $consumer;
+    $counts['the consumer\'s delivery jobs'] = $id <= 0 ? 0 : (int) $db->setQuery(
+        'SELECT COUNT(*) FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('scope_key') . ' = ' . $db->quote('outbound.deliver:' . $id),
+    )->loadResult();
+    $counts['the consumer\'s notices'] = $id <= 0 ? 0 : (int) $db->setQuery(
+        'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE ' . $db->quoteName('dedup_key') . ' IN (' . $db->quote(OutboundConsumers::NOTICE . $id) . ', ' . $db->quote(OutboundConsumers::FAULT_NOTICE . $id) . ')',
+    )->loadResult();
 
     return $counts;
 };

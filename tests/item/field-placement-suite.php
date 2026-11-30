@@ -28,7 +28,8 @@
  *         the default.
  *   [FP8] the Options switch back to selling online names how many published fields the customer chooses have a
  *         place outside the buy form, and links to them.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two categories; one published product of this run's own with a price and eight informational choice
  * fields, one per placement, each with one value the product carries as a specification, and a published Field page
@@ -73,6 +74,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 CliSessionRow::watch();
@@ -391,9 +393,15 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$count, $after[$key] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

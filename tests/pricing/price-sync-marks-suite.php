@@ -22,8 +22,8 @@
  *          the product of the second chunk is still marked: marked before the first chunk, cleared chunk by chunk.
  *   [M2] ★ after the interrupted write the product left is still owed: its mark stands.
  *   [M3]   a write that runs to its end clears every mark and reports nothing pending.
- *   [T1]   every table holds exactly the rows it held, read on a second connection, and nothing of the run's products
- *          outlived the rollback.
+ *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
+ *          own meanwhile (harness BackgroundTables), and nothing of the run's products outlived the rollback.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-sync-marks-suite.php
  */
@@ -51,6 +51,7 @@ use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -346,9 +347,15 @@ check('[T1] ★ nothing of the run outlived the rollback, by the ids it knows (a
 $others = [];
 
 foreach ($moved as $table => $count) {
-    if (($after[$table] ?? null) !== $count) {
+    if (($after[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
         $others[$table] = ['held' => $count, 'holds' => $after[$table] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $others, []);

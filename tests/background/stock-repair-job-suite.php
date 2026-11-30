@@ -20,7 +20,8 @@
  * Disposable data only: the products named never existed (ids past the highest), so the inventory service refuses
  * the first of them and writes nothing; the one task row the suite writes is finished by the suite itself (the
  * runner is not ticked, so none of the shop's other due work runs here) and deleted through the screen's own delete.
- * A census of the tasks and inventory tables is taken before and after, and any difference fails the run.
+ * A census of the repair's jobs and the inventory tables is taken before and after, and any difference fails the run
+ * (the rest of the task queue is the runner's other work, written meanwhile: harness BackgroundTables).
  *
  * Run from the docroot:
  *
@@ -115,11 +116,14 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 $tables = [
-    '#__alfa_tasks', '#__alfa_inventory_stock', '#__alfa_inventory_movements', '#__alfa_inventory_operations',
+    '#__alfa_inventory_stock', '#__alfa_inventory_movements', '#__alfa_inventory_operations',
     '#__alfa_inventory_reservations', '#__alfa_inventory_effect_outbox', '#__alfa_inventory_integrity_holds',
 ];
 $census = static function () use ($db, $tables): array {
-    $counts = [];
+    // Of the task queue, the repair's own jobs: the queue holds the runner's other work too.
+    $counts = ['the repair\'s jobs' => (int) $db->setQuery(
+        'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_tasks') . ' WHERE ' . $db->quoteName('handler') . ' = ' . $db->quote(StockRepairJob::NAME),
+    )->loadResult()];
 
     foreach ($tables as $table) {
         $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table))->loadResult();

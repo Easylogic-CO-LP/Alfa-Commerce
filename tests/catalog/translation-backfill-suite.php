@@ -17,7 +17,8 @@
  *   [TB3] ★ a variant's name in the default language only is copied to the other language; a variant named in the
  *         other language only keeps that name there and stays without one in the default language.
  *   [TB4] ★ a field value named in the default language only gets the name and the alias in the other language.
- *   [T1]  every table holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: a product section, two variants and a field value of this run's own, with their language rows, written by
  * SQL inside one transaction that is rolled back; the backfill is run over exactly those rows (its offset and limit
@@ -55,6 +56,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -194,10 +196,13 @@ $db->transactionStart();
 
 try {
     // The sections: one in the default language only, one in both.
+    // Two sections of the product's own (they replace no page section), as the product's Sections tab writes them.
     $sectionsTable = $db->replacePrefix(ItemSections::TABLE);
-    $db->setQuery('INSERT INTO ' . $db->quoteName($sectionsTable) . " (item_id, section_key, position) VALUES ({$itemId}, '', 0)")->execute();
+    $sectionRowOf = 'INSERT INTO ' . $db->quoteName($sectionsTable) . ' (' . implode(', ', $db->quoteName(['item_id', ItemSections::REPLACES, 'ordering'])) . ')'
+        . " VALUES ({$itemId}, 0, 0)";
+    $db->setQuery($sectionRowOf)->execute();
     $sOnly = (int) $db->insertid();
-    $db->setQuery('INSERT INTO ' . $db->quoteName($sectionsTable) . " (item_id, section_key, position) VALUES ({$itemId}, '', 0)")->execute();
+    $db->setQuery($sectionRowOf)->execute();
     $sBoth = (int) $db->insertid();
     $sectionRow = static fn (string $tag, int $id, string $title, string $body): string => 'INSERT INTO ' . $db->quoteName($db->replacePrefix(ItemSections::TABLE . '_' . $tag))
         . ' (' . ItemSections::LANG_PK . ', title, body) VALUES (' . $id . ', ' . $db->quote($title) . ', ' . $db->quote($body) . ')';
@@ -259,9 +264,15 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$count, $after[$key] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

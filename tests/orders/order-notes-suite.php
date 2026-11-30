@@ -29,7 +29,8 @@
  *        validation hands save() an explicit no, the order moves, its record says the customer is not e-mailed, and
  *        no e-mail single of the change is for the customer. Ticked, the same posting hands save() a yes.
  *   [S5] the API's order model validates a posting without the key and leaves it out: the status decides.
- *   [T1] every table touched holds exactly the rows it held.
+ *   [T1] every table touched holds exactly the rows it held; of the queue, the bells and the action log, which the
+ *        shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left.
  *
  * Fixtures: one disposable guest order of this run's own, with no lines, whose customer address is
  * host@easylogic.gr; it and every row written about it are removed before the census: its history, its singles, the
@@ -76,6 +77,7 @@ use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
@@ -180,6 +182,7 @@ $attentionBefore = (int) $db->setQuery(
 )->loadResult();
 
 $opening = $census();
+$began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 
 // The operator: the first Super User, who may edit and move orders.
 $operatorId = (int) $db->setQuery(
@@ -551,9 +554,33 @@ $closing = $census();
 $residue = [];
 
 foreach ($opening as $table => $count) {
-    if ($closing[$table] !== $count) {
+    if ($closing[$table] !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
         $residue[] = $table . ': ' . $count . ' -> ' . $closing[$table];
     }
+}
+
+// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted.
+if ((int) $orderId > 0) {
+    $left = [
+        'tasks about the run\'s order' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->loadResult(),
+        'notifications about the run\'s order' => OrderNotifications::left($db, [(int) $orderId]),
+        'the attention notice the run raised' => $attentionBefore === 0
+            ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->loadResult()
+            : 0,
+        'action log rows of the run\'s order' => (int) $db->setQuery(
+            "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = " . (int) $orderId . ' AND log_date >= ' . $db->quote($began),
+        )->loadResult(),
+    ];
+
+    foreach (array_filter($left) as $what => $rows) {
+        $residue[] = $what . ': ' . $rows;
+    }
+}
+
+$busy = BackgroundTables::movedLine(before: $opening, after: $closing, prefix: $p);
+
+if ($busy !== '') {
+    echo '  note [T1] ', $busy, "\n";
 }
 
 $check('[T1] every table touched holds exactly the rows it held', $residue, []);

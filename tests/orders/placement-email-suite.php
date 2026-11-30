@@ -24,7 +24,8 @@
  *   [E8] ★ a process that sends no mail (Send Mail: No, or a suite's own switch) hands nothing to the background: the
  *        placement's e-mail runs in its request as before and records that nothing was sent, so no other process, whose
  *        mail may be on, sends it in its place;
- *   [T1] every table touched holds exactly the rows it held.
+ *   [T1] every table touched holds exactly the rows it held; of the queue, the bells and the action log, which the
+ *        shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left.
  *
  * Fixtures: two disposable guest orders of this run's own, with no lines, whose customer address is
  * host@easylogic.gr, written as the placement writes them: in a transaction, the download access and the e-mail owed
@@ -81,6 +82,7 @@ use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
@@ -185,6 +187,7 @@ $attentionBefore = (int) $db->setQuery(
 )->loadResult();
 
 $opening = $census();
+$began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 
 $operatorId = (int) $db->setQuery(
     "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id LIMIT 1",
@@ -363,7 +366,7 @@ try {
     $check('[E3] the request ran the order\'s download access', $access['state'] ?? null, 'done');
     $check('[E3] it did not send the e-mail: pending, never claimed, nothing in its history',
         [$email['state'] ?? null, (int) ($email['claims'] ?? -1), $email['history'] ?? null], ['pending', 0, []]);
-    $check('[E3] left to the background and held by no run', [(int) ($email['background'] ?? 0), $email['lease_owner'] ?? 'held'], [1, null]);
+    $check('[E3] left to the background and held by no run', [(int) ($email['background'] ?? 0), $email === null ? 'no single' : $email['lease_owner']], [1, null]);
 
     // E4: due at once
     $check('[E4] the due rule recovery reserves by takes it now, not after the grace', $due((int) $email['id'], true), true);
@@ -472,9 +475,36 @@ $closing = $census();
 $residue = [];
 
 foreach ($opening as $table => $count) {
-    if ($closing[$table] !== $count) {
+    if ($closing[$table] !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
         $residue[] = $table . ': ' . $count . ' -> ' . $closing[$table];
     }
+}
+
+// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted.
+$runOrders = array_values(array_filter(array_map('intval', $orders)));
+
+if ($runOrders !== []) {
+    $list = implode(',', $runOrders);
+    $left = [
+        'tasks about the run\'s orders' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->loadResult(),
+        'notifications about the run\'s orders' => OrderNotifications::left($db, $runOrders),
+        'the attention notice the run raised' => $attentionBefore === 0
+            ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->loadResult()
+            : 0,
+        'action log rows of the run\'s orders' => (int) $db->setQuery(
+            "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND log_date >= " . $db->quote($began),
+        )->loadResult(),
+    ];
+
+    foreach (array_filter($left) as $what => $rows) {
+        $residue[] = $what . ': ' . $rows;
+    }
+}
+
+$busy = BackgroundTables::movedLine(before: $opening, after: $closing, prefix: $p);
+
+if ($busy !== '') {
+    echo '  note [T1] ', $busy, "\n";
 }
 
 $check('[T1] every table touched holds exactly the rows it held', $residue, []);

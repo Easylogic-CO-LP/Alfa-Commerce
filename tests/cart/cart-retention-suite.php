@@ -14,7 +14,8 @@
  *   CR5  the Carts screen's Purge queues the job (no request deletes carts), and the bound of 200 a request is gone.
  *
  * Disposable carts of this run's own, past and inside their windows, inside one transaction that is rolled back; a
- * census of the cart tables and the tasks is taken before and after on a second connection.
+ * census of the cart tables and of the retention's jobs is taken before and after on a second connection (the rest of
+ * the task queue is the runner's other work, written meanwhile: harness BackgroundTables).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/cart-retention-suite.php
  *
@@ -91,12 +92,17 @@ $oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
     'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
     'database' => $config->get('db'), 'prefix' => $p,
 ]);
-$tables = ['#__alfa_cart', '#__alfa_cart_items', '#__alfa_tasks'];
-$census = static function () use ($oracle, $tables): array {
+// The cart tables, and of the task queue the retention's own jobs: the queue holds the runner's other work too.
+$reached = [
+    '#__alfa_cart' => 'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_cart'),
+    '#__alfa_cart_items' => 'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_cart_items'),
+    'the retention\'s jobs' => 'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_tasks') . ' WHERE handler = ' . $oracle->quote(CartRetentionJob::NAME),
+];
+$census = static function () use ($oracle, $reached): array {
     $counts = [];
 
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
+    foreach ($reached as $what => $sql) {
+        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
     }
 
     return $counts;

@@ -31,8 +31,10 @@
  *   DF12 ★ counts are grouped as the reader's language groups numbers, on a tile's figure and inside its lines
  *        (6,382 in English, 6.382 in Greek where the shop has the Greek pack).
  *
- * Everything runs inside one transaction that is rolled back; a census of the touched tables is taken before and
- * after on a second connection.
+ * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
+ * and after on a second connection: the figures' kept rows and marks and their jobs, counted by their names, since the
+ * runner writes the rest of those tables meanwhile (harness BackgroundTables), and the stock command the suite
+ * journals. An arm that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/dashboard/dashboard-figures-suite.php
  *
@@ -99,6 +101,17 @@ $app->createExtensionNamespaceMap();
 \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
+// The administrator's layouts render here as a page draws them, asking the application for its template; a suite runs
+// from the site docroot, where the administrator's template is not among the installed templates, so an installed one
+// is pinned, as the suites that already draw the administrator's layouts do.
+$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
+
+if ($installedTemplates !== []) {
+    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
+        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
+    $app->set('themeInherits', '');
+}
+
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
@@ -133,12 +146,17 @@ $oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
     'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
     'database' => $config->get('db'), 'prefix' => $p,
 ]);
-$tables = ['#__alfa_meta', '#__alfa_tasks', '#__alfa_inventory_operations'];
-$census = static function () use ($oracle, $tables): array {
+// The rows the run reaches, by their names: the tables hold the runner's other work too.
+$reached = [
+    'the figures\' kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'dashboard\\_figures.%'",
+    'their jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(DashboardFiguresJob::NAME),
+    'the stock command the suite journals' => "SELECT COUNT(*) FROM `#__alfa_inventory_operations` WHERE operation_id LIKE 'suite-%' AND command = 'suite'",
+];
+$census = static function () use ($oracle, $reached): array {
     $counts = [];
 
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
+    foreach ($reached as $what => $sql) {
+        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
     }
 
     return $counts;
@@ -456,12 +474,14 @@ try {
 
         $check('DF12 ★ grouped as Greek groups numbers for a Greek reader', $greekCount, number_format(6382, 0, $greek->_('DECIMALS_SEPARATOR'), $greek->_('THOUSANDS_SEPARATOR')));
     }
+} catch (\Throwable $e) {
+    $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {
     $db->transactionRollback();
 }
 
 echo "census\n";
-$check('every table counted is as it was (second connection)', $census(), $before);
+$check('every row the run reaches is as it was (second connection)', $census(), $before);
 
 echo "\ndashboard figures: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

@@ -11,7 +11,8 @@
  *   IA2  ★ never run: no result kept, the state is never, nothing to act on;
  *   IA3  ★ the job, run chunk by chunk in this process (three items a chunk, so every batch boundary is crossed), keeps
  *        the same findings, category by category and row by row in the reader's order, as the reader's audit of the
- *        whole catalogue in one read; the units and records read add up to the whole audit's; the checkpoint never
+ *        whole catalogue in one read (their figures compared as numbers: the kept rows are JSON, where a whole float
+ *        reads back as a whole number); the units and records read add up to the whole audit's; the checkpoint never
  *        holds a finding; the job's own result holds the counts and a sentence, never a list;
  *   IA4  ★ the kept rows page: a page of one row, the next page, the total unchanged, every page from the pieces;
  *   IA5  ★ out of date: a stock command journaled after the check (an operation row), or a change marked, makes the
@@ -27,7 +28,9 @@
  *
  * Everything runs inside one transaction that is rolled back: the store's rows and the job rows the run writes are
  * the run's own; the shop's own kept result, jobs and operations are taken away inside the transaction and come back
- * with the rollback. A census of the touched tables is taken before and after on a second connection.
+ * with the rollback. A census of the rows the run reaches is taken before and after on a second connection: the
+ * check's kept rows and marks, its jobs and its bell, counted by their names, since the runner writes the rest of
+ * those tables meanwhile (harness BackgroundTables), and the stock commands the suite journals.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/inventory/stock-audit-suite.php
  *
@@ -125,17 +128,32 @@ $oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
     'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
     'database' => $config->get('db'), 'prefix' => $p,
 ]);
-$tables = ['#__alfa_meta', '#__alfa_tasks', '#__alfa_notifications', '#__alfa_inventory_operations'];
-$census = static function () use ($oracle, $tables): array {
+// The rows the run reaches, by their names: the tables hold the runner's other work too.
+$reached = [
+    'the check\'s kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'stock\\_audit.%'",
+    'its jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(StockAuditJob::NAME),
+    'its bell' => 'SELECT COUNT(*) FROM `#__alfa_notifications` WHERE dedup_key = ' . $oracle->quote(StockAuditNotice::KEY),
+    'the stock commands the suite journals' => "SELECT COUNT(*) FROM `#__alfa_inventory_operations` WHERE operation_id LIKE 'suite-%' AND command = 'suite'",
+];
+$census = static function () use ($oracle, $reached): array {
     $counts = [];
 
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
+    foreach ($reached as $what => $sql) {
+        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
     }
 
     return $counts;
 };
 $before = $census();
+
+// Figures compared as numbers: a kept row is JSON, where a whole float reads back as a whole number.
+$numbers = static function (mixed $value) use (&$numbers): mixed {
+    if (\is_array($value)) {
+        return array_map($numbers, $value);
+    }
+
+    return \is_float($value) || \is_int($value) ? round((float) $value, 6) : $value;
+};
 
 /**
  * The job run to its end in this process, a chunk at a time, as the runner would run it.
@@ -196,7 +214,7 @@ try {
 
     foreach ($sections as $section) {
         $kept[$section] = $store->rows(section: $section)['rows'];
-        $same[$section] = [(int) ($summary['sections'][$section]['count'] ?? -1) === \count($wholeRows[$section] ?? []), $kept[$section] === array_values($wholeRows[$section] ?? [])];
+        $same[$section] = [(int) ($summary['sections'][$section]['count'] ?? -1) === \count($wholeRows[$section] ?? []), $numbers($kept[$section]) === $numbers(array_values($wholeRows[$section] ?? []))];
     }
 
     $check('IA3 ★ a result is kept, complete', [\is_array($summary), $store->status()['state']], [true, StoredResult::STATE_COMPLETE]);
@@ -314,7 +332,7 @@ try {
 }
 
 echo "census\n";
-$check('every table counted is as it was (second connection)', $census(), $before);
+$check('every row the run reaches is as it was (second connection)', $census(), $before);
 
 echo "\nstock audit: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

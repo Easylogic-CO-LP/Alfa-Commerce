@@ -5,9 +5,10 @@
  * SAVE MARKS IT OUT OF DATE INSTEAD OF JUDGING IT AGAIN.
  *
  *   SU1  ★ the job is core's, under its name, light, every six hours, labelled for staff;
- *   SU2  ★ a product save marks the kept checklist out of date and owes a run five minutes later (a burst of saves is
- *        judged once); a save of an entity no step reads writes nothing (run outside the transaction, the shop's own
- *        mark and jobs put back after);
+ *   SU2  ★ a product save marks the kept checklist out of date and owes a run five minutes later, unless a run is
+ *        already waiting, which it joins (a burst of saves is judged once); a save of an entity no step reads writes
+ *        nothing (run outside the transaction, the shop's own mark and jobs put back after); the checklist's finished
+ *        runs the shop keeps are no run waiting;
  *   SU3  ★ never kept: the checklist read has no step and no moment, and its first run is owed;
  *   SU4  ★ the job, run step by step in this process (one step of the checklist a chunk), keeps one row a step, in
  *        the order the steps are listed, each with the answer the step gives when run on its own; the summary counts
@@ -29,8 +30,10 @@
  *        (said for the reader of the Background screen, in words, never keys) and loads the file for the plugins'
  *        steps, which write their values when they run.
  *
- * SU3 to SU11 run inside one transaction that is rolled back; a census of the touched tables is taken before and after
- * on a second connection.
+ * SU3 to SU11 run inside one transaction that is rolled back; a census of the rows the run reaches is taken before and
+ * after on a second connection: the checklist's kept rows and marks, its list of ignored steps, its jobs and its
+ * notification, counted by their names, since the runner writes the rest of those tables meanwhile (harness
+ * BackgroundTables). An arm that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/setup-checklist-suite.php
  *
@@ -93,6 +96,17 @@ $app->createExtensionNamespaceMap();
 \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
+// The administrator's layouts render here as a page draws them, asking the application for its template; a suite runs
+// from the site docroot, where the administrator's template is not among the installed templates, so an installed one
+// is pinned, as the suites that already draw the administrator's layouts do.
+$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
+
+if ($installedTemplates !== []) {
+    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
+        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
+    $app->set('themeInherits', '');
+}
+
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
@@ -127,12 +141,18 @@ $oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
     'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
     'database' => $config->get('db'), 'prefix' => $p,
 ]);
-$tables = ['#__alfa_meta', '#__alfa_tasks', '#__alfa_notifications'];
-$census = static function () use ($oracle, $tables): array {
+// The rows the run reaches, by their names: the tables hold the runner's other work too.
+$reached = [
+    'the checklist\'s kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'setup\\_checklist.%'",
+    'its ignored steps' => 'SELECT COUNT(*) FROM `#__alfa_meta` WHERE name = ' . $oracle->quote(SetupHelper::IGNORED_META),
+    'its jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(SetupChecklistJob::NAME),
+    'its notification' => 'SELECT COUNT(*) FROM `#__alfa_notifications` WHERE dedup_key = ' . $oracle->quote(SetupHelper::NOTIFICATION_KEY),
+];
+$census = static function () use ($oracle, $reached): array {
     $counts = [];
 
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
+    foreach ($reached as $what => $sql) {
+        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
     }
 
     return $counts;
@@ -141,6 +161,10 @@ $before = $census();
 $staleName = SetupChecklistStore::key() . '.stale';
 $jobIds = static fn (): array => array_map('intval', $db->setQuery(
     "SELECT id FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(SetupChecklistJob::NAME),
+)->loadColumn() ?: []);
+// A run waiting or running, which a new ask joins: the finished runs the shop keeps are not.
+$waitingIds = static fn (): array => array_map('intval', $db->setQuery(
+    "SELECT id FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND state IN ('pending', 'running') AND handler = " . $db->quote(SetupChecklistJob::NAME),
 )->loadColumn() ?: []);
 
 // ── SU1 ──────────────────────────────────────────────────────────────────────
@@ -153,6 +177,7 @@ $check('SU1 ★ light, every six hours, labelled, one run for asks that come whi
 echo "SU2 a product save marks it and owes a run later\n";
 $staleBefore = $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($staleName))->loadResult();
 $jobsBefore = $jobIds();
+$waitingBefore = $waitingIds();
 
 try {
     $moment = gmdate('Y-m-d H:i:s');
@@ -164,7 +189,7 @@ try {
         "SELECT state, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(3), run_after) AS wait FROM `{$p}alfa_tasks` WHERE id = " . (int) $owed[0],
     )->loadAssoc();
     $check('SU2 ★ the product save marks the kept checklist out of date at its moment', $staleAfter >= $moment, true);
-    $check('SU2 ★ and owes one run, a few minutes later', [$owedRow['state'] ?? null, (int) ($owedRow['wait'] ?? 0) > (SetupChecklistStore::PRODUCT_SAVE_MINUTES - 1) * 60], [$jobsBefore === [] ? 'pending' : null, $jobsBefore === []]);
+    $check('SU2 ★ and owes one run, a few minutes later', [$owedRow['state'] ?? null, (int) ($owedRow['wait'] ?? 0) > (SetupChecklistStore::PRODUCT_SAVE_MINUTES - 1) * 60], [$waitingBefore === [] ? 'pending' : null, $waitingBefore === []]);
     $markBefore = $staleAfter;
     $jobsNow = $jobIds();
     sleep(1);
@@ -416,12 +441,14 @@ try {
 
     $check('SU11 ★ no core step reads the request, the user, the session or the router', $read, []);
     $check('SU11 ★ the notification gives the administrator\'s address as it is, never routed', [str_contains($helper, 'Route::'), str_contains($helper, "'url' => 'index.php?option=com_alfa&view=dashboard'")], [false, true]);
+} catch (\Throwable $e) {
+    $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {
     $db->transactionRollback();
 }
 
 echo "census\n";
-$check('every table counted is as it was (second connection)', $census(), $before);
+$check('every row the run reaches is as it was (second connection)', $census(), $before);
 
 echo "\nsetup checklist: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
