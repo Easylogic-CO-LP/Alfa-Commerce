@@ -6,22 +6,28 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
- * The products list in a modal, to pick one product: the field Modal_Item opens it (the product form's Related
- * tab). The list's own search, filters and ordering, kept apart from the products screen's (modal=1). A product's name
- * picks it through Joomla's modal-content-select script, as Joomla's own article picker does. As on the products screen,
- * published and unpublished products are listed, and archived or trashed ones through the status filter: a product may
- * be linked while it is not published.
+ * The products list in a modal, to pick one product, with the list's own search (a product's name or SKU), filters,
+ * ordering and pages, kept apart from the products screen's (modal=1). As on the products screen, published and
+ * unpublished products are listed, and archived or trashed ones through the status filter. What a product's name does
+ * depends on what opened the modal ($this->pick):
+ *
+ *   PICK_RECORD      the field Modal_Item (the product form's Related tab): the name picks the product through
+ *                    Joomla's modal-content-select script, as Joomla's own article picker does;
+ *   PICK_FOR_FIELDS  the editor's Product field button, in a text of no product: the name opens the fields modal for
+ *                    that product, whose fields then put {alfafield key item=ID} in the text;
+ *   PICK_TOKEN       the editor's Alfa product button: the name puts {alfaitem ID} where the editor's cursor is, and
+ *                    the categories modal is a link away, for {alfacategory ID}.
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Items\HtmlView $this
  */
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\View\Items\HtmlView;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Session\Session;
 
 $this->getDocument()->getWebAssetManager()
     ->useScript('core')
@@ -32,8 +38,16 @@ $listDirn = $this->escape($this->state->get('list.direction'));
 $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2 => 'icon-archive'];
 ?>
 <div class="container-popup">
-    <form action="<?php echo Route::_('index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1&' . Session::getFormToken() . '=1'); ?>"
-          method="post" name="adminForm" id="adminForm">
+    <form action="<?php echo Route::_($this->pickAddress()); ?>" method="post" name="adminForm" id="adminForm">
+
+        <?php if ($this->pick === HtmlView::PICK_FOR_FIELDS) : ?>
+            <p><?php echo Text::_('COM_ALFA_ITEMS_MODAL_FIELDS_NOTE'); ?></p>
+        <?php elseif ($this->pick === HtmlView::PICK_TOKEN) : ?>
+            <p><?php echo Text::_('COM_ALFA_ITEMS_MODAL_TOKEN_NOTE'); ?></p>
+            <?php if ($this->pickCategories) : ?>
+                <p><a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->categoriesAddress()); ?>"><?php echo Text::_('COM_ALFA_ITEMS_MODAL_CHOOSE_CATEGORY'); ?></a></p>
+            <?php endif; ?>
+        <?php endif; ?>
 
         <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>
 
@@ -70,6 +84,11 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                         $attributes = 'data-content-select data-content-type="com_alfa.item"'
                             . ' data-id="' . (int) $item->id . '"'
                             . ' data-title="' . $this->escape($title) . '"';
+
+                        // The Alfa product button's token: the product by its id, which never changes.
+                        if ($this->pick === HtmlView::PICK_TOKEN) {
+                            $attributes .= ' data-html="' . $this->escape('{alfaitem ' . (int) $item->id . '}') . '"';
+                        }
                         ?>
                         <tr class="row<?php echo $i % 2; ?>">
                             <td class="text-center">
@@ -78,9 +97,15 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                                 </span>
                             </td>
                             <th scope="row">
-                                <a class="select-link" href="javascript:void(0)" <?php echo $attributes; ?>>
-                                    <?php echo $this->escape($title); ?>
-                                </a>
+                                <?php if ($this->pick === HtmlView::PICK_FOR_FIELDS) : ?>
+                                    <a class="select-link" href="<?php echo Route::_($this->fieldsAddress((int) $item->id)); ?>">
+                                        <?php echo $this->escape($title); ?>
+                                    </a>
+                                <?php else : ?>
+                                    <a class="select-link" href="javascript:void(0)" <?php echo $attributes; ?>>
+                                        <?php echo $this->escape($title); ?>
+                                    </a>
+                                <?php endif; ?>
                                 <?php if (!empty($item->categories)) : ?>
                                     <div class="small">
                                         <?php echo Text::_('COM_ALFA_ITEMS_CATEGORIES') . ': ' . $this->escape(implode(', ', array_column($item->categories, 'name'))); ?>

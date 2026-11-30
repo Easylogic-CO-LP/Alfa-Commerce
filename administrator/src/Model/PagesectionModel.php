@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
@@ -91,6 +92,12 @@ class PagesectionModel extends AlfaAdminModel
             return false;
         }
 
+        // The key is set once: the product page's link to a section (#section-key) and a template override name it by
+        // its key, so from the section's first save on it is read only (save() keeps it).
+        if ((int) $this->getState($this->getName() . '.id', RequestScalar::int(input: Factory::getApplication()->getInput(), name: 'id')) > 0) {
+            $form->setFieldAttribute('section_key', 'readonly', 'true');
+        }
+
         return $form;
     }
 
@@ -116,8 +123,9 @@ class PagesectionModel extends AlfaAdminModel
 
     /**
      * Method to save the form data: the row, its title and body per language and its categories, in one transaction.
-     * The key is made from the title in the shop's default language when none is given, and a key another section
-     * holds is given -2, -3 ... and the operator told; a text section needs a title in the default language.
+     * A new section's key is made from the title in the shop's default language when none is given, and a key another
+     * section holds is given -2, -3 ... and the operator told; a section saved before keeps its key, and a save that
+     * sends another is refused. A text section needs a title in the default language.
      *
      * @param array $data The form data.
      *
@@ -156,10 +164,25 @@ class PagesectionModel extends AlfaAdminModel
             return false;
         }
 
-        // The key: the one given, else made from the title; never another section's.
+        // The key: the one given, else made from the title; never another section's. It is set once: a section saved
+        // before keeps the key it was first saved with, a save that sends none or the same keeps it, and one that sends
+        // another is refused before anything is written.
         $givenKey = PageSectionRecords::key((string) ($data['section_key'] ?? ''));
-        $key = $givenKey !== '' ? $givenKey : $this->keyFromData(data: $data, type: $type);
-        $data['section_key'] = PageSectionRecords::freeKey(db: $this->alfaDriver(), key: $key, id: $isNew ? 0 : $pk);
+        $storedKey = $isNew ? '' : $this->storedKey(id: $pk);
+
+        if ($storedKey !== '') {
+            if ($givenKey !== '' && $givenKey !== $storedKey) {
+                $this->setError(Text::sprintf('COM_ALFA_PAGESECTION_KEY_KEPT', $storedKey));
+
+                return false;
+            }
+
+            $data['section_key'] = $storedKey;
+            $givenKey = '';
+        } else {
+            $key = $givenKey !== '' ? $givenKey : $this->keyFromData(data: $data, type: $type);
+            $data['section_key'] = PageSectionRecords::freeKey(db: $this->alfaDriver(), key: $key, id: $isNew ? 0 : $pk);
+        }
 
         // A NEW category must be available (not archived or trashed, not inside an archived or trashed category); one
         // the section already names is kept. Refused before anything is written.
@@ -378,6 +401,25 @@ class PagesectionModel extends AlfaAdminModel
         PostCommit::defer(db: $this->alfaDriver(), label: PageSectionRecords::STORED_PAGES_DROPPED, work: static function (): void {
             PageCache::forget();
         });
+    }
+
+    /**
+     * The key a section is stored with, '' when it has none or does not exist.
+     *
+     * @param int $id The section.
+     *
+     * @since  2.3.0
+     */
+    private function storedKey(int $id): string
+    {
+        $db = $this->alfaDriver();
+
+        return (string) $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('section_key'))
+                ->from($db->quoteName(PageSectionRecords::TABLE))
+                ->where($db->quoteName('id') . ' = ' . $id),
+        )->loadResult();
     }
 
     /**

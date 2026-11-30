@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="editors-xtd" method="upgrade">
+	<name>plg_editors-xtd_alfaitems</name>
+	<copyright>(C) 2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.</copyright>
+	<license>GNU General Public License version 3 or later; see LICENSE</license>
+	<author>Agamemnon Fakas</author>
+	<creationDate>2026-11-30</creationDate>
+	<authorEmail>info@easylogic.gr</authorEmail>
+	<authorUrl>https://easylogic.gr</authorUrl>
+	<version>2.3.0</version>
+	<!-- The Alfa Commerce lines this build is made for: the line it ships with. -->
+	<alfacore min="2.3" max="2.3"/>
+	<description>PLG_EDITORS-XTD_ALFAITEMS_XML_DESCRIPTION</description>
+	<namespace path="src">Alfa\Plugin\EditorsXtd\Alfaitems</namespace>
+
+	<files>
+		<folder plugin="alfaitems">services</folder>
+		<folder>src</folder>
+	</files>
+	<languages folder="language">
+		<language tag="en-GB">en-GB/plg_editors-xtd_alfaitems.ini</language>
+		<language tag="en-GB">en-GB/plg_editors-xtd_alfaitems.sys.ini</language>
+	</languages>
+
+</extension>

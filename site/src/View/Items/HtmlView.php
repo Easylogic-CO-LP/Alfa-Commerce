@@ -155,7 +155,8 @@ class HtmlView extends BaseHtmlView
     private array $cardImagesCache = [];
 
     /**
-     * The reload context of a related product's card on a product page: its reload URL carries it, so the card
+     * The reload context of a card drawn outside a listing, a related product's on a product page or a product's a text
+     * names ({@see \Alfa\Component\Alfa\Site\Service\Catalog\ProductCards}): its reload URL carries it, so the card
      * is drawn again from the same levels it was drawn from ({@see self::cardsFor()}).
      *
      * @since  2.3.0
@@ -604,13 +605,14 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The cards of these products as the listing draws them, for the product page's related products: each
-     * through the listing's own card template ({@see self::cardTplFor()}), its images part and its slider, price, stock
-     * line and buy form, so a template's override of the card shows here too. A card's levels are the product's own,
-     * then its default category's (stamped by the model, which reads these products with no category of its own), then
-     * the Options; no menu item, since the page is not a listing, and the card's reload takes the same levels (its URL
-     * carries context=related). Only the card's own preparation is shared with the single-card reload: no position, no
-     * search attribution and no result-set announcement, so a search plugin counts none of these cards as a result.
+     * The cards of these products as the listing draws them, for cards drawn outside a listing: the product page's
+     * related products, and the products and categories a text names (ProductCards). Each goes through the listing's
+     * own card template ({@see self::cardTplFor()}), its images part and its slider, price, stock line and buy form, so
+     * a template's override of the card shows here too. A card's levels are the product's own, then its default
+     * category's (stamped by the model, which reads these products with no category of its own), then the Options; no
+     * menu item, since the page is not a listing, and the card's reload takes the same levels (its URL carries
+     * context=related). Only the card's own preparation is shared with the single-card reload: no position, no search
+     * attribution and no result-set announcement, so a search plugin counts none of these cards as a result.
      *
      * @param list<object> $items Products decorated by the site ItemsModel, in the order they show.
      *

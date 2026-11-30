@@ -14,8 +14,11 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -40,6 +43,20 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
+     * The editor the modal layout puts a token in, as the Alfa product button named it.
+     *
+     * @since  2.3.0
+     */
+    public string $pickEditor = '';
+
+    /**
+     * Whether the modal layout offers the products back: to a user who may open them.
+     *
+     * @since  2.3.0
+     */
+    public bool $pickProducts = false;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -60,7 +77,13 @@ class HtmlView extends BaseHtmlView
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
 
-        $this->addToolbar();
+        // The modal layout picks a category for the Alfa product button's token: no toolbar.
+        if ($this->getLayout() === 'modal') {
+            $this->pickEditor = RequestScalar::cmd(input: Factory::getApplication()->getInput(), name: 'editor');
+            $this->pickProducts = AlfaHelper::mayOpenScreen(view: 'items', layout: 'modal', user: $this->getCurrentUser());
+        } else {
+            $this->addToolbar();
+        }
 
         // Add form control fields
         $this->filterForm
@@ -68,6 +91,27 @@ class HtmlView extends BaseHtmlView
             ->addControlField('boxchecked', '0');
 
         parent::display($tpl);
+    }
+
+    /**
+     * The modal layout's own address, which its search, ordering and pages post to, for the same editor
+     * ({@see EditorModals::categories()}).
+     *
+     * @since  2.3.0
+     */
+    public function pickAddress(): string
+    {
+        return EditorModals::categories(editor: $this->pickEditor);
+    }
+
+    /**
+     * The products modal of the Alfa product button, for the same editor ({@see EditorModals::products()}).
+     *
+     * @since  2.3.0
+     */
+    public function productsAddress(): string
+    {
+        return EditorModals::products(editor: $this->pickEditor);
     }
 
     /**

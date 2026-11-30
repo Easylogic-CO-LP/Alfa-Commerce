@@ -20,10 +20,13 @@
                 plugin_type="itemfields"
         />
 
+        <!-- The key: a text's {alfafield key} token names the field by it. Read only from the field's first save on
+             (ItemfieldModel::getForm(), and save() keeps it). -->
         <field
                 name="field_name"
                 type="text"
                 label="COM_ALFA_FORM_LBL_FIELD_NAME"
+                description="COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME"
                 hint="JFIELD_NAME_PLACEHOLDER"
                 required="false"
         />
