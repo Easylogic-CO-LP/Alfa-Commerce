@@ -65,22 +65,49 @@ final class ItemListPrices
      *
      * @param int[] $itemIds The products.
      *
-     * @return array<int, ItemPriceFigure> By product id.
+     * @return array<int, ItemPriceFigure> By product id, in the order asked.
      *
      * @since  2.3.0
      */
     public static function forItems(array $itemIds): array
     {
+        $plan = self::plan(itemIds: $itemIds);
+        $results = self::price(units: $plan['units']);
+        $figures = [];
+
+        foreach (array_keys($plan['products']) as $itemId) {
+            $figures[$itemId] = isset($plan['beyond'][$itemId])
+                ? ItemPriceFigure::beyond(prices: $plan['beyond'][$itemId])
+                : self::figure(results: $results[$itemId] ?? [], weights: $plan['weights'][$itemId] ?? []);
+        }
+
+        return $figures;
+    }
+
+    /**
+     * What a page's figures are computed from, before anything is priced: for each product the units the engine prices
+     * (0 for the product itself, else one variant for each different price of its published variants), how many
+     * variants each unit stands for, and the products past the display bound with their number of different prices,
+     * which are not priced at all.
+     *
+     * @api READ ONLY: the work the Price column of a list page asks of the pricing engine.
+     *
+     * @param int[] $itemIds The products.
+     *
+     * @return array{products: array<int, true>, units: array<int, int[]>, weights: array<int, array<int, int>>, beyond: array<int, int>}
+     *
+     * @since  2.3.0
+     */
+    public static function plan(array $itemIds): array
+    {
         $itemIds = self::ids(ids: $itemIds);
+        $plan = ['products' => array_fill_keys($itemIds, true), 'units' => [], 'weights' => [], 'beyond' => []];
 
         if ($itemIds === []) {
-            return [];
+            return $plan;
         }
 
         $variants = self::signatures(itemIds: $itemIds, combinationIds: null, publishedOnly: true);
-        $units = [];
-        $weights = [];
-        $figures = [];
 
         foreach ($itemIds as $itemId) {
             $own = $variants[$itemId] ?? [];
@@ -99,31 +126,24 @@ final class ItemListPrices
             }
 
             if (\count($groups) > self::VARIANT_PRICES) {
-                $figures[$itemId] = ItemPriceFigure::beyond(prices: \count($groups));
+                $plan['beyond'][$itemId] = \count($groups);
 
                 continue;
             }
 
             // The product itself is a unit when it sells as itself: with no published variant, or with one priced as it.
             if ($own === [] || $asProduct > 0) {
-                $units[$itemId][] = 0;
-                $weights[$itemId][0] = $asProduct;
+                $plan['units'][$itemId][] = 0;
+                $plan['weights'][$itemId][0] = $asProduct;
             }
 
             foreach ($groups as $group) {
-                $units[$itemId][] = $group['unit'];
-                $weights[$itemId][$group['unit']] = $group['count'];
+                $plan['units'][$itemId][] = $group['unit'];
+                $plan['weights'][$itemId][$group['unit']] = $group['count'];
             }
         }
 
-        $results = self::price(units: $units);
-        $ordered = [];
-
-        foreach ($itemIds as $itemId) {
-            $ordered[$itemId] = $figures[$itemId] ?? self::figure(results: $results[$itemId] ?? [], weights: $weights[$itemId] ?? []);
-        }
-
-        return $ordered;
+        return $plan;
     }
 
     /**
