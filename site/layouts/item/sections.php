@@ -9,8 +9,9 @@
 
 /**
  * The product page's sections, under the gallery and the buy box: the collection PageSections builds for the
- * product (the description, the specifications table, the shop's page sections that apply to it, the product's own
- * sections, the plugins' sections), drawn by common/sections.php in the mode the menu item chose. Nothing when the
+ * product (the description, the specifications table, the shop's page sections the visitor is shown on it and placed
+ * here, the product's own sections, the plugins' sections), drawn by common/sections.php in the mode the menu item
+ * chose. A page section placed elsewhere on the page is drawn at its place (item.section_block). Nothing when the
  * product has no section, or when no mode is given.
  *
  * Overridable as html/layouts/com_alfa/item/sections.php; the presentations themselves as common/sections.php,

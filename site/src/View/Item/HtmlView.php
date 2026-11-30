@@ -27,6 +27,7 @@ use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\RecentlyViewed;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
@@ -85,7 +86,8 @@ class HtmlView extends BaseHtmlView
 
     /**
      * @var string How the page sections under the two columns are drawn: stacked, tabs or accordion (the menu item's
-     *             choice, else the Options'); '' on the buy-form reload, which draws none
+     *             choice, else the Options'); '' on the buy-form reload, which draws none. A section placed elsewhere
+     *             on the page is a block at its place whatever is chosen
      */
     protected string $sectionsMode = 'stacked';
 
@@ -127,6 +129,13 @@ class HtmlView extends BaseHtmlView
         $this->state = $model->getState();
 
         $this->item = $model->getItem();
+
+        // A section of this page that begins or ends while a copy of the page stored now would still be served: the
+        // response is not stored in Joomla's page cache, which serves a stored page to the next visitors as it was
+        // drawn, so no visitor is shown a section after its end or misses one after its start.
+        if (PageCache::wouldServeAt(moment: $this->item->pageSectionsChangeAt ?? null)) {
+            PageCache::excludeResponse();
+        }
 
         // A document request is a product view; the buy-form reload (tmpl=component)
         // re-renders the same page and must not count again.
@@ -287,6 +296,10 @@ class HtmlView extends BaseHtmlView
         // ITEM FIELDS selectors + cart slot are harvested by the model
         // (ItemModel::dispatchFieldSurfaces, gated by the 'plugin.layouts' state),
         // so $this->item->fields[*]->view + ->cart / ->cartChildren are ready.
+
+        // THE SECTIONS PLACED ELSEWHERE than under the product, each a small block at its place, once the slots are
+        // complete: a payment or shipment methods section draws the methods' block, collected just above.
+        PageSections::contribute($this->item);
 
         $this->declareGalleryAssets();
 
