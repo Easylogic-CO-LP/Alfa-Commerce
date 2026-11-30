@@ -291,6 +291,7 @@ class com_alfaInstallerScript extends InstallerScript
             'result' => ["mediumtext DEFAULT NULL COMMENT 'JSON written with the done settle of an extension task or job, at most 16 KiB; NULL otherwise'", 'owner'],
             'cancel_requested' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'job: cancelled while running; the row stays running until its step has ended, then cancelled'", 'result'],
             'rank' => ["tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'running' THEN 0 WHEN 'pending' THEN 1 WHEN 'failed' THEN 2 WHEN 'held' THEN 2 ELSE 3 END) STORED COMMENT 'The Background screen''s order: running, waiting, needs attention, finished; indexed with id'", 'cancel_requested'],
+            'background' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: 1 = the request that wrote it left it to the background instead of running it (an order''s e-mails at its placement): due for the runner at once, not after the grace'", 'cancel_requested'],
         ],
         '#__alfa_outbound_deliveries' => [
             'rank' => ["tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'pending' THEN 0 WHEN 'dead' THEN 1 ELSE 2 END) STORED COMMENT 'The Background screen''s order: waiting (running while its job runs), given up, finished; indexed with id'", 'dead_at'],

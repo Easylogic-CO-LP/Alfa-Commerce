@@ -275,6 +275,37 @@ $reasonLabel = static function (string $reason) use ($semantics, $kindLabel): st
 			</ul>
 		<?php endif; ?>
 
+		<!-- Which document differs, each opening the Documents panel's own
+		     action on it: its correction for a document that claims more than
+		     the order holds, its Void & Replace for one that states something
+		     other than the order (its correction, when Void & Replace is not
+		     offered for it, says why none is issued). A document whose action
+		     is not on the page is named only. -->
+		<?php if ($rf->differing_documents !== []) : ?>
+			<ul class="list-unstyled mb-3" data-recon-documents>
+				<?php foreach ($rf->differing_documents as $differing) : ?>
+					<?php
+					$modals  = $this->documentModals[$differing->id] ?? [];
+					$replace = $differing->mismatches && isset($modals['replace']);
+					$modal   = $replace ? $modals['replace'] : ($modals['correct'] ?? '');
+					$text    = Text::sprintf(
+						$replace ? 'COM_ALFA_RECON_REPLACE_FROM' : 'COM_ALFA_RECON_CORRECT_FROM',
+						htmlspecialchars($differing->number, ENT_QUOTES, 'UTF-8'),
+					);
+					?>
+					<li data-recon-document="<?php echo (int) $differing->id; ?>">
+						<?php if ($modal !== '') : ?>
+							<a href="#<?php echo htmlspecialchars($modal, ENT_QUOTES, 'UTF-8'); ?>" data-bs-toggle="modal">
+								<span class="<?php echo $replace ? 'icon-refresh' : 'icon-wrench'; ?> me-1" aria-hidden="true"></span><?php echo $text; ?>
+							</a>
+						<?php else : ?>
+							<?php echo $text; ?>
+						<?php endif; ?>
+					</li>
+				<?php endforeach; ?>
+			</ul>
+		<?php endif; ?>
+
 		<!-- Coverage, one named semantic per block -->
 		<?php foreach ($semantics as $key => $label) : ?>
 			<?php $semantic = $rf->coverage->{$key}; ?>

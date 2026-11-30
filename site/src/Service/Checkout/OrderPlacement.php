@@ -74,6 +74,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderPlacedFollowUp;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderRuleShares;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
@@ -487,7 +488,7 @@ class OrderPlacement
                 // What the placement owes after its commit, written with the order: the download access of
                 // its initial status and its confirmation e-mail. They run once the placement's own work after the
                 // commit (the wallet, the gateway hooks) is done, so the e-mail reads the order as the shopper
-                // completed it; a request that dies leaves them to recovery.
+                // completed it, the e-mail in the background; a request that dies leaves them to recovery.
                 // For the status the order landed in (OrderCreator's answer): the initial one, the one an operator
                 // named, or the one the Options name for an order with nothing to collect, whose e-mail is that status's
                 // own template.
@@ -681,8 +682,16 @@ class OrderPlacement
             // e-mail reads the order moved, with the links its new status
             // grants; that status's own e-mail follows the confirmation. Each
             // is recorded as it ends; a failure never blocks the placement.
+            //
+            // THE E-MAILS ARE THE BACKGROUND'S. The customer is waiting for this
+            // request's answer, and a mail server can keep a send waiting for
+            // minutes: the confirmation and any status e-mail are left pending,
+            // due for the runner at once, and its next tick sends them (the
+            // page the customer lands on asks for one). They keep their order,
+            // their recipients recorded as sent and never sent twice, their
+            // retries and their record on the order's history.
             $held = false;
-            PostCommit::resume(db: $this->db, name: self::HOLD);
+            Tasks::mailInBackground(fn () => PostCommit::resume(db: $this->db, name: self::HOLD));
 
             // onAlfaOrderPlaced: the placement broadcast
             // Terminal position on purpose: everything above has persisted, so listeners
@@ -724,10 +733,11 @@ class OrderPlacement
                 'com_alfa.orders',
             );
 
-            // What the commit owes is not left held: it runs now, or reaches recovery.
+            // What the commit owes is not left held: it runs now, or reaches recovery; its e-mails are the
+            // background's, as on the placement's own path.
             if ($held) {
                 $held = false;
-                PostCommit::resume(db: $this->db, name: self::HOLD);
+                Tasks::mailInBackground(fn () => PostCommit::resume(db: $this->db, name: self::HOLD));
             }
 
             // WHICH SIDE OF THE COMMIT DID THIS HAPPEN ON?

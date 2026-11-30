@@ -14,11 +14,14 @@
  *        since, and the count says so;
  *   D5   the waiting changes of a topic the consumer drops are discarded with the reason;
  *   D6   order.created tells the status recorded with the change, not the order's status of the moment;
+ *   D9   a webhook's 401 and 403 are retried on the backoff (a key being changed, a passing access problem), the
+ *        status kept for staff; a 404 is given up at once; a 401 met on the last retry is given up, the cap unchanged;
  *   D8   the retention pass removes settled rows past their keeping of a paused consumer too.
  *
  * Disposable data only: one webhook consumer of its own (a reserved address never posted to), its delivery rows,
- * and the delivery job rows its changes owe; every one removed at the end, and a census of the tables before and after
- * fails the run on any difference. No order or product of the shop is touched: the subjects are ids past the highest.
+ * the delivery job rows its changes owe and the notice its changes given up raise; every one removed at the end, and a
+ * census of the tables before and after fails the run on any difference. No order or product of the shop is touched:
+ * the subjects are ids past the highest.
  *
  * Run from the docroot:
  *
@@ -91,7 +94,7 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
 };
 
-$tables = [OutboundFeed::CONSUMERS, OutboundFeed::DELIVERIES, Tasks::TABLE];
+$tables = [OutboundFeed::CONSUMERS, OutboundFeed::DELIVERIES, Tasks::TABLE, '#__alfa_notifications'];
 $census = static function () use ($db, $tables): array {
     $counts = [];
 
@@ -222,6 +225,41 @@ try {
     $values = OutboundValues::for(rows: [(object) ['id' => 2, 'topic' => OutboundTopics::ORDER_CREATED, 'subject_id' => $order, 'unit_id' => 0, 'payload' => '', 'created' => gmdate('Y-m-d H:i:s')]]);
     $check('D6b a row recorded without it tells status_id null, the field present', [\array_key_exists('status_id', $values[2] ?? []), \array_key_exists('status_id', $values[2] ?? []) ? $values[2]['status_id'] : 'missing'], [true, null]);
 
+    // ── D9: the answers retried and the answers given up ────────────────────
+    echo "D9 the answers retried and given up\n";
+
+    // Each step delivers the one row it writes: what still waits from the arms above is set aside first.
+    $setAside = static function () use ($db, $consumer): void {
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET ' . $db->quoteName('state') . ' = ' . $db->quote(OutboundDelivery::STATE_DISCARDED) . ', ' . $db->quoteName('pending') . ' = NULL, '
+            . $db->quoteName('dead_at') . ' = UTC_TIMESTAMP(6) WHERE ' . $db->quoteName('consumer_id') . ' = ' . $consumer . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(OutboundDelivery::STATE_PENDING),
+        )->execute();
+    };
+    $answer = static fn (int $status): \Closure => static fn (string $body): array => ['status' => $status, 'body' => 'suite', 'error' => '', 'retryAfter' => null];
+    $waitOf = static fn (int $id): int => (int) $db->setQuery(
+        'SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(6), ' . $db->quoteName('next_attempt_at') . ') FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id,
+    )->loadResult();
+
+    foreach ([401, 403] as $offset => $status) {
+        $setAside();
+        $refused = $row(OutboundTopics::STOCK, $product + 10 + $offset);
+        $deliver($answer($status));
+        $check("D9a a {$status} is retried: the change waits with one attempt counted", [$read($refused)['state'], (int) $read($refused)['attempts']], [OutboundDelivery::STATE_PENDING, 1]);
+        $check('D9b its next try waits the first backoff step', $waitOf($refused) > Tasks::BACKOFF_SECONDS[0] - 10 && $waitOf($refused) <= Tasks::BACKOFF_SECONDS[0], true);
+        $check("D9c the {$status} and the start of the answer are kept for staff", $read($refused)['last_error'], 'HTTP ' . $status . ': suite');
+    }
+
+    $setAside();
+    $wrong = $row(OutboundTopics::STOCK, $product + 12);
+    $deliver($answer(404));
+    $check('D9d a 404 (a wrong address) is given up at once', [$read($wrong)['state'], (int) $read($wrong)['attempts'], $read($wrong)['last_error']], [OutboundDelivery::STATE_DEAD, 1, 'HTTP 404: suite']);
+
+    $setAside();
+    $last = $row(OutboundTopics::STOCK, $product + 13);
+    $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET ' . $db->quoteName('attempts') . ' = ' . OutboundDelivery::RETRIES . ' WHERE ' . $db->quoteName('id') . ' = ' . $last)->execute();
+    $deliver($answer(401));
+    $check('D9e a 401 met on the last retry is given up: the cap is the same for it', [$read($last)['state'], (int) $read($last)['attempts']], [OutboundDelivery::STATE_DEAD, OutboundDelivery::RETRIES + 1]);
+
     // ── D8: retention of a paused consumer's rows ───────────────────────────
     echo "D8 retention\n";
 
@@ -232,10 +270,12 @@ try {
     $check('D8a a paused consumer\'s row past its keeping is gone', $read($old), null);
     $check('D8b a row within its keeping stays', $read($fresh)['state'] ?? null, OutboundDelivery::STATE_SENT);
 } finally {
-    // Only what the suite made goes: its rows, its consumer and the delivery jobs its changes owed.
+    // Only what the suite made goes: its rows, its consumer, the delivery jobs its changes owed and the notice its
+    // changes given up raised, by the key that names its consumer.
     $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE ' . $db->quoteName('consumer_id') . ' = ' . $consumer)->execute();
     $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE ' . $db->quoteName('id') . ' = ' . $consumer)->execute();
     $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('scope_key') . ' = ' . $db->quote('outbound.deliver:' . $consumer))->execute();
+    $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE ' . $db->quoteName('dedup_key') . ' = ' . $db->quote(OutboundConsumers::NOTICE . $consumer))->execute();
     OutboundFeed::forget();
 }
 

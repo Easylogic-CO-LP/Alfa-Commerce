@@ -312,6 +312,8 @@ $escape = fn ($value): string => $this->escape((string) $value);
                               // the row, which is how a credit gets its target
                               // without the screen choosing one. ?>
                         <?php $correctModalId = 'correctionModal-' . (int) $doc->id; ?>
+                        <?php // Named for the reconciliation panel below, which opens it for a document that differs. ?>
+                        <?php $this->documentModals[(int) $doc->id]['correct'] = $correctModalId; ?>
                         <div class="btn-group me-1" role="group">
                             <a href="#<?php echo $correctModalId; ?>" data-bs-toggle="modal"
                                class="btn btn-sm btn-outline-primary"
@@ -346,6 +348,7 @@ $escape = fn ($value): string => $this->escape((string) $value);
                     ?>
                     <?php if ($replaceable) : ?>
                         <?php $replaceModalId = 'replacementModal-' . (int) $doc->id; ?>
+                        <?php $this->documentModals[(int) $doc->id]['replace'] = $replaceModalId; ?>
                         <div class="btn-group me-1" role="group">
                             <a href="#<?php echo $replaceModalId; ?>" data-bs-toggle="modal"
                                class="btn btn-sm btn-outline-warning"

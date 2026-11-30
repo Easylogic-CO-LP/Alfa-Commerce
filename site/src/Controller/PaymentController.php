@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use InvalidArgumentException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -85,8 +86,10 @@ class PaymentController extends BaseController
             return;
         }
 
-        // What leaves the handler is the handler's own failure (Joomla's error page).
-        $plugins->dispatchTo($paymentPlugin, $paymentEvent);
+        // What leaves the handler is the handler's own failure (Joomla's error page). A payment the handler records
+        // moves the order here, and the e-mails that move owes are the background's: the customer coming back from the
+        // gateway never waits for the mail server.
+        Tasks::mailInBackground(static fn () => $plugins->dispatchTo($paymentPlugin, $paymentEvent));
 
         if ($paymentEvent->hasRedirect()) {
             $app->redirect($paymentEvent->getRedirectUrl());
