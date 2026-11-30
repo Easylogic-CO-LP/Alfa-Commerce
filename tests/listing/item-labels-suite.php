@@ -45,6 +45,10 @@
  *         its own, the unpublished one and an own label outside its dates marked not shown now.
  *   [LB11] ★ a product saved by code (ItemWriteService::change()) on a site whose time zone is not UTC keeps the dates
  *         it had stored: its publishing dates and its own labels' periods are laid back as UTC and not turned again.
+ *   [LB12] ★ a REST write's dates are read the way the REST API reads every publish date (Joomla's Date parsing, not
+ *         the operator's date order): an own label's period with Z or an offset is that moment, one without is read
+ *         in the API user's time zone, as the product's own publish_up is; run as the API application, no row
+ *         written.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -88,6 +92,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
@@ -705,6 +710,66 @@ if (isset($result['error'])) {
         check('[LB8] ★ it counts a product as its New choice says: the one always new is kept though made sixty days ago, the two never new are dropped though made today', $chose, $keptNew);
         check('[LB8] ★ with no days it keeps the product always new alone', $result['filtered']['choseNoDays'], [$result['ids']['always']]);
     }
+}
+
+// [LB12] The item form as the REST API builds and filters it, as the API application, with the first active Super User:
+// the product's publish_up and its own labels' periods in the shapes a REST client sends them. Nothing is saved.
+echo "\na REST write's dates\n";
+$apiApp = $container->get(\Joomla\CMS\Application\ApiApplication::class);
+$restDates = ['error' => null];
+$ownForm = null;
+
+try {
+    $superId = (int) $db->setQuery(
+        "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id",
+        0,
+        1,
+    )->loadResult();
+    Factory::$application = $apiApp;
+    $apiApp->loadLanguage($english);
+    $apiApp->loadIdentity(new User($superId));
+    $zone = (string) $apiApp->getIdentity()->getParam('timezone', $apiApp->get('offset'));
+    $payload = [
+        'publish_up' => '2026-12-05T08:30:00Z',
+        'own_labels' => [
+            ['name' => [$defaultKey => 'Rest dated'], 'publish_up' => '2026-12-01T10:00:00Z', 'publish_down' => '2026-12-24T18:00:00+02:00'],
+            ['name' => [$defaultKey => 'Rest local'], 'publish_up' => '2026-12-02 09:00:00', 'publish_down' => '2026-12-03'],
+        ],
+    ];
+    $restModel = $apiApp->bootComponent('com_alfa')->getMVCFactory()->createModel('Item', 'Administrator', ['ignore_request' => true]);
+    $restForm = $restModel->getForm($payload, false);
+    $ownForm = $restForm->getField('own_labels')->loadSubForm();
+    $filtered = $restForm->filter($payload);
+    $own = ItemLabels::settingsOf(ItemLabels::settingsPosted(newCorner: '', own: $filtered['own_labels'] ?? []))['own'];
+    $restDates['got'] = [
+        $filtered['publish_up'] ?? null,
+        array_map(static fn (array $row): array => [$row['publish_up'] ?? null, $row['publish_down'] ?? null], $own),
+    ];
+    $restDates['want'] = [
+        '2026-12-05 08:30:00',
+        [
+            ['2026-12-01 10:00:00', '2026-12-24 16:00:00'],
+            [Factory::getDate('2026-12-02 09:00:00', $zone)->toSql(), Factory::getDate('2026-12-03', $zone)->toSql()],
+        ],
+    ];
+    $restDates['zone'] = $zone;
+} catch (\Throwable $e) {
+    $restDates['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
+} finally {
+    Factory::$application = $app;
+
+    // The own labels' form is one per process: the operator's date order back for whatever runs after.
+    foreach (['publish_up', 'publish_down'] as $name) {
+        $ownForm?->setFieldAttribute($name, 'translateformat', 'true');
+    }
+}
+
+if ($restDates['error'] !== null) {
+    check('[LB12] ★ the REST API reads a write\'s dates', $restDates['error'], null);
+} else {
+    echo "  note the API user's time zone: {$restDates['zone']}\n";
+    check('[LB12] ★ a REST write\'s own label periods are read as its publish_up is: with Z or an offset that moment, without one in the API user\'s time zone, a day alone its start',
+        $restDates['got'], $restDates['want']);
 }
 
 echo "\nthe tables as they were\n";
