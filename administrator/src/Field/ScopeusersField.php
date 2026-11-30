@@ -11,20 +11,22 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Field\Traits\HasHeldDeletedOptionsTrait;
-use Joomla\CMS\Form\Field\SqlField;
+use Alfa\Component\Alfa\Administrator\Field\Traits\HasAccountSearchTrait;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
+use Joomla\CMS\Form\Field\ListField;
 
 /**
- * The accounts a discount, a tax, a payment method or a shipping method is for: the accounts its query lists, with the
- * ones the record holds that the query no longer finds. An account deleted in Joomla since is listed as "#45
- * (deleted)" and stays selected, so saving the form unchanged keeps the part as it is stored and never turns it into
- * every customer ({@see HasHeldDeletedOptionsTrait}).
+ * The accounts a product, a category, a discount, a tax, a cart rule, a payment or a shipping method, a checkout field
+ * is for: an account picker searching every account of the site as typed ({@see HasAccountSearchTrait}), offering the
+ * form's own options (All Users where the form has it) and the accounts the record holds. An account deleted in Joomla
+ * since is listed as "#45 (deleted)" and stays selected, so saving the form unchanged keeps the part as it is stored and
+ * never turns it into every customer.
  *
  * @since  2.3.0
  */
-class ScopeusersField extends SqlField
+class ScopeusersField extends ListField
 {
-    use HasHeldDeletedOptionsTrait;
+    use HasAccountSearchTrait;
 
     /**
      * Field type id: must match the filename and the XML `type`.
@@ -35,14 +37,30 @@ class ScopeusersField extends SqlField
     public $type = 'Scopeusers';
 
     /**
-     * The accounts of the query, then the held ones it does not find.
+     * The layout.
      *
-     * @return array
+     * @var string
+     * @since  2.3.0
+     */
+    protected $layout = 'form.field.accounts';
+
+    /**
+     * Every account of the site.
      *
      * @since  2.3.0
      */
-    protected function getOptions()
+    protected function audience(): string
     {
-        return $this->withHeldDeleted(options: parent::getOptions());
+        return AccountSearch::ALL;
+    }
+
+    /**
+     * The search box's words.
+     *
+     * @since  2.3.0
+     */
+    protected function searchHint(): string
+    {
+        return 'COM_ALFA_SCOPE_USERS_SEARCH';
     }
 }

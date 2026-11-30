@@ -566,31 +566,49 @@ final class OutboundConsumers
     }
 
     /**
-     * Keep a webhook's new secret, sealed. With the overlap, the secret it replaces (when one is kept sealed) keeps
-     * signing alongside it for {@see WebhookSignature::OVERLAP_HOURS} hours, so the receiver can switch without losing a
-     * request; a secret replaced again within the overlap drops the oldest, so at most two sign. Without it (a webhook
-     * just made), no previous secret is kept.
+     * Keep a webhook's new secret, sealed. With the overlap (a planned change), the secret it replaces keeps signing
+     * alongside it for {@see WebhookSignature::OVERLAP_HOURS} hours, so the receiver can switch without losing a request,
+     * provided it can still sign: kept sealed, and opened by the site's own secret (one the site can no longer open, after
+     * its own secret changed, would stop every request of the overlap). A secret replaced again within the overlap drops
+     * the oldest, so at most two sign. Without the overlap (a webhook just made, or a secret that may have leaked), no
+     * previous secret is kept: the one replaced, and any still signing from before, stop at once.
      *
      * @param int $id The webhook.
      * @param string $kept The new secret, sealed ({@see WebhookSecretVault::seal()}).
      * @param bool $overlap Whether the secret it replaces keeps signing for the overlap.
      *
+     * @return bool Whether the secret replaced keeps signing for the overlap.
+     *
      * @since  2.3.0
      */
-    public static function replaceSecret(int $id, string $kept, bool $overlap): void
+    public static function replaceSecret(int $id, string $kept, bool $overlap): bool
     {
         $db = self::db();
-        $keeps = $overlap ? $db->quoteName('secret') . ' LIKE ' . $db->quote(WebhookSecretVault::PREFIX . '%') : '0';
+        $current = (string) $db->setQuery(
+            'SELECT ' . $db->quoteName('secret') . ' FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id,
+        )->loadResult();
+        $keeps = false;
 
-        // In this order: the previous secret and its end are read from the secret before it is replaced.
+        if ($overlap && WebhookSecretVault::isSealed(kept: $current)) {
+            try {
+                WebhookSecretVault::open(kept: $current);
+                $keeps = true;
+            } catch (WebhookSecretUnavailable) {
+                $keeps = false;
+            }
+        }
+
+        $previous = $keeps ? $current : '';
         $db->setQuery(
             $db->getQuery(true)->setQuery(
                 'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET '
-                . $db->quoteName('previous_secret') . ' = CASE WHEN ' . $keeps . ' THEN ' . $db->quoteName('secret') . ' ELSE ' . $db->quote('') . ' END, '
-                . $db->quoteName('previous_until') . ' = CASE WHEN ' . $keeps . ' THEN UTC_TIMESTAMP(6) + INTERVAL ' . WebhookSignature::OVERLAP_HOURS . ' HOUR ELSE NULL END, '
+                . $db->quoteName('previous_secret') . ' = :previous, '
+                . $db->quoteName('previous_until') . ' = ' . ($keeps ? 'UTC_TIMESTAMP(6) + INTERVAL ' . WebhookSignature::OVERLAP_HOURS . ' HOUR' : 'NULL') . ', '
                 . $db->quoteName('secret') . ' = :kept WHERE ' . $db->quoteName('id') . ' = ' . $id,
-            )->bind(':kept', $kept),
+            )->bind(':previous', $previous)->bind(':kept', $kept),
         )->execute();
+
+        return $keeps;
     }
 
     /**
@@ -606,6 +624,28 @@ final class OutboundConsumers
 
         return (string) ($consumer->previous_secret ?? '') !== '' && $until !== ''
             && new DateTimeImmutable($until, new DateTimeZone('UTC')) > new DateTimeImmutable('now', new DateTimeZone('UTC'));
+    }
+
+    /**
+     * Stop a webhook's replaced secret before its overlap ends, when it may have leaked after all: from the next request
+     * only the secret signs.
+     *
+     * @param int $id The webhook.
+     *
+     * @return bool Whether a replaced secret was still signing and is stopped.
+     *
+     * @since  2.3.0
+     */
+    public static function endOverlap(int $id): bool
+    {
+        $db = self::db();
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('previous_secret') . ' = ' . $db->quote('')
+            . ', ' . $db->quoteName('previous_until') . ' = NULL WHERE ' . $db->quoteName('id') . ' = ' . $id
+            . ' AND ' . $db->quoteName('previous_secret') . ' <> ' . $db->quote('') . ' AND ' . $db->quoteName('previous_until') . ' > UTC_TIMESTAMP(6)',
+        )->execute();
+
+        return $db->getAffectedRows() > 0;
     }
 
     /**

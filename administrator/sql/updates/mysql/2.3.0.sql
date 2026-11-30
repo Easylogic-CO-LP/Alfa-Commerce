@@ -194,6 +194,21 @@ ALTER TABLE `#__alfa_items` ADD COLUMN `commerce_changed_at` datetime(6) NULL DE
 ALTER TABLE `#__alfa_items` ADD KEY `idx_commerce_changed` (`commerce_changed_at`) /** CAN FAIL **/;
 UPDATE `#__alfa_items` SET `commerce_changed_at` = UTC_TIMESTAMP(6) WHERE `commerce_changed_at` IS NULL;
 
+-- Featured products, categories and manufacturers
+--
+-- A product, a category or a manufacturer is featured by the star of its list or the switch of its form: a menu item
+-- or a module set to featured ones only shows those, and the catalogue may list the featured products first. Every
+-- record an update finds is not featured. The key reads the featured ones among the published. Additions only; each
+-- statement carries the CAN FAIL marker, so an update run again finds the column or the key and goes on. A site that
+-- ran an earlier copy of this file gets them from script.php. The install SQL creates the same columns and keys.
+
+ALTER TABLE `#__alfa_items` ADD COLUMN `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Products list): shown where a menu item or a module asks for featured products only, and first under the Featured first order; 0 = not featured' AFTER `state` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_items` ADD KEY `idx_featured_state` (`featured`, `state`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_categories` ADD COLUMN `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Categories list): shown where a module tab asks for featured categories only; 0 = not featured' AFTER `state` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_categories` ADD KEY `idx_featured_state` (`featured`, `state`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_manufacturers` ADD COLUMN `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Manufacturers list): shown where a module tab asks for featured manufacturers only; 0 = not featured' AFTER `state` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_manufacturers` ADD KEY `idx_featured_state` (`featured`, `state`) /** CAN FAIL **/;
+
 -- The address an image was fetched from
 --
 -- A REST API client may give an image as an address ({"type": "image", "url": "https://..."}): the shop fetches it and
@@ -625,3 +640,15 @@ ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_secret` varchar(25
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_until` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the replaced secret stops signing: the rotation''s overlap; NULL when none' AFTER `previous_secret` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_status` smallint(5) UNSIGNED NULL DEFAULT NULL COMMENT 'kind webhook: the 3xx its address answered; nothing is sent until staff save it or a test is taken; NULL when none' AFTER `last_duration_ms` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_location` varchar(2048) NOT NULL DEFAULT '' COMMENT 'The Location that 3xx named, shown to staff and never followed' AFTER `fault_status` /** CAN FAIL **/;
+
+-- A tax rule's products
+
+-- The products a tax rule names: the rule reaches these alone, within its categories and manufacturers; no row is
+-- every product the other parts take in. The install SQL creates the same table; this runs again harmlessly.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_tax_items` (
+  `tax_id` int(11) NOT NULL,
+  `item_id` int(11) NOT NULL,
+  PRIMARY KEY (`tax_id`, `item_id`),
+  KEY `idx_item_id` (`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

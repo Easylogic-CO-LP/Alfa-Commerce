@@ -214,7 +214,8 @@ final class AlfaCatalogHelper
     /**
      * A plain tab's title: its own label in the page's language (a language key is translated; a label written
      * before the labels were kept per language stands for every language), else what it shows: the names of its
-     * categories, its parent category, or the name of its source or kind.
+     * categories, its parent category, or the name of its source or kind; the featured products of the whole catalogue
+     * are Featured.
      *
      * @param array $row The stored tab row.
      * @param string $kind The tab's kind.
@@ -234,7 +235,13 @@ final class AlfaCatalogHelper
             $ids = (int) $query['context'] > 0 ? [(int) $query['context']] : (array) $query['scope'];
             $names = Subjects::names(type: Subjects::CATEGORY, ids: $ids);
 
-            return $names !== [] ? implode(', ', $names) : Text::_('MOD_ALFA_CATALOG_SOURCE_' . strtoupper((string) $query['source']));
+            if ($names !== []) {
+                return implode(', ', $names);
+            }
+
+            return !empty($query['featured']) && $query['source'] === ProductsProvider::SOURCE_ITEMS
+                ? Text::_('MOD_ALFA_CATALOG_TAB_FEATURED')
+                : Text::_('MOD_ALFA_CATALOG_SOURCE_' . strtoupper((string) $query['source']));
         }
 
         if ($kind === Providers::KIND_CATEGORIES && (int) $query['parent'] > 0) {
@@ -269,9 +276,9 @@ final class AlfaCatalogHelper
 
     /**
      * Where "view all" of a tab leads. Products: one category = that category's page; several = the catalogue
-     * filtered to them; none = the whole catalogue, with the tab's manufacturers, labels, sale or new filter and a
-     * non-default order, so the page shows the tab's listing in full. Best sellers and recently viewed have no
-     * catalogue page that ranks like them: they link to their single category, or nowhere. Categories inside a
+     * filtered to them; none = the whole catalogue, with the tab's manufacturers, labels, featured filter, sale or new
+     * filter and a non-default order, so the page shows the tab's listing in full. Best sellers and recently viewed
+     * have no catalogue page that ranks like them: they link to their single category, or nowhere. Categories inside a
      * parent lead to that parent's page; manufacturers to the shop's Manufacturers page.
      *
      * @param string $kind The tab's kind.
@@ -307,6 +314,10 @@ final class AlfaCatalogHelper
             foreach ((array) $query[$key] as $id) {
                 $url .= '&filter[' . $filter . '][]=' . (int) $id;
             }
+        }
+
+        if (!empty($query['featured'])) {
+            $url .= '&filter[featured]=1';
         }
 
         if ($source === ProductsProvider::SOURCE_ON_SALE) {

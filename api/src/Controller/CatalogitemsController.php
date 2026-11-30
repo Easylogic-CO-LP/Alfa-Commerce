@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Joomla\CMS\MVC\Controller\ApiController;
+use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
  * The storefront catalogue controller: READ ONLY.
@@ -91,6 +92,18 @@ class CatalogitemsController extends ApiController
         // choice, else the shop's days).
         if (\array_key_exists('new', $apiFilterInfo)) {
             $this->modelState->set('filter.new', (int) (bool) RequestScalar::member($apiFilterInfo, 'new', 'INT', 'filter'));
+        }
+
+        // Featured: filter[featured]=1 lists only the featured products, as a menu item set to featured products only.
+        // The storefront lists no products for not being featured, so 0 is refused rather than read as no filter.
+        $featured = $this->featuredFilter(filters: $apiFilterInfo);
+
+        if ($featured === 0) {
+            throw new Save('filter[featured] takes 1 here, the featured products only: the catalogue has no list of the others.', 400);
+        }
+
+        if ($featured === 1) {
+            $this->modelState->set('filter.featured', 1);
         }
 
         // The products that tick any of the labels: filter[label][]=3&filter[label][]=5, or one id.

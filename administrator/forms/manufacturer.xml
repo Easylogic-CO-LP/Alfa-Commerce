@@ -12,8 +12,11 @@
                multilingual_table="#__alfa_manufacturers" multilingual_pk="id_manufacturer"
                label="JFIELD_ALIAS_LABEL" description="COM_ALFA_FORM_DESC_MANUFACTURER_ALIAS" hint="COM_ALFA_FORM_LBL_MANUFACTURER_ALIAS"/>
 
+        <!-- The editor's buttons on, as the product's descriptions have them: the buttons of the editor plugins
+             (an image, a page break, a product field's {alfafield} tag where that button is offered) insert here. -->
         <field name="desc" type="MultilingualEditor"
                multilingual_table="#__alfa_manufacturers" multilingual_pk="id_manufacturer"
+               buttons="true"
                filter="Joomla\CMS\Component\ComponentHelper::filterText" label="COM_ALFA_FORM_LBL_MANUFACTURER_DESC" description="COM_ALFA_FORM_DESC_MANUFACTURER_DESC" hint="COM_ALFA_FORM_LBL_MANUFACTURER_DESC"/>
 
         <field name="meta_title" type="MultilingualText"
@@ -41,6 +44,21 @@
             <option value="0">JUNPUBLISHED</option>
             <option value="2">JARCHIVED</option>
             <option value="-2">JTRASHED</option>
+        </field>
+
+        <!-- The star of the Manufacturers list: a module tab set to featured manufacturers only shows the featured
+             ones. A change of state, so it asks edit.state as the state does (AlfaAdminModel::preprocessForm()). -->
+        <field
+                name="featured"
+                type="radio"
+                layout="joomla.form.field.radio.switcher"
+                default="0"
+                validate="options"
+                label="COM_ALFA_FORM_LBL_MANUFACTURER_FEATURED"
+                description="COM_ALFA_FORM_DESC_MANUFACTURER_FEATURED"
+        >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
         </field>
 
         <field

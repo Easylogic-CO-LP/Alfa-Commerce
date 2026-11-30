@@ -17,7 +17,9 @@ In the administrator, on the screens whose texts run the content plugins:
 | Screen | Texts |
 |-|-|
 | A product (`option=com_alfa&view=item`) | Its short description, description and page sections; its other editors show the button too. |
-| Alfa Commerce's Options (`option=com_config&view=component&component=com_alfa`) | The general page sections. |
+| A page section (`option=com_alfa&view=pagesection`) | Its body, shown on the product pages it applies to: a token without `item=` shows the page's product. |
+| A category (`option=com_alfa&view=category`) | Its description, shown on its page; a token there needs `item=`. |
+| A manufacturer (`option=com_alfa&view=manufacturer`) | Its description, shown on its page; a token there needs `item=`. |
 | A Joomla article (`option=com_content&view=article`) | The article's text; a token there needs `item=`. |
 
 It is offered to a user who may open the modal: Joomla's access to Alfa Commerce (`core.manage`) and Alfa Commerce's

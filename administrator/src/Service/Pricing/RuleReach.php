@@ -23,7 +23,7 @@ use Joomla\Database\DatabaseInterface;
  * Whether a discount or a tax reaches a product, as SQL, by the rule the pricing engine applies: every part of the
  * rule's scope must match, and nothing may take the product out.
  *
- * The product side of a scope is its categories and manufacturers, and for a discount its products (a part with no
+ * The product side of a scope is its categories, manufacturers and products (a part with no
  * row, or the "every" row 0, matches every product; a product with no category is reached by nothing, as the loader
  * joins the rules through the product's categories). A discount then leaves out the products and the categories it
  * excludes, a product whose own switch takes it out of every rule, and a product that counts as new (its own choice
@@ -62,7 +62,7 @@ final class RuleReach
     public const TAX = 'tax';
 
     /**
-     * The scope tables of each kind, with the column that names the rule in them. Only a discount names products.
+     * The scope tables of each kind, with the column that names the rule in them. Both name products.
      *
      * @var array<string, array{categories: string, manufacturers: string, items: string|null, places: string, groups: string, users: string, key: string}>
      *
@@ -81,7 +81,7 @@ final class RuleReach
         self::TAX => [
             'categories' => '#__alfa_tax_categories',
             'manufacturers' => '#__alfa_tax_manufacturers',
-            'items' => null,
+            'items' => '#__alfa_tax_items',
             'places' => '#__alfa_tax_places',
             'groups' => '#__alfa_tax_usergroups',
             'users' => '#__alfa_tax_users',
