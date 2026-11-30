@@ -76,6 +76,13 @@
                 		<?php echo \Joomla\CMS\Language\Text::_("JGLOBAL_NO_MATCHING_RESULTS"); ?>
                 	</div>
                 <?php else : ?>
+                <?php if ($this->pricesBounded) : ?>
+                    <?php // A page of more products than it prices: the ones past the bound open their prices instead. ?>
+                    <div class="alert alert-info">
+                        <span class="icon-info-circle" aria-hidden="true"></span>
+                        <?php echo Text::sprintf('COM_ALFA_ITEMS_PRICE_PAGE_BOUND', \count($this->items), \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices::PAGE_PRODUCTS); ?>
+                    </div>
+                <?php endif; ?>
                 <div class="table-responsive">
                 <table class="table table-striped" id="itemList">
                     <thead>

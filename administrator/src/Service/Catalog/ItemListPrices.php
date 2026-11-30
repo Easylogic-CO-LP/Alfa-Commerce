@@ -35,8 +35,12 @@ use Joomla\Database\DatabaseInterface;
  *
  * Display bound ({@see self::VARIANT_PRICES}): a product whose published variants have more different prices than that
  * is not summed up in the list; its cell says so and its price window lists them. So the list never runs the engine
- * more than VARIANT_PRICES + 1 times for one product, whatever its number of variants, and a page at most that many
- * times its list limit.
+ * more than VARIANT_PRICES + 1 times for one product, whatever its number of variants.
+ *
+ * Work bound ({@see self::PAGE_PRODUCTS}): a page prices its first PAGE_PRODUCTS products, whatever its list limit (All,
+ * 200, 500); each product past them is not worked out and opens its price window, which prices it there. So one page
+ * runs the engine at most VARIANT_PRICES + 1 times for each of PAGE_PRODUCTS products, whatever the catalogue and the
+ * list limit.
  *
  * @since  2.3.0
  */
@@ -51,6 +55,14 @@ final class ItemListPrices
     public const VARIANT_PRICES = 20;
 
     /**
+     * Work bound: the most products one list page prices. Past it a product's cell opens its price window instead of
+     * showing a figure, and the page says so once.
+     *
+     * @since  2.3.0
+     */
+    public const PAGE_PRODUCTS = 100;
+
+    /**
      * The columns of a price row that decide what it charges: two variants whose own rows agree on these, in the same
      * order, and with the same discount switch, have the same price.
      *
@@ -61,6 +73,28 @@ final class ItemListPrices
         'currency_id', 'country_id', 'usergroup_id', 'user_id',
         'quantity_start', 'quantity_end', 'publish_up', 'publish_down',
     ];
+
+    /**
+     * The figures of a list page under the page's work bound: its first PAGE_PRODUCTS products priced (forItems()), each
+     * product past them not worked out (ItemPriceFigure::deferred()), at no cost.
+     *
+     * @param int[] $itemIds The page's products, in the list's order.
+     *
+     * @return array<int, ItemPriceFigure> By product id, in the order given.
+     *
+     * @since  2.3.0
+     */
+    public static function forPage(array $itemIds): array
+    {
+        $itemIds = self::ids(ids: $itemIds);
+        $figures = self::forItems(itemIds: \array_slice($itemIds, 0, self::PAGE_PRODUCTS));
+
+        foreach (\array_slice($itemIds, self::PAGE_PRODUCTS) as $itemId) {
+            $figures[$itemId] = ItemPriceFigure::deferred();
+        }
+
+        return $figures;
+    }
 
     /**
      * The figure of each product of a list page.

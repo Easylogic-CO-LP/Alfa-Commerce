@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
  *   RANGE   the lowest to the highest, when the variants are priced differently
  *   NONE    no price applies
  *   BEYOND  more different variant prices than the list sums up ({@see ItemListPrices::VARIANT_PRICES}): no figure
+ *   DEFERRED not worked out on this page, a product past the page's work bound ({@see ItemListPrices::PAGE_PRODUCTS})
  *
  * @since  2.3.0
  */
@@ -56,7 +57,14 @@ final class ItemPriceFigure
     public const BEYOND = 'beyond';
 
     /**
-     * @param string $kind PRICE, RANGE, NONE or BEYOND.
+     * Not worked out on this page: a product past the page's work bound.
+     *
+     * @since  2.3.0
+     */
+    public const DEFERRED = 'deferred';
+
+    /**
+     * @param string $kind PRICE, RANGE, NONE, BEYOND or DEFERRED.
      * @param Money|null $low The figure, or the lowest of a range.
      * @param Money|null $high The highest of a range; the figure itself otherwise.
      * @param Money|null $from The price a sale was taken off: a single figure only, null without a sale.
@@ -128,5 +136,15 @@ final class ItemPriceFigure
     public static function beyond(int $prices): self
     {
         return new self(kind: self::BEYOND, prices: $prices);
+    }
+
+    /**
+     * Not worked out on this page: its price window prices it.
+     *
+     * @since  2.3.0
+     */
+    public static function deferred(): self
+    {
+        return new self(kind: self::DEFERRED);
     }
 }

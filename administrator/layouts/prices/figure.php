@@ -17,7 +17,9 @@ use Joomla\CMS\Language\Text;
 /**
  * A product's price as the items list shows it (ItemListPrices): one figure, "39,00 (sale, from 50,00)", "12,40 to
  * 28,00" for variants priced differently, "no price", or, past the list's display bound, how many different prices its
- * variants have ("34 different prices"). A product whose minimum is more than one piece says so under its figure. With the window's address it is a link that opens the product's price
+ * variants have ("34 different prices"). A product whose minimum is more than one piece says so under its figure. A
+ * product past the page's work bound (ItemListPrices::PAGE_PRODUCTS) is not worked out: its cell is a plain "Price" link
+ * into its window. With the window's address it is a link that opens the product's price
  * window in the shared action frame (actions.js, data-action-frame-link); without it, plain text.
  *
  * The price window sends this same markup back to the list after a save, and the list puts it in place of the cell
@@ -54,7 +56,7 @@ if ($url !== '') {
            data-action-frame-link data-frame-title="<?php echo $esc(Text::sprintf('COM_ALFA_PRICE_WINDOW_TITLE', (string) ($displayData['name'] ?? ''))); ?>"
            title="<?php echo $esc($hint); ?>">
     <?php else : ?>
-        <span class="text-nowrap<?php echo \in_array($figure->kind, [ItemPriceFigure::NONE, ItemPriceFigure::BEYOND], true) ? ' fst-italic text-muted' : ''; ?>"<?php echo $hint !== '' ? ' title="' . $esc($hint) . '"' : ''; ?>>
+        <span class="text-nowrap<?php echo \in_array($figure->kind, [ItemPriceFigure::NONE, ItemPriceFigure::BEYOND, ItemPriceFigure::DEFERRED], true) ? ' fst-italic text-muted' : ''; ?>"<?php echo $hint !== '' ? ' title="' . $esc($hint) . '"' : ''; ?>>
     <?php endif; ?>
     <?php if ($figure->kind === ItemPriceFigure::PRICE) : ?>
         <?php echo $esc($amount($figure->low)); ?>
@@ -65,6 +67,8 @@ if ($url !== '') {
         <?php echo $esc(Text::sprintf('COM_ALFA_ITEMS_PRICE_RANGE', $amount($figure->low), $amount($figure->high))); ?>
     <?php elseif ($figure->kind === ItemPriceFigure::BEYOND) : ?>
         <?php echo $esc(Text::sprintf('COM_ALFA_ITEMS_PRICE_BEYOND', $figure->prices)); ?>
+    <?php elseif ($figure->kind === ItemPriceFigure::DEFERRED) : ?>
+        <?php echo $esc(Text::_($url !== '' ? 'COM_ALFA_ITEMS_PRICE_OPEN' : 'COM_ALFA_ITEMS_PRICE_NOT_SHOWN')); ?>
     <?php else : ?>
         <?php echo $esc(Text::_('COM_ALFA_ITEMS_PRICE_NONE')); ?>
     <?php endif; ?>

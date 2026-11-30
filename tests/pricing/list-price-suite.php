@@ -52,6 +52,11 @@
  *         index price it, not at one piece.
  *   [LQ2] the opening quantity is the shop's catalogue rule (PricingIntent::catalog()); the cell says it only above one.
  *   [LQ3] ★ a variant is priced at its product's opening quantity, in the list and in the window's list.
+ *   [LA1] the page's work bound is 100 products (ItemListPrices::PAGE_PRODUCTS).
+ *   [LA2] ★ a page of more products (the list limit All, 200, 500) prices its first 100, as each is priced alone, and
+ *         does not work out the others; a page within the bound prices every product.
+ *   [LA3] ★ a product past the bound shows a plain Price link into its price window; without the window, a note.
+ *   [LA4] the list prices its page under the bound and says once, above the list, why.
  *   [T1] every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: products of this run's own through the real item model, unpublished and excluded from every discount rule
@@ -695,6 +700,31 @@ try {
         'variant_list' => [$tierFigures[$pTierVariant]->low?->format(false), ItemListPrices::forVariants(itemId: $pTierVariant, combinationIds: [$vTier])[$vTier]->low?->format(false)],
         'variant_engine' => $atQuantity($pTierVariant, 3, $vTier),
     ];
+
+    // [LA2] [LA3] a page of 101 products: the first 100 priced, the 101st not worked out. The page is the fixtures of this
+    // run and ids no product holds (priced as no price), with the product of variants last.
+    $fixtures = [$pOne, $pSale, $pNone, $pPart, $pTwenty, $pTwentyOne, $pSame, $pTier];
+    $absent = (int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_items`")->loadResult() + 1000;
+    $pageIds = $fixtures;
+
+    while (\count($pageIds) < ItemListPrices::PAGE_PRODUCTS) {
+        $pageIds[] = $absent++;
+    }
+
+    $pageIds[] = $pVar;
+    PriceDataLoader::forgetLoaded();
+    $bounded = ItemListPrices::forPage(itemIds: $pageIds);
+    $result['bound'] = [
+        'count' => \count($bounded),
+        'order' => array_keys($bounded) === $pageIds,
+        'first' => [$bounded[$pOne]->kind, $bounded[$pOne]->low?->format(false)],
+        'first_alone' => ItemListPrices::forItems(itemIds: [$pOne])[$pOne]->low?->format(false),
+        'absent' => $bounded[$pageIds[ItemListPrices::PAGE_PRODUCTS - 1]]->kind,
+        'last' => $bounded[$pVar]->kind,
+        'small' => array_map(static fn (ItemPriceFigure $f): string => $f->kind, ItemListPrices::forPage(itemIds: [$pOne, $pVar])),
+        'link' => $figureLayout->render(['id' => $pVar, 'figure' => $bounded[$pVar], 'name' => 'Vest', 'url' => 'index.php?option=com_alfa&view=item&layout=prices&id=' . $pVar]),
+        'text' => $figureLayout->render(['id' => $pVar, 'figure' => $bounded[$pVar], 'name' => 'Vest', 'url' => '']),
+    ];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()];
 } finally {
@@ -803,6 +833,20 @@ if (isset($result['error'])) {
         [$result['opening']['quantities'], $result['opening']['catalog_rule'], $result['opening']['cells']], [[3, 1], 3, [true, false]]);
     check('[LQ3] ★ a variant is priced at its product\'s opening quantity, in the list and in the window\'s list',
         $result['opening']['variant_list'], [$result['opening']['variant_engine'], $result['opening']['variant_engine']]);
+
+    echo "\nthe page's work bound\n";
+    check('[LA1] the work bound is 100 products a page', ItemListPrices::PAGE_PRODUCTS, 100);
+    check('[LA2] ★ a page of 101 products: the first 100 are priced as they are alone, the 101st is not worked out',
+        [$result['bound']['count'], $result['bound']['order'], $result['bound']['first'], $result['bound']['absent'], $result['bound']['last']],
+        [101, true, [ItemPriceFigure::PRICE, $result['bound']['first_alone']], ItemPriceFigure::NONE, ItemPriceFigure::DEFERRED]);
+    check('[LA2] a page within the bound prices every product', $result['bound']['small'], [$pOne => ItemPriceFigure::PRICE, $pVar => ItemPriceFigure::RANGE]);
+    check('[LA3] ★ the cell past the bound is a plain Price link into its price window; without the window, a note',
+        [
+            (bool) preg_match('~<a [^>]*>\s*' . preg_quote(Text::_('COM_ALFA_ITEMS_PRICE_OPEN'), '~') . '\s*</a>~', $result['bound']['link']),
+            str_contains($result['bound']['link'], 'data-action-frame-link') && !str_contains($result['bound']['link'], 'fst-italic'),
+            str_contains($result['bound']['text'], Text::_('COM_ALFA_ITEMS_PRICE_NOT_SHOWN')) && !str_contains($result['bound']['text'], '<a '),
+        ],
+        [true, true, true]);
 }
 
 echo "\nthe sources\n";
@@ -836,6 +880,15 @@ check('[LU4] the endpoint asks the form\'s token and the products\' permission a
         str_contains($priceUsers, "AlfaHelper::can(section: 'items', action: 'edit'"),
         str_contains($priceUsers, 'PriceRowUsers::search('),
         str_contains($pricesScript, "twin.closest('joomla-field-fancy-select')"),
+    ],
+    [true, true, true, true]);
+$listView = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/View/Items/HtmlView.php');
+check('[LA4] the list prices its page under the bound and says once, above the list, why the products past it show Price',
+    [
+        str_contains($listView, 'ItemListPrices::forPage('),
+        str_contains($listView, '> ItemListPrices::PAGE_PRODUCTS'),
+        str_contains($listTemplate, '<?php if ($this->pricesBounded) : ?>'),
+        str_contains($listTemplate, "Text::sprintf('COM_ALFA_ITEMS_PRICE_PAGE_BOUND'"),
     ],
     [true, true, true, true]);
 

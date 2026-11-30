@@ -76,6 +76,13 @@ class HtmlView extends BaseHtmlView
     public string $priceCurrency = '';
 
     /**
+     * Whether the page holds more products than it prices (ItemListPrices::PAGE_PRODUCTS): the page then says so once.
+     *
+     * @since  2.3.0
+     */
+    public bool $pricesBounded = false;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -113,15 +120,18 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The Price column of the page's products, in one batch. A failure of the pricing (its data, its engine) leaves the
-     * column empty and says so, never the list unusable.
+     * The Price column of the page's products, in one batch, under the page's work bound (ItemListPrices::forPage()). A
+     * failure of the pricing (its data, its engine) leaves the column empty and says so, never the list unusable.
      *
      * @since  2.3.0
      */
     private function preparePrices(): void
     {
+        $itemIds = array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []);
+        $this->pricesBounded = \count($itemIds) > ItemListPrices::PAGE_PRODUCTS;
+
         try {
-            $this->priceFigures = ItemListPrices::forItems(itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []));
+            $this->priceFigures = ItemListPrices::forPage(itemIds: $itemIds);
             $this->priceCurrency = Currency::getDefault()->getCode();
         } catch (Throwable $e) {
             $this->priceFigures = null;
