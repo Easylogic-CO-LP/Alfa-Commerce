@@ -181,7 +181,7 @@ register_shutdown_function($teardown);
 $nobody = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}users`")->loadResult();
 $carrier = static function (string $label) use ($db, $p, $run, $nameTables, $nobody, &$owned): int {
     $row = (object) [
-        'type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'price_entry_mode' => 'tax_included',
+        'type' => 'standard', 'color' => 'rgba(0, 0, 0, 1)', 'bg_color' => 'rgba(214, 214, 214, 1)', 'params' => '{}', 'price_entry_mode' => 'tax_included',
         'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1,
     ];
     $db->insertObject('#__alfa_shipments', $row, 'id');
