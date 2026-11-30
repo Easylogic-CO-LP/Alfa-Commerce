@@ -43,11 +43,12 @@
  *         (with a prepared price index context) it has a row of its own in the index, the index records each rule
  *         beside the unit it priced, and the card's price combination is the variant it opens on.
  *   [SC13] ★ the reach counts the product for both rules, and the Reach list names the variant each takes alone or
- *         leaves out; the saved rule answers its units; a variant under Products while Except: products names it is
- *         saved with the warning that names the product and the variant, and reaches nothing; a variant that is not
- *         the product's is refused, naming it.
+ *         leaves out; two rules stack on the product only through a unit both take in; the saved rule answers its
+ *         units; a variant under Products while Except: products names it is saved with the warning that names the
+ *         product and the variant, reaches nothing and counts the product as excluded by the rule; a variant that is
+ *         not the product's is refused, naming it.
  *   [SC14] ★ a variant a rule names alone is not removed from under it, naming the rule; a variant a rule only leaves
- *         out is removed, and its exception row with it.
+ *         out, or names beside another product, is removed, its rows going with it and the rule's other rows staying.
  *   [RR1] ★ the reach the Reach list, the reach check, the price check and the product list's rule filter count by
  *         (RuleReach) reads the rule's products: the rule naming one product reaches that one alone, its live Reach
  *         count says one, and the product list filtered to the rule lists it alone.
@@ -91,6 +92,7 @@ use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper as Multilingual;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountExclusions;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
@@ -678,6 +680,13 @@ try {
         'quiet' => [\count($warned($byOne['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS')), \count($warned($byWhole['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS'))],
     ];
 
+    // [SC13] what two rules stack on: a product counts only through a unit both take in. D11 names the second variant
+    // beside another product of the run, so it reaches the product through that variant alone.
+    $d11 = $saveRule(['tag' => 'D11', 'value' => '1', 'categories' => [$catA], 'items' => [['item_id' => $pVar, 'combination_id' => $vTwo], $pIn]]);
+    $reachCheck = new DiscountReach(db: $db);
+    $stackedOn = static fn (int $ruleId, int $otherId): int => (int) (array_column($reachCheck->stacksWith(discountId: $ruleId, others: [(object) ['id' => $otherId, 'name' => '']]), 'count')[0] ?? 0);
+    $variantRules['stacks'] = [$stackedOn($d7, $d11), $stackedOn($d8, $d11), $stackedOn($d7, $d8)];
+
     // [SC14] the removal of a variant, as the variants grid's save asks it inside its transaction.
     $removalOf = static function (array $combinationIds) use ($db): string {
         try {
@@ -693,11 +702,19 @@ try {
         'namedRows' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_discount_items` WHERE discount_id = {$d7} AND combination_id = {$vOne}")->loadResult(),
         'excepted' => $removalOf([$vTwo]),
         'exceptedRows' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_discount_excluded_items` WHERE discount_id = {$d8} AND combination_id = {$vTwo}")->loadResult(),
+        'besideRows' => [
+            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_discount_items` WHERE discount_id = {$d11} AND combination_id = {$vTwo}")->loadResult(),
+            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_discount_items` WHERE discount_id = {$d11} AND item_id = {$pIn} AND combination_id IS NULL")->loadResult(),
+        ],
     ];
 
     // [SC13] a variant under Products while Except: products names it; then a variant of another product.
     $byClash = $warningsOf(['tag' => 'D9', 'value' => '2', 'categories' => [$catA], 'items' => [['item_id' => $pVar, 'combination_id' => $vOne]], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vOne]]]);
-    $variantRules['clash'] = ['warning' => $warned($byClash['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS')[0] ?? '', 'reach' => $reaches($byClash['id'], $pVar)];
+    $variantRules['clash'] = [
+        'warning' => $warned($byClash['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS')[0] ?? '',
+        'reach' => $reaches($byClash['id'], $pVar),
+        'exclusions' => (new DiscountExclusions(db: $db))->counts(discountId: $byClash['id']),
+    ];
 
     try {
         $saveRule(['tag' => 'D10', 'value' => '2', 'categories' => [$catA], 'items' => [['item_id' => $pVar, 'combination_id' => $vApply]]]);
@@ -806,13 +823,17 @@ if (isset($result['error'])) {
 
     check('[SC13] ★ the reach counts the product for both rules', $vr['reach'], [true, true]);
     check('[SC13] ★ the Reach list names the variant the first rule takes alone and the variant the second leaves out', $vr['notes'], [[$pVar => ['only' => ['#' . $vOne], 'except' => []]], [$pVar => ['only' => [], 'except' => ['#' . $vTwo]]]]);
+    check('[SC13] ★ two rules stack on a product only through a unit both take in: none between the rule naming the first variant and the one naming the second, none between the rule excepting the second and the one naming it, one product between the two rules taking the first',
+        $vr['stacks'], [0, 0, 1]);
     check('[SC13] the saved rule answers its units: the product whole, and the variant it leaves out', $vr['saved'], ['items' => [['item_id' => $pVar, 'combination_id' => null]], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vTwo]]]);
     check('[SC13] neither rule is warned: a whole product beside an exception of one of its variants is no clash', $vr['quiet'], [0, 0]);
     check('[SC13] ★ a variant under Products while Except: products names it is saved with the warning that names the product and the variant, and the rule reaches nothing of it',
         [str_contains($vr['clash']['warning'], 'DS disposable var ' . $result['run'] . ': #' . $vOne), $vr['clash']['reach']], [true, false]);
+    check('[SC13] the rule that names a variant and leaves it out counts the product as excluded by the rule', $vr['clash']['exclusions'], ['by_rule' => 1, 'own' => 0]);
     check('[SC13] ★ a variant of another product is refused, naming it', [str_contains($vr['stranger'], (string) strstr(\Joomla\CMS\Language\Text::_('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT'), '%s', true)), str_contains($vr['stranger'], '#' . $vApply)], [true, true]);
     check('[SC14] ★ the variant a rule names alone is not removed, naming the rule, and its row stays', [str_contains($vr['removal']['named'], 'DS disposable rule D7 ' . $result['run']), $vr['removal']['namedRows']], [true, 1]);
-    check('[SC14] ★ the variant a rule only leaves out is removed, and the exception row with it', [$vr['removal']['excepted'], $vr['removal']['exceptedRows']], ['removed', 0]);
+    check('[SC14] ★ the variant a rule only leaves out, or names beside another product, is removed: the exception row and the variant row go, the rule\'s other product stays',
+        [$vr['removal']['excepted'], $vr['removal']['exceptedRows'], $vr['removal']['besideRows']], ['removed', 0, [0, 1]]);
 
     echo "\nthe saved rule\n";
     check('[SC6] the saved rule answers units for its products and its excluded products, ids for its excluded categories, and its new-products choice', $result['saved'], ['items' => [], 'excluded_items' => [['item_id' => $pExcl, 'combination_id' => null]], 'excluded_categories' => [$catB], 'new' => [0, 0]]);
