@@ -112,10 +112,10 @@ final class MemoizedSearchProvider implements SearchProviderInterface
             // THE RENDERED READ NEVER SHARES AN ENTRY WITH A RE-READ: a facet
             // sub-model's read carries no context and the listing's does, so whichever
             // runs first, the handle-bearing answer stays the listing's own. Only for a
-            // provider that can attribute: core's live-table CatalogJoinProvider
-            // never mints a handle, so its answer is the same with a context or without,
-            // and the two reads share one entry (no query more).
-            $this->inner instanceof CatalogJoinProvider ? '-' : ($query->context?->key() ?? '-'),
+            // provider that can attribute: core's own providers (the word index's and the
+            // live tables') never mint a handle, so their answer is the same with a context or
+            // without, and the two reads share one entry (no query more).
+            $this->inner instanceof WordIndexProvider || $this->inner instanceof CatalogJoinProvider ? '-' : ($query->context?->key() ?? '-'),
             $query->keyword,
         ]);
     }

@@ -31,11 +31,13 @@ use Joomla\Database\DatabaseInterface;
  * same generation ledger, so a rebuild activated mid-request cannot leave the reader
  * resolving one generation while the writer resolves another.
  *
- * WHEN NO ENGINE IS READY the storefront is served by {@see CatalogJoinProvider}
- * over the live tables. That is a first-class answer, not a degraded one: it is the
- * default every installation without a search plugin runs on, and it covers exactly
- * what the index covers. An engine that is missing, still building, or unreachable
- * therefore costs speed and nothing else.
+ * WHEN NO ENGINE IS READY the storefront is served by the shop's own search,
+ * {@see WordIndexProvider}, over the word index the shop keeps itself ({@see WordIndex}).
+ * That is a first-class answer, not a degraded one: it is the default every installation
+ * without a search plugin runs on, it covers what an engine covers, and it is written by
+ * every save whatever engine is chosen, so falling back to it never serves another
+ * engine's stale copy. An engine that is missing, still building, or unreachable
+ * therefore costs nothing a shopper sees.
  *
  * @since  2.0.0
  */
@@ -82,19 +84,20 @@ class SearchProviderFactory
         // Two things removed the need. Readiness became honest: an engine serving a
         // generation that holds nothing, or one built under a different declaration
         // of what is searchable, now answers false. And the fallback became complete:
-        // {@see CatalogJoinProvider} reads the live tables and covers everything the
-        // index covers, so choosing it costs recall nothing.
+        // the shop's own search ({@see WordIndexProvider}) covers everything an engine
+        // covers and is written by every save whatever engine is chosen, so choosing it
+        // costs recall nothing.
         //
         // An engine is therefore a pure SPEED decision. If it is ready it answers
-        // alone; if it is not, the live tables answer alone. Never both, and never
+        // alone; if it is not, the shop's own search answers alone. Never both, and never
         // nothing.
         $engine = $this->registry->active();
 
         // The readiness asked through the registry's guarded probe: an engine that throws while
-        // reporting its health is not ready, and the live tables answer.
+        // reporting its health is not ready, and the shop's own search answers.
         $provider = $engine !== null && $this->registry->readyOrFalse($engine, $this->registry->configuredKey())
             ? $engine->provider()
-            : new CatalogJoinProvider($this->db);
+            : new WordIndexProvider($this->db);
 
         return new MemoizedSearchProvider($provider);
     }

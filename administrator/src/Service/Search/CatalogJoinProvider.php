@@ -23,12 +23,12 @@ use Throwable;
 /**
  * Catalogue search over the LIVE tables, with no index of any kind.
  *
- * The correctness floor of the whole search subsystem. It is always present, needs
- * nothing installed, and answers completely the moment the catalogue exists: after
- * a restore, a staging sync, a migration, or on a shop that will never install a
- * search engine. Because it is complete, an engine becomes a pure SPEED decision,
- * which is what allows the engine path to be either/or instead of a union nobody can
- * ever safely remove.
+ * What the shop's own search ({@see WordIndexProvider}) reads for the products its word index does not represent yet
+ * ({@see self::searchWithin()}): a product changed and waiting for its words, the products of a first build still
+ * running, a language just added. Always a bounded set of products there ({@see WordIndex::LIVE_ITEMS}): over the whole
+ * catalogue its LIKE with a leading wildcard reads every product's texts, which a request must not do on a large
+ * catalogue. It needs nothing built and answers completely for the products it reads, which is what makes the index's
+ * gaps a matter of a bound and never of a wrong answer.
  *
  *  The invariant: one EXISTS per term, never a flat WHERE
  *
@@ -116,6 +116,50 @@ final class CatalogJoinProvider implements SearchProviderInterface
      */
     public function search(SearchQuery $query): SearchResult
     {
+        return $this->searchAmong(query: $query, itemIds: null);
+    }
+
+    /**
+     * Candidate item ids for a keyword among some products only: the products the shop's word index does not represent
+     * yet, which {@see WordIndexProvider} reads here, a bounded set. Every one of them that matches is answered.
+     *
+     * @param SearchQuery $query The query.
+     * @param int[] $itemIds The products to read.
+     *
+     * @since  2.3.0
+     */
+    public function searchWithin(SearchQuery $query, array $itemIds): SearchResult
+    {
+        $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $id): bool => $id > 0)));
+
+        if ($itemIds === []) {
+            return new SearchResult(entity: $query->entity);
+        }
+
+        return $this->searchAmong(
+            query:   new SearchQuery(
+                keyword: $query->keyword,
+                lang:    $query->lang,
+                limit:   \count($itemIds),
+                userId:  $query->userId,
+                groups:  $query->groups,
+                intent:  $query->intent,
+                entity:  $query->entity,
+            ),
+            itemIds: $itemIds,
+        );
+    }
+
+    /**
+     * The search, over every product or among some.
+     *
+     * @param SearchQuery $query The query.
+     * @param int[]|null $itemIds Only these products; null for every product.
+     *
+     * @since  2.3.0
+     */
+    private function searchAmong(SearchQuery $query, ?array $itemIds): SearchResult
+    {
         // The live-tables baseline answers products only: any other declared entity is
         // answered EMPTY in its own domain, never with item ids wearing the wrong type.
         if ($query->entity !== SearchEntity::ITEM) {
@@ -148,6 +192,10 @@ final class CatalogJoinProvider implements SearchProviderInterface
                 ->from($db->quoteName('#__alfa_items', 'i'))
                 ->where($db->quoteName('i.state') . ' = 1')
                 ->order($db->quoteName('i.id') . ' ASC');
+
+            if ($itemIds !== null) {
+                $dbQuery->where($db->quoteName('i.id') . ' IN (' . implode(',', array_map('intval', $itemIds)) . ')');
+            }
 
             foreach ($tokens as $token) {
                 $variants = $langTag === null ? [$token] : $this->expander->expand($token, $langTag);

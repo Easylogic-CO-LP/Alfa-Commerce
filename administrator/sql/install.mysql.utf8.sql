@@ -1188,6 +1188,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   `projection_dirty_at` datetime(6) NULL DEFAULT NULL COMMENT 'When a rebuild of this item projections was found owed and not yet done; NULL = current',
   `opening_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination the product''s listing card opens on (the card''s own rule over its published combinations and their stock verdicts); 0 = none. Kept by the inventory commands, the price index writer and the stock settings',
   `price_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination whose price the listing card shows: the opening combination when it has price rows of its own, else 0 (the product''s own price). Kept with opening_combination_id; the listing reads its price index row by it',
+  `search_build` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The build of the shop''s search index (#__alfa_search_words) this product''s search words were written in; 0 = none written yet, or the product changed and its words are owed',
   PRIMARY KEY (`id`),
   KEY `idx_available_quantity` (`available_quantity`),
   KEY `idx_state` (`state`),
@@ -1196,8 +1197,32 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   KEY `idx_modified_by` (`modified_by`),
   KEY `idx_projection_dirty` (`projection_dirty_at`),
   -- The products changed since a time (the REST API filter[changed_since]): a range read on this key.
-  KEY `idx_commerce_changed` (`commerce_changed_at`)
+  KEY `idx_commerce_changed` (`commerce_changed_at`),
+  -- The products the shop's search index owes their words (the oldest build first): its job's walk and a search's
+  -- bounded read of the products it reads directly meanwhile.
+  KEY `idx_search_build` (`search_build`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `#__alfa_search_words`
+--
+-- The shop's own search index: one row per word of a product in a content language, the word folded (lower case,
+-- marks removed, the final sigma a sigma), the parts of the product it comes from (bits: 1 name, 2 alias, 4 code,
+-- 8 variant code, 16 variant name, 32 field value, 64 brand, 128 category, 256 short description, 512 full
+-- description, 1024 meta text) and the weight of the best of them. A search reads it by language and by the beginning
+-- of a word on the primary key; a product's rows are read and written again on idx_item. Every product is held,
+-- whatever its state.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_search_words` (
+  `lang` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'The content language, storage form (el_gr)',
+  `word` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The word, folded; compared exactly and by its beginning',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `fields` smallint(5) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The parts of the product the word comes from, as bits',
+  `weight` tinyint(3) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The weight of the best of those parts: a search lists the best first',
+  PRIMARY KEY (`lang`, `word`, `item_id`),
+  KEY `idx_item` (`item_id`, `lang`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='The shop''s search index: the words of every product in every content language';
 
 --
 -- Table structure for table `#__alfa_items_categories`

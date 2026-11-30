@@ -183,11 +183,12 @@
     }
 }
 
-/* The descriptions under each result, and the empty state: secondary by role, so
-   they take the muted colour instead of full-strength text. */
+/* The descriptions under each result, the empty state and the note that a search could not read every product yet:
+   secondary by role, so they take the muted colour instead of full-strength text. */
 :where(.alfasearch-wrapper) .search-product-description,
 :where(.alfasearch-wrapper) .search-category-description,
 :where(.alfasearch-wrapper) .search-manufacturer-description,
-:where(.alfasearch-wrapper) .search-no-results {
+:where(.alfasearch-wrapper) .search-no-results,
+:where(.alfasearch-wrapper) .search-partial {
     color: var(--alfa-search-muted);
 }

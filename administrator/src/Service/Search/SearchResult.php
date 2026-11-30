@@ -96,6 +96,15 @@ final class SearchResult
          * @since 2.2.0
          */
         public readonly bool $responseSpecific = false,
+        /**
+         * Whether some products could not be searched: the shop's search index does not represent them yet (its first
+         * build is running, a product changed and waits for its words, a language was added) and more of them were
+         * waiting than one search reads through the live tables ({@see WordIndex::LIVE_ITEMS}). The listing, the
+         * type-ahead and the REST catalogue say so. False whenever every product was searched.
+         *
+         * @since 2.3.0
+         */
+        public readonly bool $partial = false,
     ) {
     }
 

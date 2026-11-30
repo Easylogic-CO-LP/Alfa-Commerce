@@ -733,6 +733,8 @@ final class Runner
             // The stock figures of the products a section of the inventory audit lists, repaired one after the other.
             Job\StockRepairJob::NAME => Job\StockRepairJob::class,
             Job\SearchRebuildJob::NAME => Job\SearchRebuildJob::class,
+            // The shop's own word index, written for every product it owes: its build, and once an hour what is left.
+            Job\WordIndexJob::NAME => Job\WordIndexJob::class,
             Job\CatalogueRebuildJob::NAME => Job\CatalogueRebuildJob::class,
             Job\TasksPruneJob::NAME => Job\TasksPruneJob::class,
             // The price index's retired generations and ended periods, removed.

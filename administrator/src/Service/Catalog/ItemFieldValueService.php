@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -142,8 +143,8 @@ final class ItemFieldValueService
     public function save(): ItemFieldValueResult
     {
         $db = self::db();
-        $field = $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE '
-            . $db->quoteName('id') . ' = ' . $this->fieldId)->loadResult();
+        $field = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('searchable') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE '
+            . $db->quoteName('id') . ' = ' . $this->fieldId)->loadAssoc();
 
         if ($field === null) {
             return new ItemFieldValueResult(saved: false, refusals: [new Refusal(code: 'not_found', sentence: Text::_('COM_ALFA_ITEMFIELD_NOT_FOUND'), status: Refusal::NOT_FOUND)]);
@@ -188,6 +189,12 @@ final class ItemFieldValueService
                         $changed[] = $id;
                         $items = array_merge($items, self::itemsCarrying(db: $db, valueIds: [$id]));
                     }
+                }
+
+                // The values of a searchable field are in their products' search words: owed with the change, so a
+                // search reads those products live until their words are written again.
+                if ((int) $field['searchable'] === 1) {
+                    WordIndex::owe(itemIds: $items);
                 }
 
                 TransactionState::commitLevel(db: $db);

@@ -28,11 +28,14 @@ use Alfa\Component\Alfa\Administrator\Service\Search\RebuildableEngine;
 use Alfa\Component\Alfa\Administrator\Service\Search\RebuildStore;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndexProjection;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\SearchRebuildJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockEffectsDrainJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ThumbnailsRecreateJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\WordIndexJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskRetention;
@@ -372,6 +375,26 @@ final class CoreToolProvider
             ->meta('chunked', true)
             ->meta('description', 'COM_ALFA_TOOLS_TASKS_PRUNE_DESC');
 
+        // THE SHOP'S OWN SEARCH INDEX: the storefront's search whenever no engine answers, kept by every save whatever
+        // engine is chosen. The card says where it stands; its button writes every product's words again, in the
+        // background, its progress page following.
+        $words = self::wordIndexState();
+        $wordsAction = $event->add(self::ID, 'search.words', 'COM_ALFA_TOOLS_SEARCH_WORDS_TITLE')
+            ->icon('search')
+            ->mutating()
+            ->css($words['owed'] ? 'btn-warning' : 'btn-secondary')
+            ->priority(92)
+            ->meta('surface', 'maintenance')
+            ->meta('chunked', true)
+            ->meta('button_label', 'COM_ALFA_TOOLS_SEARCH_WORDS_BTN')
+            ->meta('description', 'COM_ALFA_TOOLS_SEARCH_WORDS_DESC');
+
+        if ($words['owed']) {
+            $wordsAction->meta('notice', $words['text']);
+        } elseif ($words['text'] !== '') {
+            $wordsAction->meta('status', $words['text']);
+        }
+
         // THE PRODUCT INDEX IS THE COMPONENT'S, so the button that rebuilds it is too. The engine
         // is asked only what the component cannot know: what to call this for the engine in use,
         // and whether a rebuild is owed. An engine that maintains itself does not implement
@@ -420,6 +443,12 @@ final class CoreToolProvider
     {
         if ($event->getAction() === 'search.rebuild') {
             $this->rebuildSearchIndex($event);
+
+            return;
+        }
+
+        if ($event->getAction() === 'search.words') {
+            $this->buildWordIndex($event);
 
             return;
         }
@@ -1297,7 +1326,7 @@ final class CoreToolProvider
             )->loadColumn());
 
             if ($ids !== []) {
-                (new ProjectionManager([new ItemSearchProjection()]))->syncItems($ids);
+                (new ProjectionManager([new ItemSearchProjection(), new WordIndexProjection()]))->syncItems($ids);
             }
         } catch (Throwable $e) {
             // A refresh that fails must not fail the backfill that triggered it; the
@@ -1429,6 +1458,79 @@ final class CoreToolProvider
         } catch (Throwable $e) {
             $event->setError(Text::sprintf('COM_ALFA_SEARCH_REBUILD_FAILED', ErrorText::of($e)));
         }
+    }
+
+    /**
+     * Write every product's search words again: the plan asks the shop's word index for a new build (its settings are
+     * read again, WordIndex::rebuild()) and queues its job, opening its progress page; each step works the job for a
+     * moment ({@see self::stepJob()}). Meanwhile every product is still found by the words it has.
+     *
+     * @param ExecuteToolActionEvent $event The tool request.
+     *
+     * @since  2.3.0
+     */
+    private function buildWordIndex(ExecuteToolActionEvent $event): void
+    {
+        try {
+            if ($event->isPlanning()) {
+                $joined = self::activeJob(scope: WordIndexJob::NAME) !== null;
+                WordIndex::rebuild();
+                WordIndexJob::enqueue();
+                $event->setTotal(max(1, WordIndex::progress()['items']));
+                self::followJob(event: $event, scope: WordIndexJob::NAME, joined: $joined);
+
+                return;
+            }
+
+            $this->stepJob(event: $event, scope: WordIndexJob::NAME, done: static function (array $job): string {
+                $progress = WordIndex::progress();
+
+                return Text::sprintf('COM_ALFA_TOOLS_SEARCH_WORDS_DONE', $progress['current'], $progress['items']);
+            });
+        } catch (Throwable $e) {
+            $event->setError(ErrorText::of($e));
+        }
+    }
+
+    /**
+     * What the shop's search index card says: whether it asks for the operator's eye, and where the index stands. Being
+     * built after the update (how many products have their words, and the bound a storefront search reads the others
+     * by), out of date for the search settings, products waiting for their words, or built and when.
+     *
+     * @return array{owed: bool, text: string}
+     *
+     * @since  2.3.0
+     */
+    private static function wordIndexState(): array
+    {
+        try {
+            $progress = WordIndex::progress();
+            $changed = WordIndex::settingsChanged();
+        } catch (Throwable $e) {
+            Tasks::log(entry: 'Tools: the search index state could not be read: ' . ErrorText::of($e), priority: Log::WARNING);
+
+            return ['owed' => false, 'text' => ''];
+        }
+
+        $built = $progress['state']['built_at'];
+
+        if ($built === null) {
+            return ['owed' => true, 'text' => Text::sprintf('COM_ALFA_TOOLS_SEARCH_WORDS_BUILDING', $progress['current'], $progress['items'], WordIndex::LIVE_ITEMS)];
+        }
+
+        if ($changed) {
+            return ['owed' => true, 'text' => Text::_('COM_ALFA_TOOLS_SEARCH_WORDS_SETTINGS')];
+        }
+
+        if ($progress['owed'] > 0) {
+            return ['owed' => true, 'text' => Text::sprintf('COM_ALFA_TOOLS_SEARCH_WORDS_WAITING', $progress['owed'], WordIndex::LIVE_ITEMS)];
+        }
+
+        return ['owed' => false, 'text' => Text::sprintf(
+            'COM_ALFA_TOOLS_SEARCH_WORDS_BUILT',
+            HTMLHelper::_('date', (string) ($progress['state']['passed_at'] ?? $built), Text::_('DATE_FORMAT_LC2')),
+            $progress['items'],
+        )];
     }
 
     /**

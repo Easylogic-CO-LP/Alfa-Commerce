@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -244,6 +245,8 @@ class ManufacturerModel extends AlfaAdminModel
                 condition: self::linkedCondition(db: $this->getDatabase(), manufacturerIds: $manufacturerIds),
                 cause:     PricesChangedEvent::CAUSE_MANUFACTURER,
                 causeId:   \count($manufacturerIds) === 1 ? (int) $manufacturerIds[0] : 0,
+                // A brand's name is in its products' search words only when the shop's search covers brand names.
+                words:     SearchScope::fromConfig()->manufacturers,
             );
 
             if (!$done) {
@@ -341,7 +344,8 @@ class ManufacturerModel extends AlfaAdminModel
                 // this manufacturer's id and per-language name inside its search document.
                 // Read by the work policy: few enough are rebuilt after the commit, more
                 // are marked here, in this transaction, and left to the background work.
-                $reached = $projections->reachBefore(condition: self::linkedCondition(db: $db, manufacturerIds: $pks));
+                // Their search words lose the brand's name when the shop's search covers brand names.
+                $reached = $projections->reachBefore(condition: self::linkedCondition(db: $db, manufacturerIds: $pks), words: SearchScope::fromConfig()->manufacturers);
 
                 $this->alfaDeleteAsked = true;
 

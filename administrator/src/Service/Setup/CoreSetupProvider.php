@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SignUpHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Setup\MenuProvisioningService;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Component\ComponentHelper;
@@ -311,6 +312,26 @@ final class CoreSetupProvider
                     ];
                 },
                 unnamed:   'COM_ALFA_SETUP_CHECK_SKU_UNIQUE_UNNAMED',
+            );
+
+        // THE SHOP'S SEARCH INDEX, built after the update and after a change of the search settings: until it is, a
+        // storefront search reads the products it does not hold yet directly, a bounded number at a time, and says so
+        // when more wait. It builds in the background; Tools works it now. Read from its state and two counts on keys.
+        $this->check('search.words', 'COM_ALFA_SETUP_CHECK_SEARCH_WORDS_LABEL')
+            ->tier(SetupCheck::TIER_RECOMMENDED)
+            ->reason('COM_ALFA_SETUP_CHECK_SEARCH_WORDS_REASON')
+            ->cta('index.php?option=com_alfa&view=tools')
+            ->priority(370)
+            ->probe(static fn (): string => WordIndex::state()['built_at'] !== null && !WordIndex::settingsChanged()
+                ? SetupCheck::STATE_PASS
+                : SetupCheck::STATE_WARN)
+            ->reasonArguments(
+                arguments: static function (): array {
+                    $progress = WordIndex::progress();
+
+                    return [(string) $progress['current'], (string) $progress['items'], (string) WordIndex::LIVE_ITEMS];
+                },
+                unnamed:   'COM_ALFA_SETUP_CHECK_SEARCH_WORDS_UNNAMED',
             );
 
         $this->check('mail.configured', 'COM_ALFA_SETUP_CHECK_MAIL_LABEL')

@@ -19,6 +19,8 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Search\ItemSearchProjection;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndexProjection;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -98,6 +100,8 @@ class ProjectionManager
                 new PriceProjection(),
                 new ItemFieldValueProjection(),
                 new ItemSearchProjection(),
+                // The shop's own word index: after the field values, whose index its documents read.
+                new WordIndexProjection(),
             ],
             self::collectExtensionProjections(),
         );
@@ -275,22 +279,57 @@ class ProjectionManager
      * @param string $condition An SQL condition on #__alfa_items (its column names bare), from core's own code only.
      * @param string $cause Why, as onAlfaPricesChanged says it (a PricesChangedEvent::CAUSE_ constant).
      * @param int|null $causeId What caused it.
+     * @param bool $words Whether the change reaches what the items' search words are made of (a name the shop's search
+     *                    covers, a searchable field): their words are then owed until the rebuild writes them.
      *
      * @return bool True when they were rebuilt now, false when they were left to the catalogue job.
      *
      * @since  2.3.0
      */
-    public function syncWhere(string $condition, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null): bool
+    public function syncWhere(string $condition, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null, bool $words = true): bool
     {
         $itemIds = $this->policy->reach(condition: $condition);
 
+        // Words owed until the items' rebuild writes them, now or in the background: a search reads them live
+        // meanwhile.
         if ($itemIds === null) {
             self::oweWhere(condition: $condition);
+
+            if ($words) {
+                self::oweWords(condition: $condition, itemIds: null);
+            }
 
             return false;
         }
 
+        if ($words) {
+            self::oweWords(condition: $condition, itemIds: $itemIds);
+        }
+
         return $itemIds === [] || $this->syncItems(itemIds: $itemIds, cause: $cause, causeId: $causeId);
+    }
+
+    /**
+     * The search words of the items a committed change reaches, owed (WordIndex::owe()): by their ids when read, else
+     * by the condition. A failure to record it is logged; the change has committed, and the items' rebuild writes
+     * their words all the same.
+     *
+     * @param string $condition An SQL condition on #__alfa_items, from core's own code only.
+     * @param int[]|null $itemIds The items, when read.
+     *
+     * @since  2.3.0
+     */
+    private static function oweWords(string $condition, ?array $itemIds): void
+    {
+        try {
+            if ($itemIds === null) {
+                WordIndex::oweWhere(condition: $condition);
+            } elseif ($itemIds !== []) {
+                WordIndex::owe(itemIds: $itemIds);
+            }
+        } catch (Throwable $e) {
+            Log::add('[ProjectionManager] the search words of a change\'s items could not be marked owed: ' . ErrorText::of($e), Log::WARNING, IndexRebuildLock::LOG_CATEGORY);
+        }
     }
 
     /**
@@ -300,17 +339,26 @@ class ProjectionManager
      * transaction, so the marks commit with it and no rebuild reads them before.
      *
      * @param string $condition An SQL condition on #__alfa_items (its column names bare), from core's own code only.
+     * @param bool $words Whether the change reaches what the items' search words are made of: their words are then
+     *                    owed with it.
      *
      * @return int[]|null
      *
      * @since  2.3.0
      */
-    public function reachBefore(string $condition): ?array
+    public function reachBefore(string $condition, bool $words = true): ?array
     {
         $itemIds = $this->policy->reach(condition: $condition);
 
         if ($itemIds === null) {
             self::markForRebuildWhere(condition: $condition);
+        }
+
+        // Their search words are owed with the change, in its transaction: a failure here is the change's.
+        if ($words && $itemIds === null) {
+            WordIndex::oweWhere(condition: $condition);
+        } elseif ($words) {
+            WordIndex::owe(itemIds: $itemIds);
         }
 
         return $itemIds;

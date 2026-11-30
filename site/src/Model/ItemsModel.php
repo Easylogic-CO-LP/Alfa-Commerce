@@ -362,6 +362,18 @@ class ItemsModel extends UrlListModel
     }
 
     /**
+     * Whether the last read's search could not search every product: the shop's search index does not hold some of
+     * them yet and more of them were waiting than one search reads directly (SearchResult::$partial). The page, the
+     * type-ahead and the REST catalogue say so.
+     *
+     * @since  2.3.0
+     */
+    public function searchPartial(): bool
+    {
+        return $this->searchPartial;
+    }
+
+    /**
      * Whether the request chose a sort: searchtools submits list[fullordering] whenever one is chosen, so its presence
      * means "asked for", whatever the value. One of the two tests relevance needs (with {@see self::sortIsFallback()}).
      *
@@ -450,6 +462,13 @@ class ItemsModel extends UrlListModel
      * @since 2.3.0
      */
     private bool $pricesPending = false;
+
+    /**
+     * Whether the last read's search could not search every product ({@see self::searchPartial()}).
+     *
+     * @since 2.3.0
+     */
+    private bool $searchPartial = false;
 
     /**
      * Per-request memo of decoded #__alfa_categories.list_options, by category id.
@@ -1274,7 +1293,8 @@ class ItemsModel extends UrlListModel
             (new StockVisibilityPolicy())->applyToItems($query, 'a');
         }
 
-        // Search
+        // Search: whether it read every product is the provider's answer of this read alone.
+        $this->searchPartial = false;
         $search = $this->getState('filter.search');
         if (!empty($search)) {
             if (stripos($search, 'id:') === 0) {
@@ -1331,6 +1351,10 @@ class ItemsModel extends UrlListModel
                             engine: $engine,
                         );
                     }
+
+                    // Some products were not searched (the shop's search index holds them not yet, and more wait than
+                    // one search reads directly): the page says so beside the results.
+                    $this->searchPartial = $result->partial;
 
                     if (empty($ids)) {
                         $query->where('0 = 1');

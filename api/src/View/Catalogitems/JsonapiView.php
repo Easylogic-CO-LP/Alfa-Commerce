@@ -106,6 +106,9 @@ class JsonApiView extends BaseApiView
     ];
 
     /**
+     * A filter[search] that could not read every product while the shop builds its search index adds
+     * meta.search-partial (ItemsModel::searchPartial()): the list may lack products that match.
+     *
      * The list, and meta.prices-pending when the caller's own prices are not in the price index yet: the list was then
      * neither sorted nor narrowed by a price or a discount rule (ItemsModel::pricesPending()); the prices it carries are
      * the caller's own.
@@ -124,6 +127,10 @@ class JsonApiView extends BaseApiView
             foreach ($this->getModel()->getItems() ?: [] as $item) {
                 $items[] = $this->prepareItem($item);
             }
+        }
+
+        if ($this->getModel()->searchPartial()) {
+            $this->getDocument()->addMeta('search-partial', true);
         }
 
         if ($this->getModel()->pricesPending()) {

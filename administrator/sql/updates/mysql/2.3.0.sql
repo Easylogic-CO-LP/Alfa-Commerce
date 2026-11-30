@@ -625,3 +625,24 @@ ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_secret` varchar(25
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_until` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the replaced secret stops signing: the rotation''s overlap; NULL when none' AFTER `previous_secret` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_status` smallint(5) UNSIGNED NULL DEFAULT NULL COMMENT 'kind webhook: the 3xx its address answered; nothing is sent until staff save it or a test is taken; NULL when none' AFTER `last_duration_ms` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_location` varchar(2048) NOT NULL DEFAULT '' COMMENT 'The Location that 3xx named, shown to staff and never followed' AFTER `fault_status` /** CAN FAIL **/;
+
+-- The shop's own search index
+
+-- One row per word of a product in a content language: a search reads it by language and by the beginning of a word,
+-- never scanning the product texts. Each product carries the build of the index its words were written in, 0 until
+-- written (every product of an updated shop, which the index's job then writes in the background) and again when the
+-- product changes and its words are owed. The install SQL has the same table, column and keys; each statement runs again
+-- harmlessly, and script.php adds what a site still lacks.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_search_words` (
+  `lang` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'The content language, storage form (el_gr)',
+  `word` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The word, folded; compared exactly and by its beginning',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `fields` smallint(5) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The parts of the product the word comes from, as bits',
+  `weight` tinyint(3) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The weight of the best of those parts: a search lists the best first',
+  PRIMARY KEY (`lang`, `word`, `item_id`),
+  KEY `idx_item` (`item_id`, `lang`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='The shop''s search index: the words of every product in every content language';
+
+ALTER TABLE `#__alfa_items` ADD COLUMN `search_build` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The build of the shop''s search index (#__alfa_search_words) this product''s search words were written in; 0 = none written yet, or the product changed and its words are owed' /** CAN FAIL **/;
+ALTER TABLE `#__alfa_items` ADD KEY `idx_search_build` (`search_build`) /** CAN FAIL **/;

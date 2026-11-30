@@ -137,14 +137,14 @@ final class SearchEngineRegistry
      * The engine that should serve reads right now.
      *
      * Resolution: the configured engine if it is ready; otherwise NOTHING, so the
-     * caller serves from the live catalogue tables.
+     * caller serves from the shop's own search.
      *
      * Null is a normal answer, not an error. It means "no engine can answer correctly
      * right now": nothing installed, nothing rebuilt yet, an unreachable service, or
      * an index that no longer matches what the merchant declared searchable. Every one
-     * of those is served completely by {@see CatalogJoinProvider}, just more slowly.
+     * of those is served completely by the shop's own search ({@see WordIndexProvider}).
      *
-     * @return SearchEngineInterface|null Null whenever the live tables should answer.
+     * @return SearchEngineInterface|null Null whenever the shop's own search should answer.
      *
      * @since  2.0.0
      */
@@ -161,13 +161,14 @@ final class SearchEngineRegistry
         // A NAMED ENGINE IS AUTHORITATIVE, AND ITS FAILURE IS FINAL.
         //
         // When the merchant has chosen an engine and it cannot answer, this returns
-        // null so the storefront falls through to the live catalogue tables, never to
+        // null so the storefront falls through to the shop's own search, never to
         // a DIFFERENT engine. That second engine stopped receiving writes the moment
         // it stopped being the active one, so its index is a snapshot of an older
         // catalogue: serving from it would answer confidently with data from another
-        // generation, which is worse than answering more slowly from the truth.
+        // generation. The shop's own word index is not such a copy: every save writes
+        // it, whatever engine is chosen.
         //
-        // Degrade to the source, never to another cache.
+        // Degrade to what is kept current, never to another engine's cache.
         if ($configured !== '') {
             if (isset($engines[$configured]) && $this->readyOrFalse($engines[$configured], $configured)) {
                 return $engines[$configured];
@@ -175,7 +176,7 @@ final class SearchEngineRegistry
 
             Log::add(
                 entry: sprintf(
-                    "SearchEngineRegistry: configured engine '%s' is %s; serving from the live catalogue.",
+                    "SearchEngineRegistry: configured engine '%s' is %s; serving from the shop's own search.",
                     $configured,
                     isset($engines[$configured]) ? 'not ready' : 'not installed',
                 ),
@@ -188,7 +189,7 @@ final class SearchEngineRegistry
 
         // NOTHING CHOSEN MEANS THE APPLICATION'S OWN SEARCH, not "pick something".
         //
-        // The component always ships a complete catalogue search over the live tables.
+        // The component always ships a complete catalogue search over its own word index.
         // That is a real, selectable mode (the baseline every installation runs on),
         // not a degraded state, so leaving the setting untouched selects it rather
         // than making core hunt for an engine to promote.

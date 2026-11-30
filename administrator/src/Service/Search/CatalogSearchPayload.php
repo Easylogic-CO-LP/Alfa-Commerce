@@ -98,7 +98,7 @@ final class CatalogSearchPayload
      *                         was-price worth showing.
      *
      * @return array{contract: int, query: string, total: int,
-     *               event: int|string|null, order: string, redirect: string|null,
+     *               event: int|string|null, order: string, redirect: string|null, partial: bool,
      *               sections: object, suggestions: list<array{text: string, type: string|null}>}
      *         `sections` is an object map of section name => list of
      *         `{id, name, url, description}`, carrying only the sections that have rows.
@@ -156,6 +156,9 @@ final class CatalogSearchPayload
             // always present so the empty and populated shapes stay identical.
             'elapsed' => $elapsedMs !== null ? round($elapsedMs, 2) : null,
             'redirect' => $results->redirect,
+            // Whether the products' search could not read every product while the shop builds its search index
+            // (additive within contract 3): a consumer says so beside the results.
+            'partial' => $results->partial,
             // CAST SO THE WIRE TYPE IS STABLE. `sections` is a MAP keyed by section name, but
             // PHP's empty array encodes as JSON `[]` while a populated one encodes as `{}`,
             // so a no-results response would hand a typed consumer an array where it expects

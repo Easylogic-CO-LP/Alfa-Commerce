@@ -82,6 +82,12 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
 <p class="list-prices-notice" role="status"><?php echo Text::_('COM_ALFA_ITEMS_PRICES_PENDING'); ?></p>
 <?php endif; ?>
 
+<?php // The shop is building its search index: this search could not read every product yet, said so a short list is
+      // not taken for the shop's whole answer. ?>
+<?php if ($this->searchPartial) : ?>
+<p class="list-search-notice" role="status"><?php echo Text::_('COM_ALFA_ITEMS_SEARCH_PARTIAL'); ?></p>
+<?php endif; ?>
+
 <?php // THE RESULTS REGION: the pagination and the list. Focusable by its markup (tabindex -1),
       // which an override keeps or drops; list-form.js brings it into view after a filter swap
       // (alfa:results:updated) and on a page the view marks (data-results-reveal: a later page, a submitted filter),
