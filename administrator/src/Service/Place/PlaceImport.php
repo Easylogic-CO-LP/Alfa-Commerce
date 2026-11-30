@@ -183,7 +183,8 @@ final class PlaceImport
                 $names = ['en' => $list['en'][$key] ?? $key, 'el' => $list['el'][$key] ?? ($list['en'][$key] ?? $key)];
 
                 if ($row === null) {
-                    if ($add((string) ($country['since'] ?? $version))) {
+                    // A code more than one country of the shop holds is left to staff, never added a third time.
+                    if (!isset($report['ambiguous'][$key]) && $add((string) ($country['since'] ?? $version))) {
                         $id = $this->addPlace(key: $key, data: $country, parentId: 0, names: $names, languages: $languages, state: $newShop && $key === self::NEW_SHOP_PUBLISHED ? 1 : 0, hasName: $hasName);
                         $byKey[$key] = (object) ['id' => $id, 'source_key' => $key];
                         $report['added'][$key] = $names['en'];
@@ -215,7 +216,7 @@ final class PlaceImport
                     continue;
                 }
 
-                if ($parent !== null && $add((string) ($place['since'] ?? $version))) {
+                if ($parent !== null && !isset($report['ambiguous'][$key]) && $add((string) ($place['since'] ?? $version))) {
                     $id = $this->addPlace(key: $key, data: $place, parentId: (int) $parent->id, names: $names, languages: $languages, state: 0, hasName: $hasName);
                     $inside[$id] = (object) ['id' => $id, 'source_key' => $key, 'parent_id' => (int) $parent->id];
                     $report['added'][$key] = $names['en'];
@@ -342,7 +343,8 @@ final class PlaceImport
 
                 $parentId = $ids[(string) $place['parent']] ?? 0;
 
-                if ($parentId <= 0) {
+                // No parent in the shop, or a code more than one of its places holds: left to staff.
+                if ($parentId <= 0 || isset($report['ambiguous'][$placeKey])) {
                     $report['skipped']++;
 
                     continue;

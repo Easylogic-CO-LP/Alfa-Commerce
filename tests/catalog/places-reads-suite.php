@@ -1,0 +1,332 @@
+<?php
+
+/**
+ * THE PLACES ARE READ BOUNDED AND NAMED IN THE READER'S LANGUAGE.
+ *
+ * A shop holds every country and may hold the regions of many, so the checkout, the labels and the pickers read only
+ * what they show: the published places from the published countries down, one read per level on the parent and state
+ * key; a place's chain one read per level by its id; names from the places' language tables in the language of the
+ * page, else the shop's default language.
+ *
+ *   [PR1] ★ the checkout's country field offers the published places in tree order, a region under its country, each
+ *         named in the language of the page; a region that is not published is not offered.
+ *   [PR2] ★ a place's label follows the language of the page ("Area A, Qx Land", «Περιοχή Α, Χώρα Qx»); a stored
+ *         address keeps the label of a place that is not published.
+ *   [PR3] ★ every statement the country field, the labels, the place pickers and the price index's chains send to the
+ *         places table narrows by a key it can use (EXPLAIN): none reads the whole table.
+ *   [PR4] ★ 2,000 published regions are offered with one read per level and their names in pieces, in tree order by
+ *         name, in under a second.
+ *   [PR5] the place picker offers the published places and a held place that is not, named with its state; the parent
+ *         picker offers every country and never the place itself or a place inside it.
+ *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
+ *         own meanwhile (harness BackgroundTables).
+ *
+ * Fixtures: places of this run's own with the codes ISO keeps for users (QX, QY), named in every content language,
+ * written inside the fixture transaction and rolled back. No place of the shop is changed.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-reads-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+define('JPATH_BASE', getcwd());
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
+use Alfa\Plugin\AlfaFormFields\Country\Extension\Country;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Database\QueryMonitorInterface;
+use Joomla\Session\SessionInterface;
+
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+CliSessionRow::watch();
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->createExtensionNamespaceMap();
+
+$db = $container->get('DatabaseDriver');
+$p = $db->getPrefix();
+$conf = $app->getConfig();
+$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
+    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
+    'database' => $conf->get('db'), 'prefix' => $p,
+]);
+
+$pass = 0;
+$fail = 0;
+
+function check(string $what, $got, $want): void
+{
+    global $pass, $fail;
+
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+}
+
+/** Every statement a block of code sends, as the server receives it. */
+final class PlacesReadStatements implements QueryMonitorInterface
+{
+    /** @var string[] */
+    public array $sent = [];
+
+    public function startQuery(string $sql, ?array $boundParams = null): void
+    {
+        $this->sent[] = $sql;
+    }
+
+    public function stopQuery(): void
+    {
+    }
+}
+
+echo "The places are read bounded and named in the reader's language\n", str_repeat('=', 70), "\n";
+
+/** Every table's row count, on the second connection. */
+$census = static function () use ($oracle, $p): array {
+    $out = [];
+
+    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
+        if (str_contains($table, 'session')) {
+            continue;
+        }
+
+        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
+    }
+
+    return $out;
+};
+
+$before = $census();
+$run = bin2hex(random_bytes(3));
+$fx = new InventoryFixtures(db: $db, token: 'PR' . $run);
+$fx->begin();
+
+try {
+    $languages = MultilingualHelper::publishedLanguages();
+    $suffixes = array_values($languages);
+    $greek = array_search('el_gr', $languages, true);
+
+    /** A place of this run's own, by SQL, named in every content language: Greek in Greek, English in the others. */
+    $place = static function (array $columns, string $en, string $el) use ($db, $suffixes): int {
+        $row = (object) ($columns + ['code2' => '', 'code3' => '', 'subdivision_code' => null, 'currency_id' => 0, 'parent_id' => 0, 'state' => 1, 'ordering' => 0]);
+        $db->insertObject('#__alfa_places', $row, 'id');
+
+        foreach ($suffixes as $suffix) {
+            $named = (object) ['id_place' => (int) $row->id, 'name' => str_starts_with($suffix, 'el_') ? $el : $en];
+            $db->insertObject('#__alfa_places_' . $suffix, $named);
+        }
+
+        return (int) $row->id;
+    };
+
+    $qx = $place(['code2' => 'QX', 'code3' => 'QXA'], 'Qx Land ' . $run, 'Χώρα Qx ' . $run);
+    $qxa = $place(['parent_id' => $qx, 'subdivision_code' => 'QX-A'], 'Area A', 'Περιοχή Α');
+    $qxb = $place(['parent_id' => $qx, 'subdivision_code' => 'QX-B', 'state' => 0], 'Area B', 'Περιοχή Β');
+
+    /** The offered places in the language given, as [id => [depth, name]]. */
+    $offeredIn = static function (string $tag): array {
+        MultilingualHelper::setContentLanguage($tag);
+        PlaceTree::forget();
+        $out = [];
+
+        foreach (Country::publishedPlaces() as $row) {
+            $out[(int) $row->id] = [(int) $row->depth, (string) $row->name];
+        }
+
+        return $out;
+    };
+
+    $english = array_search('en_gb', $languages, true) ?: array_key_first($languages);
+    $offered = $offeredIn((string) $english);
+    $ids = array_keys($offered);
+    $at = array_search($qx, $ids, true);
+    check('[PR1] ★ the country field offers the published places in tree order, a region under its country, in the language of the page; an unpublished region is not offered',
+        [$offered[$qx] ?? null, $offered[$qxa] ?? null, $at !== false && ($ids[$at + 1] ?? null) === $qxa, isset($offered[$qxb])],
+        [[0, str_starts_with((string) $languages[$english], 'el_') ? 'Χώρα Qx ' . $run : 'Qx Land ' . $run], [1, str_starts_with((string) $languages[$english], 'el_') ? 'Περιοχή Α' : 'Area A'], true, false]);
+
+    if ($greek !== false) {
+        $offered = $offeredIn((string) $greek);
+        check('[PR1] ★ the same places in Greek', [$offered[$qx][1] ?? null, $offered[$qxa][1] ?? null], ['Χώρα Qx ' . $run, 'Περιοχή Α']);
+        MultilingualHelper::setContentLanguage((string) $greek);
+        PlaceTree::forget();
+        check('[PR2] ★ a place\'s label follows the language of the page, in Greek', Country::placeLabel($qxa), 'Περιοχή Α, Χώρα Qx ' . $run);
+    } else {
+        echo "  note el-GR is not a content language of this site: the Greek readings are not taken\n";
+    }
+
+    MultilingualHelper::setContentLanguage((string) $english);
+    PlaceTree::forget();
+    $englishName = str_starts_with((string) $languages[$english], 'el_');
+    check('[PR2] ★ a place\'s label in the language of the page; a place not published keeps its label',
+        [Country::placeLabel($qxa), Country::placeLabel($qxb), Country::placeLabel(0)],
+        [$englishName ? 'Περιοχή Α, Χώρα Qx ' . $run : 'Area A, Qx Land ' . $run, $englishName ? 'Περιοχή Β, Χώρα Qx ' . $run : 'Area B, Qx Land ' . $run, '']);
+
+    // [PR3] every statement on the places table narrows by a key it can use.
+    $monitor = new PlacesReadStatements();
+    $db->setMonitor($monitor);
+    PlaceTree::forget();
+    Country::publishedPlaces();
+    Country::placeLabel($qxb);
+    PlaceTree::eligible($qxa);
+    PlaceTree::countryOf($qxb);
+    PlaceTree::prime([$qx, $qxa, $qxb]);
+    $form = new Form('places-reads-' . $run);
+    $form->load('<form><field name="places" type="places" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field" multiple="true"/><field name="parent_id" type="places" allStates="true" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"/><field name="id" type="hidden"/></form>');
+    $form->bind(['id' => $qx, 'places' => [$qxb], 'parent_id' => 0]);
+    $options = static fn (string $name): array => (fn (): array => $this->getOptions())->call($form->getField($name));
+    $picked = $options('places');
+    $parents = $options('parent_id');
+    $db->setMonitor(null);
+
+    $placesTable = $p . 'alfa_places';
+    $unkeyed = [];
+    $explained = 0;
+
+    foreach ($monitor->sent as $sql) {
+        if (!preg_match('/`' . preg_quote($placesTable, '/') . '`/', $sql) || !preg_match('/^\s*SELECT/i', $sql)) {
+            continue;
+        }
+
+        if (!preg_match('/\bWHERE\b/i', $sql)) {
+            $unkeyed[] = 'no WHERE: ' . substr(trim($sql), 0, 160);
+
+            continue;
+        }
+
+        foreach ($db->setQuery('EXPLAIN ' . $sql)->loadAssocList() ?: [] as $plan) {
+            if ((string) ($plan['table'] ?? '') === $placesTable || (string) ($plan['table'] ?? '') === 'r' || (string) ($plan['table'] ?? '') === 'a') {
+                $explained++;
+
+                if (trim((string) ($plan['possible_keys'] ?? '')) === '') {
+                    $unkeyed[] = substr(trim($sql), 0, 160);
+                }
+            }
+        }
+    }
+
+    check('[PR3] ★ every statement on the places table narrows by a key it can use (' . $explained . ' explained)', [$explained > 0, $unkeyed], [true, []]);
+
+    $values = array_map(static fn ($option): string => (string) (\is_object($option) ? $option->value : $option['value']), $picked);
+    $texts = [];
+
+    foreach ($picked as $option) {
+        $texts[(string) (\is_object($option) ? $option->value : $option['value'])] = (string) (\is_object($option) ? $option->text : $option['text']);
+    }
+
+    check('[PR5] the place picker offers the published places and the held one that is not, named with its state',
+        [\in_array((string) $qx, $values, true), \in_array((string) $qxa, $values, true), \in_array((string) $qxb, $values, true), str_contains($texts[(string) $qxb] ?? '', '(')],
+        [true, true, true, true]);
+
+    $parentValues = array_map(static fn ($option): string => (string) (\is_object($option) ? $option->value : $option['value']), $parents);
+    $otherCountry = (int) $db->setQuery('SELECT id FROM ' . $db->quoteName('#__alfa_places') . ' WHERE (parent_id = 0 OR parent_id IS NULL) AND state = 0 AND id <> ' . $qx . ' ORDER BY id LIMIT 1')->loadResult();
+    check('[PR5] the parent picker offers every country, unpublished too, and never the place itself or a place inside it',
+        [$otherCountry === 0 || \in_array((string) $otherCountry, $parentValues, true), \in_array((string) $qx, $parentValues, true), \in_array((string) $qxa, $parentValues, true)],
+        [true, false, false]);
+
+    // [PR4] 2,000 published regions inside a published country.
+    $qy = $place(['code2' => 'QY', 'code3' => 'QYA'], 'Qy Land ' . $run, 'Χώρα Qy ' . $run);
+    $rows = [];
+
+    for ($i = 1; $i <= 2000; $i++) {
+        $rows[] = '(' . $qy . ", '', '', 1)";
+    }
+
+    foreach (array_chunk($rows, 500) as $chunk) {
+        $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_places') . ' (parent_id, code2, code3, state) VALUES ' . implode(', ', $chunk))->execute();
+    }
+
+    $regionIds = array_map('intval', $db->setQuery('SELECT id FROM ' . $db->quoteName('#__alfa_places') . ' WHERE parent_id = ' . $qy . ' ORDER BY id')->loadColumn());
+
+    foreach ($suffixes as $suffix) {
+        foreach (array_chunk($regionIds, 500) as $chunk) {
+            $values = array_map(static fn (int $id): string => '(' . $id . ", 'Region " . sprintf('%04d', 2001 - ($id - $chunk[0]) % 2000) . ' ' . $id . "')", $chunk);
+            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_places_' . $suffix) . ' (id_place, name) VALUES ' . implode(', ', $values))->execute();
+        }
+    }
+
+    MultilingualHelper::setContentLanguage((string) $english);
+    PlaceTree::forget();
+    $monitor = new PlacesReadStatements();
+    $db->setMonitor($monitor);
+    $started = hrtime(true);
+    $offered = Country::publishedPlaces();
+    $milliseconds = (hrtime(true) - $started) / 1e6;
+    $db->setMonitor(null);
+
+    $inside = array_values(array_filter($offered, static fn (object $row): bool => (int) $row->parent_id === $qy));
+    $names = array_map(static fn (object $row): string => (string) $row->name, $inside);
+    $sorted = $names;
+    $collator = new Collator(str_replace('-', '_', $app->getLanguage()->getTag()));
+    usort($sorted, static fn (string $a, string $b): int => $collator->compare($a, $b) ?: strcmp($a, $b));
+    $placeReads = \count(array_filter($monitor->sent, static fn (string $sql): bool => (bool) preg_match('/`' . preg_quote($placesTable, '/') . '`/', $sql)));
+    echo '  note [PR4] ' . \count($offered) . ' places offered in ' . round($milliseconds, 1) . ' ms, ' . \count($monitor->sent) . ' statements (' . $placeReads . " on the places tables)\n";
+    check('[PR4] ★ 2,000 published regions are offered, in tree order by name, with a bounded number of reads, in under a second',
+        [\count($inside), $names === $sorted, $placeReads <= PlaceTree::DEPTH + 2 * (int) ceil(\count($offered) / 500) + 2, $milliseconds < 1000],
+        [2000, true, true, true]);
+} catch (\Throwable $e) {
+    check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
+} finally {
+    $db->setMonitor(null);
+    MultilingualHelper::setContentLanguage(null);
+    $app->getMessageQueue(true);
+    $app->loadIdentity(new User(0));
+    $fx->rollback();
+    PlaceTree::forget();
+}
+
+$after = $census();
+$moved = [];
+
+foreach ($before as $key => $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
+        $moved[$key] = [$count, $after[$key] ?? null];
+    }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
+}
+
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+
+echo "\nplaces reads: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);
