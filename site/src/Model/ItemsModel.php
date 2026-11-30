@@ -1365,7 +1365,7 @@ class ItemsModel extends UrlListModel
         $orders = [];
 
         foreach ($categoryIds as $categoryId) {
-            $asked = self::firstConfigured(((array) $listOptions[$categoryId])['items_ordering'] ?? null, $this->appSettings->get('items_ordering')) ?? $default;
+            $asked = self::firstConfigured(((array) $listOptions[$categoryId])['items_ordering'] ?? null, ComponentHelper::getParams('com_alfa')->get('items_ordering')) ?? $default;
             [$column, $direction] = $this->parseFullordering((string) $asked);
             [$column, $direction] = $this->effectiveOrdering(column: (string) $column, direction: (string) $direction);
             $terms = $this->orderTerms(column: $column, direction: $direction, named: $named);

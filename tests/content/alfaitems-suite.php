@@ -269,7 +269,8 @@ try {
     $expired = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category, 'publish_down' => '2000-01-01 00:00:00']);
     $restricted = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
     $fx->restrictToGroup(itemId: $restricted, groupId: $fx->superUserGroupId());
-    $soldOut = $fx->item(columns: ['state' => 1, 'manage_stock' => 1, 'stock_action' => 2, 'id_category_default' => $category]);
+    // Tracked, no stock, no backorder, hidden while out of stock: the listing hides it.
+    $soldOut = $fx->item(columns: ['state' => 1, 'manage_stock' => 1, 'stock_action' => 2, 'backorder' => 'deny', 'id_category_default' => $category]);
     $dupHidden = $fx->item(columns: ['state' => 0, 'manage_stock' => 0, 'id_category_default' => $category, 'sku' => 'ai-' . $run . '-twice']);
     $dupShown = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category, 'sku' => 'ai-' . $run . '-twice']);
     $missing = (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) + 1000 FROM ' . $db->quoteName('#__alfa_items'))->loadResult();

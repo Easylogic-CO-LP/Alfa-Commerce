@@ -9,7 +9,7 @@ Which product the token names follows the text the editor writes:
 | Text | The token | The modal |
 |-|-|-|
 | A product's own texts (`option=com_alfa&view=item`) | `{alfafield colour}`: the page's product. | A column with this product's saved values of each field. |
-| A page section's body (`option=com_alfa&view=pagesection`) | `{alfafield colour}`: the product of each page the section is drawn on. | A button to name one product instead, which then gives `{alfafield colour item=12}`. |
+| A section's body (Product data > Sections, `option=com_alfa&view=pagesection`) | `{alfafield colour}`: the product of each page the section is drawn on. | A button to name one product instead, which then gives `{alfafield colour item=12}`. |
 | A category's or a manufacturer's description, a Joomla article | `{alfafield colour item=12}`: the product chosen, by its number. | The products first; then the fields, with a column of the chosen product's values. |
 
 The product is named by its id, which never changes; the modal shows names and SKUs, so nobody needs to remember an id.
@@ -25,8 +25,8 @@ In the administrator, on the screens whose texts run the content plugins:
 
 | Screen | Texts |
 |-|-|
-| A product (`option=com_alfa&view=item`) | Its short description, description and page sections; its other editors show the button too. |
-| A page section (`option=com_alfa&view=pagesection`) | Its body, shown on the product pages it applies to. |
+| A product (`option=com_alfa&view=item`) | Its short description, description and sections; its other editors show the button too. |
+| A section (Product data > Sections, `option=com_alfa&view=pagesection`) | Its body, shown on the product pages it applies to. |
 | A category (`option=com_alfa&view=category`) | Its description, shown on its page. |
 | A manufacturer (`option=com_alfa&view=manufacturer`) | Its description, shown on its page. |
 | A Joomla article (`option=com_content&view=article`) | The article's text. |

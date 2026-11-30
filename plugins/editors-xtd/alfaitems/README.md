@@ -15,7 +15,7 @@ of its own and no markup built in a script.
 ## Where the button is offered
 
 On every editor of the administrator: any text that runs the content plugins shows the tokens (a Joomla article, a
-module that prepares its content, a product's, a category's or a manufacturer's text, a page section's body). It is
+module that prepares its content, a product's, a category's or a manufacturer's text, a section's body). It is
 offered to a user who may open its modal: Joomla's access to Alfa Commerce (`core.manage`) and Alfa Commerce's
 permission to view products (`alfa.items.view`), the permission the modal's own screen asks. The link to the
 categories shows to a user who may view them (`alfa.categories.view`). An editor that hides buttons by name hides this
