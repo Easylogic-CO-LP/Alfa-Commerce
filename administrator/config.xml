@@ -170,7 +170,8 @@
             />
             <field
                     name="new_product_from"
-                    type="list"
+                    type="radio"
+                    class="btn-group"
                     default="created"
                     validate="options"
                     label="COM_ALFA_CONFIG_NEW_PRODUCT_FROM"
