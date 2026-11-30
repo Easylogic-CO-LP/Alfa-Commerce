@@ -468,18 +468,9 @@ class ItemsController extends ApiController
         // The item model's own rule: a stock figure counts only when the body names it.
         $data = AdminItemModel::withoutUnsentStock(data: $data, sent: array_keys($this->requestBody()));
 
-        // The labels as a read states them (ids, with the corners and the places of the card and of the product page
-        // chosen for some, by label id) in the shape of the item form's Labels tab, the only one its form keeps.
-        if (\array_key_exists('labels', $data)) {
-            $data['labels'] = ItemLabels::formValue(rows: ItemLabels::posted(
-                labels: $data['labels'],
-                corners: $data['label_corners'] ?? [],
-                listSlots: $data['label_list_slots'] ?? [],
-                itemSlots: $data['label_item_slots'] ?? [],
-            ));
-        }
-
-        unset($data['label_corners'], $data['label_list_slots'], $data['label_item_slots']);
+        // The labels as a read states them, and a null for the New label's choice, its corner or the own labels, in the
+        // shape of the item form's Labels tab, the only one its form keeps.
+        $data = ItemLabels::fromWire(data: $data, body: $this->requestBody());
 
         // The graph's keys are the write's steps ({@see self::readGraph()}), never the item form's fields.
         foreach (self::GRAPH_KEYS as $key) {

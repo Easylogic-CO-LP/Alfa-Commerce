@@ -306,6 +306,42 @@ final class ItemLabels
     }
 
     /**
+     * A REST write's labels in the item form's shape. The labels as a read states them (ids, with the corners and the
+     * places of the card and of the product page chosen for some, by label id) are folded into the Labels tab's map, the
+     * only shape its form keeps. A null the write sends for the New label's choice, its corner or the own labels reads
+     * as their empty value (as the shop, as the label, none): the form keeps an empty value and drops a null, which
+     * would keep the stored one.
+     *
+     * @param array<string, mixed> $data The write's data, as the API reads it.
+     * @param array<string, mixed> $body The request body, as sent.
+     *
+     * @return array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    public static function fromWire(array $data, array $body): array
+    {
+        if (\array_key_exists('labels', $data)) {
+            $data['labels'] = self::formValue(rows: self::posted(
+                labels: $data['labels'],
+                corners: $data['label_corners'] ?? [],
+                listSlots: $data['label_list_slots'] ?? [],
+                itemSlots: $data['label_item_slots'] ?? [],
+            ));
+        }
+
+        unset($data['label_corners'], $data['label_list_slots'], $data['label_item_slots']);
+
+        foreach ([self::NEW_COLUMN => '', 'new_label_corner' => '', 'own_labels' => []] as $key => $empty) {
+            if (\array_key_exists($key, $body) && $body[$key] === null) {
+                $data[$key] = $empty;
+            }
+        }
+
+        return $data;
+    }
+
+    /**
      * The product's settings column decoded: the New label's corner on it ('' = the label's own) and its own labels, in
      * their order.
      *

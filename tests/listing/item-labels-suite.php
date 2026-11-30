@@ -32,8 +32,9 @@
  *   [LB6] ★ the card's image slot holds one stack per corner; the title slot its own row; a label the product moved
  *         stands at its places on the card and on the page.
  *   [LB7] ★ the ticks of three products are read in one query; the admin form's values follow the rows and the
- *         settings; the REST item states the ticks as ids with the corners and the places chosen, and a write in that
- *         shape keeps them.
+ *         settings; the REST item states the ticks as ids with the corners and the places chosen, the New choice, its
+ *         corner and the own labels, a write in that shape keeps them, and a write of null sets the New label as the
+ *         shop, its corner as the label and no own label.
  *   [LB8] ★ the catalogue list filtered by a label holds the product that ticks it and not the one that does not; the
  *         labels facet counts the result's products per label; the new-arrivals filter keeps the product made today.
  *   [LB9] ★ the Products list's batch gives labels at a chosen place, also to a product that already shows one, and a
@@ -282,8 +283,9 @@ $saveLabel = static function (array $data) use ($app, $factory, $labelNamed, $ru
     return (int) $model->getState('label.id');
 };
 
-$product = static function (string $tag, array $labels = [], array $settings = []) use ($saveItem, $named, $run, $category): int {
-    return $saveItem([
+/** A product's data as the item screen posts it: this run's own SKU and names, its labels and its label settings. */
+$productData = static function (string $tag, array $labels = [], array $settings = []) use ($named, $run, $category): array {
+    return [
         'id' => 0, 'state' => 1, 'sku' => 'LB-' . strtoupper($run) . '-' . $tag,
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
         'labels' => $labels,
@@ -294,8 +296,9 @@ $product = static function (string $tag, array $labels = [], array $settings = [
             'country_id' => 0, 'usergroup_id' => 0, 'user_id' => 0, 'currency_id' => 0, 'quantity_start' => '', 'quantity_end' => '',
             'publish_up' => '', 'publish_down' => '',
         ]],
-    ] + $named('LB disposable ' . $tag . ' ' . $run, 'lb-disposable-' . $tag . '-' . $run));
+    ] + $named('LB disposable ' . $tag . ' ' . $run, 'lb-disposable-' . $tag . '-' . $run);
 };
+$product = static fn (string $tag, array $labels = [], array $settings = []): int => $saveItem($productData($tag, $labels, $settings));
 
 /** A card or page item as the storefront models hand it to Labels: the row's columns and an empty surface map. */
 $asItem = static function (int $id) use ($db, $p): object {
@@ -413,6 +416,17 @@ try {
 
         return [$prepared->labels, (array) $prepared->label_corners, (array) $prepared->label_list_slots, (array) $prepared->label_item_slots];
     };
+    $restSettingsOf = static function (object $form): array {
+        $view = new ItemsApiView(['contentType' => 'items', 'base_path' => JPATH_API . '/components/com_alfa']);
+        $prepared = (new \ReflectionMethod($view, 'prepareItem'))->invoke($view, (object) [
+            'new_label' => $form->new_label, 'new_label_corner' => $form->new_label_corner, 'own_labels' => $form->own_labels,
+        ]);
+
+        return [$prepared->new_label, $prepared->new_label_corner, array_map(static fn (array $own): array => [
+            (array) $own['name'], $own['corner'], $own['list_slot'],
+            $own['publish_up'] === null ? null : \strlen($own['publish_up']), $own['publish_down'] === null ? null : \strlen($own['publish_down']),
+        ], $prepared->own_labels)];
+    };
     $form = $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->getItem($pTicked);
     $restForm = $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->getItem($pRest);
     $formValues = [
@@ -421,7 +435,16 @@ try {
         'new' => [$form->new_label, $form->new_label_corner],
         'own' => [\count($form->own_labels), $form->own_labels[0]['name'] ?? null, $form->own_labels[0]['corner'] ?? null, \strlen((string) ($form->own_labels[0]['publish_up'] ?? ''))],
         'restWrite' => [ItemLabels::forItems(db: $db, itemIds: [$pRest])[$pRest] ?? [], $restOf($restForm->labels)],
+        'restSettings' => [$restSettingsOf($form), $restSettingsOf($factory->createModel('Item', 'Administrator', ['ignore_request' => true])->getItem($pAlways))],
     ];
+
+    // A REST write that sends null for the New label's choice, its corner and the own labels: as the shop, as the
+    // label, none, where the form alone would keep the stored ones.
+    $pReset = $product('reset', [], ['new' => '1', 'new_corner' => 'bottom-left', 'own' => [$ownRow('Gone')]]);
+    $resetBefore = $db->setQuery("SELECT new_label, label_settings FROM `{$p}alfa_items` WHERE id = {$pReset}")->loadRow();
+    $wire = ['new_label' => null, 'new_label_corner' => null, 'own_labels' => null];
+    $saveItem(['id' => $pReset] + ItemLabels::fromWire(data: $wire + $productData('reset'), body: $wire));
+    $restReset = [$resetBefore, $db->setQuery("SELECT new_label, label_settings FROM `{$p}alfa_items` WHERE id = {$pReset}")->loadRow()];
 
     // What the card and the page show, at thirty days.
     Labels::forget();
@@ -527,7 +550,7 @@ try {
         $filtered['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
     }
 
-    $result = ['shop' => $shopLabels, 'stored' => $stored, 'newColumn' => $newColumn, 'form' => $formValues, 'shown' => $shown, 'many' => $many, 'placed' => $placed, 'restShown' => $restShown, 'noDays' => $noDays,
+    $result = ['shop' => $shopLabels, 'stored' => $stored, 'newColumn' => $newColumn, 'form' => $formValues, 'shown' => $shown, 'many' => $many, 'placed' => $placed, 'restShown' => $restShown, 'restReset' => $restReset, 'noDays' => $noDays,
         'noDaysChoices' => $noDaysChoices, 'later' => $later, 'image' => $image, 'page' => $pageSlots, 'placedSlots' => $placedSlots, 'three' => $three,
         'queries' => $labelQueries, 'batched' => $batched, 'chips' => $chips, 'chipQueries' => $chipQueries, 'filtered' => $filtered,
         'ids' => ['bf' => $lBf, 'hot' => $lHot, 'soon' => $lSoon, 'ticked' => $pTicked, 'over' => $pOver, 'later' => $pLater, 'phot' => $pHot,
@@ -566,6 +589,11 @@ if (isset($result['error'])) {
     check('[LB7] ★ the admin form reads the ticks with their choices, the New choice and the own labels; the REST item states ids, the corners and the places chosen',
         [$result['form']['labels'], $result['form']['rest'], $result['form']['new'], $result['form']['own']],
         [[$lBf => ['on' => 1, 'corner' => 'top-right', 'list_slot' => '', 'item_slot' => ''], $lSoon => ['on' => 1, 'corner' => '', 'list_slot' => '', 'item_slot' => '']], [[$lBf, $lSoon], [$lBf => 'top-right'], [], []], [null, ''], [1, [$defaultKey => 'Only here'], 'bottom-right', 19]]);
+    check('[LB7] ★ the REST item states the New choice (null as the shop, 1 always), the New corner (null as the label) and the own labels with their places and periods (null for no limit)',
+        $result['form']['restSettings'], [[null, null, [[[$defaultKey => 'Only here'], 'bottom-right', 'image', 19, 19]]], [1, null, []]]);
+    $newOf = static fn (mixed $value): ?int => $value === null ? null : (int) $value;
+    check('[LB7] ★ a REST write of null sets the New label as the shop, its corner as the label and no own label, where the stored ones were set',
+        [[$newOf($result['restReset'][0][0]), $result['restReset'][0][1] !== null], [$newOf($result['restReset'][1][0]), $result['restReset'][1][1]]], [[1, true], [null, null]]);
     check('[LB7] ★ a write in the REST item\'s shape keeps the corner and the places it sent, and the REST item states them back',
         $result['form']['restWrite'], [
             [$lBf => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title'], $lHot => ['corner' => 'top-right', 'list_slot' => 'buy-form', 'item_slot' => 'title']],
