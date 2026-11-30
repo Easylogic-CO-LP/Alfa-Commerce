@@ -118,6 +118,22 @@ function check(string $what, $got, $want): void
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
 }
 
+/** Where a failure came from: its file and line, and the first frame of its trace outside libraries/vendor. */
+function failureAt(\Throwable $e): string
+{
+    $at = $e->getFile() . ':' . $e->getLine();
+
+    foreach ($e->getTrace() as $frame) {
+        $file = (string) ($frame['file'] ?? '');
+
+        if ($file !== '' && !str_contains($file, '/libraries/vendor/')) {
+            return $at . ' (from ' . $file . ':' . (int) ($frame['line'] ?? 0) . ')';
+        }
+    }
+
+    return $at;
+}
+
 echo "The countries and regions list keeps every id and everything the shop wrote\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
@@ -466,7 +482,7 @@ try {
         [$listText === ($firstSuffix === $editedSuffix ? 'Η δική μας Qx' : $listed('Qx Republic', 'Δημοκρατία Qx')[$firstSuffix]), $namesOf($a)[$firstSuffix], $namesOf($b)[$firstSuffix], $done >= 1],
         [true, $firstSuffix === $editedSuffix ? 'Η δική μας Qx' : 'Qx in qq', $shopText, true]);
 } catch (\Throwable $e) {
-    check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
+    check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . failureAt($e), 'readings');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));

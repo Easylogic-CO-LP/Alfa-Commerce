@@ -99,20 +99,68 @@ function check(string $what, $got, $want): void
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
 }
 
-/** Every statement a block of code sends, as the server receives it. */
+/** Every statement a block of code sends, as the server receives it, with the values bound to it. */
 final class PlacesReadStatements implements QueryMonitorInterface
 {
-    /** @var string[] */
+    /** @var list<array{sql: string, bound: array<string, object>}> */
     public array $sent = [];
 
     public function startQuery(string $sql, ?array $boundParams = null): void
     {
-        $this->sent[] = $sql;
+        // The values are copied: a bound value is held by reference and may change after the statement ran.
+        $bound = [];
+
+        foreach ($boundParams ?? [] as $name => $parameter) {
+            $bound[(string) $name] = (object) ['value' => $parameter->value ?? null, 'dataType' => $parameter->dataType ?? null];
+        }
+
+        $this->sent[] = ['sql' => $sql, 'bound' => $bound];
     }
 
     public function stopQuery(): void
     {
     }
+
+    /**
+     * A statement as it ran, its bound values written in: the text EXPLAIN reads. A value of whereIn() and every
+     * other bind() is a parameter (:preparedArray1), which the statement's text alone does not carry.
+     *
+     * @param array{sql: string, bound: array<string, object>} $entry A statement of sent.
+     */
+    public static function withValues(array $entry, \Joomla\Database\DatabaseInterface $db): string
+    {
+        return (string) preg_replace_callback('/:[A-Za-z_][A-Za-z0-9_]*/', static function (array $match) use ($entry, $db): string {
+            $parameter = $entry['bound'][$match[0]] ?? null;
+
+            if ($parameter === null) {
+                return $match[0];
+            }
+
+            if ($parameter->value === null) {
+                return 'NULL';
+            }
+
+            return \in_array($parameter->dataType, ['i', \Joomla\Database\ParameterType::INTEGER], true)
+                ? (string) (int) $parameter->value
+                : $db->quote((string) $parameter->value);
+        }, $entry['sql']);
+    }
+}
+
+/** Where a failure came from: its file and line, and the first frame of its trace outside libraries/vendor. */
+function failureAt(\Throwable $e): string
+{
+    $at = $e->getFile() . ':' . $e->getLine();
+
+    foreach ($e->getTrace() as $frame) {
+        $file = (string) ($frame['file'] ?? '');
+
+        if ($file !== '' && !str_contains($file, '/libraries/vendor/')) {
+            return $at . ' (from ' . $file . ':' . (int) ($frame['line'] ?? 0) . ')';
+        }
+    }
+
+    return $at;
 }
 
 echo "The places are read bounded and named in the reader's language\n", str_repeat('=', 70), "\n";
@@ -218,7 +266,9 @@ try {
     $unkeyed = [];
     $explained = 0;
 
-    foreach ($monitor->sent as $sql) {
+    foreach ($monitor->sent as $entry) {
+        $sql = PlacesReadStatements::withValues(entry: $entry, db: $db);
+
         if (!preg_match('/`' . preg_quote($placesTable, '/') . '`/', $sql) || !preg_match('/^\s*SELECT/i', $sql)) {
             continue;
         }
@@ -294,13 +344,13 @@ try {
     $sorted = $names;
     $collator = new Collator(str_replace('-', '_', $app->getLanguage()->getTag()));
     usort($sorted, static fn (string $a, string $b): int => $collator->compare($a, $b) ?: strcmp($a, $b));
-    $placeReads = \count(array_filter($monitor->sent, static fn (string $sql): bool => (bool) preg_match('/`' . preg_quote($placesTable, '/') . '`/', $sql)));
+    $placeReads = \count(array_filter($monitor->sent, static fn (array $entry): bool => (bool) preg_match('/`' . preg_quote($placesTable, '/') . '`/', $entry['sql'])));
     echo '  note [PR4] ' . \count($offered) . ' places offered in ' . round($milliseconds, 1) . ' ms, ' . \count($monitor->sent) . ' statements (' . $placeReads . " on the places tables)\n";
     check('[PR4] ★ 2,000 published regions are offered, in tree order by name, with a bounded number of reads, in under a second',
         [\count($inside), $names === $sorted, $placeReads <= PlaceTree::DEPTH + 2 * (int) ceil(\count($offered) / 500) + 2, $milliseconds < 1000],
         [2000, true, true, true]);
 } catch (\Throwable $e) {
-    check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
+    check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . failureAt($e), 'readings');
 } finally {
     $db->setMonitor(null);
     MultilingualHelper::setContentLanguage(null);
