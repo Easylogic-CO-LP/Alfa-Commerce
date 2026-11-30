@@ -90,7 +90,7 @@ $quickSaleType = $quickSaleValue === '' ? '' : ((($quickRow['override_type'] ?? 
         <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_LOCKED'); ?>
     </span>
 <?php elseif ($quickLocked) : ?>
-    <!-- 2+ price rows, or a conditioned one, with no Edit window at hand: they are changed in the product. -->
+    <?php // 2+ price rows, or a conditioned one, with no Edit window at hand: they are changed in the product. ?>
     <span class="quick-adjust is-locked" title="<?php echo $esc(Text::_('COM_ALFA_PRICE_WINDOW_CELL_LOCKED_DESC')); ?>">
         <span class="icon-lock" aria-hidden="true"></span>
         <?php echo Text::_('COM_ALFA_PRICE_WINDOW_CELL_LOCKED'); ?>
