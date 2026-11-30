@@ -235,19 +235,19 @@ class CategoriesField extends ListField
         $orderDir = (string) ($this->element['orderDir'] ?? 'ASC');
 
         try {
-            $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel($modelName, 'Administrator');
+            // Without the request: the field is drawn on other screens (the products list's filters, a product's form),
+            // and a model that read the request would keep that screen's filters and page as the categories (or
+            // places) list's own, and would narrow the field by the filters that list holds.
+            $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel($modelName, 'Administrator', ['ignore_request' => true]);
 
             if (!$model) {
                 return null;
             }
 
-            $model->getState('list.ordering');
             $model->setState('filter.state', '*');
             $model->setState('filter.search', '');
             $model->setState('list.limit', '0');
-            // Without this the model inherits the REQUEST's limitstart (e.g. a
-            // paginated listing's ?start=4) and core getStart() divides by the 0
-            // limit above: a 500 on any deep listing page with the filter panel.
+            // The whole tree from its first row: core getStart() divides by the limit when the start is above 0.
             $model->setState('list.start', 0);
             $model->setState('list.ordering', $orderBy);
             $model->setState('list.direction', $orderDir);
