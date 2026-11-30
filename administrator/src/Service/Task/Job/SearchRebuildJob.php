@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogDocumentSource;
 use Alfa\Component\Alfa\Administrator\Service\Search\RebuildableEngine;
+use Alfa\Component\Alfa\Administrator\Service\Search\RebuildProgress;
 use Alfa\Component\Alfa\Administrator\Service\Search\RebuildRunner;
 use Alfa\Component\Alfa\Administrator\Service\Search\RebuildStore;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineInterface;
@@ -30,10 +31,12 @@ use Throwable;
  * Rebuild the search index of the configured engine, through core's RebuildRunner and its RebuildStore row.
  *
  * The first chunk opens a new generation of the index; every chunk walks the catalogue from the store's cursor and
- * writes into that generation, which nobody reads until it is activated; the last chunk reconciles what was saved while
- * the walk ran, activates the generation once and closes the store. The engine's writes go to the inactive generation,
- * so a chunk the fence rolls back left nothing a reader sees. Heavy. A second full rebuild request while it runs asks
- * one more run, from the start.
+ * writes into that generation, which nobody reads until it is activated. The finish then takes three steps of its own:
+ * one rewrites what was saved while the walk ran; then the engine is waited for until it has applied what it
+ * acknowledged, each step waiting at most what its tick has left (a tick of one second waits a second, never the whole
+ * window), the window of FINISH_TIMEOUT counted across the steps from the first; last the generation is activated once
+ * and the store closed. The engine's writes go to the inactive generation, so a chunk the fence rolls back left nothing a
+ * reader sees. Heavy. A second full rebuild request while it runs asks one more run, from the start.
  *
  * @since  2.2.0
  */
@@ -47,11 +50,13 @@ final class SearchRebuildJob implements JobHandler
     public const NAME = 'search.rebuild';
 
     /**
-     * How long to wait for an asynchronous engine to drain before activation, in seconds.
+     * How long an asynchronous engine is waited for to apply what it acknowledged, in seconds: a window counted across
+     * the finish's steps from the first, each step waiting at most what its tick has left. A window that ends unsettled
+     * fails the step (tried again with the runner's backoff, in a window of its own).
      *
      * @since  2.2.0
      */
-    private const FINISH_TIMEOUT = 20.0;
+    public const FINISH_TIMEOUT = 20.0;
 
     /**
      * The scope of an engine's rebuild.
@@ -121,19 +126,9 @@ final class SearchRebuildJob implements JobHandler
             throw new TaskError('COM_ALFA_TASKS_ERROR_SEARCH_NOT_OPEN', [self::engineName(key: $key)]);
         }
 
-        // The walk is over: the finish, in a chunk of its own, so the heavy slot was renewed at the end of the chunk
-        // before and the finish (shorter than the lease) ends inside it. The activation is recorded first, by
-        // compare-and-set on the store row that this chunk's transaction holds until its fence: another tick of the job
-        // finds it recorded and does not activate the generation again.
+        // The walk is over: the finish, in steps of its own.
         if ($progress->enumerated) {
-            if ($store->markActivated($key, $progress->generation)) {
-                // Reconcile against everything saved while the walk ran, then let core decide whether it may serve.
-                $runner->finish($progress, self::FINISH_TIMEOUT, $store->writtenDuringRebuild($key));
-            }
-
-            $store->close($key);
-
-            return new JobChunk(units: 0, checkpoint: null, finished: true);
+            return $this->finish(run: $run, store: $store, runner: $runner, key: $key, progress: $progress);
         }
 
         $before = $progress->processed;
@@ -149,6 +144,67 @@ final class SearchRebuildJob implements JobHandler
             checkpoint: $progress->enumerated ? ['finish' => true] : ['cursor' => $progress->cursor],
             finished: false,
         );
+    }
+
+    /**
+     * One step of the finish, by the stage the checkpoint names: reconcile (what was saved while the walk ran written
+     * again), settle (the engine waited for, at most what the tick has left, within the window counted from the
+     * stage's first step), activate (the generation activated once, the store closed).
+     *
+     * The activation is recorded first, by compare-and-set on the store row that this chunk's transaction holds until
+     * its fence: another tick of the job finds it recorded and does not activate the generation again. A settle step
+     * that begins after its window ended (the step before failed, and this is its retry) begins a window of its own.
+     *
+     * @param JobRun $run The job.
+     * @param RebuildStore $store The rebuilds' store.
+     * @param RebuildRunner $runner The runner over the engine's indexer.
+     * @param string $key The engine's key.
+     * @param RebuildProgress $progress The walk, enumerated.
+     *
+     * @throws TaskError When the engine has not settled when the window ends.
+     *
+     * @since  2.3.0
+     */
+    private function finish(JobRun $run, RebuildStore $store, RebuildRunner $runner, string $key, RebuildProgress $progress): JobChunk
+    {
+        $finish = \is_array($run->checkpoint) ? $run->checkpoint : [];
+        $stage = \is_string($finish['finish'] ?? null) ? (string) $finish['finish'] : 'reconcile';
+
+        if ($stage === 'reconcile') {
+            $reconciled = $runner->reconcile(progress: $progress, records: $store->writtenDuringRebuild($key));
+
+            return new JobChunk(units: 0, checkpoint: ['finish' => 'settle', 'reconciled' => $reconciled, 'since' => microtime(true)], finished: false);
+        }
+
+        if ($stage === 'settle') {
+            $now = microtime(true);
+            $since = (float) ($finish['since'] ?? $now);
+
+            if ($now >= $since + self::FINISH_TIMEOUT) {
+                $since = $now;
+            }
+
+            $deadline = $since + self::FINISH_TIMEOUT;
+            $left = $run->until === null ? self::FINISH_TIMEOUT : $run->until - $now;
+
+            if (!$runner->settle(progress: $progress, timeoutSeconds: max(0.1, min($deadline - $now, $left)))) {
+                if (microtime(true) >= $deadline) {
+                    throw new TaskError('COM_ALFA_TASKS_ERROR_SEARCH_NOT_SETTLED', [self::engineName(key: $key), (int) self::FINISH_TIMEOUT]);
+                }
+
+                return new JobChunk(units: 0, checkpoint: ['since' => $since] + $finish, finished: false);
+            }
+
+            return new JobChunk(units: 0, checkpoint: ['finish' => 'activate'] + $finish, finished: false);
+        }
+
+        if ($store->markActivated($key, $progress->generation)) {
+            $runner->activate(progress: $progress, reconciled: (int) ($finish['reconciled'] ?? 0));
+        }
+
+        $store->close($key);
+
+        return new JobChunk(units: 0, checkpoint: null, finished: true);
     }
 
     /**

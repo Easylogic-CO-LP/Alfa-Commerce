@@ -79,6 +79,20 @@ $columnsByAnchor = Columns::prepare(
 $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRowActions ?? []);
 ?>
 
+<?php // While a reconciliation filter is on, the orders it lists are those the reconciliation check kept: where the
+      // check stands (when it ran, out of date, running, failed) and its Check again, above the list's own form. ?>
+<?php if (!empty($this->reconciliationStatus) && !$this->isModal) : ?>
+    <div class="orders-reconciliation-note">
+        <p class="mb-1"><?php echo Text::_('COM_ALFA_ORDERS_RECONCILIATION_KEPT'); ?></p>
+        <?php echo LayoutHelper::render('stored.state', [
+            'status' => $this->reconciliationStatus,
+            'recheck' => Route::_('index.php?option=com_alfa&task=orders.recheckReconciliation'),
+            'words' => ['never' => 'COM_ALFA_RECONCILIATION_STATE_NEVER', 'stale' => 'COM_ALFA_RECONCILIATION_STATE_STALE'],
+            'follow' => false,
+        ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+    </div>
+<?php endif; ?>
+
 <form action="<?php echo Route::_('index.php?option=com_alfa&view=orders'
           . ($this->isModal ? '&tmpl=component&modal=1' : '')); ?>"
       method="post" name="adminForm" id="adminForm">

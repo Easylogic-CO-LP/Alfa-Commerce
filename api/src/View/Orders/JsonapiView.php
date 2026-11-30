@@ -178,4 +178,38 @@ class JsonApiView extends BaseApiView
 
         return parent::displayItem($item);
     }
+
+    /**
+     * Answer a page of orders, with meta.reconciliation when filter[reconciliation] or filter[overpaid] narrowed it.
+     *
+     * Those two filters answer from the reconciliation check the shop keeps, a background job that runs daily and a
+     * few minutes after an order's payments, documents, lines or coupons change, so the answer says where that check
+     * stands: {state, checked_at, stale_since}. state is never (not checked yet, so the filters list no order), running
+     * (a check is on, and the orders listed are those of the check before it), complete, stale (an order changed after
+     * the check, since stale_since) or failed (the last check failed, and the orders listed are those of the check
+     * before it). checked_at is when the check the list answers from finished, null when none has. Times are UTC, as
+     * every time the API publishes.
+     *
+     * @param array|null $items The items, prepared; read from the model when null.
+     *
+     * @return string The document.
+     *
+     * @since  2.3.0
+     */
+    public function displayList(?array $items = null)
+    {
+        /** @var \Alfa\Component\Alfa\Api\Model\OrdersModel $model */
+        $model = $this->getModel();
+        $status = $model->getReconciliationStatus();
+
+        if ($status !== null) {
+            $this->getDocument()->addMeta('reconciliation', [
+                'state' => (string) $status['state'],
+                'checked_at' => isset($status['summary']['finished_at']) ? (string) $status['summary']['finished_at'] : null,
+                'stale_since' => $status['stale_since'] === null ? null : (string) $status['stale_since'],
+            ]);
+        }
+
+        return parent::displayList($items);
+    }
 }

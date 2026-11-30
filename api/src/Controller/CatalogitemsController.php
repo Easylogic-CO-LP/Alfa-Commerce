@@ -62,7 +62,9 @@ class CatalogitemsController extends ApiController
 
     /**
      * Catalogue list view amended to add filtering of data. A page holds at most
-     * {@see HasApiGuards::LIST_PAGE_MOST} products, each priced ({@see HasApiGuards::boundListPage()}).
+     * {@see HasApiGuards::LIST_PAGE_MOST} products, each priced ({@see HasApiGuards::boundListPage()}). A filter[search]
+     * that matched more products than one search reads says so in meta.warnings, code search_limit
+     * ({@see \Alfa\Component\Alfa\Api\View\Catalogitems\JsonApiView::displayList()}).
      *
      * @return static A BaseController object to support chaining.
      *

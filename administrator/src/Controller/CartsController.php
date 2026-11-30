@@ -13,11 +13,9 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartPurge;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartRetention;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\CartRetentionJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Access\Exception\NotAllowed;
-use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
@@ -28,35 +26,20 @@ use Throwable;
  *
  * The list is read-only by design (a cart is the shopper's working document),
  * so this carries no edit, publish or delete of a chosen row. What it does
- * carry is the one thing the merchant does TO the list: retention.
+ * carry is the one thing the merchant does TO the list: retention, asked for now.
  *
  * @since  2.0.0
  */
 class CartsController extends BaseController
 {
     /**
-     * Carts examined by one purge.
+     * Delete the carts nobody has touched for longer than the retention period: the retention job, due now.
      *
-     * A bound on DELETES, not a page of a walk: the run says whether more
-     * expired carts remain and the merchant asks again, so a table full of dead
-     * carts is cleared in bites rather than in one statement holding locks over
-     * all of them.
-     *
-     * @var int
-     *
-     * @since  2.0.0
-     */
-    public const PURGE_LIMIT = 200;
-
-    /**
-     * Delete the carts nobody has touched for longer than the retention period.
-     *
-     * THE END OF THE CART LIFECYCLE, asked for by hand and only by hand. The
-     * package ships no scheduler, and a shop that quietly deleted carts during
-     * a storefront page cycle would be destroying data on a shopper's request.
-     * So retention has exactly one door: the Carts screen's toolbar, behind the
-     * dialog that says what will go, submitted as a POST with the form token by
-     * somebody allowed to delete carts.
+     * THE END OF THE CART LIFECYCLE is the shop's own background work (CartRetentionJob), owed once a day and walking
+     * the expired carts in bites, so no request deletes them and no total is cut. This door asks for it now: the
+     * Carts screen's toolbar, behind the dialog that says what will go, submitted as a POST with the form token by
+     * somebody allowed to delete carts. The operator is sent to the Background screen, which follows the job and
+     * shows what it deleted.
      *
      *
      * @since  2.0.0
@@ -69,23 +52,18 @@ class CartsController extends BaseController
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
+        $this->setRedirect(Route::_('index.php?option=com_alfa&view=carts', false));
+
         try {
-            $retention = new CartRetention();
-
-            $result = (new CartPurge(
-                new CartRepository(Factory::getContainer()->get('DatabaseDriver')),
-                $retention,
-            ))->run(limit: self::PURGE_LIMIT);
-
-            $this->setMessage(Text::sprintf(
-                $result['more'] ? 'COM_ALFA_CARTS_PURGE_MORE' : 'COM_ALFA_CARTS_PURGE_DONE',
-                $result['purged'],
-                $result['skipped'],
-            ));
+            $queued = CartRetentionJob::enqueue();
+            TaskStaff::dueNow(id: $queued->id);
         } catch (Throwable $e) {
             $this->setMessage(ErrorText::of($e), 'error');
+
+            return;
         }
 
-        $this->setRedirect(Route::_('index.php?option=com_alfa&view=carts', false));
+        $this->setMessage(Text::_($queued->joined ? 'COM_ALFA_CARTS_PURGE_JOINED' : 'COM_ALFA_CARTS_PURGE_QUEUED'));
+        $this->setRedirect(Route::_('index.php?option=com_alfa&view=tasks&job=' . $queued->id, false));
     }
 }

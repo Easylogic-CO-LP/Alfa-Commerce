@@ -752,8 +752,10 @@
     text-decoration: none;
 }
 
-/* The steps the merchant ignored: listed at the end, their tier named, read quieter than the rest. */
+/* The steps the merchant ignored: listed at the end, their tier named, read quieter than the rest; and the line that
+   says when the checklist was checked, as quiet. */
 :where(#alfa-app) .setup-ignored-text,
+:where(#alfa-app) .setup-checked-text,
 :where(#alfa-app) .setup-item-tier {
     font-size: 0.85rem;
     color: var(--secondary-color, #6c757d);
@@ -761,6 +763,10 @@
 
 :where(#alfa-app) .setup-item-tier {
     margin-inline-start: 0.4rem;
+}
+
+:where(#alfa-app) .setup-checked-text {
+    display: block;
 }
 
 :where(#alfa-app) .setup-item.is-ignored .setup-item-label {

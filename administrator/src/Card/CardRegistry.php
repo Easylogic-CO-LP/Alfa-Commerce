@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Joomla\CMS\Access\Access;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -495,13 +496,16 @@ final class CardRegistry
     }
 
     /**
-     * Drop the cached screens (all viewers).
+     * Drop the cached screens (all viewers), and mark the Dashboard's kept figures out of date once the change's
+     * transaction has committed: a card reads them, and the change may be one they count.
      *
      *
      * @since  2.0.0
      */
     public static function invalidate(): void
     {
+        DashboardFiguresStore::markStaleAfterCommit();
+
         try {
             // Via the controller factory, NOT Factory::getCache($group, ''); an empty
             // handler there throws and the catch would eat the clean.

@@ -62,6 +62,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderRuleShares;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
@@ -4013,6 +4014,10 @@ class OrderModel extends AlfaAdminModel
                 InventoryBridge::recordPlacement(orderId: $orderId, lineIds: [$lineId]);
             }
 
+            // The order's lines are what its documents claim against: the kept reconciliation check is out of date once
+            // this commits.
+            ReconciliationStore::changed(db: $db);
+
             if ($rows !== null) {
                 ItemFieldsSnapshot::freezeSelection(
                     orderItemId: $lineId,
@@ -4372,6 +4377,7 @@ class OrderModel extends AlfaAdminModel
 
             // The line's shares of the cart rules went with it; the rules' rows are their remaining shares' sums.
             OrderRuleShares::resum(db: $db, orderId: $orderId);
+            ReconciliationStore::changed(db: $db);
 
             // Reconcile inventory: the vanished line's deductions return and
             // its holds release (kernel per-line ledger, idempotent).

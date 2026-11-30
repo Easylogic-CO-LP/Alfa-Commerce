@@ -375,6 +375,46 @@ final class InventoryIntegrityReader
     }
 
     /**
+     * The next item ids the whole audit covers after a cursor, ascending: the ids catalogueItemIds() names, read a batch
+     * at a time. Each source gives its own first ids after the cursor through its key on the item id, and the batch is
+     * the first of them all, so a walk of the catalogue in batches audits every id once and never reads the whole list.
+     *
+     * @param int $after The last item id of the batch before; 0 for the first batch.
+     * @param int $limit At most this many ids.
+     *
+     * @return int[] Ascending, unique; fewer than the limit when the walk is at its end.
+     *
+     * @since  2.3.0
+     */
+    public function idsAfter(int $after, int $limit): array
+    {
+        $db = $this->db;
+        $after = max(0, $after);
+        $limit = max(1, $limit);
+        $first = static fn (string $column, string $table, string $where = ''): string => '(SELECT DISTINCT ' . $db->quoteName(name: $column) . ' AS ' . $db->quoteName(name: 'item_id')
+            . ' FROM ' . $db->quoteName(name: $table)
+            . ' WHERE ' . $db->quoteName(name: $column) . ' > ' . $after . ($where === '' ? '' : ' AND ' . $where)
+            . ' ORDER BY ' . $db->quoteName(name: $column) . ' LIMIT ' . $limit . ')';
+
+        $ids = $db->setQuery(
+            query: 'SELECT ' . $db->quoteName(name: 'u.item_id') . ' FROM ('
+            . implode(' UNION ', [
+                $first('id', '#__alfa_items'),
+                $first('item_id', '#__alfa_inventory_stock'),
+                $first('item_id', '#__alfa_inventory_movements'),
+                $first('item_id', '#__alfa_inventory_reservations', $db->quoteName(name: 'state') . ' = ' . $db->quote(text: InventoryService::STATE_ACTIVE)),
+                $first('id_item', '#__alfa_order_items'),
+                $first('item_id', '#__alfa_inventory_integrity_holds', $db->quoteName(name: 'released_operation_id') . ' IS NULL'),
+            ])
+            . ') AS ' . $db->quoteName(name: 'u') . ' ORDER BY ' . $db->quoteName(name: 'u.item_id'),
+            offset: 0,
+            limit: $limit,
+        )->loadColumn() ?: [];
+
+        return $this->normaliseIds(itemIds: $ids);
+    }
+
+    /**
      * Positive integer ids, unique and ascending.
      *
      * @param array $itemIds Raw ids.

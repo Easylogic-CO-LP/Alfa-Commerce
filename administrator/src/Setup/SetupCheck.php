@@ -113,6 +113,12 @@ final class SetupCheck
     private $probe = null;
 
     /**
+     * @var Throwable|null Why the last run() could not answer: what its probe threw; null when it answered.
+     * @since  2.3.0
+     */
+    private ?Throwable $failure = null;
+
+    /**
      * @var callable|null What the reason names, as plain text: fn(): list<string>, the values of its placeholders.
      *                    Asked only for a row that is not complete.
      * @since  2.2.1
@@ -405,7 +411,8 @@ final class SetupCheck
 
     /**
      * Run the detector and normalise its answer to a STATE_* string. A throwing probe
-     * answers `warn`, never `pass`: an unanswerable check is not a completed one.
+     * answers `warn`, never `pass`: an unanswerable check is not a completed one; what it
+     * threw is kept for {@see self::failure()}.
      *
      * @return string One of the STATE_* constants.
      *
@@ -413,9 +420,13 @@ final class SetupCheck
      */
     public function run(): string
     {
+        $this->failure = null;
+
         try {
             $result = ($this->probe)();
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            $this->failure = $e;
+
             return self::STATE_WARN;
         }
 
@@ -424,6 +435,17 @@ final class SetupCheck
         }
 
         return $result ? self::STATE_PASS : self::STATE_FAIL;
+    }
+
+    /**
+     * Why the last {@see self::run()} could not answer: what its probe threw, null when it answered. The checklist's job
+     * keeps such a step as not checked, with why, instead of as the probe's own answer.
+     *
+     * @since  2.3.0
+     */
+    public function failure(): ?Throwable
+    {
+        return $this->failure;
     }
 
     /**

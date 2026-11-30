@@ -18,7 +18,13 @@
  * afterwards they flip. No tour in the DB -> plain CTA.
  * Styling: setup-dashboard.css.
  *
- * @var array $displayData  ['status'       => array (SetupHelper::evaluate() shape),
+ * Above the steps, where the kept checklist stands: checked when (and how long ago), checking
+ * now, out of date since a change, or failed with its reason. While a run is on the card carries
+ * data-checking, and the script asks for the card again until the run ends; the refresh button
+ * owes a run due now ("Check again").
+ *
+ * @var array $displayData  ['status'       => array (SetupHelper::status() shape),
+ *                           'stored'       => array (SetupChecklistStore::status(): the kept checklist's state),
  *                           'tours'        => array<uid, {id:int, seen:bool}>,
  *                           'state'        => 'open'|'collapsed',
  *                           'canProvision' => bool: may this viewer run a row's one-click fix]
@@ -26,7 +32,9 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 
@@ -94,8 +102,22 @@ foreach ($status['checks'] ?? [] as $row) {
 
 $tiers['ignored'] = $ignored;
 $ignoredCount = \count($ignored['rows']);
+
+// Where the kept checklist stands, in one line: checking now, failed, out of date since a change, or checked when.
+$stored = (array) ($displayData['stored'] ?? []);
+$storedState = (string) ($stored['state'] ?? StoredResult::STATE_NEVER);
+$checking = $storedState === StoredResult::STATE_RUNNING;
+$keptAt = (string) ($stored['summary']['finished_at'] ?? '');
+$moment = static fn (string $utc): string => $utc === '' ? '-' : HTMLHelper::_('date', $utc, Text::_('DATE_FORMAT_LC5'));
+$storedLine = match ($storedState) {
+    StoredResult::STATE_RUNNING => Text::_('COM_ALFA_SETUP_CARD_CHECKING'),
+    StoredResult::STATE_FAILED => Text::sprintf('COM_ALFA_STORED_STATE_FAILED', htmlspecialchars((string) ($stored['failure'] ?? ''), ENT_QUOTES, 'UTF-8')),
+    StoredResult::STATE_STALE => Text::sprintf('COM_ALFA_STORED_STATE_STALE', $moment((string) ($stored['stale_since'] ?? ''))),
+    StoredResult::STATE_NEVER => Text::_('COM_ALFA_STORED_STATE_NEVER'),
+    default => Text::sprintf('COM_ALFA_STORED_CHECKED', $moment($keptAt), $keptAt === '' ? '' : HTMLHelper::_('date.relative', $keptAt)),
+};
 ?>
-<section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>">
+<section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>" data-checking="<?php echo $checking ? '1' : '0'; ?>">
 
     <header class="setup-head">
         <div class="setup-headline">
@@ -108,6 +130,7 @@ $ignoredCount = \count($ignored['rows']);
             <?php if ($ignoredCount > 0) : ?>
                 <span class="setup-ignored-text"><?php echo Text::sprintf('COM_ALFA_SETUP_CARD_IGNORED', $ignoredCount); ?></span>
             <?php endif; ?>
+            <span class="setup-checked-text" data-region="checked" data-stored-state="<?php echo $storedState; ?>"><?php echo $storedLine; ?></span>
         </div>
         <div class="setup-progress" role="progressbar" aria-valuenow="<?php echo $percent; ?>" aria-valuemin="0" aria-valuemax="100">
             <span class="setup-progress-fill" style="width: <?php echo $percent; ?>%"></span>

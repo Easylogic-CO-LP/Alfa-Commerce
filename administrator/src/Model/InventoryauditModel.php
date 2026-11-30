@@ -15,18 +15,17 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use UnexpectedValueException;
 
 /**
- * The inventory audit page's report: the whole catalogue read by the integrity reader.
- *
- * Read only. The report is taken inside one consistent, read-only snapshot, so every
- * figure it compares was read at the same moment while the shop keeps selling, and the
- * snapshot is rolled back whatever happens. It never repairs anything; the repairs are
- * separate, explicit actions of InventoryauditController. It also reads back the stock unit an
+ * The inventory audit page's data: the stored result of the stock check's last complete run and
+ * where the check stands, read from its store (StockAuditStore). Nothing is computed here: the
+ * check is its job's (StockAuditJob), which audits the whole catalogue a batch at a time, and
+ * the page shows what it kept. It never repairs anything; the repairs are separate, explicit
+ * actions of InventoryauditController. It also reads back the stock unit an
  * order-line resolution recorded, for the operator's confirmation, tells whether a stock
  * identity is still offered for sale, to word a refused write-off, words the open order
  * lines that keep held stock from being written off, and lists the stock movements an order
@@ -37,33 +36,41 @@ use UnexpectedValueException;
 class InventoryauditModel extends BaseDatabaseModel
 {
     /**
-     * Audit every item.
+     * Where the stock check stands: its state, the last complete summary, the job running, the failure, the next run.
      *
-     * Opens its own transaction on the model's connection and reads through that connection, so
-     * it must not run inside a caller's transaction: starting one would commit the caller's work.
-     * A full transaction by design, one read-only snapshot always rolled back; inside a caller's
-     * transaction SET TRANSACTION READ ONLY is refused by the server before it starts.
+     * @return array See StockAuditStore::status().
      *
-     * @return array{findings: array<string, array>, classifications: array<string, array>, scanned: array{units: int, rows: int}}
-     *                                                                                                                             The integrity reader's report, inconsistencies and classifications grouped by category.
-     *
-     * @since  2.0.0
+     * @since  2.3.0
      */
-    public function getReport(): array
+    public function getStatus(): array
     {
-        $db = TransactionState::driver(db: $this->getDatabase());
+        return $this->store()->status();
+    }
 
-        // The next transaction read-only, opened by the driver: MySQL cannot prepare START
-        // TRANSACTION, and the MySQLi driver prepares every statement it is handed. Under
-        // REPEATABLE READ the first read fixes the snapshot every later read sees.
-        $db->setQuery(query: 'SET TRANSACTION READ ONLY')->execute();
-        $db->transactionStart();
+    /**
+     * One page of a section's stored findings, as the integrity reader reported them.
+     *
+     * @param string $section The section: a category of inconsistency or a classification.
+     * @param int $start The rows before the page.
+     * @param int $limit The page's rows.
+     *
+     * @return array{rows: list<array>, total: int, start: int, limit: int}
+     *
+     * @since  2.3.0
+     */
+    public function getPage(string $section, int $start, int $limit): array
+    {
+        $page = $this->store()->rows(section: $section, offset: $start, limit: $limit);
 
-        try {
-            return (new InventoryIntegrityReader(db: $db))->audit(itemIds: null);
-        } finally {
-            TransactionState::rollBackLevel(db: $db);
-        }
+        return ['rows' => $page['rows'], 'total' => (int) $page['total'], 'start' => max(0, $start), 'limit' => max(1, $limit)];
+    }
+
+    /**
+     * @since  2.3.0
+     */
+    private function store(): StockAuditStore
+    {
+        return new StockAuditStore(db: TransactionState::driver(db: $this->getDatabase()));
     }
 
     /**

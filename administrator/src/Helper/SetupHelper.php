@@ -16,54 +16,45 @@ use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Setup\CoreSetupProvider;
+use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
-use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
- * The store-setup checklist engine: collect the checks, derive their live states,
- * cache the verdict, and keep the `alfa.setup` notification honest.
+ * The store-setup checklist engine: collect the checks, judge them in the background, read the kept verdict, and keep
+ * the `alfa.setup` notification honest.
  *
- * THE VERDICT IS DERIVED, THE DELIVERY IS CACHED. States are always recomputed from
- * what is true right now ({@see SetupCheck}), never from stored progress, but the
- * ambient surfaces (every admin page via the component dispatcher, later the
- * dashboard card) read a cached copy so they cost nothing. Freshness comes from
- * three directions, mirroring {@see IntegrityHelper::cachedVerdict()}, and a cached status of another shape is computed
- * again ({@see self::STATUS_VERSION}):
+ * THE VERDICT IS JUDGED BY A JOB, THE PAGES READ WHAT IT KEPT. Each step's answer is derived from what is true when the
+ * job runs it ({@see SetupCheck}), never from stored progress, and the job (SetupChecklistJob) keeps the whole
+ * checklist (SetupChecklistStore); every administrator page (the component dispatcher), the Dashboard's card and its
+ * title tick read that, and no page runs a step. Freshness comes from three directions:
  *
- *   - TTL           - {@see self::TTL_MINUTES} (6h, deliberately not a setting:
- *                     event-driven invalidation is the real freshness mechanism,
- *                     the TTL is only the backstop), recompute on expiry;
- *   - invalidation  - {@see self::invalidateFor()} from the admin models' save/
- *                     delete/publish path, and {@see self::invalidate()} from
- *                     plg_system_alfasync when the world outside com_alfa changes
- *                     (storefront menu items, gateway plugins, component params);
- *   - demand        - surfaces that show the checklist itself pass `$fresh = true`.
+ *   - schedule      - the job is owed every six hours by its own policy, the backstop for changes nothing observes
+ *                     (filesystem permissions, manual database edits);
+ *   - change        - {@see self::invalidateFor()} from the admin models' save/delete/publish path, and
+ *                     {@see self::invalidate()} from plg_system_alfasync when the world outside com_alfa changes
+ *                     (storefront menu items, gateway plugins, component params): the kept checklist is marked out of
+ *                     date and a run is owed, a product save's a few minutes later so a burst of saves is judged once;
+ *   - demand        - the card's "Check again", and a step's one-click fix, owe a run due now, and the card follows it.
  *
- * Notification push/clear happens ONLY inside a recompute, and re-alerts only when
- * the verdict actually transitions; a cache hit can never nag.
+ * The steps the merchant ignored are applied when the checklist is read, so ignoring a step or showing it again
+ * changes nothing kept. Notification push/clear happens ONLY when the job keeps a checklist, and re-alerts only when
+ * the verdict actually transitions; a page can never nag.
  *
  * @since  2.0.0
  */
 final class SetupHelper
 {
-    /**
-     * Cache group for the evaluated status (cleaned whole on invalidation).
-     *
-     * @var string
-     * @since  2.0.0
-     */
-    public const CACHE_GROUP = 'com_alfa.setup';
-
     /**
      * The checklist notification's dedup key.
      *
@@ -95,28 +86,17 @@ final class SetupHelper
     ];
 
     /**
-     * Checklist cache lifetime, in minutes. Hardcoded on purpose; admins never tune
-     * this: every save that can flip a detector invalidates explicitly, so the TTL
-     * only bounds staleness from changes nothing observes (filesystem permissions,
-     * manual DB edits).
-     *
-     * @var int
-     * @since  2.0.0
-     */
-    private const TTL_MINUTES = 360;
-
-    /**
-     * The shape of the evaluated status ({@see self::evaluate()}). A cached status of another version is computed
-     * again ({@see self::status()}): its rows mean something else.
+     * The shape of a checklist status ({@see self::status()}). A kept checklist of another version is judged again:
+     * its rows mean something else.
      *
      * @var int
      * @since  2.3.0
      */
-    public const STATUS_VERSION = 4;
+    public const STATUS_VERSION = 5;
 
     /**
      * The `#__alfa_meta` row that holds the steps the merchant ignored: a JSON list of their identities
-     * (`group/element:check id`, the key of {@see self::collect()}). Per site, beside the shop's data and outside its
+     * (`group/element:check id`, the key of {@see self::checks()}). Per site, beside the shop's data and outside its
      * Options, so a reset of the Options keeps it.
      *
      * @var string
@@ -125,70 +105,60 @@ final class SetupHelper
     public const IGNORED_META = 'setup.ignored';
 
     /**
-     * The evaluated setup status, served from cache within the TTL.
+     * The checklist as its job last kept it, the steps the merchant ignored applied as they stand now. Nothing is run:
+     * a checklist never kept answers with no step and owes its first run.
      *
-     * @param bool $fresh True to force a recompute (the checklist UI wants truth,
-     *                    not politeness).
+     * Shape:
+     *   version   int     - the shape's version
+     *   generated string  - when the job kept it (UTC), null when it never did
+     *   checks    array[] - {id, tier, label, reason, reason_args, note, cta, tour, priority, state, provisionable,
+     *                        choices, owner_group, owner_name, ignorable, ignored}, priority DESC
+     *   counts    array   - total/done/required/required_missing/recommended_missing/
+     *                        optional_missing/ignored; an ignored step is counted in `ignored` only
+     *   signature string  - md5 over id:state:ignored triples (transition detection)
      *
-     * @return array The status shape documented on {@see self::evaluate()}.
+     * Rows carry language KEYS, not translated strings; one kept checklist serves every administrator language;
+     * renderers translate.
+     *
+     * @param bool $fresh True to owe a run due now as well ("Check again", a fix just made): the checklist read is
+     *                    still the kept one, and the card follows the run.
+     *
+     * @return array The status shape above.
      *
      * @since  2.0.0
      */
     public static function status(bool $fresh = false): array
     {
         if ($fresh) {
-            self::invalidate();
+            self::checkAgain();
         }
 
-        try {
-            $cache = Factory::getContainer()
-                ->get(CacheControllerFactoryInterface::class)
-                ->createCacheController('callback', [
-                    'defaultgroup' => self::CACHE_GROUP,
-                    'lifetime' => self::TTL_MINUTES,
-                    'caching' => true,
-                ]);
+        $store = new SetupChecklistStore();
+        $summary = $store->summary();
 
-            $status = (array) $cache->get([self::class, 'evaluate'], [], 'status');
-
-            // Computed again when the cached status has another shape.
-            if (($status['version'] ?? null) !== self::STATUS_VERSION) {
-                self::invalidate();
-                $status = (array) $cache->get([self::class, 'evaluate'], [], 'status');
+        if ($summary === null || (int) ($summary['version'] ?? 0) !== self::STATUS_VERSION) {
+            // Never kept, or kept in another shape: its first run is owed (a run waiting is joined).
+            if (!$fresh) {
+                self::owe();
             }
 
-            return $status;
-        } catch (Throwable) {
-            // Cache unavailable -> compute directly (correct, just uncached).
-            return self::evaluate();
+            return self::shaped(rows: [], generated: null);
         }
+
+        return self::shaped(rows: $store->rows(section: SetupChecklistStore::SECTION)['rows'], generated: (string) ($summary['finished_at'] ?? ''));
     }
 
     /**
-     * Collect and run every applicable check, then reconcile the notification.
-     * Public only because it is the cache callback for {@see self::status()};
-     * callers want status().
+     * Rows as the job kept them, made a checklist status: the ignored steps applied, the counts, the order and the
+     * signature (see status()).
      *
-     * Shape:
-     *   version   int     - cache-shape version (bump when rows change meaning)
-     *   generated string  - SQL datetime of this evaluation
-     *   checks    array[] - {id, tier, label, reason, cta, tour, priority, state,
-     *                        provisionable, owner_group, owner_name, ignorable, ignored},
-     *                        priority DESC
-     *   counts    array   - total/done/required/required_missing/recommended_missing/
-     *                        optional_missing/ignored; an ignored step is counted in
-     *                        `ignored` only
-     *   signature string  - md5 over id:state:ignored triples (transition detection)
+     * @param list<array> $rows The kept rows, one a step.
+     * @param string|null $generated When they were kept, null for never.
      *
-     * Rows carry language KEYS, not translated strings; the cache is shared across
-     * admin languages; renderers translate.
-     *
-     *
-     * @since  2.0.0
+     * @since  2.3.0
      */
-    public static function evaluate(): array
+    public static function shaped(array $rows, ?string $generated): array
     {
-        $rows = [];
         $counts = [
             'total' => 0,
             'done' => 0,
@@ -203,115 +173,221 @@ final class SetupHelper
         // becomes required is counted as required while it is, its ignore kept for when it is not.
         $ignoredSet = array_flip(self::ignored());
 
-        foreach (self::collect() as $identity => $check) {
-            $state = $check->run();
-            $ignored = isset($ignoredSet[$identity]) && $check->ignorable();
+        foreach ($rows as &$row) {
+            $identity = (string) ($row['owner_group'] ?? '') . '/' . (string) ($row['owner_name'] ?? '') . ':' . (string) ($row['id'] ?? '');
+            $row['ignored'] = isset($ignoredSet[$identity]) && !empty($row['ignorable']);
 
-            if ($ignored) {
+            if ($row['ignored']) {
                 $counts['ignored']++;
-            } else {
-                $counts['total']++;
-                $counts['required'] += $check->tier === SetupCheck::TIER_REQUIRED ? 1 : 0;
 
-                if ($state === SetupCheck::STATE_PASS) {
-                    $counts['done']++;
-                } else {
-                    $counts[$check->tier . '_missing']++;
-                }
+                continue;
             }
 
-            $reasonArgs = $state === SetupCheck::STATE_PASS ? [] : $check->reasonArgumentsNow();
+            $counts['total']++;
+            $counts['required'] += ($row['tier'] ?? '') === SetupCheck::TIER_REQUIRED ? 1 : 0;
 
-            $rows[] = [
-                'id' => $check->id,
-                'tier' => $check->tier,
-                'label' => $check->label,
-                'reason' => $state === SetupCheck::STATE_PASS ? $check->reason : $check->reasonFor(arguments: $reasonArgs),
-                'reason_args' => $reasonArgs,
-                'note' => $check->noteNow(),
-                'cta' => $check->cta,
-                'tour' => $check->tour,
-                'priority' => $check->priority,
-                'state' => $state,
-                'provisionable' => $check->canProvision(),
-                // What the auto-fix must be told before it runs (e.g. which menu).
-                'choices' => $check->canProvision() ? $check->choices() : [],
-                'owner_group' => (string) ($check->metadata['owner_group'] ?? ''),
-                'owner_name' => (string) ($check->metadata['owner_name'] ?? ''),
-                'ignorable' => $check->ignorable(),
-                'ignored' => $ignored,
-            ];
+            if (($row['state'] ?? '') === SetupCheck::STATE_PASS) {
+                $counts['done']++;
+            } elseif (isset($counts[($row['tier'] ?? '') . '_missing'])) {
+                $counts[$row['tier'] . '_missing']++;
+            }
         }
 
-        usort($rows, static fn (array $a, array $b): int => $b['priority'] <=> $a['priority']);
+        unset($row);
+
+        usort($rows, static fn (array $a, array $b): int => (int) ($b['priority'] ?? 0) <=> (int) ($a['priority'] ?? 0));
 
         $pairs = array_map(static fn (array $row): string => $row['id'] . ':' . $row['state'] . ':' . (int) $row['ignored'], $rows);
 
-        $status = [
+        return [
             'version' => self::STATUS_VERSION,
-            'generated' => Factory::getDate()->toSql(),
+            'generated' => $generated,
             'checks' => $rows,
             'counts' => $counts,
             'signature' => md5(implode('|', $pairs)),
         ];
-
-        self::applyNotification($status);
-
-        return $status;
     }
 
     /**
-     * Drop the cached status so the next {@see self::status()} recomputes. Cheap and
-     * safe to call optimistically: the recompute happens lazily, on the next read.
+     * One step judged now, as the job keeps it: its answer, the words of its reason with their values, its note and
+     * the facts the card needs; never whether it is ignored, which is read with the checklist. A step whose probe threw
+     * is kept as not checked ({@see self::failedRow()}).
      *
+     * @param SetupCheck $check The step.
+     *
+     * @return array{id: string, tier: string, label: string, reason: string, reason_args: array, note: mixed, cta: string, tour: string, priority: int, state: string, provisionable: bool, choices: array, owner_group: string, owner_name: string, ignorable: bool}
+     *
+     * @since  2.3.0
+     */
+    public static function checkRow(SetupCheck $check): array
+    {
+        $state = $check->run();
+
+        if ($check->failure() !== null) {
+            return self::failedRow(check: $check, failure: $check->failure());
+        }
+
+        $reasonArgs = $state === SetupCheck::STATE_PASS ? [] : $check->reasonArgumentsNow();
+
+        return [
+            'id' => $check->id,
+            'tier' => $check->tier,
+            'label' => $check->label,
+            'reason' => $state === SetupCheck::STATE_PASS ? $check->reason : $check->reasonFor(arguments: $reasonArgs),
+            'reason_args' => $reasonArgs,
+            'note' => $check->noteNow(),
+            'cta' => $check->cta,
+            'tour' => $check->tour,
+            'priority' => $check->priority,
+            'state' => $state,
+            'provisionable' => $check->canProvision(),
+            // What the auto-fix must be told before it runs (e.g. which menu).
+            'choices' => $check->canProvision() ? $check->choices() : [],
+            'owner_group' => (string) ($check->metadata['owner_group'] ?? ''),
+            'owner_name' => (string) ($check->metadata['owner_name'] ?? ''),
+            'ignorable' => $check->ignorable(),
+        ];
+    }
+
+    /**
+     * A step that could not be judged, as the job keeps it: its probe threw, or reading its row did (a plugin's step
+     * among them). It answers warn, never pass, so a required one counts as not done; its reason says it could not be
+     * checked and why, in short; it offers no fix; and the failure is logged with the step's owner. The other steps are
+     * judged as usual.
+     *
+     * @param SetupCheck $check The step.
+     * @param Throwable $failure What failed.
+     *
+     * @return array<string, mixed> The row, as checkRow() answers it.
+     *
+     * @since  2.3.0
+     */
+    public static function failedRow(SetupCheck $check, Throwable $failure): array
+    {
+        $owner = (string) ($check->metadata['owner_group'] ?? '') . '/' . (string) ($check->metadata['owner_name'] ?? '');
+        Log::add('SetupHelper: the setup step ' . $owner . ':' . $check->id . ' could not be checked: ' . $failure::class . ': ' . ErrorText::of($failure), Log::WARNING, 'com_alfa.setup');
+
+        return [
+            'id' => $check->id,
+            'tier' => $check->tier,
+            'label' => $check->label,
+            'reason' => 'COM_ALFA_SETUP_CHECK_FAILED',
+            'reason_args' => [TaskDocument::shortError(error: ErrorText::of($failure))],
+            'note' => '',
+            'cta' => $check->cta,
+            'tour' => $check->tour,
+            'priority' => $check->priority,
+            'state' => SetupCheck::STATE_WARN,
+            'provisionable' => false,
+            'choices' => [],
+            'owner_group' => (string) ($check->metadata['owner_group'] ?? ''),
+            'owner_name' => (string) ($check->metadata['owner_name'] ?? ''),
+            'ignorable' => $check->ignorable(),
+        ];
+    }
+
+    /**
+     * Every step of the checklist, core's and every plugin's, by identity (`owner_group/owner_name:check_id`): what
+     * the job runs.
+     *
+     * @return array<string, SetupCheck>
+     *
+     * @since  2.3.0
+     */
+    public static function checks(): array
+    {
+        return self::collect();
+    }
+
+    /**
+     * Bring the `alfa.setup` notification in line with the kept checklist: what the job does when it keeps one.
+     *
+     * @since  2.3.0
+     */
+    public static function follow(): void
+    {
+        $summary = (new SetupChecklistStore())->summary();
+
+        if ($summary !== null) {
+            self::applyNotification(status: ['counts' => ['required_missing' => (int) ($summary['required_missing'] ?? 0)]]);
+        }
+    }
+
+    /**
+     * Something outside the models changed what a step may answer (a storefront menu item, a gateway plugin, the
+     * component's Options, Clear everything): the kept checklist is marked out of date and a run is owed. Cheap and
+     * safe to call optimistically: one write and one ask of the job, after the change's commit.
      *
      * @since  2.0.0
      */
     public static function invalidate(): void
     {
-        try {
-            // Via the controller factory, NOT Factory::getCache($group, ''): an empty
-            // handler there throws (no such controller class) and the catch would eat
-            // it, turning every invalidation into a silent no-op.
-            Factory::getContainer()
-                ->get(CacheControllerFactoryInterface::class)
-                ->createCacheController('callback', ['defaultgroup' => self::CACHE_GROUP])
-                ->cache->clean();
-        } catch (Throwable) {
-            // Best-effort: a stale checklist for up to the TTL is harmless.
-        }
+        SetupChecklistStore::changed();
     }
 
     /**
-     * Invalidate IF this admin entity can flip a detector. The admin models call this
-     * on every successful save/delete/publish with their `$alfaEntity`; the set
+     * Mark the checklist out of date IF this admin entity can flip a detector, and owe a run: a product's save owes
+     * it a few minutes later, so a burst of product saves is judged by one run; any other watched entity's save owes
+     * it now. The admin models call this on every successful save/delete/publish with their `$alfaEntity`; the set
      * membership keeps order saves and other hot paths at zero cost.
      *
      * @param string $entity The model's entity name, e.g. `payment`.
-     *
      *
      * @since  2.0.0
      */
     public static function invalidateFor(string $entity): void
     {
         if (\in_array($entity, self::WATCHED_ENTITIES, true)) {
-            self::invalidate();
+            SetupChecklistStore::changed(minutes: $entity === 'item' ? SetupChecklistStore::PRODUCT_SAVE_MINUTES : 0);
         }
     }
 
     /**
-     * Ambient tick for the component dispatcher: serve the cached status (recomputing
-     * at most once per TTL) and never let checklist housekeeping touch the page.
-     *
+     * Ambient tick for the component dispatcher: one read of the kept checklist's summary, owing its first run when
+     * none was kept (or one of another shape), and never let checklist housekeeping touch the page.
      *
      * @since  2.0.0
      */
     public static function sync(): void
     {
         try {
-            self::status();
+            $summary = (new SetupChecklistStore())->summary();
+
+            if ($summary === null || (int) ($summary['version'] ?? 0) !== self::STATUS_VERSION) {
+                self::owe();
+            }
         } catch (Throwable $e) {
             Log::add('SetupHelper: ambient sync failed: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
+        }
+    }
+
+    /**
+     * Owe a run of the checklist's job, due now, as the card's "Check again" and a fix do: a run waiting is joined.
+     * Logged, never the caller's failure.
+     *
+     * @since  2.3.0
+     */
+    public static function checkAgain(): void
+    {
+        try {
+            $queued = SetupChecklistStore::owe();
+            TaskStaff::dueNow(id: $queued->id);
+        } catch (Throwable $e) {
+            Log::add('SetupHelper: the checklist could not be queued: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
+        }
+    }
+
+    /**
+     * Owe a run of the checklist's job (a run waiting is joined). Logged, never the caller's failure.
+     *
+     * @since  2.3.0
+     */
+    private static function owe(): void
+    {
+        try {
+            SetupChecklistStore::owe();
+        } catch (Throwable $e) {
+            Log::add('SetupHelper: the checklist could not be queued: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
         }
     }
 
@@ -437,8 +513,9 @@ final class SetupHelper
 
     /**
      * Run one check's auto-fix. The check must exist and declare a provisioner;
-     * whatever it creates, the verdict is re-derived immediately after: success is
-     * the DETECTOR flipping, never the provisioner's word.
+     * whatever it creates, the verdict is judged again at once by the checklist's job
+     * (owed due now, the card following it): success is the DETECTOR flipping, never
+     * the provisioner's word.
      *
      * @param string $checkId The check id, e.g. `storefront.menu`.
      * @param array<string, string> $answers The merchant's answers to the check's own questions.
@@ -456,12 +533,14 @@ final class SetupHelper
 
             try {
                 $check->runProvision($answers);
-                self::invalidate();
+                SetupChecklistStore::markStale();
+                self::checkAgain();
 
                 return ['ok' => true, 'error' => ''];
             } catch (Throwable $e) {
-                // Whatever half-happened, the next evaluation must look again.
-                self::invalidate();
+                // Whatever half-happened, the next run must look again.
+                SetupChecklistStore::markStale();
+                self::checkAgain();
                 Log::add('SetupHelper: provision ' . $checkId . ' failed: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
 
                 return ['ok' => false, 'error' => ErrorText::of($e)];
@@ -520,8 +599,11 @@ final class SetupHelper
             return ['ok' => false, 'error' => 'COM_ALFA_SETUP_IGNORE_REQUIRED'];
         }
 
-        if ($check->run() === SetupCheck::STATE_PASS) {
-            return ['ok' => false, 'error' => 'COM_ALFA_SETUP_IGNORE_DONE'];
+        // Done as the kept checklist judged it: the step is not run in the request.
+        foreach (self::status()['checks'] as $row) {
+            if ((string) $row['owner_group'] . '/' . (string) $row['owner_name'] . ':' . (string) $row['id'] === $identity && $row['state'] === SetupCheck::STATE_PASS) {
+                return ['ok' => false, 'error' => 'COM_ALFA_SETUP_IGNORE_DONE'];
+            }
         }
 
         return self::changeIgnored(static fn (array $identities): array => array_merge($identities, [$identity]));
@@ -620,8 +702,7 @@ final class SetupHelper
             return ['ok' => false, 'error' => 'COM_ALFA_SETUP_IGNORE_NOT_SAVED'];
         }
 
-        self::invalidate();
-
+        // Nothing kept changes: the ignored steps are applied when the checklist is read.
         return ['ok' => true, 'error' => ''];
     }
 
@@ -677,14 +758,14 @@ final class SetupHelper
     }
 
     /**
-     * Reconcile the `alfa.setup` notification with a freshly evaluated status.
+     * Reconcile the `alfa.setup` notification with a checklist the job just kept.
      *
      * Transitions only: all required steps done -> hard-clear (a fluctuating live
      * state must not fill history); missing count UNCHANGED -> content refresh that
      * preserves read state (no nag); count CHANGED -> constant re-alert, because the
      * situation the merchant read about is no longer the situation.
      *
-     * @param array $status The evaluation from {@see self::evaluate()}.
+     * @param array $status The kept checklist's counts (required_missing among them).
      *
      *
      * @since  2.0.0
@@ -704,12 +785,6 @@ final class SetupHelper
 
             $title = NotificationText::of('COM_ALFA_NOTIFY_SETUP_TITLE', $missing);
 
-            try {
-                $url = Route::_('index.php?option=com_alfa&view=dashboard', false);
-            } catch (Throwable) {
-                $url = 'index.php?option=com_alfa&view=dashboard';
-            }
-
             NotificationHelper::push(
                 dedupKey: self::NOTIFICATION_KEY,
                 title: $title,
@@ -717,7 +792,10 @@ final class SetupHelper
                     'group' => NotificationHelper::GROUP_SETUP,
                     'severity' => 'warning',
                     'message' => NotificationText::of('COM_ALFA_NOTIFY_SETUP_MESSAGE'),
-                    'url' => $url,
+                    // The administrator's address as it is, as every notice gives it: the job that raises this runs
+                    // under whatever ticked it, a storefront page or the console among them, whose router is not the
+                    // administrator's.
+                    'url' => 'index.php?option=com_alfa&view=dashboard',
                     'dismissible' => false,
                     // Re-alert only on a real transition; an unchanged verdict keeps
                     // its read state and stays quiet.
@@ -733,11 +811,13 @@ final class SetupHelper
     /**
      * Render the setup card: the SINGLE render path, used by the Dashboard view on
      * page load and by the refresh endpoint, so the two can never drift (the
-     * notifications badge convention).
+     * notifications badge convention). The card says where the kept checklist stands
+     * (checked when, checking now, out of date, failed), and while the job runs the
+     * card asks for itself again until it ends.
      *
-     * @param bool $fresh True to recompute instead of reading the cached verdict:
-     *                    the refresh button wants truth, the ambient page load wants
-     *                    the cache.
+     * @param bool $fresh True to owe a run of the checklist due now ("Check again",
+     *                    the card refreshed after a step was dealt with); the card shows
+     *                    the kept checklist and follows the run.
      *
      * @return string The rendered `setup.card` layout.
      *
@@ -755,9 +835,11 @@ final class SetupHelper
             'setup.card',
             [
                 'status' => $status,
+                // Where the kept checklist stands: its state, when it was kept, the run following it.
+                'stored' => (new SetupChecklistStore())->status(),
                 'tours' => self::tourAvailability($uids),
                 'state' => self::cardState(),
-                // Decided per viewer at render time; status() is cached for everyone. A
+                // Decided per viewer at render time; status() is kept for everyone. A
                 // one-click fix creates site menu items, so it is a Super User's
                 // (SetupController::provision refuses anyone else).
                 'canProvision' => (bool) Factory::getApplication()->getIdentity()?->authorise('core.admin', 'com_alfa'),
