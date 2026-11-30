@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Event\Card;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Card\AdminCard;
+use Alfa\Component\Alfa\Administrator\Card\AttentionTile;
 use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use InvalidArgumentException;
@@ -47,6 +48,12 @@ class CollectCardsEvent extends AbstractEvent
      * @since  2.0.0
      */
     private array $cards = [];
+
+    /**
+     * @var AttentionTile[]
+     * @since  2.3.0
+     */
+    private array $tiles = [];
 
     /**
      * The screen being built: `dashboard` today, any admin view that hosts cards
@@ -172,6 +179,49 @@ class CollectCardsEvent extends AbstractEvent
         $this->cards[] = $card;
 
         return $card;
+    }
+
+    /**
+     * A tile of the Dashboard's attention strip, owned by the plugin that names itself: what it reads, who sees it, its
+     * place and how it reads its result are declared on the tile ({@see AttentionTile}). Core's tiles are declared
+     * here too, so the way a plugin's tile takes is the way every Dashboard draws its strip.
+     *
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
+     * @param string $id Stable id, unique within the contributor.
+     *
+     * @return AttentionTile The tile, for chaining.
+     *
+     * @throws InvalidArgumentException When the contributor is not group.element.
+     *
+     * @since  2.3.0
+     */
+    public function attention(string $contributor, string $id): AttentionTile
+    {
+        $tile = new AttentionTile(owner: PluginId::of($contributor)->key(), id: $id);
+        $this->tiles[] = $tile;
+
+        return $tile;
+    }
+
+    /**
+     * Every attention tile complete enough to be drawn (it reads a stored result and says how), the first one an owner
+     * declared of an id.
+     *
+     * @return list<AttentionTile>
+     *
+     * @since  2.3.0
+     */
+    public function tiles(): array
+    {
+        $tiles = [];
+
+        foreach ($this->tiles as $tile) {
+            if ($tile->isValid()) {
+                $tiles[$tile->key()] ??= $tile;
+            }
+        }
+
+        return array_values($tiles);
     }
 
     /**

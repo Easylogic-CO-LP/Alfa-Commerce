@@ -352,6 +352,49 @@ final class CardRegistry
      */
     private static function collect(string $screen): array
     {
+        $event = self::dispatch(screen: $screen);
+        $indexed = [];
+
+        foreach ($event->getCards() as $card) {
+            if ($card->screen !== $screen) {
+                continue;
+            }
+
+            $key = ($card->metadata['owner_group'] ?? '') . '/' . ($card->metadata['owner_name'] ?? '') . ':' . $card->id;
+
+            if (!isset($indexed[$key])) {
+                $indexed[$key] = $card;
+            }
+        }
+
+        return array_values($indexed);
+    }
+
+    /**
+     * The attention tiles declared for a screen, core's first, each owned by its contributor
+     * ({@see CollectCardsEvent::attention()}): what the Dashboard's strip draws, its Check again finds and its Update
+     * all runs. Read on each ask; nothing of them is cached.
+     *
+     * @param string $screen Screen id.
+     *
+     * @return list<AttentionTile>
+     *
+     * @since  2.3.0
+     */
+    public static function tiles(string $screen): array
+    {
+        return self::dispatch(screen: $screen)->tiles();
+    }
+
+    /**
+     * The card event for a screen, answered by core first, then by every listener of the shared dispatcher.
+     *
+     * @param string $screen Screen id.
+     *
+     * @since  2.3.0
+     */
+    private static function dispatch(string $screen): CollectCardsEvent
+    {
         $event = new CollectCardsEvent(CollectCardsEvent::NAME, ['screen' => $screen]);
 
         // Core through the same event as everyone else, its cards named core.com_alfa; the plugins' path is therefore
@@ -373,21 +416,7 @@ final class CardRegistry
             );
         }
 
-        $indexed = [];
-
-        foreach ($event->getCards() as $card) {
-            if ($card->screen !== $screen) {
-                continue;
-            }
-
-            $key = ($card->metadata['owner_group'] ?? '') . '/' . ($card->metadata['owner_name'] ?? '') . ':' . $card->id;
-
-            if (!isset($indexed[$key])) {
-                $indexed[$key] = $card;
-            }
-        }
-
-        return array_values($indexed);
+        return $event;
     }
 
     /**

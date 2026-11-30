@@ -607,6 +607,9 @@
 
     document.addEventListener('joomla:color-scheme-change', repaint);
 
+    // The Dashboard drew its cards again in place (dashboard-follow.js) with their charts' data: drawn again from it.
+    document.addEventListener('alfa:charts-changed', repaint);
+
     /**
      * A chart that arrives after the page (a panel fetched into a tab) is handed
      * over as `alfa:charts` with its DTOs; it is drawn like any declared at load,

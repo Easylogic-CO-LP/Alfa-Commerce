@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use DomainException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -245,8 +246,10 @@ final class TaskStaff
      *                                        extension (its name, '' for core), covers (plain text, '' for a task),
      *                                        work, driven, waits (why an extension's job waits, '' when it does not),
      *                                        resultLines, reportLines, percent, history, units (unit => its last
-     *                                        recorded outcome), action (resend, rerun or ''), cancellable and
-     *                                        progressText; and the names of the users the histories name.
+     *                                        recorded outcome), action (resend, rerun or ''), cancellable,
+     *                                        progressText and part (that it is one of the checks of the Dashboard's
+     *                                        last Update all, '' when not); and the names of the users the histories
+     *                                        name.
      *
      * @since  2.3.0
      */
@@ -257,6 +260,12 @@ final class TaskStaff
         $search = Job\SearchRebuildJob::NAME . ':';
         $contextIds = [];
         $userIds = [];
+
+        try {
+            $updateJobs = (new DashboardFiguresStore())->updateJobs();
+        } catch (Throwable) {
+            $updateJobs = [];
+        }
 
         foreach ($rows as &$row) {
             $owner = (string) $row['owner'];
@@ -278,6 +287,8 @@ final class TaskStaff
             $row['report'] = self::report(row: $row);
             $row['reportLines'] = self::reportLines(row: $row);
             $row['progressText'] = $isJob ? self::progressText(row: $row) : '';
+            // One of the checks the Dashboard's last Update all ran: Background lists each, marked as part of it.
+            $row['part'] = \in_array((int) $row['id'], $updateJobs, true) ? Text::_('COM_ALFA_TASKS_PART_OF_UPDATE') : '';
             $row['covers'] = '';
 
             foreach ($row['history'] as $entry) {
@@ -413,8 +424,9 @@ final class TaskStaff
     }
 
     /**
-     * A job's progress in words for a list: "640 of 1500 (43%)"; "Not counted yet" for a total not counted while it
-     * waits or runs; nothing once it ended with no total (its state says how).
+     * A job's progress in words for a list: "640 of 1500 (43%)"; before its total is known, what that means in its
+     * state (waiting, the progress shown once it starts; started, its work being counted); nothing once it ended with
+     * no total (its state says how).
      *
      * @param array<string, mixed> $row The row.
      *
@@ -426,7 +438,11 @@ final class TaskStaff
             return self::unitsText(done: (int) $row['done_units'], total: (int) $row['total_units'], percent: TaskDocument::percent(row: $row));
         }
 
-        return \in_array($row['state'], [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], true) ? Text::_('COM_ALFA_TASKS_PROGRESS_NOT_COUNTED') : '';
+        return match ((string) $row['state']) {
+            Tasks::STATE_PENDING => Text::_('COM_ALFA_TASKS_PROGRESS_WAITING'),
+            Tasks::STATE_RUNNING => Text::_('COM_ALFA_TASKS_PROGRESS_COUNTING'),
+            default => '',
+        };
     }
 
     /**
@@ -817,6 +833,20 @@ final class TaskStaff
             // What the job reports, so far or at its end, as plain sentences.
             'reportLines' => self::reportLines(row: $row),
         ];
+    }
+
+    /**
+     * A job's progress page, with the page it was started from to go back to: its Back returns there; without one it
+     * returns to the Background list.
+     *
+     * @param int $id The job.
+     * @param string $from The address of the page that started it, unrouted; '' for none.
+     *
+     * @since  2.3.0
+     */
+    public static function progressPage(int $id, string $from = ''): string
+    {
+        return 'index.php?option=com_alfa&view=tasks&job=' . $id . ($from !== '' ? '&return=' . rawurlencode(base64_encode($from)) : '');
     }
 
     /**

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -165,7 +166,7 @@ class InventoryauditController extends BaseController
             }
 
             $queued = StockRepairJob::enqueueSection(section: $section, userId: (int) $operator->id);
-            $this->setRedirect(url: Route::_(url: 'index.php?option=com_alfa&view=tasks&job=' . $queued->id, xhtml: false));
+            $this->setRedirect(url: Route::_(url: TaskStaff::progressPage(id: $queued->id, from: self::AUDIT_PAGE), xhtml: false));
             $this->setMessage(text: Text::_($queued->joined ? 'COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_JOINED' : 'COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_QUEUED'));
 
             return;
@@ -188,7 +189,7 @@ class InventoryauditController extends BaseController
                 return;
             }
 
-            $this->setRedirect(url: Route::_(url: 'index.php?option=com_alfa&view=tasks&job=' . $queued->id, xhtml: false));
+            $this->setRedirect(url: Route::_(url: TaskStaff::progressPage(id: $queued->id, from: self::AUDIT_PAGE), xhtml: false));
             $this->setMessage(text: Text::_($queued->joined ? 'COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_JOINED' : 'COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_QUEUED'));
 
             return;
@@ -668,7 +669,8 @@ class InventoryauditController extends BaseController
     public function recheck(): void
     {
         $this->operator();
-        $this->setRedirect(url: Route::_(url: self::AUDIT_PAGE, xhtml: false));
+        // Back to the page it was pressed on (its return), the stock check by default.
+        $this->setRedirect(url: Route::_(url: AlfaHelper::returnAddress(input: $this->input) ?: self::AUDIT_PAGE, xhtml: false));
         $queued = $this->checkAgain();
 
         if ($queued === null) {

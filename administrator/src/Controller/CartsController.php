@@ -64,6 +64,6 @@ class CartsController extends BaseController
         }
 
         $this->setMessage(Text::_($queued->joined ? 'COM_ALFA_CARTS_PURGE_JOINED' : 'COM_ALFA_CARTS_PURGE_QUEUED'));
-        $this->setRedirect(Route::_('index.php?option=com_alfa&view=tasks&job=' . $queued->id, false));
+        $this->setRedirect(Route::_(TaskStaff::progressPage(id: $queued->id, from: 'index.php?option=com_alfa&view=carts'), false));
     }
 }

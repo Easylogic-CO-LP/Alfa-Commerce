@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
@@ -78,13 +79,23 @@ class HtmlView extends BaseHtmlView
 
     /**
      * Where the Dashboard's figures stand (DashboardFiguresStore::status()): when its job last computed them, whether
-     * they are out of date, the run on. The cards read the kept figures; the page says how old they are.
+     * they are out of date, the run on. The cards read the kept figures.
      *
      * @var array
      *
      * @since  2.3.0
      */
     public array $figuresStatus = [];
+
+    /**
+     * Where every check the page reads stands (DashboardChecks::statuses()): its figures and each tile's stored check,
+     * which the top line says as one moment, the oldest, with Update all.
+     *
+     * @var list<array{label: string, status: array}>
+     *
+     * @since  2.3.0
+     */
+    public array $checks = [];
 
     /**
      * @param string $tpl The name of the template file to parse.
@@ -117,7 +128,9 @@ class HtmlView extends BaseHtmlView
         $this->days = DashboardPeriod::days();
         // The kept figures' run is part of the cards' cache scope: figures computed again are never served from cards
         // cached over the figures before them.
-        $scope = DashboardPeriod::scope() . '.' . substr((string) ($this->figuresStatus['summary']['run'] ?? 'none'), 0, 16);
+        $scope = DashboardFiguresStore::cardScope(status: $this->figuresStatus);
+        // Every check the page reads, for the top line: one read each.
+        $this->checks = DashboardChecks::statuses(sources: DashboardChecks::sources());
 
         // Every surface the screen exposes, in enum order. The registry fills them;
         // adding a card is a declaration by whoever owns it, never an edit here. The

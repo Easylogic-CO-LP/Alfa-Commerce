@@ -18,6 +18,7 @@
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Card\AttentionColumns;
 use Joomla\CMS\Language\Text;
 
 $data = (array) ($displayData['data'] ?? []);
@@ -28,12 +29,15 @@ if (($data['text'] ?? '') === '' && $jobs === []) {
 }
 
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+// Its tiles: the health notice's, when it stands, and one a job.
+$tiles = (($data['text'] ?? '') !== '' ? 1 : 0) + \count($jobs);
 ?>
 <span class="dash-card-head">
     <span class="dash-card-title"><?php echo Text::_($displayData['title']); ?></span>
 </span>
 
-<div class="attention" data-background-card>
+<?php // Its columns by its width and its number of tiles, as the alert strip's (charts.css). ?>
+<div class="attention" data-background-card data-tiles="<?php echo $tiles; ?>" data-columns="<?php echo implode(' ', AttentionColumns::choices(tiles: $tiles)); ?>">
     <?php if (($data['text'] ?? '') !== '') : ?>
     <a class="attention-tile" data-severity="warning" href="<?php echo $e((string) $data['url']); ?>">
         <span class="attention-text"><?php echo $e((string) $data['text']); ?></span>

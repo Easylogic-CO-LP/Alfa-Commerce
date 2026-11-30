@@ -14,9 +14,11 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stats;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\DashboardFiguresJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use DateTimeImmutable;
 use DateTimeZone;
 use Joomla\CMS\Factory;
+use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
@@ -32,6 +34,9 @@ use Throwable;
  * a status, a discount or a tax) marks them after its commit; a stock command is read from the inventory's own journal;
  * and the shop's new day makes today's tiles yesterday's. A Dashboard opened on figures out of date for longer than
  * REFRESH_MINUTES owes a run, which the page follows.
+ *
+ * It also keeps the Dashboard's last Update all (`<key>.update`): the jobs it ran, so the background-work card says the
+ * update as one entry while any of them runs, and Background marks its jobs as part of it.
  *
  * @since  2.3.0
  */
@@ -172,6 +177,73 @@ final class DashboardFiguresStore extends StoredResult
         $moments = array_filter($moments, static fn (?string $moment): bool => $moment !== null);
 
         return $moments === [] ? null : min($moments);
+    }
+
+    /**
+     * The cards' cache scope of the Dashboard: the viewer's period and the kept figures' run, so figures computed again
+     * are never served from cards cached over the figures before them.
+     *
+     * @param array $status The figures' status (status()).
+     *
+     * @since  2.3.0
+     */
+    public static function cardScope(array $status): string
+    {
+        return DashboardPeriod::scope() . '.' . substr((string) ($status['summary']['run'] ?? 'none'), 0, 16);
+    }
+
+    /**
+     * Keep the jobs an Update all ran, in place of the last one's.
+     *
+     * @param list<int> $jobs The jobs, each a check's own, waiting or running.
+     *
+     * @since  2.3.0
+     */
+    public function keepUpdate(array $jobs): void
+    {
+        $this->write(name: self::key() . '.update', value: (string) json_encode(['jobs' => array_values(array_unique(array_map('intval', $jobs))), 'at' => gmdate('Y-m-d H:i:s')]));
+    }
+
+    /**
+     * The jobs of the last Update all, as it ran them; none before the first.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    public function updateJobs(): array
+    {
+        $kept = json_decode((string) $this->value(name: self::key() . '.update'), true);
+
+        return \is_array($kept) ? array_values(array_filter(array_map('intval', (array) ($kept['jobs'] ?? [])))) : [];
+    }
+
+    /**
+     * The last Update all while any of its jobs waits or runs: its jobs, how many there are, how many have ended, and
+     * the ones still waiting or running; null once all have ended, and before the first. One read of the jobs' states.
+     *
+     * @return array{jobs: list<int>, total: int, done: int, active: list<int>}|null
+     *
+     * @since  2.3.0
+     */
+    public function update(): ?array
+    {
+        $jobs = $this->updateJobs();
+
+        if ($jobs === []) {
+            return null;
+        }
+
+        $db = $this->db;
+        $active = array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName(Tasks::TABLE))
+                ->whereIn($db->quoteName('id'), $jobs)
+                ->whereIn($db->quoteName('state'), [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], ParameterType::STRING),
+        )->loadColumn() ?: []);
+
+        return $active === [] ? null : ['jobs' => $jobs, 'total' => \count($jobs), 'done' => \count($jobs) - \count($active), 'active' => $active];
     }
 
     /**

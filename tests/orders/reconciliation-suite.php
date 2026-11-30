@@ -50,8 +50,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
+use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
-use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationNotice;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
@@ -279,8 +280,7 @@ try {
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(ReconciliationStore::key() . '.stale'))->execute();
     $kind = Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_RECONCILIATION');
     $tile = static function () use ($kind): ?array {
-        $provider = new CoreCardProvider();
-        $card = (new \ReflectionMethod($provider, 'attentionCard'))->invoke($provider);
+        $card = AttentionStrip::rows(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD));
 
         foreach ((array) ($card['rows'] ?? []) as $row) {
             if (($row['kind'] ?? '') === $kind) {
@@ -299,7 +299,7 @@ try {
     ReconciliationNotice::follow(status: $withOrders);
     $row = $tile();
     $check('RC8 ★ the bell names the kinds found', ConditionNotice::told(key: ReconciliationNotice::KEY), [ReconciliationStore::SECTION_NEEDS, ReconciliationStore::SECTION_OVERPAID]);
-    $check('RC9 ★ the tile: the orders listed its figure, danger, where the check stands its sentence, a line a kind, Check again its secondary action', [$row !== null, $row['value'] ?? null, $row['severity'] ?? null, (string) ($row['text'] ?? '') !== '', \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 'danger', true, 2, true]);
+    $check('RC9 ★ the tile: the orders listed its figure, danger, where the check stands its when line, a line a kind, Check again its secondary action', [$row !== null, $row['value'] ?? null, $row['severity'] ?? null, (string) ($row['when'] ?? '') !== '', \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 'danger', true, 2, true]);
     $store->store(summary: ['sections' => [ReconciliationStore::SECTION_NEEDS => ['count' => 0], ReconciliationStore::SECTION_OVERPAID => ['count' => 0]]] + $summary, rowsBySection: []);
     ReconciliationNotice::follow(status: $store->status());
     $check('RC8 ★ a clean result withdraws the bell', ConditionNotice::told(key: ReconciliationNotice::KEY), null);

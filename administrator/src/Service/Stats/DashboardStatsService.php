@@ -16,12 +16,8 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
-use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
-use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
-use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use DateInterval;
 use DateTime;
@@ -701,8 +697,8 @@ final class DashboardStatsService
 
     /**
      * One attention signal over this window, or null when it finds nothing (or cannot be read: one bad signal is not a
-     * broken card). The Dashboard's job reads them one by one and keeps them; the card reads what it kept, ranked
-     * (rank()).
+     * broken card). The Dashboard's job reads them one by one and keeps them; each tile of the alert strip reads its own
+     * from what it kept, in the strip's order (CoreCardProvider::TILES).
      *
      * WHAT A MERCHANT SHOULD DO SOMETHING ABOUT. Two counts were not enough: a dashboard that says "10 payments failed"
      * tells you a number; one that says "7 of your 10 failures were on the same gateway" tells you where to look. Every
@@ -736,63 +732,6 @@ final class DashboardStatsService
         } catch (Throwable) {
             return null;
         }
-    }
-
-    /**
-     * The signals of the shop's stored results, read for this viewer: the price check, the inventory audit and the
-     * orders' reconciliation check, each only when its kept result has something to act on. One read each.
-     *
-     * @return list<array{key: string, count: int, money: float, extra: array}>
-     *
-     * @since  2.3.0
-     */
-    public function storeSignals(): array
-    {
-        $findings = [];
-
-        foreach ([fn (): ?array => $this->prices(), fn (): ?array => $this->stockCheck(), fn (): ?array => $this->reconciliation()] as $signal) {
-            try {
-                $finding = $signal();
-            } catch (Throwable) {
-                continue;
-            }
-
-            if ($finding !== null) {
-                $findings[] = $finding;
-            }
-        }
-
-        return $findings;
-    }
-
-    /**
-     * Findings ranked as the alert strip shows them.
-     *
-     * MONEY ALREADY HELD OUTRANKS MONEY NEVER HAD, and only then does the size of the figure decide.
-     *
-     * Sorting on the euro figure alone put "3.330 orders were never paid, 13 M" above "68 orders are paid and unshipped,
-     * 2.500": arithmetically right and exactly backwards as advice. The first is a conversion problem; the second is
-     * customers who have paid and received nothing, which is the one that becomes a chargeback and a review. A tier
-     * says which KIND of trouble it is; the money then ranks within the kind.
-     *
-     * @param list<array{key: string, count: int, money: float, extra: array}> $findings The findings.
-     *
-     * @return list<array{key: string, count: int, money: float, extra: array}>
-     *
-     * @since  2.3.0
-     */
-    public static function rank(array $findings): array
-    {
-        $tier = static fn (array $f): int => match ($f['key']) {
-            'unfulfilled', 'promo' => 2,   // the shop has the money, or gave it away
-            'unpaid', 'gateway', 'failed', 'refunds', 'reconciliation' => 1,   // money in play
-            default => 0,   // no money attached yet
-        };
-
-        usort($findings, static fn (array $a, array $b): int
-            => [$tier($b), $b['money'], $b['count']] <=> [$tier($a), $a['money'], $a['count']]);
-
-        return $findings;
     }
 
     /**
@@ -1623,134 +1562,5 @@ final class DashboardStatsService
         if ($ids !== []) {
             $query->whereNotIn($this->db()->quoteName($alias . '.id_order_status'), $ids);
         }
-    }
-
-    /**
-     * The price check as its job last stored it (PriceAuditStore): products without a price, sales above the price
-     * they replace or taking more than the set share of it, sales giving less than the rules, rules published outside
-     * their period, untaxed products, stacked rules above the share, price rows with the period on the wrong row, and
-     * the price index while it is not complete. The count is the findings over every kind; the kinds with their counts
-     * and where the check stands travel in extra. No money is attached: a finding is a price that may be wrong, not
-     * money taken or lost. Nothing is computed here, and nothing is read for a viewer who may not open the check.
-     *
-     * Like every other finding of this card it is there only when there is something to act on
-     * (PriceAuditStore::attention()): a stored result with at least one finding, or a last run that failed, its reason
-     * in short. A check never run, a run on with no earlier finding, or a result that found nothing has no tile.
-     *
-     * @return array{key: string, count: int, money: float, extra: array}|null Null when there is nothing to act on,
-     *                                                                        or for a viewer who may not open the
-     *                                                                        check.
-     *
-     * @since  2.3.0
-     */
-    private function prices(): ?array
-    {
-        if (!(bool) Factory::getApplication()->getIdentity()?->authorise('core.admin', 'com_alfa')) {
-            return null;
-        }
-
-        $status = (new PriceAuditStore())->status();
-        $summary = $status['summary'];
-        $attention = PriceAuditStore::attention(status: $status);
-        $counts = $attention['counts'];
-
-        if ($counts === [] && $attention['failure'] === '') {
-            return null;
-        }
-
-        return [
-            'key' => 'prices',
-            'count' => (int) array_sum($counts),
-            'money' => 0.0,
-            'extra' => [
-                'counts' => $counts,
-                'building' => (bool) ($summary['index']['building'] ?? false),
-                'share' => (string) ($summary['options']['large_share'] ?? PriceAudit::LARGE_SHARE_DEFAULT),
-                'state' => $status['state'],
-                'finished_at' => (string) ($summary['finished_at'] ?? ''),
-                'stale_since' => (string) ($status['stale_since'] ?? ''),
-                'failure' => $attention['failure'],
-                'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),
-            ],
-        ];
-    }
-
-    /**
-     * THE STOCK CHECK, as its job last kept it: the inconsistencies of the stock figures against the stock records.
-     *
-     * Like the prices finding it is there only when there is something to act on (StockAuditStore::attention()): a kept
-     * result with at least one inconsistency, or a last run that failed, its reason in short. A check never run, a run
-     * on with no earlier result, or a result that found nothing has no tile. Read from the store alone: one read.
-     *
-     * @return array{key: string, count: int, money: float, extra: array}|null Null when there is nothing to act on,
-     *                                                                        or for a viewer who may not open the
-     *                                                                        check.
-     *
-     * @since  2.3.0
-     */
-    private function stockCheck(): ?array
-    {
-        if (!(bool) Factory::getApplication()->getIdentity()?->authorise('core.admin', 'com_alfa')) {
-            return null;
-        }
-
-        $status = (new StockAuditStore())->status();
-        $attention = StockAuditStore::attention(status: $status);
-        $counts = $attention['counts'];
-
-        if ($counts === [] && $attention['failure'] === '') {
-            return null;
-        }
-
-        return [
-            'key' => 'stock',
-            'count' => (int) array_sum($counts),
-            'money' => 0.0,
-            'extra' => [
-                'counts' => $counts,
-                'state' => $status['state'],
-                'finished_at' => (string) ($status['summary']['finished_at'] ?? ''),
-                'stale_since' => (string) ($status['stale_since'] ?? ''),
-                'failure' => $attention['failure'],
-                'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),
-            ],
-        ];
-    }
-
-    /**
-     * THE ORDERS' RECONCILIATION CHECK, as its job last kept it: the orders the facts call broken, and the orders
-     * holding more than they ask.
-     *
-     * There only when there is something to act on (ReconciliationStore::attention()): a kept result that lists an
-     * order, or a last run that failed, its reason in short. Read from the store alone: one read; the card itself is
-     * for who may view orders.
-     *
-     * @return array{key: string, count: int, money: float, extra: array}|null Null when there is nothing to act on.
-     *
-     * @since  2.3.0
-     */
-    private function reconciliation(): ?array
-    {
-        $status = (new ReconciliationStore())->status();
-        $attention = ReconciliationStore::attention(status: $status);
-        $counts = $attention['counts'];
-
-        if ($counts === [] && $attention['failure'] === '') {
-            return null;
-        }
-
-        return [
-            'key' => 'reconciliation',
-            'count' => (int) array_sum($counts),
-            'money' => 0.0,
-            'extra' => [
-                'counts' => $counts,
-                'state' => $status['state'],
-                'finished_at' => (string) ($status['summary']['finished_at'] ?? ''),
-                'stale_since' => (string) ($status['stale_since'] ?? ''),
-                'failure' => $attention['failure'],
-                'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),
-            ],
-        ];
     }
 }

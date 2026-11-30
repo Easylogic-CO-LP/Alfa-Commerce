@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
@@ -41,7 +42,8 @@ class PriceauditController extends BaseController
      */
     public function recheck(): void
     {
-        $this->setRedirect(url: Route::_(url: self::PAGE, xhtml: false));
+        // Back to the page it was pressed on (its return), the price check by default.
+        $this->setRedirect(url: Route::_(url: AlfaHelper::returnAddress(input: $this->input) ?: self::PAGE, xhtml: false));
 
         if (strtoupper($this->input->getMethod()) !== 'POST' || !$this->checkToken(method: 'post', redirect: false)) {
             $this->setMessage(text: Text::_('JINVALID_TOKEN_NOTICE'), type: 'error');
