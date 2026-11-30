@@ -1363,7 +1363,8 @@ class NotificationHelper
         return LayoutHelper::render(
             'notifications.panel',
             ['items' => $items, 'total' => $total, 'is_open' => $isOpen, 'can_change' => self::canChangeState(user: $user), 'return' => $return],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
     }
 
@@ -1402,7 +1403,8 @@ class NotificationHelper
                 'return' => $return,
                 'panel' => self::renderPanel(isOpen: $isOpen, user: $user, pairs: $pairs, total: $counts['total'], return: $return),
             ],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
     }
 

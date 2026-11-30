@@ -38,7 +38,7 @@ Factory::getApplication()->getDocument()->getWebAssetManager()->useScript('com_a
     <legend><?php echo Text::_('COM_ALFA_DISCOUNT_REACH_CHECK'); ?></legend>
     <div data-reach-body>
         <?php if ($stored !== null) : ?>
-            <?php echo LayoutHelper::render('discount.reach_counts', ['reach' => $stored], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+            <?php echo LayoutHelper::render('discount.reach_counts', ['reach' => $stored], null, ['component' => 'com_alfa', 'client' => 1]); ?>
         <?php else : ?>
             <p class="small text-muted mb-2"><?php echo Text::_('COM_ALFA_DISCOUNT_REACH_CHECK_DESC'); ?></p>
         <?php endif; ?>

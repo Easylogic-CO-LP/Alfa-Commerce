@@ -155,6 +155,6 @@ final class PaymentCheckupHelper
      */
     private static function draw(array $data): string
     {
-        return LayoutHelper::render('payments.checkup', $data, JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+        return LayoutHelper::render('payments.checkup', $data, null, ['component' => 'com_alfa', 'client' => 1]);
     }
 }

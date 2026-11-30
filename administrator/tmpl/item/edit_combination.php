@@ -67,7 +67,7 @@ $formAction = Route::_(
     false,
 );
 
-$detailLayout = new FileLayout('combinations.detail', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+$detailLayout = new FileLayout('combinations.detail', null, ['component' => 'com_alfa', 'client' => 1]);
 
 // The variant's own gallery: the same MediaZone field the item uses, bound
 // to the 'combination' origin.

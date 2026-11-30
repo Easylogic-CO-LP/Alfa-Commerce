@@ -252,7 +252,8 @@ class TasksController extends BaseController
             'html' => LayoutHelper::render(
                 CoreCardProvider::BACKGROUND_LAYOUT,
                 ['title' => CoreCardProvider::BACKGROUND_TITLE, 'data' => CoreCardProvider::backgroundWork()],
-                JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+                null,
+                ['component' => 'com_alfa', 'client' => 1],
             ),
         ]);
     }

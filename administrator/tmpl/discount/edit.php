@@ -91,7 +91,7 @@ if ($this->reachOf > 0) {
             </fieldset>
             <?php // The saved rule's reach check, done when asked from the toolbar's Reach menu: the rules it stacks with, the products its scope leaves out. ?>
             <?php if ($this->reachOf > 0) : ?>
-                <?php echo LayoutHelper::render('discount.reach', ['id' => $this->reachOf, 'stored' => $this->reachStored, 'url' => Route::_('index.php?option=com_alfa&task=discount.reach', false), 'token' => Session::getFormToken()], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                <?php echo LayoutHelper::render('discount.reach', ['id' => $this->reachOf, 'stored' => $this->reachStored, 'url' => Route::_('index.php?option=com_alfa&task=discount.reach', false), 'token' => Session::getFormToken()], null, ['component' => 'com_alfa', 'client' => 1]); ?>
             <?php endif; ?>
         </div>
     </div>
@@ -149,6 +149,6 @@ foreach ($this->form->getFieldsets() as $fieldset) {
 	<?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
 	<?php echo $this->form->renderControlFields(); ?>
-	<?php echo LayoutHelper::render('form.return', [], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+	<?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>

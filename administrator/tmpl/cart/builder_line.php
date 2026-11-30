@@ -113,7 +113,8 @@ if ($hasItem) {
                     : null,
                 'is_new'      => $isNew,
             ],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         ); ?>
 
         <?php if ($hasItem) : ?>
@@ -155,7 +156,7 @@ if ($hasItem) {
                     <?php if ($hasItem) : ?>
                         <div class="col-auto" data-builder-quote aria-live="polite">
                             <div data-builder-quote-figures>
-                                <?php echo LayoutHelper::render('cart.builder_quote', ['price' => $item->price ?? null], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                                <?php echo LayoutHelper::render('cart.builder_quote', ['price' => $item->price ?? null], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </div>
                             <div class="alert alert-danger small mt-2 mb-0" data-builder-quote-error hidden></div>
                         </div>

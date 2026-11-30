@@ -46,7 +46,7 @@ if ($saveOrder && !empty($this->items)) {
 			<div id="j-main-container" class="j-main-container">
 			<?php echo LayoutHelper::render('joomla.searchtools.default', array('view' => $this)); ?>
 
-			<?php echo LayoutHelper::render('places.note', $this->placesNote, JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+			<?php echo LayoutHelper::render('places.note', $this->placesNote, null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 				<div class="clearfix"></div>
 				<?php if (empty($this->items)) : ?>

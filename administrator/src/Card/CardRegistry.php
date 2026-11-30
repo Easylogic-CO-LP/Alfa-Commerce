@@ -472,26 +472,27 @@ final class CardRegistry
      * draws ITS cards with its own file and core's cards are untouched, because a
      * core card resolves straight to the component. A plugin that names
      * `card.metric` without shipping it reuses core's tile and writes no markup.
+     * Core's layout is found as Joomla finds com_alfa's layouts, so an
+     * administrator template's html/layouts/com_alfa overrides it.
      *
      * @param AdminCard $card The card.
      *
-     * @return string Base path whose layout file exists, core's as the fallback.
+     * @return string|null The owner's folder when it ships the layout; null for core's.
      *
      * @since  2.0.0
      */
-    private static function layoutBase(AdminCard $card): string
+    private static function layoutBase(AdminCard $card): ?string
     {
-        $core = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
         $group = (string) ($card->metadata['owner_group'] ?? '');
         $name = (string) ($card->metadata['owner_name'] ?? '');
 
         if ($group === '' || $group === CoreCardProvider::OWNER_GROUP) {
-            return $core;
+            return null;
         }
 
         $own = JPATH_PLUGINS . '/' . $group . '/' . $name . '/layouts';
 
-        return is_file($own . '/' . str_replace('.', '/', $card->layout) . '.php') ? $own : $core;
+        return is_file($own . '/' . str_replace('.', '/', $card->layout) . '.php') ? $own : null;
     }
 
     /**
@@ -520,7 +521,8 @@ final class CardRegistry
                 'class' => $surface instanceof DashboardSurface ? $surface->cssClass() : '',
                 'cards' => $cards,
             ],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
     }
 

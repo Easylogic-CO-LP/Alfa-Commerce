@@ -154,15 +154,16 @@ trait HasInlineEditTrait
         }
         unset($language);
 
-        $base = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+        $layouts = ['component' => 'com_alfa', 'client' => 1];
 
         $inner = LayoutHelper::render(
             'inline.multilingual',
             ['languages' => $languages, 'single' => \count($languages) <= 1],
-            $base,
+            null,
+            $layouts,
         );
 
-        return LayoutHelper::render('inline.editor', ['inner' => $inner], $base);
+        return LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts);
     }
 
     /**

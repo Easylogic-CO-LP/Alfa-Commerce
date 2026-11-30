@@ -113,7 +113,7 @@ $itemsCount = count($items);
 				                                'settings' => ['base_price_with_tax_show' => 1],
 				                                'options' => ['show_totals' => false],
 				                            ],
-				                            basePath: JPATH_ROOT . '/components/com_alfa/layouts',
+				                            options: ['component' => 'com_alfa', 'client' => 'site'],
 				                        );
 									    ?>
 									<?php endif; ?>
@@ -127,7 +127,7 @@ $itemsCount = count($items);
 									    'item' => $cartItem->data,  // Pass item data
 									    'settings' => $priceSettings,
 									    'options' => ['show_totals' => true],
-                                    ], JPATH_ROOT . '/components/com_alfa/layouts');
+                                    ], null, ['component' => 'com_alfa', 'client' => 'site']);
 								    ?>
 								<?php endif; ?>
                             </div>

@@ -109,7 +109,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                 </td>
 
                                 <td class="d-none d-md-table-cell">
-                                    <?php echo LayoutHelper::render('users.account_state', ['state' => (int) ($item->account_state ?? 0)], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                                    <?php echo LayoutHelper::render('users.account_state', ['state' => (int) ($item->account_state ?? 0)], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 </td>
 
                                 <td class="d-none d-md-table-cell">

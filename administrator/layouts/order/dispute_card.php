@@ -153,7 +153,7 @@ if ($dispute->evidence_due_by !== null && \in_array($state, [DisputeLedger::STAT
         <?php if ($actions !== [] && $payment !== null) : ?>
             <div class="mt-3">
                 <?php foreach ($actions as $action) : ?>
-                    <?php echo LayoutHelper::render('actions.button', ['action' => $action, 'context' => 'payment', 'id' => (int) $dispute->id_payment], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                    <?php echo LayoutHelper::render('actions.button', ['action' => $action, 'context' => 'payment', 'id' => (int) $dispute->id_payment], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>

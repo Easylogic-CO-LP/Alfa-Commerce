@@ -445,7 +445,12 @@ class ShipmentModel extends AlfaAdminModel
             if ($app->isClient('administrator')) {
                 $app->enqueueMessage(
                     trim(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8') . ' ' . $this->productsLink(ids: $leaving['ids'], list: ItemShipments::LIST_LEAVING))
-                    . LayoutHelper::render('shipments.unpublish_confirm', ['ids' => $ids, 'state' => (int) $value], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'),
+                    . LayoutHelper::render(
+                        'shipments.unpublish_confirm',
+                        ['ids' => $ids, 'state' => (int) $value],
+                        null,
+                        ['component' => 'com_alfa', 'client' => 1],
+                    ),
                     'warning',
                 );
             }
@@ -760,7 +765,12 @@ class ShipmentModel extends AlfaAdminModel
 
         // The button posts the back office's own delete task: printed there alone.
         if ($confirm && Factory::getApplication()->isClient('administrator')) {
-            $html .= LayoutHelper::render('shipments.delete_confirm', ['ids' => $ids], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+            $html .= LayoutHelper::render(
+                'shipments.delete_confirm',
+                ['ids' => $ids],
+                null,
+                ['component' => 'com_alfa', 'client' => 1],
+            );
         }
 
         return new DeleteRefusedException($html, $sentence . ($confirm ? ' ' . Text::_('COM_ALFA_SHIPMENT_DELETE_CONFIRM_REST') : ''));

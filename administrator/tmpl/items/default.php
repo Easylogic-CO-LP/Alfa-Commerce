@@ -199,9 +199,11 @@
                                     'display'  => $item->name,
                                     'editHref' => Route::_('index.php?option=com_alfa&task=item.edit&id=' . (int) $item->id, false),
                                     'canEdit'  => $canEdit,
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 <?php // The labels the product carries, read once for the page (ItemsModel::getItems()). ?>
-                                <?php echo LayoutHelper::render('item.labels', ['labels' => $item->label_chips ?? []]); ?>
+                                <?php echo LayoutHelper::render('item.labels', [
+                                    'labels' => $item->label_chips ?? [],
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php echo !empty($item->categories)
@@ -243,7 +245,7 @@
                                         'type'    => 'text',
                                         'display' => (string) $item->sku,
                                         'canEdit' => $canEdit,
-                                    ]); ?>
+                                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 <?php endif; ?>
                             </td>
                             <td>
@@ -276,7 +278,7 @@
                                         'stock'    => $stockShown,
                                         'variants' => (int) $item->combination_count,
                                         'url'      => $canEdit ? Route::_('index.php?option=com_alfa&view=item&layout=stock&id=' . (int) $item->id, false) : '',
-                                    ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 <?php elseif ((int) ($item->manage_stock ?? 0) !== 1) : ?>
                                     <span class="text-muted"><?php echo Text::_('COM_ALFA_ITEMS_STOCK_NOT_TRACKED'); ?></span>
                                 <?php else : ?>
@@ -287,7 +289,7 @@
                                         'type'    => 'locations',
                                         'display' => $stockShown,
                                         'canEdit' => $canEdit && !empty($item->stock_inline_editable),
-                                    ]); ?>
+                                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 <?php endif; ?>
                             </td>
                             <td>
@@ -324,7 +326,7 @@
                                     ) ?: null,
                                     'minQty'        => (float) ($item->min_qty ?? 0),
                                     'backorder'     => (string) ($item->backorder ?? ''),
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
 
                             <?php echo Columns::cells($columnsByAnchor, 'available', $item); ?>

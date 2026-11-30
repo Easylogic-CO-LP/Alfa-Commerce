@@ -41,7 +41,7 @@ $downloads = array_values(array_filter(
     <div class="col-12">
 
         <?php // The download store's direct-download protection: only while it is not verified. ?>
-        <?php echo LayoutHelper::render('downloads.protection', ['always' => false], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+        <?php echo LayoutHelper::render('downloads.protection', ['always' => false], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
         <?php if ($itemId === 0) : ?>
             <div class="alert alert-info">

@@ -26,10 +26,11 @@ use Throwable;
  * card, exactly as nobody edits code to reorder the admin menu.
  *
  * There is no built-in card shape. Every card (core's included) names its own
- * layout through {@see self::setLayout()}, and a contributor shipping a layout
- * from its own extension passes its own base path with it. Core's shared layouts
- * (`card.metric`, `card.orders`) are offered to be reused, never imposed: a card
- * that wants a chart, a table or a form draws one.
+ * layout through {@see self::setLayout()}; a contributor ships its own in its
+ * plugin's layouts folder, which the host reads first, and core's are found as
+ * Joomla finds com_alfa's layouts (an administrator template's html/layouts/com_alfa
+ * first). Core's shared layouts (`card.metric`, `card.orders`) are offered to be
+ * reused, never imposed: a card that wants a chart, a table or a form draws one.
  *
  * Ordering is ASCENDING, like the admin menu (100 sits above 200), because a
  * position is layout, not run order. (The Tools registry sorts DESC because its

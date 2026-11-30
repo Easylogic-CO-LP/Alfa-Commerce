@@ -49,6 +49,6 @@ foreach ((array) $this->order->payments as $payment) {
             'payment' => $payment,
             'currency' => $this->order->currency,
             'actions' => $canEdit && $payment !== null ? ActionRegistry::disputeActions(dispute: $dispute, payment: $payment) : [],
-        ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+        ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
     <?php endforeach; ?>
 </div>

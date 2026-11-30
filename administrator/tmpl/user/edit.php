@@ -209,7 +209,7 @@ if ($linkedUser) {
     <input type="hidden" name="jform[id_user]" value="<?php echo (int) ($this->item->id_user ?? 0); ?>" />
     <input type="hidden" name="task" value="" />
     <?php echo HTMLHelper::_('form.token'); ?>
-    <?php echo LayoutHelper::render('form.return', [], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+    <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>
 

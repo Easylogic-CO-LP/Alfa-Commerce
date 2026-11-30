@@ -206,11 +206,14 @@ class PluginLayoutHelper
      */
     private static function getDefaultLayout(string $fileName): FileLayout
     {
-        $basePath = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+        // Whether core has a default is what the component ships; the default is drawn as Joomla finds com_alfa's
+        // layouts, the administrator template's override in html/layouts/com_alfa first.
+        $coreFolder = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+        $options = ['component' => 'com_alfa', 'client' => 1];
 
         // Shared action button: ONE file for all contexts
         if ($fileName === 'action_button') {
-            $expectedFile = $basePath . '/actions/button.php';
+            $expectedFile = $coreFolder . '/actions/button.php';
 
             if (!file_exists($expectedFile)) {
                 self::warn(
@@ -222,19 +225,19 @@ class PluginLayoutHelper
             }
 
             self::trace("Layout \"action_button\" -> Shared default: {$expectedFile}");
-            return new FileLayout('actions.button', $basePath);
+            return new FileLayout('actions.button', null, $options);
         }
 
         // Core-owned action layouts
         // Actions the COMPONENT itself offers have no plugin to provide a
         // layout; store credit is the case: it takes money with no gateway,
         // so there is no tmpl/ folder to look in.
-        $coreFile = $basePath . '/actions/' . $fileName . '.php';
+        $coreFile = $coreFolder . '/actions/' . $fileName . '.php';
 
         if (file_exists($coreFile)) {
             self::trace("Layout \"{$fileName}\" -> Core default: {$coreFile}");
 
-            return new FileLayout('actions.' . $fileName, $basePath);
+            return new FileLayout('actions.' . $fileName, null, $options);
         }
 
         // Response layouts: plugin must provide them

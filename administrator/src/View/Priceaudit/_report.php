@@ -132,7 +132,7 @@ $stateClass = match ($state) {
     <?php if ($status['job'] !== null) : ?>
         <?php // The job, followed while the page is open (one waiting for a start ahead, from that start); it loads the
               // page again when the job ends. ?>
-        <?php echo LayoutHelper::render('tasks.progress', ['job' => $status['job'], 'missing' => false, 'id' => (int) $status['job']['id'], 'startsAt' => (string) $startsAt], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+        <?php echo LayoutHelper::render('tasks.progress', ['job' => $status['job'], 'missing' => false, 'id' => (int) $status['job']['id'], 'startsAt' => (string) $startsAt], null, ['component' => 'com_alfa', 'client' => 1]); ?>
     <?php endif; ?>
 
     <?php if ($summary === null) : ?>

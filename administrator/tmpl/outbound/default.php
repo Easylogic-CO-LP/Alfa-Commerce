@@ -58,7 +58,7 @@ $ended = [
         <div class="col-md-12">
             <div id="j-main-container" class="j-main-container">
                 <p class="text-muted"><?php echo Text::_('COM_ALFA_OUTBOUND_DESC'); ?></p>
-                <?php echo LayoutHelper::render('tasks.outbound', $this->consumers + ['return' => $this->returnAddress === '' ? '' : base64_encode($this->returnAddress)], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                <?php echo LayoutHelper::render('tasks.outbound', $this->consumers + ['return' => $this->returnAddress === '' ? '' : base64_encode($this->returnAddress)], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
                 <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>
 

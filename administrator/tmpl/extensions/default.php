@@ -63,7 +63,8 @@ $verdict = function (array $entry): string {
 $settings = static fn (array $entry): string => empty($entry['settings']) ? '' : LayoutHelper::render(
     'extensions.settings',
     ['id' => (int) $entry['extension_id'], 'name' => (string) $entry['label']],
-    JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+    null,
+    ['component' => 'com_alfa', 'client' => 1],
 );
 $clearData = function (array $entry): string {
     $support = (array) $entry['support'];

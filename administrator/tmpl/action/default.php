@@ -32,5 +32,5 @@ $event = $this->actionEvent;
     ?>
 </div>
 <?php
-echo LayoutHelper::render('action.buttons', ['buttons' => $event->getButtons()], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+echo LayoutHelper::render('action.buttons', ['buttons' => $event->getButtons()], null, ['component' => 'com_alfa', 'client' => 1]);
 ?>

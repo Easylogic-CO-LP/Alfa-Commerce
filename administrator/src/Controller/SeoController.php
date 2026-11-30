@@ -112,7 +112,7 @@ class SeoController extends BaseController
             );
 
             // Render layout
-            $html = LayoutHelper::render('seo.preview', $displayData);
+            $html = LayoutHelper::render('seo.preview', $displayData, null, ['component' => 'com_alfa', 'client' => 1]);
 
             // Return JSON response with alias included
             echo new JsonResponse([

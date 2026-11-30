@@ -478,13 +478,17 @@ abstract class ShipmentsPlugin extends Plugin
      *
      * Clears previous assignments for this shipment, then sets new ones.
      * Scoped to order to prevent cross-order item assignment, and to this
-     * plugin's own parcels: another plugin's parcel is refused.
+     * plugin's own parcels: another plugin's parcel is refused. The lines are
+     * judged by the parcel's method as an operator's are: a line in a category
+     * the method does not deliver, or whose product's or variant's own
+     * shipping list leaves the method out, refuses the call, the operator is
+     * told why, and nothing is written.
      *
      * @param int $shipmentId Shipment PK
      * @param int $orderId Order PK (security scope)
      * @param array $itemIds Array of order_items.id values
      *
-     * @return bool True on success
+     * @return bool True on success; false when refused (nothing written) or failed
      *
      * @since  1.0.0
      */

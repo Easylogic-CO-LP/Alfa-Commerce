@@ -152,7 +152,8 @@ $emptyPanel = static function (string $message, bool $link = true) use ($fieldsT
     echo \Joomla\CMS\Layout\LayoutHelper::render(
         'combinations.empty',
         ['message' => $message, 'tour' => $fieldsTour, 'link' => $link],
-        JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+        null,
+        ['component' => 'com_alfa', 'client' => 1],
     );
 };
 
@@ -341,14 +342,14 @@ $priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::gridCoeff
 \Joomla\CMS\Factory::getApplication()->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
 
 // Shared renderer for field-plugin action buttons (option/variation rows).
-$actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+$actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', null, ['component' => 'com_alfa', 'client' => 1]);
 
 // Each row's price cell: the layout the items list's price window draws its cells with too, read as Joomla reads a
 // component's layouts (an administrator template's html/layouts/com_alfa override first).
 $quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice', null, ['component' => 'com_alfa', 'client' => 1]);
 
 // Each row's stock cell: the layout the items list's stock window draws its cells with too.
-$quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+$quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock', null, ['component' => 'com_alfa', 'client' => 1]);
 ?>
 
 <div class="row">
@@ -498,7 +499,7 @@ $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock',
                                                 'mediaCount'    => $mediaCount,
                                                 'first'         => $combination->media_first ?? null,
                                                 'label'         => (string) $combination->label,
-                                            ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                                            ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                         </td>
                                         <td>
                                             <span class="variant-label"><?php echo $this->escape($combination->label); ?></span>

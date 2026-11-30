@@ -46,7 +46,7 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
 ?>
 <div class="dashboard">
     <?php // The download store's direct-download protection: only while it is not verified. ?>
-    <?php echo LayoutHelper::render('downloads.protection', ['always' => false], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+    <?php echo LayoutHelper::render('downloads.protection', ['always' => false], null, ['component' => 'com_alfa', 'client' => 1]); ?>
     <header class="dash-head">
         <h1 class="dash-title">
             <?php echo $this->storeName !== ''
@@ -70,7 +70,7 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
         </h1>
         <p class="dash-sub"><?php echo Text::_('COM_ALFA_DASHBOARD_SUB'); ?></p>
         <?php // How fresh everything the page shows is, as one moment, and Update all: every check the page reads. ?>
-        <?php echo LayoutHelper::render('dashboard.checks', ['checks' => $this->checks], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+        <?php echo LayoutHelper::render('dashboard.checks', ['checks' => $this->checks], null, ['component' => 'com_alfa', 'client' => 1]); ?>
     </header>
 
     <?php echo $this->cardHtml; ?>

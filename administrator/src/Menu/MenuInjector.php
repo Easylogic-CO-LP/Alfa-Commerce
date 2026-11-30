@@ -67,7 +67,7 @@ final class MenuInjector
                 return;
             }
 
-            $markup = (new FileLayout('sidebar', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'))
+            $markup = (new FileLayout('sidebar', null, ['component' => 'com_alfa', 'client' => 1]))
                 ->render(['groups' => $groups]);
 
             // Prepend our hidden markup to the component output; the script moves it into

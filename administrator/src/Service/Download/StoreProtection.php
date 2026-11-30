@@ -467,7 +467,7 @@ class StoreProtection
         return LayoutHelper::render(
             layoutFile: 'downloads.warning',
             displayData: ['text' => $text, 'rule' => $this->locationRule(root: (string) $result->root), 'offerOff' => self::isOn()],
-            basePath: JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            options: ['component' => 'com_alfa', 'client' => 1],
         );
     }
 

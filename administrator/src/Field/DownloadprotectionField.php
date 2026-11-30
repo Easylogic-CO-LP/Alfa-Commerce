@@ -40,6 +40,11 @@ class DownloadprotectionField extends FormField
      */
     protected function getInput()
     {
-        return LayoutHelper::render('downloads.protection', ['always' => true], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+        return LayoutHelper::render(
+            'downloads.protection',
+            ['always' => true],
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
+        );
     }
 }

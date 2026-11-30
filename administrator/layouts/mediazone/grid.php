@@ -187,7 +187,7 @@ HTML;
             <div id="<?= $zone; ?>-grid" class="media-grid" data-media-grid>
 				<?php if (!empty($medias)): ?>
 					<?php foreach ($medias as $media): ?>
-						<?= LayoutHelper::render('mediazone.item', ['media' => $media]); ?>
+						<?= LayoutHelper::render('mediazone.item', ['media' => $media], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 					<?php endforeach; ?>
 				<?php else: ?>
                     <div class="media-placeholder">

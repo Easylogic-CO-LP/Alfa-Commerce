@@ -35,7 +35,12 @@ if ($cards === []) {
 
     <?php foreach ($cards as $card) : ?>
         <?php
-        $html = LayoutHelper::render($card['layout'], $card, $card['layout_base']);
+        $html = LayoutHelper::render(
+            $card['layout'],
+            $card,
+            $card['layout_base'],
+            ['component' => 'com_alfa', 'client' => 1],
+        );
 
         if (trim($html) === '') {
             // A layout that renders nothing is a contributor's mistake, not an empty

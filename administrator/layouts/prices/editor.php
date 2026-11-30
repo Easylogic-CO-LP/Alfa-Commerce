@@ -39,7 +39,7 @@ $stored = $displayData['storedMemberships'] ?? null;
 $variant = $displayData['variant'] ?? null;
 $presence = (string) ($displayData['presence'] ?? '');
 
-$rowLayout = new FileLayout('prices.row', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+$rowLayout = new FileLayout('prices.row', null, ['component' => 'com_alfa', 'client' => 1]);
 
 $renderRow = static fn (string $base, array $row) => $rowLayout->render([
     'base' => $base,
