@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
@@ -300,7 +301,7 @@ final class ComponentOptions
         )->execute();
 
         self::forgetCachedRecords();
-        self::followOnlineSales(before: $before, after: $params);
+        self::followStoredPages(before: $before, after: $params);
 
         try {
             ComponentHelper::getComponent('com_alfa')->setParams(new Registry($params));
@@ -310,22 +311,29 @@ final class ComponentOptions
     }
 
     /**
-     * The one rule for online sales switched by a write of the Options: when Online sales changed between the
-     * two, the pages Joomla's page cache stored are dropped ({@see PageCache::forget()}), so no stored guest page keeps
-     * prices and buy buttons the shop no longer shows, or the reverse. Every path that writes the Options asks it: write()
-     * (an install, an update, Clear everything), Reset to default, and a shop's own Options save, which Joomla writes
-     * itself, not through write() (System - Alfa Commerce Sync asks it after that save).
+     * The one rule for the stored guest pages after a write of the Options: when an Option that changes what such a
+     * page shows changed between the two, the pages Joomla's page cache stored are dropped ({@see PageCache::forget()}).
+     * Those Options are Online sales, so no stored page keeps prices and buy buttons the shop no longer shows, or the
+     * reverse, and When a translation is missing in a text, so no stored page keeps the default language's text where
+     * the shop now leaves it out, or the reverse. Every path that writes the Options asks it: write() (an install, an
+     * update, Clear everything), Reset to default, and a shop's own Options save, which Joomla writes itself, not
+     * through write() (System - Alfa Commerce Sync asks it after that save).
      *
      * @param array<string, mixed> $before The Options before the write.
      * @param array<string, mixed> $after The Options written.
      *
      * @since  2.3.0
      */
-    public static function followOnlineSales(array $before, array $after): void
+    public static function followStoredPages(array $before, array $after): void
     {
-        $sellsOnline = static fn (array $params): bool => (int) ($params['catalogue_only'] ?? 0) !== 1;
+        // What a stored page shows of each, as the storefront reads it.
+        $shows = static fn (array $params): array => [
+            'sells_online' => (int) ($params['catalogue_only'] ?? 0) !== 1,
+            'missing_text_empty' => (string) ($params[MultilingualHelper::MISSING_TEXT_OPTION] ?? MultilingualHelper::MISSING_TEXT_DEFAULT)
+                === MultilingualHelper::MISSING_TEXT_EMPTY,
+        ];
 
-        if ($sellsOnline($before) !== $sellsOnline($after)) {
+        if ($shows($before) !== $shows($after)) {
             PageCache::forget();
         }
     }

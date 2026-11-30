@@ -23,6 +23,11 @@
  *         here, a missing translation still reads the default language's text with "Leave it empty".
  *   [MT4] the Option: config.xml declares it with its two values and the default, and an installation writes the
  *         default (ComponentOptions::DEFAULTS).
+ *   [MT5] ★ the stored guest pages: a write of the Options that changes the Option drops the pages Joomla's page cache
+ *         stored (ComponentOptions::followStoredPages(), the rule every write of the Options asks), as a change of
+ *         Online sales does; a write that leaves it as it was, or writes the default where none was stored, keeps
+ *         them. The arm stores a page of its own in the page cache and reads whether it is still there; a change drops
+ *         the site's stored guest pages too, which are stored again on the next visits.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: one published category and one published product with a price, its texts written in the default language
@@ -58,6 +63,7 @@ use Alfa\Component\Alfa\Site\Service\Catalog\Label;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Application\ApiApplication;
 use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
@@ -357,6 +363,49 @@ check('[MT4] config.xml declares the Option with its two values, the default lan
     array_map(static fn ($option): string => (string) $option['value'], iterator_to_array($field->option, false)),
 ], [MultilingualHelper::MISSING_TEXT_DEFAULT, [MultilingualHelper::MISSING_TEXT_DEFAULT, MultilingualHelper::MISSING_TEXT_EMPTY]]);
 check('[MT4] an installation writes the default', ComponentOptions::DEFAULTS[MultilingualHelper::MISSING_TEXT_OPTION] ?? null, MultilingualHelper::MISSING_TEXT_DEFAULT);
+
+// [MT5] The stored guest pages: a page of this run's own in the page cache's group, where System - Page Cache stores
+// the site's.
+$pages = $container->get(CacheControllerFactoryInterface::class)->createCacheController('output', ['defaultgroup' => 'page', 'caching' => true]);
+$probe = 'missing-translation-' . $run;
+$store = static fn (): bool => (bool) $pages->store('a stored page', $probe);
+$stays = static fn (): bool => $pages->get($probe) !== false;
+$option = MultilingualHelper::MISSING_TEXT_OPTION;
+$asDefault = [$option => MultilingualHelper::MISSING_TEXT_DEFAULT, 'catalogue_only' => 0];
+$asEmpty = [$option => MultilingualHelper::MISSING_TEXT_EMPTY, 'catalogue_only' => 0];
+
+if (!$store()) {
+    echo "  note this site's cache stores nothing (no cache handler): [MT5] is not run\n";
+} else {
+    try {
+        $kept = [];
+        ComponentOptions::followStoredPages(before: $asDefault, after: $asDefault);
+        $kept['unchanged'] = $stays();
+        ComponentOptions::followStoredPages(before: ['catalogue_only' => 0], after: $asDefault);
+        $kept['the default written where none was stored'] = $stays();
+        ComponentOptions::followStoredPages(before: $asDefault, after: $asEmpty);
+        $kept['default to empty'] = $stays();
+        $store();
+        ComponentOptions::followStoredPages(before: $asEmpty, after: $asDefault);
+        $kept['empty to default'] = $stays();
+        $store();
+        ComponentOptions::followStoredPages(before: $asDefault, after: [$option => MultilingualHelper::MISSING_TEXT_DEFAULT, 'catalogue_only' => 1]);
+        $kept['Online sales switched'] = $stays();
+
+        check('[MT5] ★ a change of the Option drops the stored guest pages, as a change of Online sales does; no change keeps them', $kept, [
+            'unchanged' => true,
+            'the default written where none was stored' => true,
+            'default to empty' => false,
+            'empty to default' => false,
+            'Online sales switched' => false,
+        ]);
+
+        $sync = (string) @file_get_contents(JPATH_PLUGINS . '/system/alfasync/src/Extension/Alfasync.php');
+        check('[MT5] a shop\'s own Options save asks the same rule (System - Alfa Commerce Sync)', str_contains($sync, 'ComponentOptions::followStoredPages('), true);
+    } finally {
+        $pages->remove($probe);
+    }
+}
 
 $after = $census();
 $moved = [];
