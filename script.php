@@ -1027,7 +1027,11 @@ class com_alfaInstallerScript extends InstallerScript
                 priority: \Joomla\CMS\Log\Log::INFO,
             );
         } catch (\Throwable $e) {
-            $message = 'Alfa Commerce ' . $this->packageVersion . ' could not carry the page sections of an earlier build over: ' . $e->getMessage() . ' Install the package again.';
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_PAGE_SECTIONS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not carry over the page sections of an earlier build: %2$s Install the package again; what is left is carried over then.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            );
             Factory::getApplication()->enqueueMessage($message, 'warning');
             self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
         }
