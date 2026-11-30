@@ -81,7 +81,7 @@ final class StockAuditStore extends StoredResult
     {
         return NotificationText::join(
             items: array_map(
-                static fn (string $category, int $count): array => NotificationText::key('COM_ALFA_STOCK_AUDIT_COUNT', NotificationText::key('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($category)), $count),
+                static fn (string $category, int $count): array => NotificationText::key('COM_ALFA_STOCK_AUDIT_COUNT', NotificationText::key('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($category)), NotificationText::number($count)),
                 array_map('strval', array_keys($counts)),
                 array_values($counts),
             ),

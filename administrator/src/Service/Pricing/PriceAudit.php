@@ -682,7 +682,8 @@ final class PriceAudit
                 continue;
             }
 
-            $parts[] = NotificationText::plural('COM_ALFA_PRICE_AUDIT_COUNT_' . strtoupper((string) $key), (int) $count, $share);
+            // The count chooses the words, and is said grouped as the reader's language groups numbers.
+            $parts[] = NotificationText::plural('COM_ALFA_PRICE_AUDIT_COUNT_' . strtoupper((string) $key), (int) $count, $share, NotificationText::number((int) $count));
         }
 
         return NotificationText::join(items: $parts, separator: ', ');

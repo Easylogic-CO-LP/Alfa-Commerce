@@ -95,7 +95,8 @@ final class ReconciliationStore extends StoredResult
         $parts = [];
 
         foreach ($counts as $section => $count) {
-            $parts[] = NotificationText::plural('COM_ALFA_RECONCILIATION_COUNT_' . strtoupper((string) $section), (int) $count);
+            // The count chooses the words, and is said grouped as the reader's language groups numbers.
+            $parts[] = NotificationText::plural('COM_ALFA_RECONCILIATION_COUNT_' . strtoupper((string) $section), (int) $count, NotificationText::number((int) $count));
         }
 
         return NotificationText::join(items: $parts, separator: ', ');
