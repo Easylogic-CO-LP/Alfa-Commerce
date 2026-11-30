@@ -24,11 +24,11 @@ $user = $this->getCurrentUser();
     <div class="row">
         
         <div class="form-group col-md-6">
-            <?php echo LayoutHelper::render('batch.categories'); ?>
+            <?php echo LayoutHelper::render('batch.categories', options: ['component' => 'com_alfa', 'client' => 1]); ?>
         </div>
 
         <div class="form-group col-md-6">
-            <?php echo LayoutHelper::render('batch.manufacturers'); ?>
+            <?php echo LayoutHelper::render('batch.manufacturers', options: ['component' => 'com_alfa', 'client' => 1]); ?>
         </div>
        
     </div>
@@ -36,17 +36,17 @@ $user = $this->getCurrentUser();
     <div class="row">
         
         <div class="form-group col-md-6">
-          <?php echo LayoutHelper::render('batch.user'); ?>
+          <?php echo LayoutHelper::render('batch.user', options: ['component' => 'com_alfa', 'client' => 1]); ?>
         </div>
 
        <div class="form-group col-md-6">
-            <?php echo LayoutHelper::render('batch.usergroups'); ?>
+            <?php echo LayoutHelper::render('batch.usergroups', options: ['component' => 'com_alfa', 'client' => 1]); ?>
         </div>
     </div>
 
     <div class="row">
         <div class="form-group col-md-6">
-            <?php echo LayoutHelper::render('batch.labels'); ?>
+            <?php echo LayoutHelper::render('batch.labels', options: ['component' => 'com_alfa', 'client' => 1]); ?>
         </div>
     </div>
 

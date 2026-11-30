@@ -82,7 +82,7 @@ class MediaZoneField extends FormField
             'fieldName' => $this->name,
             'multiple' => $multiple,
             'allowedTypes' => $allowedMediaTypes,
-        ]);
+        ], null, ['component' => 'com_alfa', 'client' => 1]);
     }
 
     /**

@@ -166,7 +166,7 @@
                                     'display'  => $item->name,
                                     'editHref' => Route::_('index.php?option=com_alfa&task=manufacturer.edit&id=' . (int) $item->id, false),
                                     'canEdit'  => $canEdit,
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
 
                             <td class="text-center d-none d-md-table-cell">

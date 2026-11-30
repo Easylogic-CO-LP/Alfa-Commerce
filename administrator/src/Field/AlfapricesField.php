@@ -189,7 +189,7 @@ class AlfapricesField extends FormField
         Text::script('COM_ALFA_PRICES_SALE_REPLACES_RULES');
         Text::script('COM_ALFA_PRICES_RULES_EXCLUDED');
 
-        $layout = new FileLayout('prices.editor', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+        $layout = new FileLayout('prices.editor', null, ['component' => 'com_alfa', 'client' => 1]);
 
         return $layout->render([
             'controlBase' => $controlBase,

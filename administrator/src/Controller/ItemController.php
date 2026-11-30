@@ -301,7 +301,7 @@ class ItemController extends FormController
                     throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NO_LOCATION'));
                 }
 
-                $base = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+                $layouts = ['component' => 'com_alfa', 'client' => 1];
 
                 // Each input carries its rendered figure as its baseline, so the save
                 // below only acts on the figures the operator actually changed.
@@ -317,11 +317,12 @@ class ItemController extends FormController
                             ),
                         ),
                     ],
-                    $base,
+                    null,
+                    $layouts,
                 );
 
                 $this->sendInlineJson(true, '', [
-                    'html' => LayoutHelper::render('inline.editor', ['inner' => $inner], $base),
+                    'html' => LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts),
                 ]);
 
                 return;
@@ -648,7 +649,7 @@ class ItemController extends FormController
         int $maxlength = 0,
         string $hint = '',
     ): string {
-        $base = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+        $layouts = ['component' => 'com_alfa', 'client' => 1];
 
         $inner = LayoutHelper::render(
             'inline.text',
@@ -659,10 +660,11 @@ class ItemController extends FormController
                 'maxlength' => $maxlength,
                 'hint' => $hint,
             ],
-            $base,
+            null,
+            $layouts,
         );
 
-        return LayoutHelper::render('inline.editor', ['inner' => $inner], $base);
+        return LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts);
     }
 
     /**
@@ -1017,7 +1019,8 @@ class ItemController extends FormController
 
         $layout = new \Joomla\CMS\Layout\FileLayout(
             'combinations.' . (['generator' => 'generator', 'options' => 'options_editor', 'info' => 'info_editor', 'visibility' => 'visibility_editor'][$type] ?? 'generator'),
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
 
         $html = $layout->render(match ($type) {

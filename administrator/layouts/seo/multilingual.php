@@ -96,7 +96,7 @@ $renderPreview = function (string $langCode) use (
 
     $data->lang = $tag;
 
-    return LayoutHelper::render('seo.preview', $data);
+    return LayoutHelper::render('seo.preview', $data, null, ['component' => 'com_alfa', 'client' => 1]);
 };
 
 // Single content language -> no tabs, just the one panel.

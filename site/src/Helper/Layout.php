@@ -160,7 +160,11 @@ class Layout
         $layoutFile = self::getLayoutDefaultFilename();
 
         if (!empty($layoutType) && !empty($layoutFile)) {
-            $layout = new FileLayout($layoutType . '.' . $layoutFile, JPATH_SITE . '/components/com_alfa/layouts');
+            $layout = new FileLayout(
+                $layoutType . '.' . $layoutFile,
+                null,
+                ['component' => 'com_alfa', 'client' => 'site'],
+            );
         } else {
             $layout = self::getEmptyLayout();
         }

@@ -844,7 +844,8 @@ final class SetupHelper
                 // (SetupController::provision refuses anyone else).
                 'canProvision' => (bool) Factory::getApplication()->getIdentity()?->authorise('core.admin', 'com_alfa'),
             ],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
     }
 

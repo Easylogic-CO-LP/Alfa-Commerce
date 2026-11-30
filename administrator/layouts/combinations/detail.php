@@ -243,7 +243,7 @@ try {
                 <span class="icon-cogs" aria-hidden="true"></span> <?php echo Text::_('COM_ALFA_FIELD_ACTIONS'); ?>:
             </span>
             <?php
-            $actionButton = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+            $actionButton = new \Joomla\CMS\Layout\FileLayout('actions.button', null, ['component' => 'com_alfa', 'client' => 1]);
 
             foreach ($combinationActions as $entry) {
                 echo $actionButton->render([

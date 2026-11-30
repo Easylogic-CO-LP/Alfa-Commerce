@@ -49,7 +49,7 @@ $intro = $act === 'record'
     <?php endif; ?>
 
     <?php if ($act === 'accept') : ?>
-        <?php echo LayoutHelper::render('actions.typedconfirm', ['phrase' => (string) ($displayData['phrase'] ?? ''), 'id' => 'dispute-accept-phrase'], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+        <?php echo LayoutHelper::render('actions.typedconfirm', ['phrase' => (string) ($displayData['phrase'] ?? ''), 'id' => 'dispute-accept-phrase'], null, ['component' => 'com_alfa', 'client' => 1]); ?>
     <?php elseif ($form !== null) : ?>
         <?php foreach ($form->getFieldset('dispute') as $field) : ?>
             <?php echo $field->renderField(); ?>

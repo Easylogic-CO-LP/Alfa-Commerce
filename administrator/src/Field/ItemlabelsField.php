@@ -47,15 +47,20 @@ class ItemlabelsField extends FormField
     protected $layout = 'form.field.itemlabels';
 
     /**
-     * Where the layout is found: the component's layouts first, then the default paths.
+     * The renderer of com_alfa's layout, whichever component the page that draws the form is: the template's
+     * html/layouts/com_alfa first, then the component's layouts.
      *
-     * @return string[]
+     * @param string $layoutId The layout.
      *
      * @since  2.3.0
      */
-    protected function getLayoutPaths()
+    protected function getRenderer($layoutId = 'default')
     {
-        return array_merge([JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'], parent::getLayoutPaths());
+        $renderer = parent::getRenderer($layoutId);
+        $renderer->setComponent('com_alfa');
+        $renderer->setClient('admin');
+
+        return $renderer;
     }
 
     /**

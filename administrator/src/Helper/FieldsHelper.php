@@ -420,7 +420,8 @@ class FieldsHelper
 
         $layout = new FileLayout(
             'fieldshelper.grouped_fields',
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
 
         return (string) $layout->render([

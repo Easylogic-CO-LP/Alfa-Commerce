@@ -13,7 +13,14 @@
  *        internal to Uri::isInternal() whatever host the request or the configuration names;
  *   R3   AlfaHelper::withReturn() appends the page, url encoded, to a link that opens a record and leaves a list link
  *        as it is; the hidden field reads back exactly what was sent;
- *   R4   every record form renders the layout beside its form token, and each passes php -l.
+ *   R4   every record form renders the layout beside its form token, and each passes php -l;
+ *   R5   every layout of com_alfa is rendered as Joomla renders a component's layouts, so a template overrides it in
+ *        html/layouts/com_alfa: walking the sources of the component, its plugins and its modules (the manifest's
+ *        lists), no LayoutHelper::render(), LayoutHelper::debug() or new FileLayout() passes the component's layouts
+ *        folder as its base path, directly or through a variable the file sets to it, and no field puts that folder
+ *        among its layout paths; every render of a layout the component ships names com_alfa and a client whose
+ *        layouts hold it; such a layout looks in the administrator template's html/layouts/com_alfa before the
+ *        component's folder.
  *
  * Run from the docroot:
  *
@@ -44,6 +51,8 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Application\CMSApplication;
+use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Session\Session;
@@ -151,6 +160,221 @@ foreach ($forms as $form) {
 $check('R4a the record forms were found', \count($forms) >= 21, true);
 $check('R4b every one renders the return layout', $without, []);
 $check('R4c every one passes php -l', $broken, []);
+
+// ── R5: every com_alfa layout, overridable ───────────────────────────────────
+echo "R5 the layouts a template overrides\n";
+
+/**
+ * The layout renders of a source: LayoutHelper::render() and debug(), and new FileLayout(), each with its line and its
+ * layout id, base path and options as written, positional or named.
+ *
+ * @return array<int, array{line: int, id: string, base: string, options: string}>
+ */
+$layoutCalls = static function (string $source): array {
+    $tokens = token_get_all($source);
+    $total = \count($tokens);
+    $kindOf = static fn ($token) => \is_array($token) ? $token[0] : null;
+    $names = [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED];
+    $calls = [];
+
+    for ($i = 0; $i < $total; $i++) {
+        if (!\in_array($kindOf($tokens[$i]), $names, true)) {
+            continue;
+        }
+
+        $name = $tokens[$i][1];
+        $open = null;
+
+        if (preg_match('~(^|\\\\)LayoutHelper$~', $name) && $kindOf($tokens[$i + 1] ?? null) === T_DOUBLE_COLON
+            && \in_array(\is_array($tokens[$i + 2] ?? null) ? $tokens[$i + 2][1] : '', ['render', 'debug'], true)) {
+            [$open, $basePosition, $optionsPosition] = [$i + 3, 2, 3];
+        } elseif (preg_match('~(^|\\\\)FileLayout$~', $name)) {
+            $before = $i - 1;
+
+            while ($before >= 0 && $kindOf($tokens[$before]) === T_WHITESPACE) {
+                $before--;
+            }
+
+            if ($before >= 0 && $kindOf($tokens[$before]) === T_NEW) {
+                [$open, $basePosition, $optionsPosition] = [$i + 1, 1, 2];
+            }
+        }
+
+        if ($open === null) {
+            continue;
+        }
+
+        while ($kindOf($tokens[$open] ?? null) === T_WHITESPACE) {
+            $open++;
+        }
+
+        if (($tokens[$open] ?? null) !== '(') {
+            continue;
+        }
+
+        $depth = 0;
+        $arguments = [];
+        $current = '';
+
+        for ($at = $open; $at < $total; $at++) {
+            $token = $tokens[$at];
+            $text = \is_array($token) ? $token[1] : $token;
+
+            if (\in_array($text, ['(', '[', '{'], true) || \in_array($kindOf($token), [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true)) {
+                if (++$depth === 1) {
+                    continue;
+                }
+            } elseif (\in_array($text, [')', ']', '}'], true) && --$depth === 0) {
+                $arguments[] = trim($current);
+
+                break;
+            } elseif ($depth === 1 && $text === ',') {
+                $arguments[] = trim($current);
+                $current = '';
+
+                continue;
+            }
+
+            if (!\in_array($kindOf($token), [T_COMMENT, T_DOC_COMMENT], true)) {
+                $current .= $text;
+            }
+        }
+
+        $positional = [];
+        $named = [];
+
+        foreach ($arguments as $argument) {
+            if ($argument === '') {
+                continue;
+            }
+
+            if (preg_match('~^(\w+)\s*:(?!:)\s*(.*)$~s', $argument, $match)) {
+                $named[$match[1]] = $match[2];
+            } else {
+                $positional[] = $argument;
+            }
+        }
+
+        $calls[] = [
+            'line' => (int) $tokens[$i][2],
+            'id' => $positional[0] ?? $named['layoutFile'] ?? $named['layoutId'] ?? '',
+            'base' => $positional[$basePosition] ?? $named['basePath'] ?? '',
+            'options' => $positional[$optionsPosition] ?? $named['options'] ?? '',
+        ];
+    }
+
+    return $calls;
+};
+
+// The sources: the component's three trees (its suites aside), and the plugins and modules its manifest installs.
+$manifest = simplexml_load_file($component . '/alfa.xml');
+$trees = [$component, JPATH_SITE . '/components/com_alfa', (\defined('JPATH_API') ? JPATH_API : JPATH_ROOT . '/api') . '/components/com_alfa'];
+
+foreach ($manifest === false ? [] : ($manifest->xpath('/extension/plugins/plugin') ?: []) as $plugin) {
+    $trees[] = JPATH_PLUGINS . '/' . $plugin['group'] . '/' . $plugin['plugin'];
+}
+
+foreach ($manifest === false ? [] : ($manifest->xpath('/extension/modules/module') ?: []) as $module) {
+    $trees[] = JPATH_SITE . '/modules/' . $module['module'];
+}
+
+$folderPattern = "~/components/com_alfa/layouts|JPATH_COMPONENT(?:_ADMINISTRATOR|_SITE)?\\s*\\.\\s*'/layouts~";
+$own = ['admin' => $component . '/layouts', 'site' => JPATH_SITE . '/components/com_alfa/layouts'];
+$walked = ['trees' => 0, 'files' => 0, 'renders' => 0];
+$fixedBase = [];
+$notByComponent = [];
+
+foreach ($trees as $tree) {
+    if (!is_dir($tree)) {
+        continue;
+    }
+
+    $walked['trees']++;
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tree, FilesystemIterator::SKIP_DOTS)) as $file) {
+        $path = $file->getPathname();
+
+        if ($file->getExtension() !== 'php' || str_starts_with($path, $component . '/tests/')) {
+            continue;
+        }
+
+        $source = (string) file_get_contents($path);
+        $where = substr($path, \strlen(JPATH_ROOT) + 1);
+        $walked['files']++;
+
+        // A value as the file sets it: a variable's assignment, the expression itself otherwise.
+        $valueOf = static function (string $expression) use ($source): string {
+            if (!preg_match('~^\$\w+$~', $expression)) {
+                return $expression;
+            }
+
+            preg_match_all('~' . preg_quote($expression, '~') . '\s*=\s*([^;]+);~', $source, $assigned);
+
+            return implode("\n", $assigned[1]);
+        };
+
+        if (str_contains($source, 'function getLayoutPaths') && preg_match($folderPattern, $source)) {
+            $fixedBase[] = $where . ' getLayoutPaths()';
+        }
+
+        foreach ($layoutCalls($source) as $call) {
+            if ($call['base'] !== '' && preg_match($folderPattern, $valueOf($call['base']))) {
+                $fixedBase[] = $where . ':' . $call['line'] . ' ' . $call['id'];
+            }
+
+            // A layout the component ships, named as written: it names com_alfa and a client whose layouts hold it.
+            if (!preg_match("~^'([a-z0-9_.]+)'$~", $call['id'], $id) || str_starts_with($id[1], 'joomla.')) {
+                continue;
+            }
+
+            $relative = '/' . str_replace('.', '/', $id[1]) . '.php';
+
+            if (!is_file($own['admin'] . $relative) && !is_file($own['site'] . $relative)) {
+                continue;
+            }
+
+            $walked['renders']++;
+            $options = $valueOf($call['options']);
+            $client = preg_match("~'client'\\s*=>\\s*(?:'admin'|'1'|1(?!\\d))~", $options) ? 'admin'
+                : (preg_match("~'client'\\s*=>\\s*(?:'site'|'0'|0(?!\\d))~", $options) ? 'site' : null);
+
+            if (!preg_match("~'component'\\s*=>\\s*'com_alfa'~", $options) || $client === null || !is_file($own[$client] . $relative)) {
+                $notByComponent[] = $where . ':' . $call['line'] . ' ' . $id[1];
+            }
+        }
+    }
+}
+
+// The cards: a core card names no folder of its own, so its layout is found as every other.
+$cards = (string) file_get_contents($component . '/src/Card/CardRegistry.php');
+$surface = (string) file_get_contents($component . '/layouts/card/surface.php');
+
+if (preg_match($folderPattern, $cards)) {
+    $fixedBase[] = substr($component, \strlen(JPATH_ROOT) + 1) . '/src/Card/CardRegistry.php layoutBase()';
+}
+
+if (!preg_match("~\\\$card\\['layout_base'\\],\\s*\\['component' => 'com_alfa', 'client' => 1\\]~", $surface)) {
+    $notByComponent[] = substr($component, \strlen(JPATH_ROOT) + 1) . '/layouts/card/surface.php the card';
+}
+
+// com_alfa pinned as installed and enabled, as a page reads it from the extensions table: a layout that names its
+// component asks whether that component is enabled, and this suite runs without a database.
+(new ReflectionProperty(ComponentHelper::class, 'components'))
+    ->setValue(null, ['com_alfa' => new ComponentRecord(['option' => 'com_alfa', 'enabled' => 1])]);
+
+$lookup = array_map(
+    static fn (string $path): string => rtrim($path, '/'),
+    (new FileLayout('form.return', null, ['component' => 'com_alfa', 'client' => 1]))->getDefaultIncludePaths(),
+);
+$override = array_search(JPATH_ADMINISTRATOR . '/templates/atum/html/layouts/com_alfa', $lookup, true);
+$ownFolder = array_search($component . '/layouts', $lookup, true);
+
+$check('R5a the component, its plugins and its modules were read, with their layout renders',
+    [$walked['trees'] >= 3, $walked['files'] >= 500, $walked['renders'] >= 100], [true, true, true]);
+$check('R5b no render passes the component\'s layouts folder as its base path, and no field puts it among its layout paths', $fixedBase, []);
+$check('R5c every render of a layout the component ships names com_alfa and a client whose layouts hold it', $notByComponent, []);
+$check('R5d such a layout looks in the administrator template\'s html/layouts/com_alfa before the component\'s folder',
+    [$override !== false, $ownFolder !== false && $override !== false && $override < $ownFolder], [true, true]);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

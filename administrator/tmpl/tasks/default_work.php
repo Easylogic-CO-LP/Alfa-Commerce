@@ -49,7 +49,7 @@ $reasonInput = fn (string $form, int $id): string => '<label class="form-label s
     . '<input type="text" class="form-control form-control-sm mb-1" id="' . $form . '-reason" name="reason" form="' . $form . '" required size="8" maxlength="' . TaskStaff::REASON_MAX . '">';
 ?>
 <?php if ($this->job !== null || $this->jobMissing) : ?>
-    <?php echo LayoutHelper::render('tasks.progress', ['job' => $this->job, 'missing' => $this->jobMissing, 'id' => $this->jobId], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+    <?php echo LayoutHelper::render('tasks.progress', ['job' => $this->job, 'missing' => $this->jobMissing, 'id' => $this->jobId], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 <?php endif; ?>
 
 <?php // What the tools say needs doing: each registered action's notice, as its Tools card said it. ?>

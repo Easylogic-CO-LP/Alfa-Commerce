@@ -175,7 +175,7 @@
                                     'display'  => $item->name,
                                     'editHref' => Route::_('index.php?option=com_alfa&task=category.edit&id=' . (int) $item->id, false),
                                     'canEdit'  => $canEdit,
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 </div>
                             </td>
 

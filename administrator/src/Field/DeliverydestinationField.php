@@ -64,9 +64,7 @@ class DeliverydestinationField extends CheckoutfieldField
             return '';
         }
 
-        $layout = new FileLayout('form.field.deliverydestination');
-        $layout->setComponent('com_alfa');
-        $layout->setClient('admin');
+        $layout = new FileLayout('form.field.deliverydestination', null, ['component' => 'com_alfa', 'client' => 1]);
 
         return $layout->render([
             'state' => $state,

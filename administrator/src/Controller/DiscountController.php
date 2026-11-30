@@ -71,7 +71,12 @@ class DiscountController extends FormController
 
         $id = RequestScalar::int($this->input->post, 'id');
         $reach = new DiscountReach(db: Factory::getContainer()->get(DatabaseInterface::class));
-        $counts = static fn (array $result): string => LayoutHelper::render('discount.reach_counts', ['reach' => $result], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+        $counts = static fn (array $result): string => LayoutHelper::render(
+            'discount.reach_counts',
+            ['reach' => $result],
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
+        );
 
         try {
             if ($id <= 0) {

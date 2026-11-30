@@ -637,7 +637,12 @@ class CartController extends BaseController
             }
 
             // A line with no price applying is quoted as waiting for its custom price: the layout reads null so.
-            $this->emit(['html' => LayoutHelper::render('cart.builder_quote', ['price' => $priced->isPriced() ? $priced : null], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts')]);
+            $this->emit(['html' => LayoutHelper::render(
+                'cart.builder_quote',
+                ['price' => $priced->isPriced() ? $priced : null],
+                null,
+                ['component' => 'com_alfa', 'client' => 1],
+            )]);
         } catch (Throwable $e) {
             $this->emitThrowable($e);
         }

@@ -50,6 +50,10 @@ parameters:
         - '#Call to an undefined method Joomla\\CMS\\Form\\FormField::#'
         - '#Call to an undefined method Joomla\\Session\\SessionInterface::#'
 
+        # A component's layout is rendered with no base path and its component and client options, as Joomla's own
+        # code renders one (com_fields' FieldsHelper); LayoutHelper::render() takes that null, its docblock says string.
+        - '#Parameter \#3 \$basePath of static method Joomla\\CMS\\Layout\\LayoutHelper::render\(\) expects string, null given#'
+
         # libphonenumber (giggsey) is bundled as a Joomla library (libraries/lib_libphonenumber),
         # not in the scanned Joomla tree, so its symbols can't be resolved here.
         - '#unknown class libphonenumber\\#'

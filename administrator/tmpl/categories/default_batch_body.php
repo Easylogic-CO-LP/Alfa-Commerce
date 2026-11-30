@@ -19,7 +19,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 <div class="p-3">
     <div class="row">
         <div class="form-group col-md-12">
-            <?php echo LayoutHelper::render('batch.category_parent'); ?>
+            <?php echo LayoutHelper::render('batch.category_parent', options: ['component' => 'com_alfa', 'client' => 1]); ?>
         </div>
     </div>
 </div>

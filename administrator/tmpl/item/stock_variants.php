@@ -44,7 +44,7 @@ $productLink = Route::_(AlfaHelper::withReturn(
     // The grid's own look for its chips, as the product form loads it.
     $this->getDocument()->getWebAssetManager()->useStyle('com_alfa.combinations');
 
-    $locationStockLayout = new FileLayout('combinations.locationstock', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+    $locationStockLayout = new FileLayout('combinations.locationstock', null, ['component' => 'com_alfa', 'client' => 1]);
     ?>
     <p class="text-muted small"><?php echo Text::_('COM_ALFA_STOCK_WINDOW_LOCATIONS_HINT'); ?></p>
     <div class="table-responsive">
@@ -101,7 +101,7 @@ $productLink = Route::_(AlfaHelper::withReturn(
     // The grid's own look for its cells (chips, the locked summary), as the product form loads it.
     $this->getDocument()->getWebAssetManager()->useStyle('com_alfa.combinations');
 
-    $quickStockLayout = new FileLayout('combinations.quickstock', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+    $quickStockLayout = new FileLayout('combinations.quickstock', null, ['component' => 'com_alfa', 'client' => 1]);
     ?>
     <div class="table-responsive">
         <table class="table table-sm align-middle mb-0 combinations">

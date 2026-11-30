@@ -152,7 +152,12 @@ class DashboardController extends BaseController
 
         $this->respond(data: [
             'ended' => true,
-            'line' => LayoutHelper::render('dashboard.checks', ['checks' => DashboardChecks::statuses(sources: DashboardChecks::sources())], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'),
+            'line' => LayoutHelper::render(
+                'dashboard.checks',
+                ['checks' => DashboardChecks::statuses(sources: DashboardChecks::sources())],
+                null,
+                ['component' => 'com_alfa', 'client' => 1],
+            ),
             'surfaces' => $surfaces,
             // The charts the surfaces drew publish their data on this request's page; the page takes them in its place.
             'charts' => (object) $this->app->getDocument()->getScriptOptions(ChartHelper::OPTIONS_KEY),

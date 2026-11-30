@@ -57,4 +57,4 @@ Factory::getApplication()->getDocument()->getWebAssetManager()->useStyle('com_al
         <p class="action-notice__msg"><?php echo $esc($message); ?></p>
     </div>
 </div>
-<?php echo LayoutHelper::render('action.buttons', ['buttons' => $buttons], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+<?php echo LayoutHelper::render('action.buttons', ['buttons' => $buttons], null, ['component' => 'com_alfa', 'client' => 1]); ?>

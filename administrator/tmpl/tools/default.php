@@ -44,7 +44,7 @@ $renderActions = static function (array $actions): string {
     $html = '';
 
     foreach ($actions as $action) {
-        $html .= LayoutHelper::render('actions.toolcard', ['action' => $action], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+        $html .= LayoutHelper::render('actions.toolcard', ['action' => $action], null, ['component' => 'com_alfa', 'client' => 1]);
     }
 
     return $html;
@@ -138,7 +138,7 @@ $coreSurfaces = ['maintenance', 'tasks', 'security', 'extensions', 'development'
             </div>
         </div>
         <?php echo $renderSurface('tasks'); ?>
-        <?php echo LayoutHelper::render('tasks.runner', $this->runner + ['newKey' => $this->newCronKey], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+        <?php echo LayoutHelper::render('tasks.runner', $this->runner + ['newKey' => $this->newCronKey], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 

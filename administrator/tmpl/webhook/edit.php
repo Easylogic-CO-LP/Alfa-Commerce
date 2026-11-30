@@ -134,5 +134,5 @@ $tab = static fn (string $fieldset): string => Text::_((string) ($fieldsets[$fie
     <input type="hidden" name="task" value=""/>
     <?php echo $this->form->getInput('id'); ?>
     <?php echo HTMLHelper::_('form.token'); ?>
-    <?php echo LayoutHelper::render('form.return', [], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+    <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 </form>

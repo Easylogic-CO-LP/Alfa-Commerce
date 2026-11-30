@@ -157,7 +157,7 @@ class HtmlView extends BaseHtmlView
             $this->body = (new FileLayout($viewEvent->getLayout(), $identity->pluginPath() . '/layouts'))
                 ->render(array_merge($layoutData, ['form' => $this->form, 'view' => $this]));
         } elseif ($this->form !== null) {
-            $this->body = (new FileLayout('panel.form', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'))
+            $this->body = (new FileLayout('panel.form', null, ['component' => 'com_alfa', 'client' => 1]))
                 ->render([
                     'form' => $this->form,
                     'identity' => $identity,

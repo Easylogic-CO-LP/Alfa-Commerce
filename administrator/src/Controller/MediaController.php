@@ -104,13 +104,10 @@ class MediaController extends BaseController
             url: $url,
         );
 
-        // Render template with clean data. Pass the component layouts base path
-        // explicitly: in a bare AJAX/JSON request Joomla does NOT auto-resolve the
-        // component's layouts/ folder the way it does during a full page render, so
-        // without this the layout silently renders to an empty string.
+        // Render template with clean data, found by component and client: the administrator template's override in
+        // html/layouts/com_alfa first, then the component's own file.
         $displayData = ['media' => $media];
-        $layoutBase = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
-        $html = LayoutHelper::render('mediazone.item', $displayData, $layoutBase);
+        $html = LayoutHelper::render('mediazone.item', $displayData, null, ['component' => 'com_alfa', 'client' => 1]);
 
         echo json_encode([
             'success' => true,

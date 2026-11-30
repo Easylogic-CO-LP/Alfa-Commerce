@@ -361,7 +361,8 @@ foreach ($conditionalColumns as $primary => $checkCallback) {
 echo LayoutHelper::render(
 	'order.unbooked_refunds',
 	['unbooked' => PaymentLedger::unbookedProviderRefunds(orderId: (int) $this->order->id), 'currency' => $this->order->currency],
-	JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'
+	null,
+	['component' => 'com_alfa', 'client' => 1]
 );
 
 // A refunded payment set back to completed because its refund became failed or
@@ -369,7 +370,8 @@ echo LayoutHelper::render(
 echo LayoutHelper::render(
 	'order.refund_reevaluations',
 	['reevaluated' => PaymentLedger::refundReevaluations(orderId: (int) $this->order->id)],
-	JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'
+	null,
+	['component' => 'com_alfa', 'client' => 1]
 );
 ?>
 

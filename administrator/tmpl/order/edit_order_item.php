@@ -128,7 +128,7 @@ $this->getDocument()->addScriptOptions('com_alfa.orderItem', [
                 ])
                 : null,
 			'is_new'      => $isNew,
-		], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+		], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
         <!-- CONFIGURATION (the customer's own field surfaces, seeded from -->
         <!-- the frozen snapshot: variants / options / payload widgets).   -->
@@ -276,7 +276,7 @@ $this->getDocument()->addScriptOptions('com_alfa.orderItem', [
                     'amount'       => $typed('custom_unit_price_tax_incl'),
                     // A unit rate may carry Alfa's eight decimal places, whatever the currency's scale.
                     'step'         => '0.' . str_repeat('0', Currency::SCALE_MAX - 1) . '1',
-                ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 				<?php echo $this->form->renderField('quantity'); ?>
 
