@@ -44,23 +44,7 @@ $input = Factory::getApplication()->getInput();
 	<?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'general', Text::_('COM_ALFA_TAB_COUNTRY', true)); ?>
 	<div class="row">
 		<div class="col-lg-9">
-            <div>
-                <fieldset class="adminform">
-                        <div class="mb-3">
-                            <?php echo $this->form->getLabel('desc'); ?>
-                        </div>
-                        <?php echo $this->form->getInput('desc'); ?>
-                </fieldset>
-            </div>
-        </div>
-
-
-        <div class="col-lg-3">
             <?php echo $this->form->renderField('parent_id'); ?>
-
-            <?php echo $this->form->renderField('state'); ?>
-
-            <?php echo $this->form->renderField('version_note'); ?>
 
             <?php echo $this->form->renderField('code2'); ?>
 
@@ -71,7 +55,12 @@ $input = Factory::getApplication()->getInput();
             <?php echo $this->form->renderField('below_country_note'); ?>
 
             <?php echo $this->form->renderField('currency_id'); ?>
+        </div>
 
+        <div class="col-lg-3">
+            <?php echo $this->form->renderField('state'); ?>
+
+            <?php echo $this->form->renderField('version_note'); ?>
         </div>
     </div>
 
@@ -89,8 +78,6 @@ $input = Factory::getApplication()->getInput();
                     <?php echo $this->form->renderField('created_by'); ?>
 
                     <?php echo $this->form->renderField('modified_by'); ?>
-
-                    <?php echo $this->form->renderField('modified'); ?>
 
                     <?php echo $this->form->renderField('id'); ?>
 

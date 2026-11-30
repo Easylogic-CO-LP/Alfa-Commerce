@@ -30,9 +30,6 @@
 
     <field name="name" size="400" filter="safehtml" type="text" required="true" translateLabel="true" label="COM_ALFA_FORM_LBL_PLACE_NAME" description="COM_ALFA_FORM_DESC_PLACE_NAME" hint="COM_ALFA_FORM_LBL_PLACE_NAME"/>
 
-    <field name="desc" type="editor" label="COM_ALFA_FORM_LBL_PLACE_DESC"
-           description="COM_ALFA_FORM_PLACE_DESC"/>
-
     <field
             name="state"
             type="list"
@@ -65,17 +62,6 @@
           description="JGLOBAL_FIELD_CREATED_BY_DESC"
           hidden="true"
           hint="COM_ALFA_FORM_LBL_ITEM_CREATED_BY"
-  />
-
-  <field
-          name="modified"
-          type="calendar"
-          label="JGLOBAL_FIELD_MODIFIED_LABEL"
-          class="form-control"
-          translateformat="true"
-          showtime="true"
-          readonly="true"
-          filter="user_utc"
   />
 
   <field
