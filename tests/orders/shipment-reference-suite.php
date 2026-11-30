@@ -199,9 +199,11 @@ try {
     $db->transactionRollback();
 }
 
-// [SR6]
+// [SR6] The plugin base's documentation is the file's header, above its namespace, where plugin authors read it: the
+// class itself carries no doc comment of its own, so the header is read from the file.
 $method = new ReflectionMethod(ShipmentsPlugin::class, 'shipmentByReference');
-$classDoc = (string) (new ReflectionClass(ShipmentsPlugin::class))->getDocComment();
+$source = (string) file_get_contents((string) (new ReflectionClass(ShipmentsPlugin::class))->getFileName());
+$classDoc = (string) strstr($source, "\nnamespace ", true);
 check('[SR6] the reader is protected, marked READ ONLY for extensions and answers the reader type; the class documentation shows it and the booking lock', [
     $method->isProtected(), str_contains((string) $method->getDocComment(), '@api READ ONLY'),
     (string) $method->getReturnType(), str_contains($classDoc, '$this->shipmentByReference('), str_contains($classDoc, 'ShipmentBookingLock::run('),
