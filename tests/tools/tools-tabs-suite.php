@@ -1,11 +1,12 @@
 <?php
 
 /**
- * EVERY WAY INTO TOOLS OPENS A TAB THE TOOLS PAGE HAS.
+ * EVERY WAY INTO TOOLS OPENS A TAB THE TOOLS PAGE HAS, AND EVERY TAB ANSWERS TO THE PERMISSION ITS ACTIONS ASK.
  *
  * The Tools page draws its tabs in tmpl/tools/default.php (Maintenance, Background, Security, Extensions, Development)
  * and opens the one a link's anchor names (view=tools#security): Joomla's tab element activates the tab whose id the
- * address's hash names, and an anchor no tab has opens the last tab used, or the first.
+ * address's hash names, and an anchor no tab has opens the last tab used, or the first. The page and its actions answer
+ * to the Tools permission (alfa.tools): Super Users hold it, any other group once a Super User grants it.
  *
  * What this pins, without a database, on the files the package ships (PackageHelper::enumerateShippedFiles()):
  *
@@ -13,6 +14,9 @@
  *   [TT2] ★ the API routes page's way back opens the Security tab, which holds its card; the notice of a content
  *         language added opens the Maintenance tab, where Backfill empty translations is; the strings of the API
  *         routes page name Joomla's permission as Joomla names it (Web Services Login).
+ *   [TT3] ★ the Development tab answers to the Tools permission alone, as the page and the actions it holds do: the
+ *         page draws it with no check of its own, and the page, the package export and the tool actions (the tours'
+ *         export among them, declared on the Development tab) each ask alfa.tools.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/tools/tools-tabs-suite.php
  *
@@ -151,6 +155,41 @@ $check('[TT2] the API routes page names Joomla\'s permission as Joomla names it'
         str_contains($english->_('COM_ALFA_TOOLS_API_ROUTES_API_LOGIN_NO'), $joomlaName),
     ],
     [true, true, true, true]);
+
+// [TT3]
+echo "\nthe Development tab\n";
+
+/** A method's body in a source: from its signature to the next method's, or to the end. */
+$body = static function (string $source, string $signature): string {
+    $start = strpos($source, $signature);
+
+    if ($start === false) {
+        return '';
+    }
+
+    $next = preg_match('~\n    (?:public|protected|private) (?:static )?function ~', $source, $match, PREG_OFFSET_CAPTURE, $start + \strlen($signature))
+        ? $match[0][1] : \strlen($source);
+
+    return substr($source, $start, $next - $start);
+};
+$asksTools = "authorise('alfa.tools', 'com_alfa')";
+$toolsView = (string) file_get_contents($component . '/src/View/Tools/HtmlView.php');
+$toolsController = (string) file_get_contents($component . '/src/Controller/ToolsController.php');
+$toolsAjax = (string) file_get_contents($component . '/src/Controller/Traits/HasToolsAjaxTrait.php');
+$exportPackage = $body($toolsController, 'public function exportPackage(): void');
+preg_match("~add\\(self::ID, 'tours\\.export'.*?->meta\\('surface', '([a-z]+)'\\)~s", $provider, $toursExport);
+
+$check('[TT3] ★ the page draws the Development tab with no check of its own',
+    [\in_array('development', $tabs, true), str_contains($page, 'core.admin'), str_contains($page, 'authorise(')],
+    [true, false, false]);
+$check('[TT3] ★ the page, the package export and the tool actions each ask the Tools permission, and the export asks nothing else',
+    [
+        str_contains($body($toolsView, 'public function display($tpl = null): void'), $asksTools),
+        str_contains($exportPackage, $asksTools) && !str_contains($exportPackage, 'core.admin'),
+        str_contains($body($toolsAjax, 'private function ajaxGuard(): void'), $asksTools),
+        $toursExport[1] ?? null,
+    ],
+    [true, true, true, 'development']);
 
 echo "\ntools tabs: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

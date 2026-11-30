@@ -53,13 +53,9 @@ $renderSurface = static fn (string $surface): string => $renderActions(ToolRegis
 
 $toolsUser = Factory::getApplication()->getIdentity();
 
-// The Development tab is for whoever changes the code (the contribution guide with the package export, the tours'
-// export): Super Users see it, nobody else.
-$showDevelopment = $toolsUser->authorise('core.admin');
-
 /** Tab ids this template renders itself (the Background tab is `tasks`: the Background screen is view=tasks, and
- *  the web-cron key returns to it by that id), the surface whose actions are the Background screen's toolbar, and
- *  the development surface, rendered only for a Super User; anything else a plugin names opens its own tab. */
+ *  the web-cron key returns to it by that id), and the surface whose actions are the Background screen's toolbar;
+ *  anything else a plugin names opens its own tab. */
 $coreSurfaces = ['maintenance', 'tasks', 'security', 'extensions', 'development', 'background'];
 ?>
 <div class="tools-page p-3">
@@ -194,14 +190,14 @@ $coreSurfaces = ['maintenance', 'tasks', 'security', 'extensions', 'development'
 
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
-    <?php /* Development: the contribution guide with the package export, and the tools for whoever changes the code */ ?>
-    <?php if ($showDevelopment) : ?>
-        <?php echo HTMLHelper::_('uitab.addTab', 'alfaTools', 'development', Text::_('COM_ALFA_TOOLS_TAB_DEVELOPMENT')); ?>
-            <?php echo $this->loadTemplate('devguide'); ?>
-            <?php echo $renderSurface('development'); ?>
+    <?php /* Development: the contribution guide with the package export, and the tools for whoever changes the code.
+             It answers to the Tools permission, as the page and its exports do (Super Users by default, any other
+             group once granted Tools). */ ?>
+    <?php echo HTMLHelper::_('uitab.addTab', 'alfaTools', 'development', Text::_('COM_ALFA_TOOLS_TAB_DEVELOPMENT')); ?>
+        <?php echo $this->loadTemplate('devguide'); ?>
+        <?php echo $renderSurface('development'); ?>
 
-        <?php echo HTMLHelper::_('uitab.endTab'); ?>
-    <?php endif; ?>
+    <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php /* Tabs opened by plugins, for surfaces no core tab renders */ ?>
     <?php foreach (ToolRegistry::extraSurfaces($coreSurfaces) as $surface => $surfaceActions) : ?>
