@@ -36,6 +36,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Site\Helper\PriceUnits;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
+use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
@@ -796,6 +797,81 @@ class PriceIndexSyncService
                 return 0;
             }
         });
+    }
+
+    /**
+     * Follow a save of the Options that changes what makes a product new (A product counts as new for, Counted from):
+     * the products whose prices or price periods it moves are owed to the catalogue job, which rewrites them in the
+     * background (ProjectionManager::oweWhere()), as a change too large for its request is. They are the products new
+     * as the shop has them (no New choice of their own) by the settings before the save or after it, now or for a time
+     * still to come, and only while a published discount rule leaves new products out by those settings: by the shop's
+     * days, or, for a change of the date they are counted from, by days of its own. Never breaks the save: a failure is
+     * logged (Rebuild catalogue projections, Tools > Maintenance, writes them).
+     *
+     * @param array<string, mixed> $before The Options before the save.
+     * @param array<string, mixed> $after The Options saved.
+     *
+     * @since  2.3.0
+     */
+    public static function followNewProductSettings(array $before, array $after): void
+    {
+        $days = static fn (array $options): int => max(0, (int) ($options[NewProducts::PARAM_DAYS] ?? 0));
+        $from = static fn (array $options): string => (string) ($options[NewProducts::PARAM_FROM] ?? '') === NewProducts::FROM_PUBLISHED
+            ? NewProducts::FROM_PUBLISHED
+            : NewProducts::FROM_CREATED;
+        $fromChanged = $from($before) !== $from($after);
+
+        if (!$fromChanged && $days($before) === $days($after)) {
+            return;
+        }
+
+        try {
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $rules = $db->setQuery(
+                'SELECT COALESCE(MAX(' . $db->quoteName('new_products') . ' = 1), 0) AS ' . $db->quoteName('shop')
+                . ', COALESCE(MAX(CASE WHEN ' . $db->quoteName('new_products') . ' = 2 THEN ' . $db->quoteName('new_days') . ' ELSE 0 END), 0) AS ' . $db->quoteName('own')
+                . ' FROM ' . $db->quoteName('#__alfa_discounts')
+                . ' WHERE ' . $db->quoteName('state') . ' = 1 AND ' . $db->quoteName('new_products') . ' IN (1, 2)',
+            )->loadObject();
+            // The longest days of a rule of its own stand for every such rule.
+            $own = (int) ($rules->own ?? 0);
+
+            // Each window a product may be new by, before the save and after it: [counted from, days].
+            $windows = [];
+
+            if ((int) ($rules->shop ?? 0) === 1) {
+                $windows[] = [$from($before), $days($before)];
+                $windows[] = [$from($after), $days($after)];
+            }
+
+            if ($fromChanged && $own > 0) {
+                $windows[] = [$from($before), $own];
+                $windows[] = [$from($after), $own];
+            }
+
+            $now = $db->quote(ActiveDateCondition::now());
+            $within = [];
+
+            foreach ($windows as [$countedFrom, $windowDays]) {
+                if ($windowDays <= 0) {
+                    continue;
+                }
+
+                // The items table by its own name: the owed products are marked by an UPDATE of it with no alias.
+                $date = NewProducts::dateSql(itemAlias: '#__alfa_items', from: $countedFrom);
+                $within[$countedFrom . ':' . $windowDays] = '(' . $date . ' IS NOT NULL AND DATE_ADD(' . $date . ', INTERVAL ' . $windowDays . ' DAY) > ' . $now . ')';
+            }
+
+            if ($within === []) {
+                return;
+            }
+
+            ProjectionManager::oweWhere(
+                condition: $db->quoteName('#__alfa_items.' . ItemLabels::NEW_COLUMN) . ' IS NULL AND (' . implode(' OR ', $within) . ')',
+            );
+        } catch (Throwable $e) {
+            Log::add('[PriceIndexSyncService] The new products settings saved were not followed by the price index: ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+        }
     }
 
     /**

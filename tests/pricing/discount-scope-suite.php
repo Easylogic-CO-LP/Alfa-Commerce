@@ -61,6 +61,12 @@
  *         not the product's is refused, naming it.
  *   [SC15] ★ a variant a rule names alone is not removed from under it, naming the rule; a variant a rule only leaves
  *         out, or names beside another product, is removed, its rows going with it and the rule's other rows staying.
+ *   [SC16] ★ a save of the Options that changes what makes a product new (A product counts as new for, Counted from)
+ *         owes the catalogue job the products whose prices it moves, as System - Alfa Commerce Sync follows the save:
+ *         the shop's days, the product made today and not the one made thirty days ago; the date they are counted
+ *         from, under the rule on days of its own, also the product made thirty days ago and published today; never a
+ *         product with its own New choice. A save that changes neither, the shop's days while only a rule on days of
+ *         its own leaves new products out, and any change while no rule does, owe nothing.
  *   [RR1] ★ the reach the Reach list, the reach check, the price check and the product list's rule filter count by
  *         (RuleReach) reads the rule's products: the rule naming one product reaches that one alone, its live Reach
  *         count says one, and the product list filtered to the rule lists it alone.
@@ -112,6 +118,7 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountExclusions;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -860,11 +867,38 @@ try {
 
     $variantRules['ids'] = ['d7' => $d7, 'd8' => $d8, 'var' => $pVar, 'one' => $vOne, 'two' => $vTwo, 'apply' => $vApply];
 
+    // [SC16] a save of the Options that changes what makes a product new, as System - Alfa Commerce Sync follows it:
+    // the run's products are unmarked, the save followed, and the ones marked owed read. The product made thirty days
+    // ago is published as long; one more, made thirty days ago, is published today, so it is new only while the shop
+    // counts from publishing.
+    $db->setQuery("UPDATE `{$p}alfa_items` SET publish_up = created WHERE id IN ({$pNew}, {$pOld}, {$pAlways}, {$pNever})")->execute();
+    $db->setQuery("UPDATE `{$p}alfa_items` SET created = " . $db->quote(gmdate('Y-m-d H:i:s', strtotime($now . ' UTC') - 30 * 86400)) . ', publish_up = ' . $db->quote($now) . " WHERE id = {$pOut}")->execute();
+    $newcomers = ['new' => $pNew, 'old' => $pOld, 'published today' => $pOut, 'always' => $pAlways, 'never' => $pNever];
+    $owedBy = static function (array $before, array $after) use ($db, $p, $newcomers): array {
+        $list = implode(',', $newcomers);
+        $db->setQuery("UPDATE `{$p}alfa_items` SET projection_dirty_at = NULL WHERE id IN ({$list})")->execute();
+        PriceIndexSyncService::followNewProductSettings(before: $before, after: $after);
+        $marked = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_items` WHERE id IN ({$list}) AND projection_dirty_at IS NOT NULL")->loadColumn() ?: []);
+
+        return array_keys(array_filter($newcomers, static fn (int $id): bool => \in_array($id, $marked, true)));
+    };
+    $shop = static fn (int $days, string $from): array => [NewProducts::PARAM_DAYS => $days, NewProducts::PARAM_FROM => $from];
+    [$fromCreated, $fromPublished] = [NewProducts::FROM_CREATED, NewProducts::FROM_PUBLISHED];
+    $followed = ['days' => $owedBy($shop(0, $fromCreated), $shop(10, $fromCreated))];
+    $followed['job'] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE handler = " . $db->quote(CatalogueRebuildJob::NAME) . " AND state IN ('pending', 'running')")->loadResult() > 0;
+    $followed['neither'] = $owedBy($shop(10, $fromCreated) + ['include_subcategories' => 1], $shop(10, $fromCreated) + ['include_subcategories' => 0]);
+    $followed['from'] = $owedBy($shop(0, $fromCreated), $shop(0, $fromPublished));
+    // The rule on the shop's days unpublished: the rule on days of its own is the one left; then none.
+    $db->setQuery("UPDATE `{$p}alfa_discounts` SET state = 0 WHERE id = {$d4}")->execute();
+    $followed['own days alone'] = [$owedBy($shop(0, $fromCreated), $shop(10, $fromCreated)), $owedBy($shop(0, $fromCreated), $shop(0, $fromPublished))];
+    $db->setQuery("UPDATE `{$p}alfa_discounts` SET state = 0 WHERE id = {$d3}")->execute();
+    $followed['no rule'] = $owedBy($shop(0, $fromCreated), $shop(10, $fromPublished));
+
     $result = ['reach' => $reach, 'shopTen' => $shopTen, 'switches' => $switches, 'variants' => $variants, 'saved' => $savedShape, 'savedD3' => [(int) $savedD3->new_products, (int) $savedD3->new_days],
         'delete' => ['result' => $deleted, 'named' => str_contains($deleteError, 'DS disposable rule D1 ' . $run), 'kept' => $stillThere], 'edge' => $edge,
         'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
         'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule, 'readiness' => $readiness,
-        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run, 'variantRules' => $variantRules];
+        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run, 'variantRules' => $variantRules, 'followed' => $followed];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -1054,6 +1088,17 @@ if (isset($result['error'])) {
         [$s['stored']['apply'], $s['product'], [true, []], $s['stored']['follow']]);
     check('[SC9] the product\'s own rows keep the product\'s switch', [$s['product']['excluded'], $s['product']['rules']], [true, []]);
     check('[SC9] a combination of another product, and a choice that is none of the three, are refused', $s['refused'], ['refused', 'refused']);
+
+    echo "\nthe Options that make a product new\n";
+    $f = $result['followed'];
+    check('[SC16] ★ a save of A product counts as new for, 0 to 10 days, owes the price index the product made today, and not the one made thirty days ago nor one with its own New choice', $f['days'], ['new']);
+    check('[SC16] ★ the catalogue job waits to rewrite them', $f['job'], true);
+    check('[SC16] a save that changes neither setting owes nothing', $f['neither'], []);
+    check('[SC16] ★ a save of Counted from, under the rule on days of its own, owes the product made today and the one made thirty days ago and published today', $f['from'], ['new', 'published today']);
+    check('[SC16] with only the rule on days of its own, the shop\'s days owe nothing and Counted from owes the same two', $f['own days alone'], [[], ['new', 'published today']]);
+    check('[SC16] with no published rule that leaves new products out, a change of both owes nothing', $f['no rule'], []);
+    $sync = (string) @file_get_contents(JPATH_PLUGINS . '/system/alfasync/src/Extension/Alfasync.php');
+    check('[SC16] a shop\'s own Options save asks it (System - Alfa Commerce Sync)', str_contains($sync, 'PriceIndexSyncService::followNewProductSettings('), true);
 }
 
 $after = $census();

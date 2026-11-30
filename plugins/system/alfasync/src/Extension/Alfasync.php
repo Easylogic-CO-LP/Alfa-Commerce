@@ -1154,6 +1154,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                     );
                     $this->followStockSettings(before: $this->alfaOptionsBeforeSave, after: $after);
                     $this->followSearchSettings(before: $this->alfaOptionsBeforeSave, after: $after);
+                    // What makes a product new: the products whose prices it moves are owed to the catalogue job.
+                    PriceIndexSyncService::followNewProductSettings(before: $this->alfaOptionsBeforeSave, after: $after);
                 }
 
                 $this->alfaOptionsBeforeSave = null;
