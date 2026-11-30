@@ -67,6 +67,7 @@ use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
 use Alfa\Component\Alfa\Site\Service\Data\ValueException;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Alfa\Component\Alfa\Site\Service\Pricing\AppliedTax;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceComputationEngine;
@@ -77,7 +78,11 @@ use Alfa\Component\Alfa\Site\Service\Shipping\ShippingCharge;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingChargeBasis;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingPriceEntryMode;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingPriceEntryModeResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxModeResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxSplit;
 use Closure;
 use Exception;
 use Joomla\CMS\Factory;
@@ -241,6 +246,15 @@ class ShipmentLedger
         // And the ordered rates its charge was calculated with.
         if ($order->shipmentTaxChain() !== null) {
             $builder->data['shipping_tax_chain'] = $order->shipmentTaxChain();
+        }
+
+        // And how its tax was decided, with its parts at each rate when it was split over several.
+        if ($order->shipmentTaxMode() !== null) {
+            $builder->data['shipping_tax_mode'] = $order->shipmentTaxMode();
+        }
+
+        if ($order->shipmentTaxParts() !== null) {
+            $builder->data['shipping_tax_parts'] = $order->shipmentTaxParts();
         }
 
         return $builder;
@@ -754,6 +768,14 @@ class ShipmentLedger
      * chooses either. A carrier's write is taken as stated: with what its order
      * froze at placement, or as the carrier's own statement.
      *
+     * Where the method's Shipping tax follows the order's goods (proportional
+     * or highest), an entered charge is taxed by them instead of the method's
+     * rules: the input under the entry mode makes the charge by the one
+     * calculation (ShippingTaxSplit), a figure left out is taken from it, and a
+     * figure stated must be exactly it. The parcel freezes the mode and, for a
+     * charge split over several rates, its parts; a carrier's write carries the
+     * parts its order froze, checked against the charge it states.
+     *
      * @param array $data Shipment data. 'id_order' is REQUIRED.
      * @param bool $entered True for a charge an operator or a REST client entered.
      * @param string $writer The element of the shipment plugin writing the row ({@see self::writtenBy()}); '' for
@@ -782,17 +804,54 @@ class ShipmentLedger
         $selectedItems = $data['items'] ?? [];
         unset($data['items']);
 
-        // Ensure insert; an operator or a REST client never states how a charge was formed.
+        // Ensure insert; an operator or a REST client never states how a charge was formed or taxed.
         unset($data[self::PK]);
 
         if ($entered) {
-            unset($data['shipping_charge_basis'], $data['shipping_tax_chain']);
+            unset($data['shipping_charge_basis'], $data['shipping_tax_chain'], $data['shipping_tax_mode'], $data['shipping_tax_parts']);
+        }
+
+        $methodId = (int) ($data['id_shipment_method'] ?? 0);
+
+        // How the charge's tax is decided: an entered charge by its method's Shipping tax at this moment, a carrier's
+        // write as its order froze it at placement, or as the carrier's own one rate.
+        $taxMode = $entered
+            ? ShippingTaxModeResolver::ofMethod(methodId: $methodId)
+            : ShippingTaxMode::tryFrom((string) ($data['shipping_tax_mode'] ?? ShippingTaxMode::Fixed->value));
+
+        if ($taxMode === null) {
+            self::warn(message: self::taxModeRefusal(data: $data), context: 'create()');
+            return false;
+        }
+
+        // An entered charge is read under its method's entry mode at this moment, which the parcel freezes.
+        $entry = $entered ? self::entryMode(methodId: $methodId, orderId: $orderId) : null;
+
+        // An entered charge whose tax follows the order's goods is the charge its input makes over them, by the one
+        // calculation (ShippingTaxSplit); a figure left out is taken from it.
+        $itemsCharge = null;
+
+        if ($entry !== null && $taxMode->followsItems()) {
+            $itemsCharge = self::itemsCharge(
+                data: $data,
+                stored: null,
+                orderId: $orderId,
+                entry: $entry,
+                mode: $taxMode,
+                frozen: [],
+            );
+
+            if ($itemsCharge === null) {
+                return false;
+            }
+
+            self::takeFromCharge(data: $data, charge: $itemsCharge, absentToo: true);
         }
 
         // A charge stated without its net is untaxed; the rate is read as a rate. A method does not carry a line in a
         // category it does not serve.
         $refusal = self::readCharge(data: $data, stored: null)
-            ?? self::categoryRefusal(orderId: $orderId, methodId: (int) ($data['id_shipment_method'] ?? 0), items: (array) $selectedItems);
+            ?? self::categoryRefusal(orderId: $orderId, methodId: $methodId, items: (array) $selectedItems);
 
         if ($refusal !== null) {
             self::warn(message: $refusal, context: 'create()');
@@ -813,32 +872,53 @@ class ShipmentLedger
         // The charge is judged as it was stated, before the charged-once rule
         // below can set it to nothing: an inexact entered charge is refused even
         // on a parcel that would go out at zero.
-        $basis = $entered
-            ? ShippingChargeBasis::ofMode(self::entryMode(methodId: (int) ($data['id_shipment_method'] ?? 0), orderId: $orderId))
-            : self::carrierBasis(data: $data);
+        $basis = $entry !== null ? ShippingChargeBasis::ofMode($entry) : self::carrierBasis(data: $data);
         $data['shipping_charge_basis'] = $basis?->value;
-        $chain = $entered
-            ? self::resolvedChain(methodId: (int) ($data['id_shipment_method'] ?? 0), orderId: $orderId)
-            : self::carrierChain(data: $data);
+        // A carrier's write states the parts its order froze, or none; an entered charge's are the calculation's.
+        $parts = $entered
+            ? ($itemsCharge?->parts ?? [])
+            : ShippingTaxPart::listOf(value: $data['shipping_tax_parts'] ?? null, currency: OrderCurrency::of(orderId: $orderId));
+
+        // A further parcel a carrier writes at no charge on an order whose charge was split (cost(0, 0, the order's
+        // rate)) is the same split of nothing: its parts at zero, worked out by the one calculation, so the parcel
+        // still says how a charge given to it later is split.
+        if (!$entered && $parts !== null && $parts !== [] && $basis?->mode() !== null
+            && ExactAmount::of((string) $data['shipping_cost_tax_incl'])->isZero()
+            && ExactAmount::of((string) $data['shipping_cost_tax_excl'])->isZero()) {
+            $parts = ShippingTaxSplit::again(entered: Money::zero(OrderCurrency::of(orderId: $orderId)), entry: $basis->mode(), parts: $parts)->parts;
+        }
+        $chain = match (true) {
+            $itemsCharge !== null => $itemsCharge->chain,
+            $entered => self::resolvedChain(methodId: $methodId, orderId: $orderId),
+            // A charge split over several rates names no chain of its own.
+            $parts !== null && $parts !== [] => self::chainOf(value: $data['shipping_tax_chain'] ?? []) === [] ? [] : null,
+            default => self::carrierChain(data: $data),
+        };
         $data['shipping_tax_chain'] = $chain === null ? null : self::chainText(chain: $chain);
+        $data['shipping_tax_mode'] = $taxMode->value;
+        $data['shipping_tax_parts'] = $parts === null ? null : ShippingTaxPart::listText(parts: $parts);
 
         // A parcel entered with no charge states no tax rate: whatever rate it carries, or none, it is frozen
         // with the shipping tax that applies and that tax's combined rate, so a charge given to it later is judged on
         // that chain, as any change of an entered parcel's charge is: the method alone, 0.00 alone or a rate of 0
-        // is taken on a taxed order.
+        // is taken on a taxed order. One whose tax follows the goods is frozen with the goods' split, its parts
+        // at nothing, so a charge given to it later is split as they were.
         $free = $entered && $chain !== null
             && ExactAmount::of((string) $data['shipping_cost_tax_incl'])->isZero()
             && ExactAmount::of((string) $data['shipping_cost_tax_excl'])->isZero();
 
         if ($free) {
-            $data['shipping_tax_rate'] = self::chainRateText(chain: $chain);
+            $data['shipping_tax_rate'] = $itemsCharge !== null ? self::chargeRateText(charge: $itemsCharge) : self::chainRateText(chain: $chain);
         }
 
         $refusal = ($basis === null ? self::basisRefusal(data: $data) : null)
+            ?? ($parts === null ? self::partsRefusal(data: $data) : null)
             ?? ($chain === null ? self::chainRefusal(data: $data) : null)
-            ?? ($entered && !$free ? self::resolvedRateRefusal(data: $data, chain: $chain) : null)
+            ?? (!$entered && $parts !== [] ? self::carrierPartsRefusal(data: $data, parts: $parts, mode: $taxMode, orderId: $orderId) : null)
+            ?? ($entered && !$free ? ($itemsCharge !== null ? self::itemsRateRefusal(data: $data, charge: $itemsCharge) : self::resolvedRateRefusal(data: $data, chain: $chain)) : null)
             ?? self::chargeRefusal(data: $data, orderId: $orderId)
-            ?? ($entered ? self::enteredChargeRefusal(data: $data, mode: $basis->mode(), chain: $chain, orderId: $orderId) : null);
+            ?? ($itemsCharge !== null ? self::itemsChargeRefusal(data: $data, charge: $itemsCharge, orderId: $orderId) : null)
+            ?? ($entered && $itemsCharge === null ? self::enteredChargeRefusal(data: $data, mode: $basis->mode(), chain: $chain, orderId: $orderId) : null);
 
         if ($refusal !== null) {
             self::warn(message: $refusal, context: 'create()');
@@ -863,6 +943,8 @@ class ShipmentLedger
             $data['shipping_cost_tax_excl'] = self::moneyForStorage(value: 0, orderId: $orderId, field: 'shipping_cost_tax_excl');
             $data['shipping_tax_rate'] = StoredDecimal::of(ExactAmount::of('0'), precision: 10, scale: 3);
             $data['shipping_tax_chain'] = self::chainText(chain: []);
+            $data['shipping_tax_mode'] = ShippingTaxMode::Fixed->value;
+            $data['shipping_tax_parts'] = ShippingTaxPart::listText(parts: []);
 
             self::warn(message: Text::sprintf('COM_ALFA_SHIPMENT_CHARGED_ONCE', $orderId), context: 'create()');
 
@@ -959,6 +1041,8 @@ class ShipmentLedger
                     'shipping_tax_rate' => (string) $data['shipping_tax_rate'],
                     'shipping_charge_basis' => (string) $data['shipping_charge_basis'],
                     'shipping_tax_chain' => (string) $data['shipping_tax_chain'],
+                    'shipping_tax_mode' => (string) $data['shipping_tax_mode'],
+                    'shipping_tax_parts' => (string) $data['shipping_tax_parts'],
                     'shipment_method_name' => $methodName,
                     'tracking_number' => $data['tracking_number'] ?? '',
                     // What was actually recorded (post-clamp), as [linePK => qty];
@@ -1151,8 +1235,8 @@ class ShipmentLedger
      *
      * The charge is derived again from its input under the entry mode it is
      * entered on, through the ordered rates it is taxed with, by the
-     * calculation that makes every shipping charge
-     * (ShippingCharge::fromEntered()), and compared exactly: tax included, the
+     * calculation that makes every shipping charge (ShippingTaxSplit, under a
+     * Fixed shipping tax), and compared exactly: tax included, the
      * gross is the input, the net is the gross over the chain's factor rounded
      * once, and the VAT is what remains; tax excluded, the net is the input and
      * each rate charges once, rounded, on the exact running amount. Never the
@@ -1172,12 +1256,12 @@ class ShipmentLedger
         $currency = OrderCurrency::of(orderId: $orderId);
         $gross = Money::of((string) $data['shipping_cost_tax_incl'], $currency);
         $net = Money::of((string) $data['shipping_cost_tax_excl'], $currency);
-        $applied = self::applied(chain: $chain);
-        $expected = ShippingCharge::fromEntered(
+        $expected = ShippingTaxSplit::charge(
             entered: $mode === ShippingPriceEntryMode::TaxIncluded ? $gross : $net,
-            mode: $mode,
-            chain: $applied,
-            rate: PriceComputationEngine::chainRate(appliedTaxes: $applied),
+            entry: $mode,
+            mode: ShippingTaxMode::Fixed,
+            chain: self::applied(chain: $chain),
+            goods: [],
         );
 
         if ($expected->taxExcl->equals($net) && $expected->taxIncl->equals($gross)) {
@@ -1300,16 +1384,21 @@ class ShipmentLedger
      * (its frozen chain is not changed by an edit), and a taxed parcel holds
      * the chain it was calculated with.
      *
+     * A parcel whose charge was split over several rates holds its parts
+     * instead of a chain, and keeps them: its rate is their weighted rate, and
+     * no edit changes it.
+     *
      * @param int $id The parcel.
      * @param array $data The charge as it will be written.
      * @param object $stored The parcel as it stands.
      * @param array<int, array{rate: string, name: string}> $chain Its frozen chain.
+     * @param ShippingTaxPart[] $parts Its frozen parts; empty for a charge at one rate.
      *
      * @return string|null The refusal as the operator reads it.
      *
      * @since  2.0.0
      */
-    private static function frozenRateRefusal(int $id, array $data, object $stored, array $chain): ?string
+    private static function frozenRateRefusal(int $id, array $data, object $stored, array $chain, array $parts = []): ?string
     {
         $stated = (string) $data['shipping_tax_rate'];
         $frozen = (string) $stored->shipping_tax_rate;
@@ -1318,12 +1407,16 @@ class ShipmentLedger
             return Text::sprintf(
                 'COM_ALFA_SHIPMENT_CHARGE_RATE_FROZEN',
                 $id,
-                $chain === [] ? ExactAmount::of($frozen)->text() . '%' : self::chainShown(chain: $chain),
+                match (true) {
+                    $parts !== [] => self::splitRatesShown(parts: $parts),
+                    $chain === [] => ExactAmount::of($frozen)->text() . '%',
+                    default => self::chainShown(chain: $chain),
+                },
                 ExactAmount::of($stated)->text(),
             );
         }
 
-        return $chain === [] && ExactAmount::of($frozen)->isPositive()
+        return $chain === [] && $parts === [] && ExactAmount::of($frozen)->isPositive()
             ? Text::sprintf('COM_ALFA_SHIPMENT_CHARGE_NO_CHAIN', $id, ExactAmount::of($frozen)->text())
             : null;
     }
@@ -1356,6 +1449,319 @@ class ShipmentLedger
             1 => Text::sprintf('COM_ALFA_SHIPMENT_CHARGE_TAX_APPLIES_ONE', $chain[0]['rate'], ExactAmount::of($stated)->text()),
             default => Text::sprintf('COM_ALFA_SHIPMENT_CHARGE_TAX_APPLIES', self::chainShown(chain: $chain), ExactAmount::of($resolved)->text(), ExactAmount::of($stated)->text()),
         };
+    }
+
+    /**
+     * Whether a call carries any figure of the charge: a cost or the rate.
+     *
+     * @param array $data The call's fields.
+     *
+     * @since  2.3.0
+     */
+    private static function chargeCarried(array $data): bool
+    {
+        return \array_key_exists('shipping_cost_tax_incl', $data)
+            || \array_key_exists('shipping_cost_tax_excl', $data)
+            || \array_key_exists('shipping_tax_rate', $data);
+    }
+
+    /**
+     * The charge an operator's or a REST client's input makes when the parcel's
+     * tax follows the order's goods, by the one calculation (ShippingTaxSplit):
+     * the input is the figure the entry mode names (the gross with tax included,
+     * the net with tax excluded), as the call states it, or the parcel's own, or
+     * nothing for a new parcel that states none. A new parcel's charge is split
+     * over the order's shipped goods as they stand (or taxed at their highest
+     * rate); a parcel already split is split again by the parts it froze.
+     *
+     * @param array $data The call's fields.
+     * @param object|null $stored The parcel as it stands; null on create.
+     * @param int $orderId Its order.
+     * @param ShippingPriceEntryMode $entry The entry mode the charge is entered under.
+     * @param ShippingTaxMode $mode Proportional or Highest.
+     * @param ShippingTaxPart[] $frozen The parts the parcel froze; empty for a new parcel.
+     *
+     * @return ShippingCharge|null Null when the input is not an amount of the order's money (said to staff).
+     *
+     * @since  2.3.0
+     */
+    private static function itemsCharge(array $data, ?object $stored, int $orderId, ShippingPriceEntryMode $entry, ShippingTaxMode $mode, array $frozen): ?ShippingCharge
+    {
+        $field = $entry === ShippingPriceEntryMode::TaxIncluded ? 'shipping_cost_tax_incl' : 'shipping_cost_tax_excl';
+        $given = \array_key_exists($field, $data) && $data[$field] !== null && $data[$field] !== '';
+        $text = self::moneyForStorage(
+            value: $given ? $data[$field] : ($stored !== null ? (string) ($stored->{$field} ?? '0') : 0),
+            orderId: $orderId,
+            field: $field,
+        );
+
+        if ($text === false) {
+            return null;
+        }
+
+        $currency = OrderCurrency::of(orderId: $orderId);
+        $input = Money::of($text, $currency);
+
+        return $frozen !== []
+            ? ShippingTaxSplit::again(entered: $input, entry: $entry, parts: $frozen)
+            : ShippingTaxSplit::charge(entered: $input, entry: $entry, mode: $mode, chain: [], goods: self::orderGoods(orderId: $orderId, currency: $currency));
+    }
+
+    /**
+     * The order's shipped goods a charge follows: each line with a quantity whose
+     * product is not virtual (a line whose product is gone counts as shipped),
+     * with the rate and the tax rule's name it froze and its net after its own
+     * discounts, in line order, as the cart hands them at checkout.
+     *
+     * @param int $orderId The order.
+     * @param Currency $currency Its money.
+     *
+     * @return array<int, array{rate: string, name: string, net: Money}>
+     *
+     * @since  2.3.0
+     */
+    private static function orderGoods(int $orderId, Currency $currency): array
+    {
+        $db = self::db();
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['oi.tax_rate', 'oi.tax_name', 'oi.total_price_tax_excl']))
+                ->from($db->quoteName(self::ITEMS_TABLE, 'oi'))
+                ->join('LEFT', $db->quoteName('#__alfa_items', 'i') . ' ON ' . $db->quoteName('i.id') . ' = ' . $db->quoteName('oi.id_item'))
+                ->where($db->quoteName('oi.id_order') . ' = :orderId')
+                ->where($db->quoteName('oi.quantity') . ' > 0')
+                ->where('COALESCE(' . $db->quoteName('i.is_virtual') . ', 0) = 0')
+                ->order($db->quoteName('oi.id') . ' ASC')
+                ->bind(':orderId', $orderId, ParameterType::INTEGER),
+        )->loadObjectList() ?: [];
+
+        return array_map(
+            static fn (object $row): array => [
+                'rate' => (string) $row->tax_rate,
+                'name' => (string) $row->tax_name,
+                'net' => Money::of((string) $row->total_price_tax_excl, $currency),
+            ],
+            $rows,
+        );
+    }
+
+    /**
+     * Take the figures a call leaves out from the charge its input makes: a cost
+     * or a rate sent blank, or not sent at all. A figure the call states is kept,
+     * and judged against the charge afterwards.
+     *
+     * @param array $data The call's fields, completed in place.
+     * @param ShippingCharge $charge The charge the input makes.
+     * @param bool $absentToo True when a figure not sent is one left out, false when it is a stored figure's to keep.
+     *
+     * @since  2.3.0
+     */
+    private static function takeFromCharge(array &$data, ShippingCharge $charge, bool $absentToo): void
+    {
+        $figures = [
+            'shipping_cost_tax_incl' => $charge->taxIncl,
+            'shipping_cost_tax_excl' => $charge->taxExcl,
+            'shipping_tax_rate' => self::chargeRateText(charge: $charge),
+        ];
+
+        foreach ($figures as $field => $figure) {
+            $carried = \array_key_exists($field, $data);
+
+            if (($carried && ($data[$field] === null || $data[$field] === '')) || (!$carried && $absentToo)) {
+                $data[$field] = $figure;
+            }
+        }
+    }
+
+    /**
+     * A charge's rate as the rate column holds it: its chain's combined rate, or,
+     * split over several rates, its parts' weighted rate.
+     *
+     * @param ShippingCharge $charge The charge.
+     *
+     * @since  2.3.0
+     */
+    private static function chargeRateText(ShippingCharge $charge): string
+    {
+        return $charge->parts !== [] ? ShippingTaxSplit::rateOf(parts: $charge->parts) : self::chainRateText(chain: $charge->chain);
+    }
+
+    /**
+     * Why an entered charge whose tax follows the order's goods states another
+     * rate than the goods give, or null when it states theirs.
+     *
+     * @param array $data The charge as it will be written.
+     * @param ShippingCharge $charge The charge the input makes.
+     *
+     * @return string|null The refusal as the operator reads it, naming the split.
+     *
+     * @since  2.3.0
+     */
+    private static function itemsRateRefusal(array $data, ShippingCharge $charge): ?string
+    {
+        $stated = (string) $data['shipping_tax_rate'];
+        $applies = self::chargeRateText(charge: $charge);
+
+        return $stated === $applies ? null : Text::sprintf(
+            'COM_ALFA_SHIPMENT_CHARGE_ITEMS_RATE',
+            self::splitShown(charge: $charge),
+            ExactAmount::of($applies)->text(),
+            ExactAmount::of($stated)->text(),
+        );
+    }
+
+    /**
+     * Why an entered charge whose tax follows the order's goods is not the charge
+     * its input makes over them, or null when it is: the other figure must be
+     * exactly the calculation's.
+     *
+     * @param array $data The charge as it will be written.
+     * @param ShippingCharge $charge The charge the input makes.
+     * @param int $orderId Its order, whose money the figures are.
+     *
+     * @return string|null The refusal as the operator reads it, naming the figures and the split.
+     *
+     * @since  2.3.0
+     */
+    private static function itemsChargeRefusal(array $data, ShippingCharge $charge, int $orderId): ?string
+    {
+        $currency = OrderCurrency::of(orderId: $orderId);
+        $gross = Money::of((string) $data['shipping_cost_tax_incl'], $currency);
+        $net = Money::of((string) $data['shipping_cost_tax_excl'], $currency);
+
+        if ($charge->taxExcl->equals($net) && $charge->taxIncl->equals($gross)) {
+            return null;
+        }
+
+        return $charge->basis === ShippingChargeBasis::TaxIncluded
+            ? Text::sprintf(
+                'COM_ALFA_SHIPMENT_CHARGE_ITEMS_NOT_EXACT_INCLUDED',
+                self::shown(money: $gross),
+                self::shown(money: $charge->taxExcl),
+                self::shown(money: $charge->tax),
+                self::splitShown(charge: $charge),
+                self::shown(money: $net),
+            )
+            : Text::sprintf(
+                'COM_ALFA_SHIPMENT_CHARGE_ITEMS_NOT_EXACT_EXCLUDED',
+                self::shown(money: $net),
+                self::shown(money: $charge->tax),
+                self::splitShown(charge: $charge),
+                self::shown(money: $charge->taxIncl),
+                self::shown(money: $gross),
+            );
+    }
+
+    /**
+     * Why a carrier's write of a charge split over several rates is not one, or
+     * null when it is: the parts its order froze at placement belong to a
+     * Proportional charge, add up to the net and the tax it states, and the rate
+     * it states is their weighted rate.
+     *
+     * @param array $data The write, its costs as decimal texts.
+     * @param ShippingTaxPart[] $parts The parts it states.
+     * @param ShippingTaxMode $mode The shipping tax it states.
+     * @param int $orderId Its order.
+     *
+     * @since  2.3.0
+     */
+    private static function carrierPartsRefusal(array $data, array $parts, ShippingTaxMode $mode, int $orderId): ?string
+    {
+        if ($mode !== ShippingTaxMode::Proportional) {
+            return 'the tax parts belong to a charge split by the goods (proportional), and the write states the shipping tax '
+                . $mode->value . '; nothing was written';
+        }
+
+        $currency = OrderCurrency::of(orderId: $orderId);
+        $gross = Money::of((string) $data['shipping_cost_tax_incl'], $currency);
+        $net = Money::of((string) $data['shipping_cost_tax_excl'], $currency);
+        $partsNet = Money::zero($currency);
+        $partsTax = Money::zero($currency);
+
+        foreach ($parts as $part) {
+            $partsNet = $partsNet->add($part->net);
+            $partsTax = $partsTax->add($part->tax);
+        }
+
+        if (!$partsNet->equals($net) || !$partsTax->equals($gross->subtract($net))) {
+            return sprintf(
+                'the tax parts add up to %s net and %s tax, not to the charge stated (%s net, %s gross); nothing was written',
+                self::shown(money: $partsNet),
+                self::shown(money: $partsTax),
+                self::shown(money: $net),
+                self::shown(money: $gross),
+            );
+        }
+
+        $rate = ShippingTaxSplit::rateOf(parts: $parts);
+
+        return (string) $data['shipping_tax_rate'] === $rate
+            ? null
+            : 'the rate stated (' . (string) $data['shipping_tax_rate'] . ') is not the tax parts\' weighted rate (' . $rate . '); nothing was written';
+    }
+
+    /**
+     * The refusal of a write that names tax parts that are none.
+     *
+     * @param array $data The write.
+     *
+     * @since  2.3.0
+     */
+    private static function partsRefusal(array $data): string
+    {
+        return 'the tax parts ' . var_export($data['shipping_tax_parts'] ?? null, true)
+            . ' are not a list of two parts or more of the order\'s money, each at a rate of its own; nothing was written';
+    }
+
+    /**
+     * The refusal of a write that names a shipping tax that is none.
+     *
+     * @param array $data The write.
+     *
+     * @since  2.3.0
+     */
+    private static function taxModeRefusal(array $data): string
+    {
+        return 'the shipping tax ' . var_export($data['shipping_tax_mode'] ?? null, true)
+            . ' is none of fixed, proportional and highest; nothing was written';
+    }
+
+    /**
+     * How a charge was taxed, as an operator reads it: its parts, each its net and
+     * tax at its rate ('0.83 + 0.05 tax at 6%, 4.17 + 1.00 tax at 24%'), or its
+     * chain ('24%', '10% then 5%', '0%').
+     *
+     * @param ShippingCharge $charge The charge.
+     *
+     * @since  2.3.0
+     */
+    private static function splitShown(ShippingCharge $charge): string
+    {
+        if ($charge->parts === []) {
+            return self::chainShown(chain: $charge->chain);
+        }
+
+        return implode(', ', array_map(
+            static fn (ShippingTaxPart $part): string => Text::sprintf('COM_ALFA_SHIPMENT_TAX_PART_SHOWN', self::shown(money: $part->net), self::shown(money: $part->tax), $part->rate),
+            $charge->parts,
+        ));
+    }
+
+    /**
+     * The rates of a split charge, as an operator reads them: '6%, 24% by the
+     * order's items, 21% in all'.
+     *
+     * @param ShippingTaxPart[] $parts The parts.
+     *
+     * @since  2.3.0
+     */
+    private static function splitRatesShown(array $parts): string
+    {
+        return Text::sprintf(
+            'COM_ALFA_SHIPMENT_TAX_SPLIT_RATES',
+            implode(', ', array_map(static fn (ShippingTaxPart $part): string => $part->rate . '%', $parts)),
+            ExactAmount::of(ShippingTaxSplit::rateOf(parts: $parts))->text(),
+        );
     }
 
     /**
@@ -1630,9 +2036,11 @@ class ShipmentLedger
      * ordered rates the parcel froze, under the entry mode it froze (the
      * shop's, which it then keeps, when it held a carrier's statement); its
      * rate cannot change, and a taxed parcel with no frozen rates refuses the
-     * change. A change of nothing in the charge (tracking, status) is not
-     * judged and leaves it as it stands. A carrier's change is taken as stated
-     * and makes the parcel's charge carrier-stated.
+     * change. A charge split over several rates is split again by the parts it
+     * froze, and the figures the call leaves out are that split's. A change of
+     * nothing in the charge (tracking, status) is not judged and leaves it as it
+     * stands. A carrier's change is taken as stated and makes the parcel's
+     * charge carrier-stated, at its one rate.
      *
      * @param int $id Shipment row PK
      * @param array $data Fields to update. 'id_order' is REQUIRED.
@@ -1710,10 +2118,10 @@ class ShipmentLedger
      */
     private static function writeUpdate(int $id, int $orderId, array $data, bool $entered = false, string $writer = ''): ?array
     {
-        // Extract items before DB save; how a charge was formed, and with which
-        // rates, is decided below, never by a caller.
+        // Extract items before DB save; how a charge was formed and taxed, and
+        // with which rates, is decided below, never by a caller.
         $selectedItems = $data['items'] ?? null;
-        unset($data['items'], $data['shipping_charge_basis'], $data['shipping_tax_chain']);
+        unset($data['items'], $data['shipping_charge_basis'], $data['shipping_tax_chain'], $data['shipping_tax_mode'], $data['shipping_tax_parts']);
 
         $data[self::PK] = $id;
 
@@ -1734,6 +2142,31 @@ class ShipmentLedger
         }
 
         $oldItemQuantities = self::getItemQuantities($id);
+
+        // A change an operator or a REST client enters to a charge split over several rates is split again as it was
+        // split, by the goods' value each part was frozen with (ShippingTaxSplit::again()), under the entry mode the
+        // parcel froze. A figure it leaves blank or does not send is taken from that split: the parcel's own figure
+        // would belong to its old charge, and a split charge is never stated whole by hand.
+        $frozenParts = ShippingTaxPart::listOf(value: (string) ($oldSnapshot->shipping_tax_parts ?? '[]'), currency: OrderCurrency::of(orderId: $orderId)) ?? [];
+        $itemsCharge = null;
+
+        if ($entered && $frozenParts !== [] && self::chargeCarried(data: $data)) {
+            $itemsCharge = self::itemsCharge(
+                data: $data,
+                stored: $oldSnapshot,
+                orderId: $orderId,
+                entry: ShippingChargeBasis::from((string) $oldSnapshot->shipping_charge_basis)->mode()
+                    ?? self::entryMode(methodId: (int) ($data['id_shipment_method'] ?? $oldSnapshot->id_shipment_method), orderId: $orderId),
+                mode: ShippingTaxMode::Proportional,
+                frozen: $frozenParts,
+            );
+
+            if ($itemsCharge === null) {
+                return null;
+            }
+
+            self::takeFromCharge(data: $data, charge: $itemsCharge, absentToo: true);
+        }
 
         // A net left blank is untaxed; a figure this call does not carry is the row's own. A parcel moved to another
         // method, or given other lines, is judged by the method's categories as a new one is.
@@ -1783,9 +2216,21 @@ class ShipmentLedger
             $frozenChain = self::chainOf(value: (string) $oldSnapshot->shipping_tax_chain) ?? [];
             $chain = $entered ? $frozenChain : self::carrierChain(data: $data);
             $data['shipping_tax_chain'] = self::chainText(chain: $chain ?? []);
-            $refusal = ($entered ? self::frozenRateRefusal(id: $id, data: $data, stored: $oldSnapshot, chain: $frozenChain) : null)
+
+            // A charge split over several rates keeps its split, its parts worked out again for the new figures; a
+            // carrier's change is its own statement at its one rate, so the parcel then holds no parts and is fixed.
+            if ($itemsCharge !== null) {
+                $data['shipping_tax_parts'] = ShippingTaxPart::listText(parts: $itemsCharge->parts);
+            } elseif (!$entered) {
+                $data['shipping_tax_parts'] = ShippingTaxPart::listText(parts: []);
+                $data['shipping_tax_mode'] = ShippingTaxMode::Fixed->value;
+            }
+
+            $refusal = ($entered ? self::frozenRateRefusal(id: $id, data: $data, stored: $oldSnapshot, chain: $frozenChain, parts: $frozenParts) : null)
                 ?? self::chargeRefusal(data: $data, orderId: $orderId)
-                ?? ($entered ? self::enteredChargeRefusal(data: $data, mode: $mode, chain: $chain, orderId: $orderId) : null);
+                ?? ($itemsCharge !== null
+                    ? self::itemsChargeRefusal(data: $data, charge: $itemsCharge, orderId: $orderId)
+                    : ($entered ? self::enteredChargeRefusal(data: $data, mode: $mode, chain: $chain, orderId: $orderId) : null));
 
             if ($refusal !== null) {
                 self::warn(message: $refusal, context: 'update()');
@@ -1907,6 +2352,7 @@ class ShipmentLedger
         // as '' (buildDiff defaults a miss to '') and log a phantom change.
         $trackFields = array_intersect([
             'shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate', 'shipping_charge_basis', 'shipping_tax_chain',
+            'shipping_tax_mode', 'shipping_tax_parts',
             'id_shipment_method', 'shipment_method_name',
             'tracking_number', 'carrier_name', 'weight', 'status',
             'shipped', 'delivered',

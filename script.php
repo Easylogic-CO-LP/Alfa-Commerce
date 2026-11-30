@@ -332,6 +332,13 @@ class com_alfaInstallerScript extends InstallerScript
             'ordering' => ["int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order'", 'page_section_id'],
             'hidden' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own'", 'ordering'],
         ],
+        '#__alfa_shipments' => [
+            'shipping_tax_mode' => ["enum('fixed','proportional','highest') NOT NULL DEFAULT 'proportional' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed'", 'price_entry_mode'],
+        ],
+        '#__alfa_order_shipments' => [
+            'shipping_tax_mode' => ["varchar(16) NOT NULL DEFAULT 'fixed' COMMENT 'How the charge''s tax was decided, frozen with it: fixed (one chain: the method''s own tax rules, or the one rate a carrier stated), proportional (the value of the order''s shipped goods at each tax rate) or highest (the highest rate of those goods). A later change of the method''s setting changes no parcel'", 'shipping_tax_chain'],
+            'shipping_tax_parts' => ["text NOT NULL DEFAULT ('[]') COMMENT 'The charge at each rate when it is split over several (proportional, goods at more than one rate), frozen with it: a JSON list, each entry {\"rate\":\"6\",\"name\":\"VAT 6%\",\"items_net\":\"10.00\",\"net\":\"0.83\",\"tax\":\"0.05\"}, items_net the goods'' net the charge was split by. The nets add up to shipping_cost_tax_excl and the taxes to its tax; shipping_tax_chain is then []. A change of the charge is split again by items_net. [] = the charge is at one rate (shipping_tax_chain) or untaxed'", 'shipping_tax_mode'],
+        ],
     ];
 
     /**

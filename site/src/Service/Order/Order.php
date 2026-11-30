@@ -464,6 +464,45 @@ final class Order
         return $chain === null ? null : array_values((array) $chain);
     }
 
+    /**
+     * How the order's carriage was taxed: fixed, proportional or highest (the
+     * method's Shipping tax at placement); null when the order states none.
+     *
+     * Placement states it beside the chain, for the parcel row core records
+     * before the carrier's onOrderAfterPlace. An order read anywhere else
+     * states none.
+     *
+     *
+     * @since  2.3.0
+     */
+    public function shipmentTaxMode(): ?string
+    {
+        $mode = $this->row->shipping_tax_mode ?? null;
+
+        return $mode === null ? null : (string) $mode;
+    }
+
+    /**
+     * The order's carriage at each rate when its tax was split over several, each
+     * entry as the parcel column holds it (rate, name, items_net, net, tax, as exact
+     * decimal texts); null when the order states none, and empty when the carriage
+     * is at one rate.
+     *
+     * Placement states it beside the chain, for the parcel row core records
+     * before the carrier's onOrderAfterPlace. An order read anywhere else states
+     * none.
+     *
+     * @return array<int, array{rate: string, name: string, items_net: string, net: string, tax: string}>|null
+     *
+     * @since  2.3.0
+     */
+    public function shipmentTaxParts(): ?array
+    {
+        $parts = $this->row->shipping_tax_parts ?? null;
+
+        return $parts === null ? null : array_values((array) $parts);
+    }
+
     /** @return int The chosen gateway's method id. @since 2.0.0 */
     public function paymentMethodId(): int
     {

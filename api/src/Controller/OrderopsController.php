@@ -402,6 +402,14 @@ class OrderopsController extends OrdersController
      * of 8.07 is refused), with tax excluded the net is. How a charge was
      * formed is never an input: a shipping_charge_basis in the body is not read.
      *
+     * A method whose Shipping tax follows the order's items (proportional or
+     * highest) taxes the charge by the order's shipped lines instead of its own
+     * tax rules: send the figure its prices are entered as, and the other cost
+     * and the rate may be left out (they are worked out); a figure sent must be
+     * exactly the one worked out. Under proportional, lines at several rates
+     * split the charge, and the parcel answers its shipping_tax_parts.
+     * shipping_tax_mode and shipping_tax_parts in the body are not read.
+     *
      * @return static
      *
      * @since  2.0.0
@@ -467,7 +475,9 @@ class OrderopsController extends OrdersController
      * froze; a figure sent as 0 is 0, and its rate cannot change. A change of a
      * carrier's stated charge is judged on its method's entry mode, which the
      * parcel then keeps; a PATCH that changes nothing in the charge leaves it
-     * as it stands.
+     * as it stands. A parcel whose charge was split over several rates is split
+     * again as it was (by the items' value each part froze): the cost or rate the
+     * body leaves out is worked out, not kept, and the parcel keeps its rate.
      *
      * Setting status to "cancelled" is how a parcel is cancelled: it fires the
      * shipment method's status_on_cancelled map, which can move the ORDER's

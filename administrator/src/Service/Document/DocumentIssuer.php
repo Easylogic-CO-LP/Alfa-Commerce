@@ -34,6 +34,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Joomla\CMS\Date\Date;
 use Joomla\CMS\Event\AbstractEvent;
 use Joomla\CMS\Factory;
@@ -2773,8 +2774,9 @@ final class DocumentIssuer
      * carries none, and the order is
      * never read. Everything else takes an item line's from its order line
      * (#__alfa_order_items.tax_name) and a shipping line's from its parcel's
-     * tax chain (ShipmentLedger::chainTaxName()). A fee, an adjustment or a
-     * free-text line names none.
+     * tax chain (ShipmentLedger::chainTaxName()), or, for a charge split over
+     * several rates, from the part at the line's rate. A fee, an adjustment or
+     * a free-text line names none.
      *
      * @param int $orderId The documented order.
      * @param int $correctsId The corrected document, 0 when there is none.
@@ -2820,14 +2822,26 @@ final class DocumentIssuer
         }
 
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'shipping_tax_rate', 'shipping_tax_chain']))
+            ->select($db->quoteName(['id', 'shipping_tax_rate', 'shipping_tax_chain', 'shipping_tax_parts']))
             ->from($db->quoteName('#__alfa_order_shipments'))
             ->where($db->quoteName('id_order') . ' = :orderId')
             ->bind(':orderId', $orderId, ParameterType::INTEGER);
+        $parcels = $db->setQuery(query: $query)->loadObjectList() ?: [];
+        $currency = $parcels === [] ? null : OrderCurrency::of(orderId: $orderId);
 
-        foreach ($db->setQuery(query: $query)->loadObjectList() ?: [] as $row) {
-            $names[self::taxNameKey(lineType: DocumentHelper::LINE_SHIPPING, anchor: (int) $row->id, rate: (float) $row->shipping_tax_rate)]
-                = ShipmentLedger::chainTaxName(stored: (string) $row->shipping_tax_chain);
+        foreach ($parcels as $row) {
+            // A charge split over several rates names each part's rule at the part's rate; a charge at one rate, the
+            // rules of its chain.
+            $parts = ShippingTaxPart::listOf(value: (string) ($row->shipping_tax_parts ?? '[]'), currency: $currency) ?? [];
+
+            foreach ($parts as $part) {
+                $names[self::taxNameKey(lineType: DocumentHelper::LINE_SHIPPING, anchor: (int) $row->id, rate: (float) $part->rate)] = $part->name;
+            }
+
+            if ($parts === []) {
+                $names[self::taxNameKey(lineType: DocumentHelper::LINE_SHIPPING, anchor: (int) $row->id, rate: (float) $row->shipping_tax_rate)]
+                    = ShipmentLedger::chainTaxName(stored: (string) $row->shipping_tax_chain);
+            }
         }
 
         return $names;

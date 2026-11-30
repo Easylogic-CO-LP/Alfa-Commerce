@@ -18,6 +18,10 @@
  *    Money|null  $shipping_gross  Carrier charge BEFORE the benefit; set only
  *                when a shipping rule reduced it, rendered struck-through.
  *    bool        $shipping_free   True when a rule made shipping fully free.
+ *    object[]    $shipping_tax_parts  When the shipping is charged at several
+ *                tax rates: one row a rate, ->label (the rate and the net
+ *                charged there) and ->amount (Money, the tax), shown under
+ *                the shipping row; empty otherwise.
  *    object[]    $cart_rules  One row per non-shipping rule: ->label (coupon
  *                code, or the rule's customer-facing name for automatic
  *                rules) and ->amount (Money, tax-incl).
@@ -64,6 +68,9 @@ $total      = $total ?? null;
 $cartRules  = isset($cart_rules) && is_array($cart_rules) ? $cart_rules : [];
 $shipGross  = $shipping_gross ?? null;
 $shipFree   = !empty($shipping_free);
+$shipParts  = isset($shipping_tax_parts) && is_array($shipping_tax_parts) ? $shipping_tax_parts : [];
+$partLabel  = 'padding:2px 10px 2px 20px;text-align:left;font-size:12px;color:#6b7280;';
+$partValue  = 'padding:2px 10px;text-align:right;font-size:12px;color:#6b7280;';
 
 $labelStyle = 'padding:6px 10px;text-align:left;font-size:13px;color:#6b7280;';
 $valueStyle = 'padding:6px 10px;text-align:right;font-size:14px;color:#111827;';
@@ -118,6 +125,13 @@ $showMoney = static fn($money) => $money !== null && !$money->isZero();
                         <?php endif; ?>
                     </td>
                 </tr>
+                <?php // The shipping's tax at each rate, when it is charged at several: informational, never an addend. ?>
+                <?php foreach ($shipParts as $part) : ?>
+                    <tr>
+                        <td style="<?php echo $partLabel; ?>"><?php echo htmlspecialchars((string) $part->label, ENT_COMPAT, 'UTF-8'); ?></td>
+                        <td style="<?php echo $partValue; ?>"><?php echo $part->amount->format(); ?></td>
+                    </tr>
+                <?php endforeach; ?>
             <?php endif; ?>
 
             <?php if ($showMoney($contributions ?? null)) : ?>
