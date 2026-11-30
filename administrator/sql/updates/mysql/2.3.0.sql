@@ -363,14 +363,18 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_item_cart_rule` (
 
 -- Customers may cancel their orders in a status
 --
--- customer_can_cancel marks the statuses in which a customer may cancel their own order from their account. Every
--- status a shop already has gets 0, so no shop offers its customers the cancel after the update until it marks a status
--- and names the status a cancelled order moves to (Options, Cart, Customer account). A new shop has its Pending status
--- marked by the install SQL. An addition only; the statement carries the CAN FAIL marker, so an update run again finds
--- the column and goes on. A site that ran an earlier copy of this file gets the column from script.php. The install SQL
--- creates the same column.
+-- customer_can_cancel marks the statuses in which a customer may cancel their own order from their account, and
+-- is_customer_cancel marks the status a cancelled order moves to: a role of a status of the cancelled family, held by
+-- one status at most. Every status a shop already has gets 0 in both, so no shop offers its customers the cancel after
+-- the update until it marks a status that allows it and gives the role to a cancellation status (Order statuses, the
+-- Roles tab of the status). A new shop has its Pending status marked and its Cancelled status in the role by the install
+-- SQL. Additions only; each statement carries the CAN FAIL marker, so an update run again finds the column and goes on.
+-- A site that ran an earlier copy of this file gets the columns from script.php. The install SQL creates the same
+-- columns.
 
-ALTER TABLE `#__alfa_orders_statuses` ADD COLUMN `customer_can_cancel` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status Options name (customer_cancel_status). Never inferred from the name or the role flags.' AFTER `is_completed` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_orders_statuses` ADD COLUMN `customer_can_cancel` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status that holds is_customer_cancel. Never inferred from the name or the role flags.' AFTER `is_completed` /** CAN FAIL **/;
+
+ALTER TABLE `#__alfa_orders_statuses` ADD COLUMN `is_customer_cancel` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: the status an order moves to when its customer cancels it from their account (CustomerCancel::target()). At most one row holds it, and only a row of the cancelled family; OrderstatusModel enforces both. No row holds it: customers cannot cancel their orders.' AFTER `is_completed` /** CAN FAIL **/;
 
 -- A payment method's fee: the tax rules it is taxed with (the fee's three columns on #__alfa_payments are added by the
 -- installation's new-columns step). No row = an untaxed fee. The install SQL creates the same table.

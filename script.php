@@ -271,7 +271,8 @@ class com_alfaInstallerScript extends InstallerScript
             'line_shares' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the rule''s money is held as its shares of the order lines (#__alfa_order_item_cart_rule) and this row is their sum; 0 = a shipping rule, or an order placed before shares were kept'", 'free_shipping'],
         ],
         '#__alfa_orders_statuses' => [
-            'customer_can_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status Options name (customer_cancel_status). Never inferred from the name or the role flags.'", 'is_completed'],
+            'customer_can_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status that holds is_customer_cancel. Never inferred from the name or the role flags.'", 'is_completed'],
+            'is_customer_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: the status an order moves to when its customer cancels it from their account (CustomerCancel::target()). At most one row holds it, and only a row of the cancelled family; OrderstatusModel enforces both. No row holds it: customers cannot cancel their orders.'", 'is_completed'],
         ],
         '#__alfa_order_items' => [
             'stated_unit_tax_excl' => ["decimal(24,8) DEFAULT NULL COMMENT 'The stored price (a price row''s own value or a sale''s own price) the line''s final net unit is, frozen at placement: the unit prints as it by the stored-price rule. NULL when that unit was computed, on a line whose quantity or money changed since, and on a line placed before this column'", 'payable_unit'],
@@ -1544,7 +1545,7 @@ class com_alfaInstallerScript extends InstallerScript
      *  0. recordSchemaVersion()             - the schema the Alfa tables are at.
      *  1. applyDefaultParams()              - seeds / merges component config.
      *     seedDeliveryPlaceMapping()        - fresh installs only.
-     *     seedCustomerCancelStatus()        - fresh installs only.
+     *     moveCustomerCancelStatusToRole()  - updates only.
      *     provisionDownloadStore()          - the download store and its Options path.
      *  2. InstallSteps::syncUsers()         - batch-inserts missing users.
      *  3. InstallSteps::syncUsergroups()    - batch-inserts missing groups.
@@ -1779,9 +1780,13 @@ class com_alfaInstallerScript extends InstallerScript
         //     install SQL just seeded. Fresh installs only; see the method.
         $this->seedDeliveryPlaceMapping(type: $type);
 
-        // 1b2. Name the seeded Cancelled status as the one a customer's cancel moves
-        //      an order to. Fresh installs only: an update leaves it empty.
-        $this->seedCustomerCancelStatus(type: $type);
+        // 1b2. A status the Options still name as the one a customer's cancel moves an
+        //      order to takes the customer cancel role, and the Options value goes. A new
+        //      installation has the role from its install SQL.
+        if ($type === 'update')
+        {
+            $this->moveCustomerCancelStatusToRole();
+        }
 
         // 1c. The download store: its recorded location, the folder, and the
         //     Options path that shows it (a reinstall resets the Options).
@@ -3447,24 +3452,87 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * Name the install SQL's Cancelled status in the Options as the status a customer's cancel moves an order to
-     * ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps::seedCustomerCancelStatus()}), on a
-     * fresh install only: an update leaves the option empty, so the cancel stays off until the shop chooses.
-     *
-     * @param   string  $type  The installer's operation: only 'install' seeds.
+     * A status the Options still name as the one a customer's cancel moves an order to (customer_cancel_status) takes
+     * the customer cancel role of the order status, and the Options value is removed
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\CustomerCancelRoleUpdate::fromOptions()}). Said once: the
+     * status that took the role (an information), or that the status named cannot take it, so customers cannot cancel
+     * until a cancellation status has the role (a warning). A site whose Options name none has nothing changed and no
+     * message. A failure is said, never a failed update.
      *
      * @return  void
      * @since   2.3.0
      */
-    private function seedCustomerCancelStatus(string $type): void
+    private function moveCustomerCancelStatusToRole(): void
     {
-        if ($type !== 'install')
+        $app = Factory::getApplication();
+
+        try
+        {
+            $result = \Alfa\Component\Alfa\Administrator\Service\Setup\CustomerCancelRoleUpdate::fromOptions(
+                db: Factory::getContainer()->get('DatabaseDriver'),
+            );
+        }
+        catch (\Throwable $e)
+        {
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_CUSTOMER_CANCEL_ROLE_FAILED',
+                fallback: 'Alfa Commerce %1$s could not move the status a customer\'s cancel moves an order to from Options to the order statuses: %2$s Install the package again, or give the Customer cancel status role to a cancellation status yourself (Order statuses, open the status, Roles tab).',
+                values:   [$this->packageVersion, $e->getMessage()],
+            ), 'warning');
+
+            return;
+        }
+
+        if ($result === null || $result['named'] === 0)
         {
             return;
         }
 
-        (new \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps(db: Factory::getContainer()->get('DatabaseDriver')))
-            ->seedCustomerCancelStatus();
+        self::maintenanceLog(
+            line: sprintf(
+                'Update to %s: the Options named status #%d for the customer cancel; the role is held by %s, and the Options value was removed.',
+                self::SCHEMA_VERSION,
+                $result['named'],
+                $result['holder'] > 0 ? 'status #' . $result['holder'] : 'no status',
+            ),
+            priority: \Joomla\CMS\Log\Log::INFO,
+        );
+
+        if ($result['holder'] === $result['named'])
+        {
+            try
+            {
+                $name = \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getTranslatedValue(
+                    id:                $result['named'],
+                    tableName:         '#__alfa_orders_statuses',
+                    primaryColumnName: 'id_orderstatus',
+                    field:             'name',
+                );
+            }
+            catch (\Throwable)
+            {
+                // The role is set: the message names the status by its number alone.
+                $name = '';
+            }
+
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_CUSTOMER_CANCEL_ROLE_SET',
+                fallback: 'Alfa Commerce %1$s: the status a customer\'s cancel moves an order to is no longer chosen in Options: it is the Customer cancel status role of an order status (Order statuses, open the status, Roles tab). %2$s, the status your Options named, has the role.',
+                values:   [$this->packageVersion, trim('#' . $result['named'] . ' ' . $name)],
+            ));
+
+            return;
+        }
+
+        // A status that held the role already keeps it: the log line above says which.
+        if ($result['holder'] === 0)
+        {
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_CUSTOMER_CANCEL_ROLE_NOT_SET',
+                fallback: 'Alfa Commerce %1$s: the status a customer\'s cancel moves an order to is no longer chosen in Options: it is the Customer cancel status role of an order status. The status your Options named, %2$s, no longer exists or is not a cancellation status, so no status has the role and your customers cannot cancel their orders: give the role to a cancellation status (Order statuses, open the status, Roles tab).',
+                values:   [$this->packageVersion, '#' . $result['named']],
+            ), 'warning');
+        }
     }
 
     /**

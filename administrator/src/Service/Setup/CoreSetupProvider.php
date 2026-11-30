@@ -201,14 +201,14 @@ final class CoreSetupProvider
                 views:    self::customerViews(),
             ));
 
-        // Optional: customers cancel their own orders only once the shop has chosen the status a cancelled order moves
-        // to and marked the statuses that allow it. Neither is ever inferred, so an updated shop starts with it off.
-        // Two rows, since each is chosen on its own screen: the target status in Options, the statuses that allow
-        // the cancel in the order statuses list.
+        // Optional: customers cancel their own orders only once the shop has given a cancellation status the customer
+        // cancel role (the status a cancelled order moves to) and marked the statuses that allow it. Neither is ever
+        // inferred, so an updated shop starts with it off. Two rows, since each is a choice of its own: the role on one
+        // status, and the statuses that allow the cancel.
         $this->check('orders.customer_cancel', 'COM_ALFA_SETUP_CHECK_CUSTOMER_CANCEL_LABEL')
             ->tier(SetupCheck::TIER_OPTIONAL)
             ->reason('COM_ALFA_SETUP_CHECK_CUSTOMER_CANCEL_REASON')
-            ->cta('index.php?option=com_config&view=component&component=com_alfa')
+            ->cta('index.php?option=com_alfa&view=orderstatuses')
             ->priority(640)
             ->probe(static fn (): bool => \Alfa\Component\Alfa\Site\Service\Order\CustomerCancel::target() !== null);
 
