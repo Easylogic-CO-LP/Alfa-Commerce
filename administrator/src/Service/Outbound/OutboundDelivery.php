@@ -186,26 +186,28 @@ final class OutboundDelivery
     /**
      * Post a body to a webhook, signed: what a batch and a test both send.
      *
-     * @param object $consumer The webhook's row (url, secret).
+     * @param object $consumer The webhook's row (url, the secret as kept).
      * @param string $body The body.
      * @param string $deliveryId What X-Alfa-Delivery says: the first and last change of the batch.
      *
      * @return array{status: int, body: string, error: string, retryAfter: int|null}
      *
      * @throws OutboundAddressRefused When the address is refused; nothing was sent.
+     * @throws WebhookSecretUnavailable When the secret cannot be opened; nothing was sent.
      *
      * @since  2.3.0
      */
     public function post(object $consumer, string $body, string $deliveryId): array
     {
         $url = (string) $consumer->url;
+        $signature = WebhookSignature::header(secret: WebhookSecretVault::open(kept: (string) $consumer->secret), timestamp: time(), body: $body);
         $vetted = ($this->vet)($url);
 
         return ($this->post)($url, $vetted, $body, [
             'Content-Type' => 'application/json',
             'User-Agent' => self::USER_AGENT,
             'X-Alfa-Delivery' => $deliveryId,
-            WebhookSignature::HEADER => WebhookSignature::header(secret: (string) $consumer->secret, timestamp: time(), body: $body),
+            WebhookSignature::HEADER => $signature,
         ]);
     }
 
@@ -227,7 +229,7 @@ final class OutboundDelivery
 
         try {
             $answer = $this->post(consumer: $consumer, body: self::body(changes: array_values(array_intersect_key($values, array_flip($ids)))), deliveryId: min($ids) . '-' . max($ids));
-        } catch (OutboundAddressRefused $e) {
+        } catch (OutboundAddressRefused | WebhookSecretUnavailable $e) {
             return ['answers' => $all('retry', $e->reason), 'retryAfter' => null, 'ok' => false, 'result' => $e->reason];
         } catch (Throwable $e) {
             Log::add('Outgoing notifications: the webhook #' . (int) $consumer->id . ' could not be posted: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, OutboundFeed::LOG);

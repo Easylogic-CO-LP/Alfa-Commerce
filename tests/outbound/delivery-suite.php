@@ -16,7 +16,13 @@
  *   D6   order.created tells the status recorded with the change, not the order's status of the moment;
  *   D9   a webhook's 401 and 403 are retried on the backoff (a key being changed, a passing access problem), the
  *        status kept for staff; a 404 is given up at once; a 401 met on the last retry is given up, the cap unchanged;
- *   D8   the retention pass removes settled rows past their keeping of a paused consumer too.
+ *   D8   the retention pass removes settled rows past their keeping of a paused consumer too;
+ *   V1   a webhook's secret is kept sealed, never as made, and opens to what was sealed; the signature a request
+ *        carries is made with the secret opened, which the receiver verifies;
+ *   V2   a secret kept as made sends nothing: the change waits for a retry with the reason, nothing is posted;
+ *   V3   the installation's sealing seals a secret kept as made, once, and a second run seals nothing (inside a
+ *        transaction the suite rolls back, so no other webhook's secret is touched);
+ *   V4   a secret sealed under another site secret does not open: nothing is posted, the reason says why.
  *
  * Disposable data only: one webhook consumer of its own (a reserved address never posted to), its delivery rows,
  * the delivery job rows its changes owe and the notice its changes given up raise; every one removed at the end, and a
@@ -54,6 +60,9 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundValues;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSignature;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskRetention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -110,7 +119,7 @@ $before = $census();
 $db->setQuery(
     'INSERT INTO ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' (' . implode(', ', $db->quoteName(['kind', 'name', 'url', 'secret', 'topics', 'state', 'created', 'modified'])) . ')'
     . ' VALUES (' . $db->quote(OutboundConsumers::KIND_WEBHOOK) . ', ' . $db->quote('Delivery suite ' . bin2hex(random_bytes(3))) . ', ' . $db->quote('https://suite.invalid/hook')
-    . ', ' . $db->quote('suite') . ', ' . $db->quote(implode(',', OutboundTopics::ALL)) . ', 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+    . ', ' . $db->quote(WebhookSecretVault::seal(secret: 'suite')) . ', ' . $db->quote(implode(',', OutboundTopics::ALL)) . ', 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
 )->execute();
 $consumer = (int) $db->insertid();
 OutboundFeed::forget();
@@ -259,6 +268,81 @@ try {
     $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET ' . $db->quoteName('attempts') . ' = ' . OutboundDelivery::RETRIES . ' WHERE ' . $db->quoteName('id') . ' = ' . $last)->execute();
     $deliver($answer(401));
     $check('D9e a 401 met on the last retry is given up: the cap is the same for it', [$read($last)['state'], (int) $read($last)['attempts']], [OutboundDelivery::STATE_DEAD, OutboundDelivery::RETRIES + 1]);
+
+    // ── V: the secret kept sealed ───────────────────────────────────────────
+    echo "V the secret kept sealed\n";
+
+    $kept = static fn (): string => (string) $db->setQuery('SELECT ' . $db->quoteName('secret') . ' FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE ' . $db->quoteName('id') . ' = ' . $consumer)->loadResult();
+    $keep = static function (string $secret) use ($db, $consumer): void {
+        $db->setQuery(
+            $db->getQuery(true)->update($db->quoteName(OutboundFeed::CONSUMERS))->set($db->quoteName('secret') . ' = :secret')->where($db->quoteName('id') . ' = ' . $consumer)->bind(':secret', $secret),
+        )->execute();
+    };
+    $sealed = $kept();
+    $check('V1a the secret is kept sealed, never as made', [WebhookSecretVault::isSealed(kept: $sealed), str_contains($sealed, 'suite')], [true, false]);
+    $check('V1b it opens to what was sealed', WebhookSecretVault::open(kept: $sealed), 'suite');
+
+    $setAside();
+    $signed = $row(OutboundTopics::STOCK, $product + 20);
+    $signature = '';
+    (new OutboundDelivery(
+        vet: static fn (string $url): array => ['host' => 'suite.invalid', 'port' => 443, 'ip' => '192.0.2.1'],
+        post: static function (string $url, array $vetted, string $body, array $headers) use (&$signature): array {
+            $signature = WebhookSignature::verify(secret: 'suite', header: $headers[WebhookSignature::HEADER] ?? '', body: $body, now: time()) ? 'verified' : 'refused';
+
+            return ['status' => 200, 'body' => '', 'error' => '', 'retryAfter' => null];
+        },
+    ))->run(consumerId: $consumer);
+    $check('V1c the request is signed with the secret opened: the receiver verifies it', [$signature, $read($signed)['state']], ['verified', OutboundDelivery::STATE_SENT]);
+
+    $setAside();
+    $plain = $row(OutboundTopics::STOCK, $product + 21);
+    $keep('suite');
+    $posted = 0;
+    $deliver(static function (string $body) use (&$posted, $ok): array {
+        $posted++;
+
+        return $ok($body);
+    });
+    $check('V2 a secret kept as made sends nothing: the change waits for a retry with the reason', [$posted, $read($plain)['state'], (int) $read($plain)['attempts'], $read($plain)['last_error']], [0, OutboundDelivery::STATE_PENDING, 1, WebhookSecretUnavailable::NOT_SEALED]);
+
+    // The sealing of every secret kept as made, as the installation runs it, inside a transaction rolled back: the
+    // suite's own secret is sealed, and no other webhook's secret is touched once the suite is done.
+    $db->transactionStart();
+
+    try {
+        $first = WebhookSecretVault::sealKept(db: $db);
+        $afterFirst = $kept();
+        $second = WebhookSecretVault::sealKept(db: $db);
+        $check('V3a the installation seals a secret kept as made', [$first >= 1, WebhookSecretVault::isSealed(kept: $afterFirst), WebhookSecretVault::open(kept: $afterFirst)], [true, true, 'suite']);
+        $check('V3b a second run seals nothing', [$second, $kept() === $afterFirst], [0, true]);
+    } finally {
+        $db->transactionRollback();
+    }
+
+    $check('V3c the rollback left the suite\'s secret as it was', $kept(), 'suite');
+
+    // A secret sealed under another site secret: the site's own secret is changed for the arm and put back.
+    $siteSecret = (string) $app->get('secret');
+    $app->set('secret', 'another site ' . bin2hex(random_bytes(4)));
+
+    try {
+        $foreign = WebhookSecretVault::seal(secret: 'suite');
+    } finally {
+        $app->set('secret', $siteSecret);
+    }
+
+    $keep($foreign);
+    $setAside();
+    $unopened = $row(OutboundTopics::STOCK, $product + 22);
+    $posted = 0;
+    $deliver(static function (string $body) use (&$posted, $ok): array {
+        $posted++;
+
+        return $ok($body);
+    });
+    $check('V4 a secret sealed under another site secret does not open: nothing is posted, the reason says why', [$posted, $read($unopened)['state'], $read($unopened)['last_error']], [0, OutboundDelivery::STATE_PENDING, WebhookSecretUnavailable::NOT_OPENED]);
+    $keep(WebhookSecretVault::seal(secret: 'suite'));
 
     // ── D8: retention of a paused consumer's rows ───────────────────────────
     echo "D8 retention\n";

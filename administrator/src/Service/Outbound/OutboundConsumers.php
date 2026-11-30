@@ -522,7 +522,7 @@ final class OutboundConsumers
             $answer = $delivery->post(consumer: $consumer, body: $body, deliveryId: 'test');
             $ok = $answer['status'] >= 200 && $answer['status'] < 300;
             $result = $answer['status'] === 0 ? 'No answer: ' . $answer['error'] : 'HTTP ' . $answer['status'] . ($ok || $answer['body'] === '' ? '' : ': ' . $answer['body']);
-        } catch (OutboundAddressRefused $e) {
+        } catch (OutboundAddressRefused | WebhookSecretUnavailable $e) {
             $ok = false;
             $result = $e->reason;
         }

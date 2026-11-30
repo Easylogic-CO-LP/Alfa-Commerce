@@ -1742,6 +1742,9 @@ class com_alfaInstallerScript extends InstallerScript
             $this->fillSkuRegistry();
         }
 
+        // A webhook's secret kept as it was made is sealed with the site's own secret: no secret is kept readable.
+        $this->sealWebhookSecrets();
+
         // The web cron's key: made when none is kept; nobody sees it, staff make the one they copy in
         // Tools > Tasks. A failure is said, never a failed install: the web cron refuses every call until a key exists.
         try
@@ -1947,6 +1950,40 @@ class com_alfaInstallerScript extends InstallerScript
             fallback: 'Alfa Commerce %1$s: the thumbnail size stored in Options > Media was %2$d x %3$d, below the default of 500 x 500, and is now %4$d x %5$d. New images get thumbnails of the new size; Tools, Media, Create missing thumbnails makes the smaller thumbnails already made again at it.',
             values:   [$this->packageVersion, $raised['before'][0], $raised['before'][1], $raised['after'][0], $raised['after'][1]],
         ));
+    }
+
+    /**
+     * Seal every webhook secret still kept as it was made (WebhookSecretVault::sealKept()): a webhook signs with its
+     * secret only once it is sealed, so one left unsealed sends nothing and says why in Background. Run on every
+     * install and update; a secret sealed already stays as it is. A failure (PHP without sodium, a site with no secret
+     * of its own) is said, never a failed install.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function sealWebhookSecrets(): void
+    {
+        try
+        {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            \Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault::sealKept(db: $db);
+        }
+        catch (\Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretUnavailable)
+        {
+            Factory::getApplication()->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_WEBHOOK_SECRETS_UNSEALED',
+                fallback: 'Alfa Commerce %1$s could not seal the webhooks\' secrets: PHP needs its sodium extension and the site a secret of its own (Global Configuration). Until they are sealed the webhooks send nothing: install the package again once both are there, or make a new secret for each webhook.',
+                values:   [$this->packageVersion],
+            ), 'warning');
+        }
+        catch (\Throwable $e)
+        {
+            Factory::getApplication()->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_WEBHOOK_SECRETS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not seal the webhooks\' secrets: %2$s Until they are sealed the webhooks send nothing: install the package again, or make a new secret for each webhook.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            ), 'warning');
+        }
     }
 
     /**
