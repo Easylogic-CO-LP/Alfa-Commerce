@@ -271,7 +271,8 @@ class com_alfaInstallerScript extends InstallerScript
             'line_shares' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the rule''s money is held as its shares of the order lines (#__alfa_order_item_cart_rule) and this row is their sum; 0 = a shipping rule, or an order placed before shares were kept'", 'free_shipping'],
         ],
         '#__alfa_orders_statuses' => [
-            'customer_can_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status Options name (customer_cancel_status). Never inferred from the name or the role flags.'", 'is_completed'],
+            'customer_can_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status that holds is_customer_cancel. Never inferred from the name or the role flags.'", 'is_completed'],
+            'is_customer_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: the status an order moves to when its customer cancels it from their account (CustomerCancel::target()). At most one row holds it, and only a row of the cancelled family; OrderstatusModel enforces both. No row holds it: customers cannot cancel their orders.'", 'is_completed'],
         ],
         '#__alfa_order_items' => [
             'stated_unit_tax_excl' => ["decimal(24,8) DEFAULT NULL COMMENT 'The stored price (a price row''s own value or a sale''s own price) the line''s final net unit is, frozen at placement: the unit prints as it by the stored-price rule. NULL when that unit was computed, on a line whose quantity or money changed since, and on a line placed before this column'", 'payable_unit'],
@@ -1543,7 +1544,6 @@ class com_alfaInstallerScript extends InstallerScript
      *  0. recordSchemaVersion()             - the schema the Alfa tables are at.
      *  1. applyDefaultParams()              - seeds / merges component config.
      *     seedDeliveryPlaceMapping()        - fresh installs only.
-     *     seedCustomerCancelStatus()        - fresh installs only.
      *     provisionDownloadStore()          - the download store and its Options path.
      *  2. InstallSteps::syncUsers()         - batch-inserts missing users.
      *  3. InstallSteps::syncUsergroups()    - batch-inserts missing groups.
@@ -1777,10 +1777,6 @@ class com_alfaInstallerScript extends InstallerScript
         // 1b. Point the shop's delivery destination at the country field the
         //     install SQL just seeded. Fresh installs only; see the method.
         $this->seedDeliveryPlaceMapping(type: $type);
-
-        // 1b2. Name the seeded Cancelled status as the one a customer's cancel moves
-        //      an order to. Fresh installs only: an update leaves it empty.
-        $this->seedCustomerCancelStatus(type: $type);
 
         // 1c. The download store: its recorded location, the folder, and the
         //     Options path that shows it (a reinstall resets the Options).
@@ -3419,27 +3415,6 @@ class com_alfaInstallerScript extends InstallerScript
 
         (new \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps(db: Factory::getContainer()->get('DatabaseDriver')))
             ->seedDeliveryPlaceMapping();
-    }
-
-    /**
-     * Name the install SQL's Cancelled status in the Options as the status a customer's cancel moves an order to
-     * ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps::seedCustomerCancelStatus()}), on a
-     * fresh install only: an update leaves the option empty, so the cancel stays off until the shop chooses.
-     *
-     * @param   string  $type  The installer's operation: only 'install' seeds.
-     *
-     * @return  void
-     * @since   2.3.0
-     */
-    private function seedCustomerCancelStatus(string $type): void
-    {
-        if ($type !== 'install')
-        {
-            return;
-        }
-
-        (new \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps(db: Factory::getContainer()->get('DatabaseDriver')))
-            ->seedCustomerCancelStatus();
     }
 
     /**

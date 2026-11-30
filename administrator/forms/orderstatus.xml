@@ -42,8 +42,8 @@
 
         <!-- Whether a customer may cancel their own order in this status, from their
              account. A setting of its own, never inferred from the name or the role
-             flags; the cancel moves the order to the status Options name
-             (customer_cancel_status). -->
+             flags; the cancel moves the order to the status that holds the customer
+             cancel role (is_customer_cancel, Roles tab). -->
         <field name="customer_can_cancel" type="radio" default="0" filter="integer"
                layout="joomla.form.field.radio.switcher"
                label="COM_ALFA_FORM_LBL_ORDER_STATUS_CUSTOMER_CAN_CANCEL"
@@ -94,13 +94,14 @@
   </fieldset>
 
   <!--
-      Role flags. At most ONE row in #__alfa_orders_statuses may have each
-      flag set to 1; OrderstatusModel::save() enforces this on persist
-      (cross-row uniqueness). Within a single row the three roles are also
-      mutually exclusive (a status can't be both "brand-new order" and
-      "cancellation"), so each field's `showon` hides the other two when
-      one is ticked. The cross-row and within-row guards together mean
-      OrderStatusHelper can lookup by flag and trust exactly one winner.
+      Role flags; OrderstatusModel::save() keeps their rules. Initial and
+      Customer cancel are held by one row at most: setting either on a row
+      clears it on the others. Cancellation and Completed are families any
+      number of rows may join. Within a single row Initial, Cancellation and
+      Completed exclude each other (a status can't be both "brand-new order"
+      and "cancellation"), so each of their `showon` hides the other two when
+      one is ticked. Customer cancel is a role of a cancellation status only,
+      so it shows while Cancellation is ticked.
   -->
   <fieldset name="roles" label="COM_ALFA_FORM_FIELDSET_ORDER_STATUS_ROLES">
 
@@ -118,6 +119,18 @@
              label="COM_ALFA_FORM_LBL_ORDER_STATUS_IS_CANCELLED"
              description="COM_ALFA_FORM_LBL_ORDER_STATUS_IS_CANCELLED_DESC"
              showon="is_initial:0[AND]is_completed:0">
+          <option value="0">JNO</option>
+          <option value="1">JYES</option>
+      </field>
+
+      <!-- The status an order moves to when its customer cancels it from their
+           account (Site\Service\Order\CustomerCancel::target()). No row in the
+           role: customers cannot cancel their orders. -->
+      <field name="is_customer_cancel" type="radio" default="0" filter="integer"
+             layout="joomla.form.field.radio.switcher"
+             label="COM_ALFA_FORM_LBL_ORDER_STATUS_IS_CUSTOMER_CANCEL"
+             description="COM_ALFA_FORM_LBL_ORDER_STATUS_IS_CUSTOMER_CANCEL_DESC"
+             showon="is_cancelled:1">
           <option value="0">JNO</option>
           <option value="1">JYES</option>
       </field>

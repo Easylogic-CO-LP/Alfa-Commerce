@@ -41,6 +41,7 @@ class JsonApiView extends BaseApiView
         'is_initial',
         'is_cancelled',
         'is_completed',
+        'is_customer_cancel',
         'customer_can_cancel',
         'notify_customer',
         // Whether entering the status mails one of its administrator recipients, and who they are (Joomla user ids).
@@ -66,6 +67,7 @@ class JsonApiView extends BaseApiView
         'is_initial',
         'is_cancelled',
         'is_completed',
+        'is_customer_cancel',
         // Who entering the status mails: the customer, and its administrator recipients.
         'notify_customer',
         'notifies_staff',
