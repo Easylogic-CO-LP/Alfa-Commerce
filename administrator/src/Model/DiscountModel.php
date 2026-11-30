@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
+use Alfa\Component\Alfa\Administrator\Field\DiscountItemsField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
@@ -350,9 +351,69 @@ class DiscountModel extends AlfaAdminModel
         // What the Reach card counted was of the rule before this save.
         DiscountReach::forget(discountIds: [(int) $currentId]);
         $this->alfaSayRepriced(outcome: $outcome);
+        $this->sayScopeClash(data: $data);
 
         return true;
         // return parent::save($data);
+    }
+
+    /**
+     * The products and the categories a save names both as reached and as excepted: the rule is saved as posted, and
+     * the administrator is told by name that the exception wins, which is how the engine and the reach read it
+     * (RuleReach: a product is reached only when no exception of the rule names it or one of its categories).
+     *
+     * @param array $data The saved data.
+     *
+     * @since  2.3.0
+     */
+    private function sayScopeClash(array $data): void
+    {
+        $app = Factory::getApplication();
+
+        if ($app->isClient('api')) {
+            return;
+        }
+
+        $positive = static fn (mixed $ids): array => array_values(array_unique(array_filter(array_map('intval', (array) $ids), static fn (int $id): bool => $id > 0)));
+        $products = array_values(array_intersect(DiscountItemsField::ids(value: $data['items'] ?? []), DiscountItemsField::ids(value: $data['excluded_items'] ?? [])));
+        $categories = array_values(array_intersect($positive($data['categories'] ?? []), $positive($data['excluded_categories'] ?? [])));
+
+        try {
+            if ($products !== []) {
+                $app->enqueueMessage(Text::sprintf('COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS', implode(', ', $this->namesOf(table: '#__alfa_items', langKey: 'id_item', ids: $products))), 'warning');
+            }
+
+            if ($categories !== []) {
+                $app->enqueueMessage(Text::sprintf('COM_ALFA_DISCOUNT_SCOPE_CLASH_CATEGORIES', implode(', ', $this->namesOf(table: '#__alfa_categories', langKey: 'id_category', ids: $categories))), 'warning');
+            }
+        } catch (Throwable $e) {
+            Log::add('[DiscountModel::save] The products and categories named in both lists could not be named: ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+        }
+    }
+
+    /**
+     * The names of products or categories in the administrator's language, else the shop's default language; one
+     * without a name in either is named by its id.
+     *
+     * @param string $table The records' table.
+     * @param string $langKey The key column of its language tables.
+     * @param int[] $ids The records, in the order the names are given.
+     *
+     * @return string[]
+     *
+     * @since  2.3.0
+     */
+    private function namesOf(string $table, string $langKey, array $ids): array
+    {
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('a.id'))
+            ->from($db->quoteName($table, 'a'))
+            ->whereIn($db->quoteName('a.id'), $ids);
+        MultilingualHelper::addMultilingualJoinToQuery(query: $query, mainAlias: 'a', mainPrimaryColumn: 'id', langTableBase: $table, langPrimaryColumn: $langKey, fields: ['name']);
+        $names = $db->setQuery($query)->loadAssocList('id', 'name') ?: [];
+
+        return array_map(static fn (int $id): string => trim((string) ($names[$id] ?? '')) !== '' ? (string) $names[$id] : '#' . $id, $ids);
     }
 
     /**

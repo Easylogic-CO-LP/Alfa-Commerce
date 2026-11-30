@@ -189,11 +189,23 @@
             showPath="true"
             multiple="true"
             label="COM_ALFA_FORM_LBL_CATEGORIES"
-            description=""
+            description="COM_ALFA_FORM_DESC_DISCOUNT_CATEGORIES"
             layout="joomla.form.field.list-fancy-select"
     >
       <option value="0">COM_ALFA_FORM_CATEGORY_ALL</option>
     </field>
+
+    <!-- Except: categories, the exception to the categories above. A product in a category named here is never
+         reached by the rule, whatever its scope takes in: the exception wins (RuleReach). -->
+    <field
+            name="excluded_categories"
+            type="categories"
+            showPath="true"
+            multiple="true"
+            label="COM_ALFA_FORM_LBL_DISCOUNT_EXCLUDED_CATEGORIES"
+            description="COM_ALFA_FORM_DESC_DISCOUNT_EXCLUDED_CATEGORIES"
+            layout="joomla.form.field.list-fancy-select"
+    />
 
     <!--
         manufacturers: 0 = applies to ALL manufacturers.
@@ -226,6 +238,15 @@
             type="DiscountItems"
             label="COM_ALFA_FORM_LBL_DISCOUNT_ITEMS"
             description="COM_ALFA_FORM_DESC_DISCOUNT_ITEMS"
+    />
+
+    <!-- Except: products, the exception to the products above. A product named here is never reached by the rule,
+         whatever its scope takes in: the exception wins (RuleReach). A variant is left out by its own switch. -->
+    <field
+            name="excluded_items"
+            type="DiscountItems"
+            label="COM_ALFA_FORM_LBL_DISCOUNT_EXCLUDED_ITEMS"
+            description="COM_ALFA_FORM_DESC_DISCOUNT_EXCLUDED_ITEMS"
     />
 
     <!--
@@ -281,24 +302,6 @@
     >
       <option value="0">COM_ALFA_FORM_USER_ALL</option>
     </field>
-
-    <!-- Except: a product or a category named here is never reached by the rule, whatever its scope takes in. -->
-    <field
-            name="excluded_items"
-            type="DiscountItems"
-            label="COM_ALFA_FORM_LBL_DISCOUNT_EXCLUDED_ITEMS"
-            description="COM_ALFA_FORM_DESC_DISCOUNT_EXCLUDED_ITEMS"
-    />
-
-    <field
-            name="excluded_categories"
-            type="categories"
-            showPath="true"
-            multiple="true"
-            label="COM_ALFA_FORM_LBL_DISCOUNT_EXCLUDED_CATEGORIES"
-            description="COM_ALFA_FORM_DESC_DISCOUNT_EXCLUDED_CATEGORIES"
-            layout="joomla.form.field.list-fancy-select"
-    />
 
     <!-- New products: reached, or left out while new within the shop's days or the rule's own. -->
     <field
