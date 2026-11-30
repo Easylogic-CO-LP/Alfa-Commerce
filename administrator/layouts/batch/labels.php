@@ -8,8 +8,8 @@
  *
  * The Products list's batch of labels: the labels to give the checked products and the labels to take off them, two
  * pickers of the shop's labels (the Labels screen), as the manufacturers picker beside them, and where the labels to
- * give sit on these products: a place on the product page and a corner of the image, each "as the label" unless chosen
- * (ItemModel::batch(), ItemLabels::place()).
+ * give sit on these products: a place on the card, a place on the product page and a corner of the image, each "as
+ * the label" unless chosen (ItemModel::batch(), ItemLabels::place()).
  */
 
 \defined('_JEXEC') or die;
@@ -25,6 +25,12 @@ $options = [];
 
 foreach (Labels::all() as $id => $record) {
     $options[] = HTMLHelper::_('select.option', (int) $id, $record->label->name . ($record->state === 1 ? '' : ' (' . Text::_('JUNPUBLISHED') . ')'));
+}
+
+$cardSlots = [HTMLHelper::_('select.option', '', Text::_('COM_ALFA_LABEL_CORNER_AS_LABEL'))];
+
+foreach (LabelSlots::of(isListing: true) as $slot => $text) {
+    $cardSlots[] = HTMLHelper::_('select.option', $slot, Text::_($text));
 }
 
 $slots = [HTMLHelper::_('select.option', '', Text::_('COM_ALFA_LABEL_CORNER_AS_LABEL'))];
@@ -63,8 +69,8 @@ foreach (['label_add' => 'COM_ALFA_BATCH_LABEL_ADD_LABEL', 'label_remove' => 'CO
     </div>
     <?php if ($command === 'label_add') : ?>
         <div class="row mb-3">
-            <?php foreach (['item_slot' => ['COM_ALFA_BATCH_LABEL_SLOT_LABEL', $slots], 'corner' => ['COM_ALFA_BATCH_LABEL_CORNER_LABEL', $corners]] as $place => [$placeLabel, $choices]) : ?>
-                <div class="col-sm-6">
+            <?php foreach (['list_slot' => ['COM_ALFA_BATCH_LABEL_LIST_SLOT_LABEL', $cardSlots], 'item_slot' => ['COM_ALFA_BATCH_LABEL_SLOT_LABEL', $slots], 'corner' => ['COM_ALFA_BATCH_LABEL_CORNER_LABEL', $corners]] as $place => [$placeLabel, $choices]) : ?>
+                <div class="col-sm-4">
                     <label for="batch-label-place-<?php echo $place; ?>"><?php echo Text::_($placeLabel); ?></label>
                     <?php echo HTMLHelper::_(
                         'select.genericlist',

@@ -260,7 +260,8 @@ class com_alfaInstallerScript extends InstallerScript
             'new_label' => ["tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new by the days in the Options), 1 = always, 0 = never'", 'label_settings'],
         ],
         '#__alfa_item_labels' => [
-            'item_slot' => ["varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place. The cards keep the label''s place'", 'corner'],
+            'list_slot' => ["varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place'", 'corner'],
+            'item_slot' => ["varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place'", 'list_slot'],
         ],
         '#__alfa_item_combinations' => [
             'discount_rules' => ["tinyint(1) DEFAULT NULL COMMENT 'NULL = as the product; 1 = the discount rules apply; 0 = excluded from every discount rule'", 'min_qty'],
@@ -888,7 +889,7 @@ class com_alfaInstallerScript extends InstallerScript
      * records: a label_key column naming a label of the Options, and the product's own label as JSON in the row. No
      * release carried that shape and it held only test rows, so the table is dropped here, and
      * {@see self::createMissingTables()} makes it again from the install SQL in its shape of today (item_id, label_id,
-     * corner, item_slot). A table of today's shape, or none, is left alone.
+     * corner, list_slot, item_slot). A table of today's shape, or none, is left alone.
      *
      * @return  void
      * @since   2.3.0

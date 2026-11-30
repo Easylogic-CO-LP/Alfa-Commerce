@@ -21,7 +21,8 @@ use Joomla\Database\DatabaseInterface;
  * What a product's Labels tab chose, in two homes.
  *
  * The labels the product ticks are rows of `#__alfa_item_labels`: a row per label (#__alfa_labels), with a corner of
- * the image and a place on the product page of its own when they were chosen (NULL = the label's own). The product's
+ * the image, a place on the card and a place on the product page of its own when they were chosen (NULL = the label's
+ * own). The product's
  * own labels and the New label's corner on it are the product's `label_settings` column, JSON: {"new": {"corner": ""},
  * "own": [{name by language, bg, color, class, list_slot, item_slot ('' = not shown there), corner, publish_up,
  * publish_down}, ...]}; NULL = no own label and the New label in its own corner. Whether the product shows the automatic
@@ -93,12 +94,12 @@ final class ItemLabels
 
     /**
      * The choices a set of products made for their ticked labels, read in one query, by product id then by label id:
-     * the corner and the product page's place (NULL = the label's own).
+     * the corner and the places of the card and of the product page (NULL = the label's own).
      *
      * @param DatabaseInterface $db The database.
      * @param int[] $itemIds The products.
      *
-     * @return array<int, array<int, array{corner: string|null, item_slot: string|null}>>
+     * @return array<int, array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}>>
      *
      * @since  2.3.0
      */
@@ -112,7 +113,7 @@ final class ItemLabels
 
         $rows = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['item_id', 'label_id', 'corner', 'item_slot']))
+                ->select($db->quoteName(['item_id', 'label_id', 'corner', 'list_slot', 'item_slot']))
                 ->from($db->quoteName(self::TABLE))
                 ->whereIn($db->quoteName('item_id'), $ids),
         )->loadObjectList() ?: [];
@@ -120,7 +121,7 @@ final class ItemLabels
         $byItem = [];
 
         foreach ($rows as $row) {
-            $byItem[(int) $row->item_id][(int) $row->label_id] = self::choice(corner: $row->corner, itemSlot: $row->item_slot);
+            $byItem[(int) $row->item_id][(int) $row->label_id] = self::choice(corner: $row->corner, listSlot: $row->list_slot, itemSlot: $row->item_slot);
         }
 
         return $byItem;
@@ -194,33 +195,34 @@ final class ItemLabels
     }
 
     /**
-     * A product's choice for one label as stored: a corner that names one of the four and a place the product page
-     * has for a label, each else NULL, the label's own.
+     * A product's choice for one label as stored: a corner that names one of the four, a place the card has for a
+     * label and a place the product page has for one, each else NULL, the label's own.
      *
      * @param mixed $corner The corner, as posted or stored.
+     * @param mixed $listSlot The card's place, as posted or stored.
      * @param mixed $itemSlot The product page's place, as posted or stored.
      *
-     * @return array{corner: string|null, item_slot: string|null}
+     * @return array{corner: string|null, list_slot: string|null, item_slot: string|null}
      *
      * @since  2.3.0
      */
-    public static function choice(mixed $corner, mixed $itemSlot): array
+    public static function choice(mixed $corner, mixed $listSlot, mixed $itemSlot): array
     {
-        $slot = \is_scalar($itemSlot) ? trim((string) $itemSlot) : '';
-
         return [
             'corner' => \is_scalar($corner) ? LabelCorner::tryFrom(trim((string) $corner))?->value : null,
-            'item_slot' => $slot !== '' && LabelSlots::takes(slot: $slot, isListing: false) ? $slot : null,
+            'list_slot' => LabelSlots::kept(slot: $listSlot, isListing: true) ?: null,
+            'item_slot' => LabelSlots::kept(slot: $itemSlot, isListing: false) ?: null,
         ];
     }
 
     /**
      * The product form's value of its labels field from the product's rows: by label id, ticked (on), the corner and
-     * the product page's place chosen for it ('' = the label's own). The field adds the shop's other labels unticked.
+     * the places of the card and of the product page chosen for it ('' = the label's own). The field adds the shop's
+     * other labels unticked.
      *
-     * @param array<int, array{corner: string|null, item_slot: string|null}> $rows The product's rows, by label id.
+     * @param array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}> $rows The product's rows, by label id.
      *
-     * @return array<int, array{on: int, corner: string, item_slot: string}>
+     * @return array<int, array{on: int, corner: string, list_slot: string, item_slot: string}>
      *
      * @since  2.3.0
      */
@@ -229,38 +231,51 @@ final class ItemLabels
         $value = [];
 
         foreach ($rows as $labelId => $choice) {
-            $value[(int) $labelId] = ['on' => 1, 'corner' => (string) ($choice['corner'] ?? ''), 'item_slot' => (string) ($choice['item_slot'] ?? '')];
+            $value[(int) $labelId] = [
+                'on' => 1,
+                'corner' => (string) ($choice['corner'] ?? ''),
+                'list_slot' => (string) ($choice['list_slot'] ?? ''),
+                'item_slot' => (string) ($choice['item_slot'] ?? ''),
+            ];
         }
 
         return $value;
     }
 
     /**
-     * The rows a save writes, from what was posted as `labels`: the form's map (label id => {on, corner, item_slot}),
-     * a REST list of ids, or a map of label id => corner; with a list of ids, the corners and the product page's places
-     * come apart, by label id (the REST API's label_corners and label_item_slots). A label unticked has no row; a corner
-     * that names none of the four, or a place the product page has not for a label, is the label's own.
+     * The rows a save writes, from what was posted as `labels`: the form's map (label id => {on, corner, list_slot,
+     * item_slot}), a REST list of ids, or a map of label id => corner; with a list of ids, the corners and the places
+     * come apart, by label id (the REST API's label_corners, label_list_slots and label_item_slots). A label unticked
+     * has no row; a corner that names none of the four, or a place the card or the page has not for a label, is the
+     * label's own.
      *
      * @param mixed $labels The labels: a list of ids, or a map by id.
      * @param mixed $corners The corners by label id, when sent apart from the labels.
+     * @param mixed $listSlots The card's places by label id, when sent apart from the labels.
      * @param mixed $itemSlots The product page's places by label id, when sent apart from the labels.
      *
-     * @return array<int, array{corner: string|null, item_slot: string|null}> By label id; NULL for the label's own.
+     * @return array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}> By label id; NULL for the label's own.
      *
      * @since  2.3.0
      */
-    public static function posted(mixed $labels, mixed $corners = [], mixed $itemSlots = []): array
+    public static function posted(mixed $labels, mixed $corners = [], mixed $listSlots = [], mixed $itemSlots = []): array
     {
         $labels = \is_array($labels) || \is_object($labels) ? (array) $labels : [];
         $corners = \is_array($corners) || \is_object($corners) ? (array) $corners : [];
+        $listSlots = \is_array($listSlots) || \is_object($listSlots) ? (array) $listSlots : [];
         $itemSlots = \is_array($itemSlots) || \is_object($itemSlots) ? (array) $itemSlots : [];
         $rows = [];
 
         if (array_is_list($labels)) {
-            // A list of ids: each label as the label sits, or as label_corners and label_item_slots name it.
+            // A list of ids: each label as the label sits, or as label_corners, label_list_slots and label_item_slots
+            // name it.
             foreach ($labels as $labelId) {
                 if (is_numeric($labelId) && (int) $labelId > 0) {
-                    $rows[(int) $labelId] = self::choice(corner: $corners[(int) $labelId] ?? null, itemSlot: $itemSlots[(int) $labelId] ?? null);
+                    $rows[(int) $labelId] = self::choice(
+                        corner: $corners[(int) $labelId] ?? null,
+                        listSlot: $listSlots[(int) $labelId] ?? null,
+                        itemSlot: $itemSlots[(int) $labelId] ?? null,
+                    );
                 }
             }
 
@@ -280,10 +295,10 @@ final class ItemLabels
                     continue;
                 }
 
-                $rows[(int) $labelId] = self::choice(corner: $choice['corner'] ?? null, itemSlot: $choice['item_slot'] ?? null);
+                $rows[(int) $labelId] = self::choice(corner: $choice['corner'] ?? null, listSlot: $choice['list_slot'] ?? null, itemSlot: $choice['item_slot'] ?? null);
             } else {
                 // A map of label id => corner ('' = the label's own).
-                $rows[(int) $labelId] = self::choice(corner: $choice, itemSlot: null);
+                $rows[(int) $labelId] = self::choice(corner: $choice, listSlot: null, itemSlot: null);
             }
         }
 
@@ -400,7 +415,7 @@ final class ItemLabels
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
-     * @param array<int, array{corner: string|null, item_slot: string|null}> $rows By label id: the product's choice.
+     * @param array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}> $rows By label id: the product's choice.
      *
      * @since  2.3.0
      */
@@ -425,7 +440,7 @@ final class ItemLabels
      *
      * @param DatabaseInterface $db The database.
      * @param int[] $itemIds The products.
-     * @param array<int, array{corner: string|null, item_slot: string|null}> $rows By label id: the choice a new row
+     * @param array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}> $rows By label id: the choice a new row
      *                                                                             takes.
      *
      * @since  2.3.0
@@ -443,9 +458,10 @@ final class ItemLabels
         foreach ($itemIds as $itemId) {
             foreach ($rows as $labelId => $choice) {
                 if ((int) $labelId > 0) {
-                    $choice = self::choice(corner: $choice['corner'] ?? null, itemSlot: $choice['item_slot'] ?? null);
+                    $choice = self::choice(corner: $choice['corner'] ?? null, listSlot: $choice['list_slot'] ?? null, itemSlot: $choice['item_slot'] ?? null);
                     $tuples[] = $itemId . ', ' . (int) $labelId
                         . ', ' . ($choice['corner'] === null ? 'NULL' : $db->quote($choice['corner']))
+                        . ', ' . ($choice['list_slot'] === null ? 'NULL' : $db->quote($choice['list_slot']))
                         . ', ' . ($choice['item_slot'] === null ? 'NULL' : $db->quote($choice['item_slot']));
                 }
             }
@@ -458,30 +474,31 @@ final class ItemLabels
         // A product that already ticks the label keeps its row and its choice.
         $db->setQuery(
             'INSERT IGNORE INTO ' . $db->quoteName(self::TABLE)
-            . ' (' . implode(', ', $db->quoteName(['item_id', 'label_id', 'corner', 'item_slot'])) . ') VALUES (' . implode('), (', $tuples) . ')',
+            . ' (' . implode(', ', $db->quoteName(['item_id', 'label_id', 'corner', 'list_slot', 'item_slot'])) . ') VALUES (' . implode('), (', $tuples) . ')',
         )->execute();
     }
 
     /**
-     * Put these labels of these products in a corner and at a place of the product page: the Products list's batch,
-     * for a product that already ticked one of them too. A choice left NULL keeps what each product has; with neither
-     * there is nothing to write.
+     * Put these labels of these products in a corner and at places of the card and of the product page: the Products
+     * list's batch, for a product that already ticked one of them too. A choice left NULL keeps what each product has;
+     * with none there is nothing to write.
      *
      * @param DatabaseInterface $db The database.
      * @param int[] $itemIds The products.
      * @param int[] $labelIds The labels.
      * @param string|null $corner The corner, or NULL to keep each product's.
+     * @param string|null $listSlot The card's place, or NULL to keep each product's.
      * @param string|null $itemSlot The product page's place, or NULL to keep each product's.
      *
      * @since  2.3.0
      */
-    public static function place(DatabaseInterface $db, array $itemIds, array $labelIds, ?string $corner, ?string $itemSlot): void
+    public static function place(DatabaseInterface $db, array $itemIds, array $labelIds, ?string $corner, ?string $listSlot, ?string $itemSlot): void
     {
         $itemIds = array_values(array_filter(array_map('intval', $itemIds), static fn (int $id): bool => $id > 0));
         $labelIds = array_values(array_filter(array_map('intval', $labelIds), static fn (int $id): bool => $id > 0));
-        $choice = self::choice(corner: $corner, itemSlot: $itemSlot);
+        $choice = array_filter(self::choice(corner: $corner, listSlot: $listSlot, itemSlot: $itemSlot), static fn (?string $value): bool => $value !== null);
 
-        if ($itemIds === [] || $labelIds === [] || ($choice['corner'] === null && $choice['item_slot'] === null)) {
+        if ($itemIds === [] || $labelIds === [] || $choice === []) {
             return;
         }
 
@@ -490,12 +507,8 @@ final class ItemLabels
             ->whereIn($db->quoteName('item_id'), $itemIds)
             ->whereIn($db->quoteName('label_id'), $labelIds);
 
-        if ($choice['corner'] !== null) {
-            $query->set($db->quoteName('corner') . ' = ' . $db->quote($choice['corner']));
-        }
-
-        if ($choice['item_slot'] !== null) {
-            $query->set($db->quoteName('item_slot') . ' = ' . $db->quote($choice['item_slot']));
+        foreach ($choice as $column => $value) {
+            $query->set($db->quoteName($column) . ' = ' . $db->quote($value));
         }
 
         $db->setQuery($query)->execute();

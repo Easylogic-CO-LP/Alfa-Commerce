@@ -215,17 +215,17 @@ class ItemModel extends AlfaAdminModel
     ];
 
     /**
-     * Where the batch puts the labels it adds: a corner and a place of the product page, NULL each for the label's own
-     * (ItemLabels::choice()); read from the batch's label_place before its commands run.
+     * Where the batch puts the labels it adds: a corner and places of the card and of the product page, NULL each for
+     * the label's own (ItemLabels::choice()); read from the batch's label_place before its commands run.
      *
-     * @var array{corner: string|null, item_slot: string|null}
+     * @var array{corner: string|null, list_slot: string|null, item_slot: string|null}
      * @since  2.3.0
      */
-    private array $batchLabelPlace = ['corner' => null, 'item_slot' => null];
+    private array $batchLabelPlace = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
 
     /**
      * Run the Products list's batch, with the place it gives the labels it adds: label_place is not a command of its
-     * own but the corner and the product page's place of label_add.
+     * own but the corner and the places of the card and of the product page of label_add.
      *
      * @param array $commands The batch's values, by command.
      * @param array $pks The item ids being processed.
@@ -238,7 +238,7 @@ class ItemModel extends AlfaAdminModel
     public function batch($commands, $pks, $contexts)
     {
         $place = \is_array($commands['label_place'] ?? null) ? $commands['label_place'] : [];
-        $this->batchLabelPlace = ItemLabels::choice(corner: $place['corner'] ?? null, itemSlot: $place['item_slot'] ?? null);
+        $this->batchLabelPlace = ItemLabels::choice(corner: $place['corner'] ?? null, listSlot: $place['list_slot'] ?? null, itemSlot: $place['item_slot'] ?? null);
 
         return parent::batch($commands, $pks, $contexts);
     }
@@ -364,8 +364,9 @@ class ItemModel extends AlfaAdminModel
 
     /**
      * Batch command: give the selected products these labels (the Products list's batch), in the corner and at the
-     * place of the product page the batch chose, each else the label's own. A product that already ticks one keeps its
-     * row, and takes the corner or the place the batch chose; what the batch left as the label's stays its own choice.
+     * places of the card and of the product page the batch chose, each else the label's own. A product that already
+     * ticks one keeps its row, and takes the corner or the places the batch chose; what the batch left as the label's
+     * stays its own choice.
      *
      * @param array $value The label ids to add (a single empty value = no change).
      * @param array $pks The item ids being processed.
@@ -389,7 +390,14 @@ class ItemModel extends AlfaAdminModel
 
         try {
             ItemLabels::add(db: $db, itemIds: $itemIds, rows: array_fill_keys($labelIds, $this->batchLabelPlace));
-            ItemLabels::place(db: $db, itemIds: $itemIds, labelIds: $labelIds, corner: $this->batchLabelPlace['corner'], itemSlot: $this->batchLabelPlace['item_slot']);
+            ItemLabels::place(
+                db: $db,
+                itemIds: $itemIds,
+                labelIds: $labelIds,
+                corner: $this->batchLabelPlace['corner'],
+                listSlot: $this->batchLabelPlace['list_slot'],
+                itemSlot: $this->batchLabelPlace['item_slot'],
+            );
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);

@@ -468,17 +468,18 @@ class ItemsController extends ApiController
         // The item model's own rule: a stock figure counts only when the body names it.
         $data = AdminItemModel::withoutUnsentStock(data: $data, sent: array_keys($this->requestBody()));
 
-        // The labels as a read states them (ids, with the corners and the places of the product page chosen for some,
-        // by label id) in the shape of the item form's Labels tab, the only one its form keeps.
+        // The labels as a read states them (ids, with the corners and the places of the card and of the product page
+        // chosen for some, by label id) in the shape of the item form's Labels tab, the only one its form keeps.
         if (\array_key_exists('labels', $data)) {
             $data['labels'] = ItemLabels::formValue(rows: ItemLabels::posted(
                 labels: $data['labels'],
                 corners: $data['label_corners'] ?? [],
+                listSlots: $data['label_list_slots'] ?? [],
                 itemSlots: $data['label_item_slots'] ?? [],
             ));
         }
 
-        unset($data['label_corners'], $data['label_item_slots']);
+        unset($data['label_corners'], $data['label_list_slots'], $data['label_item_slots']);
 
         // The graph's keys are the write's steps ({@see self::readGraph()}), never the item form's fields.
         foreach (self::GRAPH_KEYS as $key) {
@@ -509,8 +510,8 @@ class ItemsController extends ApiController
     }
 
     /**
-     * Answer 422 when label_corners or label_item_slots come without labels: they place the labels a write sends, and
-     * a write that sends no labels keeps the product's as they are.
+     * Answer 422 when label_corners, label_list_slots or label_item_slots come without labels: they place the labels a
+     * write sends, and a write that sends no labels keeps the product's as they are.
      *
      * @param array $body The request body.
      *
@@ -520,7 +521,7 @@ class ItemsController extends ApiController
      */
     private function refuseLabelPlacesAlone(array $body): void
     {
-        $alone = array_values(array_intersect(['label_corners', 'label_item_slots'], array_keys($body)));
+        $alone = array_values(array_intersect(['label_corners', 'label_list_slots', 'label_item_slots'], array_keys($body)));
 
         if ($alone !== [] && !\array_key_exists('labels', $body)) {
             throw new Save(implode(', ', $alone) . ': send them with labels, the ids of every label the product shows; they place'

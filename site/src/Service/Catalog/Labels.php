@@ -27,8 +27,8 @@ use Joomla\Database\DatabaseInterface;
  * Three kinds come from here, in this order: the automatic New label (its look set once in Options > General >
  * Products, next to the days), shown on a product as the product chose (its new_label column): while NewProducts says
  * it is new by the shop's days, always, or never, in its own corner or one of the product's; the shop's labels (the Labels screen,
- * `#__alfa_labels`) the product ticks, each in the corner and at the place of the product page the product chose for it
- * or the label's own; and the product's own labels, each between its dates. The fourth kind, a discount's sale tag,
+ * `#__alfa_labels`) the product ticks, each in the corner and at the places of the card and of the product page the
+ * product chose for it or the label's own; and the product's own labels, each between its dates. The fourth kind, a discount's sale tag,
  * comes from the product's applied discounts, and {@see self::contribute()} puts all four on the product's surface
  * slots: one item.labels descriptor per slot, per corner in the image slot, so the labels of one corner stack one under
  * the other and a template keeps rendering its slots as before.
@@ -95,10 +95,10 @@ final class Labels
     private static ?Label $new = null;
 
     /**
-     * The products' ticks read so far, by product id then by label id, each with the product's corner and place of the
-     * product page for it (NULL = the label's own); [] for a product with none.
+     * The products' ticks read so far, by product id then by label id, each with the product's corner and places of the
+     * card and of the product page for it (NULL = the label's own); [] for a product with none.
      *
-     * @var array<int, array<int, array{corner: string|null, item_slot: string|null}>>
+     * @var array<int, array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}>>
      * @since  2.3.0
      */
     private static array $rows = [];
@@ -252,7 +252,7 @@ final class Labels
 
         if ($newChoice === ItemLabels::NEW_ALWAYS
             || ($newChoice === null && NewProducts::isNew(created: $item->created ?? null, publishUp: $item->publish_up ?? null, now: $now))) {
-            $labels[] = self::placed(self::newLabel(), ['corner' => $settings['new']['corner'], 'item_slot' => null]);
+            $labels[] = self::placed(self::newLabel(), ['corner' => $settings['new']['corner']]);
         }
 
         foreach (self::predefined() as $labelId => $label) {
@@ -456,24 +456,31 @@ final class Labels
     }
 
     /**
-     * The label in the corner and at the place of the product page the product chose for it, each else the label's.
+     * The label in the corner and at the places of the card and of the product page the product chose for it, each else
+     * the label's.
      *
      * @param Label $label The label.
-     * @param array{corner?: string|null, item_slot?: string|null} $choice The product's choice; NULL or '' for the
-     *                                                                     label's own.
+     * @param array{corner?: string|null, list_slot?: string|null, item_slot?: string|null} $choice The product's choice;
+     *                                                                                             NULL or '' for the
+     *                                                                                             label's own.
      *
      * @since  2.3.0
      */
     private static function placed(Label $label, array $choice): Label
     {
         $corner = LabelCorner::tryFrom(trim((string) ($choice['corner'] ?? '')));
-        $itemSlot = trim((string) ($choice['item_slot'] ?? ''));
+        $listSlot = LabelSlots::kept(slot: $choice['list_slot'] ?? '', isListing: true);
+        $itemSlot = LabelSlots::kept(slot: $choice['item_slot'] ?? '', isListing: false);
 
         if ($corner !== null) {
             $label = $label->inCorner($corner);
         }
 
-        return $itemSlot !== '' && LabelSlots::takes(slot: $itemSlot, isListing: false) ? $label->atItemSlot($itemSlot) : $label;
+        if ($listSlot !== '') {
+            $label = $label->atListSlot($listSlot);
+        }
+
+        return $itemSlot !== '' ? $label->atItemSlot($itemSlot) : $label;
     }
 
     /**

@@ -161,6 +161,19 @@ final readonly class Label
     }
 
     /**
+     * The same label at another place of the catalogue card: a product's own choice over the label's. The product page
+     * keeps the label's place.
+     *
+     * @param string $listSlot The card's slot (an ItemListSurface value).
+     *
+     * @since  2.3.0
+     */
+    public function atListSlot(string $listSlot): self
+    {
+        return $this->placed(corner: $this->corner, listSlot: $listSlot, itemSlot: $this->itemSlot);
+    }
+
+    /**
      * Whether the label sits in the image somewhere it shows: on a card or on the product page.
      *
      * @since  2.3.0
