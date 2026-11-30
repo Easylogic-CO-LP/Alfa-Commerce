@@ -9,16 +9,17 @@
  * is made, and the answer's meta.warnings names how many products cannot be shipped until one of their methods is
  * published again or they are given another, {code: no_published_method, title}. No product's list changes.
  *
- * WHAT IT DRIVES. The real REST controller of the resource (ShipmentmethodsController, its model, core
- * ApiController::edit() with its PATCH merge of the stored row), in the real API application, as a Super User; only
- * the rendering of the answer is stubbed: the probe keeps the warnings the answer would carry (stateWarnings()). Every
- * request runs inside one transaction that is rolled back.
+ * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
+ * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * reads only what is committed, so the fixtures are committed: two published shipping methods of the run's own, offered
+ * to no customer (their customers scope names an account that does not exist), and an unpublished product of the run's
+ * own limited to one of them. Everything is removed by id on every exit path.
  *
- *   [UR1] ★ a PATCH that unpublishes the only method of a product is made at once, no confirmation asked; its answer's
- *         warnings say one product cannot be shipped now; the product's list is unchanged
- *   [UR2] a PATCH that publishes it again is made and warns of nothing
- *   [UR3] a PATCH that unpublishes a method no list needs is made and warns of nothing
- *   [UR4] the rollback left no row of the run, and no transaction open
+ *   [UR1] ★ a PATCH unpublishing the only method of a product: 200 at once, no confirmation asked; its answer's
+ *         meta.warnings says one product cannot be shipped now; the product's list is unchanged
+ *   [UR2] a PATCH publishing it again: 200, no warning
+ *   [UR3] a PATCH unpublishing a method no list needs: 200, no warning
+ *   [UR4] nothing of the run is left: every table holds exactly the rows it held, read on a second connection
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/shipment-unpublish-rest-suite.php
  *
@@ -30,91 +31,62 @@
 
 PHP_SAPI === 'cli' or exit;
 
-define('_JEXEC', 1);
+\defined('_JEXEC') or \define('_JEXEC', 1);
+\defined('JPATH_BASE') or \define('JPATH_BASE', getcwd());
+\defined('JDEBUG') or \define('JDEBUG', false);
 
-// The API application's own base, as api/index.php sets it.
-define('JPATH_BASE', \dirname(__DIR__, 5) . '/api');
-
-$_SERVER['HTTP_HOST']      = 'localhost';
-$_SERVER['REQUEST_URI']    = '/api/index.php/v1/alfa/shipmentmethods';
-$_SERVER['SCRIPT_NAME']    = '/api/index.php';
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
 $_SERVER['REQUEST_METHOD'] = 'GET';
-$_SERVER['REMOTE_ADDR']    = '127.0.0.1';
+$_SERVER['HTTPS'] = 'on';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 CliSessionRow::watch();
 
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
-use Alfa\Component\Alfa\Api\Controller\ShipmentmethodsController;
-use Joomla\CMS\Access\Access;
-use Joomla\CMS\Application\ApiApplication;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Form\Form;
-use Joomla\CMS\Form\FormFactoryInterface;
-use Joomla\CMS\Language\Text;
-use Joomla\CMS\MVC\Factory\ApiMVCFactory;
+use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Session\Session;
-use Joomla\CMS\User\UserFactoryInterface;
-use Joomla\Event\DispatcherInterface;
+use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
-    ->alias(\Joomla\Session\Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
-$app = $container->get(ApiApplication::class);
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
-$app->createExtensionNamespaceMap();
-(function (): void {
-    $this->initialiseApp();
-})->call($app);
+$app->loadLanguage();
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
-Form::addFormPath(JPATH_ADMINISTRATOR . '/components/com_alfa/forms');
+$app->createExtensionNamespaceMap();
 
-// What Joomla's component dispatch defines for a request of com_alfa in the API application.
-\defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_API . '/components/com_alfa');
-\defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+\defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
-
-// Declared once the extension namespace map exists: its parent autoloads from it.
-/** The shipping methods controller, the rendering of its answer stubbed: it keeps the warnings the answer would carry. */
-final class UnpublishRestProbeController extends ShipmentmethodsController
-{
-    /** @var string */
-    protected $name = 'shipmentmethods';
-
-    /** @var list<array{code: string, title: string}> */
-    public array $answered = [];
-
-    public function displayItem($id = null)
-    {
-        $this->answered = $this->stateWarnings();
-
-        return $this;
-    }
-}
+\defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
+$conf = $app->getConfig();
+$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
+    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
+    'database' => $conf->get('db'), 'prefix' => $p,
+]);
 
 $pass = 0;
 $fail = 0;
 
-/**
- * One assertion, reported with both sides when it disagrees.
- *
- * @param string $what What is being asserted.
- * @param mixed  $got  What happened.
- * @param mixed  $want What had to happen.
- */
-$check = static function (string $what, $got, $want) use (&$pass, &$fail): void {
+function check(string $what, $got, $want): void
+{
+    global $pass, $fail;
+
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -123,80 +95,36 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     }
 
     $fail++;
-    echo "  FAIL {$what}\n";
-    echo '    got  ', json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-    echo '    want ', json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-};
-
-echo "Over REST, unpublishing a product's only shipping method is made and said\n", str_repeat('=', 70), "\n\n";
-
-$superId = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id ASC")->loadColumn() ?: [] as $candidate) {
-    if (Access::check((int) $candidate, 'core.admin')) {
-        $superId = (int) $candidate;
-
-        break;
-    }
+    echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
 }
 
-if ($superId <= 0) {
-    $check('[UR0] this install can host the suite (a Super User)', $superId, 'positive');
-    echo "\nshipment unpublish rest: {$pass} passed, {$fail} failed\n";
+echo "Over REST, unpublishing a product's only shipping method is made and said\n", str_repeat('=', 70), "\n";
 
-    exit(1);
-}
+/** Every table's row count, on the second connection. */
+$census = static function () use ($oracle, $p): array {
+    $out = [];
 
-$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($superId));
+    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
+        if (str_contains($table, 'session')) {
+            continue;
+        }
 
-$factory = new ApiMVCFactory('Alfa\\Component\\Alfa');
-$factory->setFormFactory($container->get(FormFactoryInterface::class));
-$factory->setDispatcher($container->get(DispatcherInterface::class));
-$factory->setDatabase($db);
-
-$run = 'UR' . strtoupper(bin2hex(random_bytes(3)));
-
-/** The method's name in every content language. */
-$names = static function (string $name): array {
-    $out = ['name' => $name];
-
-    foreach (MultilingualHelper::getLanguageTags() as $tag) {
-        $out['name_' . $tag] = $name;
+        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
     }
 
     return $out;
 };
 
-/**
- * One PATCH through the resource's real controller, on the application's own input: the error it raised (empty when
- * none) and the warnings its answer would carry.
- */
-$patch = static function (int $id, array $body) use ($factory, $app): array {
-    $_SERVER['REQUEST_METHOD'] = 'PATCH';
-    $input = $app->getInput();
+$before = $census();
+$run = 'UR' . strtoupper(bin2hex(random_bytes(3)));
+$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
+$api = ApiCall::open($db, (string) $app->get('secret'));
+register_shutdown_function(static fn () => $api->close());
 
-    foreach (['data', 'id', 'jform', 'model'] as $key) {
-        $input->set($key, null);
-    }
-
-    $input->post->set('jform', null);
-    $input->server->set('REQUEST_METHOD', 'PATCH');
-    $input->set('data', $body);
-    $input->set('id', $id);
-    $controller = new UnpublishRestProbeController([], $factory, $app, $input);
-
-    try {
-        $controller->execute('edit');
-        $error = '';
-    } catch (\Throwable $e) {
-        $error = \get_class($e) . ': ' . $e->getMessage();
-    } finally {
-        $_SERVER['REQUEST_METHOD'] = 'GET';
-        $input->server->set('REQUEST_METHOD', 'GET');
-    }
-
-    return ['error' => $error, 'warnings' => $controller->answered];
-};
+// The API answers in the site's configured language, as its application loads it: the expected sentence is read there.
+$apiLanguage = $container->get(LanguageFactoryInterface::class)->createLanguage((string) $app->get('language'), false);
+$apiLanguage->load('com_alfa', JPATH_ADMINISTRATOR);
+$leavesOne = sprintf($apiLanguage->_('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE_1'), 1);
 
 /** The shipping methods' language tables that hold their names. */
 $nameTables = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alfa_shipments\\_%'")->loadColumn() ?: [], static function (string $table) use ($db): bool {
@@ -209,18 +137,60 @@ $nameTables = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alf
     return \in_array('id_shipment', $columns, true) && \in_array('name', $columns, true);
 }));
 
-/** A published shipping method of the run's own, admitted to everyone (the wildcard row on each scope), with its names. */
-$carrier = static function (string $label) use ($db, $p, $run, $nameTables): int {
+// The run's rows, removed by id on every exit path.
+$owned = ['methods' => [], 'item' => 0, 'user' => $api->userId];
+$teardown = static function () use (&$owned, $db, $p, $nameTables, $since): void {
+    $methods = array_values(array_filter(array_map('intval', $owned['methods'])));
+
+    if ((int) $owned['item'] > 0) {
+        $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE item_id = " . (int) $owned['item'])->execute();
+        $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id = " . (int) $owned['item'])->execute();
+        $owned['item'] = 0;
+    }
+
+    if ($methods === []) {
+        return;
+    }
+
+    $list = implode(',', $methods);
+
+    foreach (['alfa_shipment_categories', 'alfa_shipment_excluded_categories', 'alfa_shipment_manufacturers', 'alfa_shipment_places',
+        'alfa_shipment_usergroups', 'alfa_shipment_users', 'alfa_shipment_taxes'] as $table) {
+        $db->setQuery("DELETE FROM `{$p}{$table}` WHERE shipment_id IN ({$list})")->execute();
+    }
+
+    foreach ($nameTables as $table) {
+        $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_shipment IN ({$list})")->execute();
+    }
+
+    $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE origin = 'shipment' AND item_id IN ({$list})")->execute();
+    $db->setQuery("DELETE FROM `{$p}alfa_shipments` WHERE id IN ({$list})")->execute();
+    // What the API's saves of these methods wrote to Joomla's action log as the run's user.
+    $db->setQuery(
+        "DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND user_id = " . (int) $owned['user']
+        . ' AND log_date >= ' . $db->quote($since),
+    )->execute();
+    $owned['methods'] = [];
+};
+register_shutdown_function($teardown);
+
+/**
+ * A published shipping method of the run's own, offered to no customer: every scope admits all but its customers
+ * scope, which names an account that does not exist. Its name in every language table.
+ */
+$nobody = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}users`")->loadResult();
+$carrier = static function (string $label) use ($db, $p, $run, $nameTables, $nobody, &$owned): int {
     $row = (object) [
         'type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'price_entry_mode' => 'tax_included',
-        'show_on_product' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1,
+        'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1,
     ];
     $db->insertObject('#__alfa_shipments', $row, 'id');
     $id = (int) $row->id;
+    $owned['methods'][] = $id;
 
-    foreach (['alfa_shipment_categories' => 'category_id', 'alfa_shipment_manufacturers' => 'manufacturer_id',
-        'alfa_shipment_users' => 'user_id', 'alfa_shipment_places' => 'place_id', 'alfa_shipment_usergroups' => 'usergroup_id'] as $table => $column) {
-        $db->setQuery("INSERT INTO `{$p}{$table}` (shipment_id, {$column}) VALUES ({$id}, 0)")->execute();
+    foreach (['alfa_shipment_categories' => ['category_id', 0], 'alfa_shipment_manufacturers' => ['manufacturer_id', 0],
+        'alfa_shipment_places' => ['place_id', 0], 'alfa_shipment_usergroups' => ['usergroup_id', 0], 'alfa_shipment_users' => ['user_id', $nobody]] as $table => [$column, $value]) {
+        $db->setQuery("INSERT INTO `{$p}{$table}` (shipment_id, {$column}) VALUES ({$id}, {$value})")->execute();
     }
 
     foreach ($nameTables as $table) {
@@ -230,9 +200,19 @@ $carrier = static function (string $label) use ($db, $p, $run, $nameTables): int
 
     return $id;
 };
-$stateOf = static fn (int $id): int => (int) $db->setQuery("SELECT state FROM `{$p}alfa_shipments` WHERE id = {$id}")->loadResult();
+$stateOf = static fn (int $id): int => (int) $oracle->setQuery("SELECT state FROM `{$p}alfa_shipments` WHERE id = {$id}")->loadResult();
 
-$db->transactionStart(false);
+/** A PATCH of one method's state, as a REST client sends it: the status, the answer's warnings and its first error. */
+$patch = static function (int $id, int $state) use ($api): array {
+    $answer = $api->request('PATCH', 'v1/alfa/shipmentmethods/' . $id, ['state' => $state], raw: true);
+
+    return [
+        'status' => (int) $answer['status'],
+        'warnings' => (array) ($answer['json']['meta']['warnings'] ?? []),
+        'error' => (string) ($answer['json']['errors'][0]['title'] ?? ''),
+        'log' => $answer['log'],
+    ];
+};
 
 try {
     $only = $carrier('only');
@@ -242,34 +222,47 @@ try {
         'low_stock_notify' => 0, 'weight' => 0, 'is_virtual' => 0, 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
     ];
     $db->insertObject('#__alfa_items', $item, 'id');
-    $itemId = (int) $item->id;
-    ItemShipments::replace(db: $db, itemId: $itemId, combinationId: 0, shipmentIds: [$only]);
-    $listOf = static fn (): array => ItemShipments::allowed(ItemShipments::forItems($db, [$itemId])[$itemId] ?? null, null);
+    $owned['item'] = (int) $item->id;
+    ItemShipments::replace(db: $db, itemId: (int) $item->id, combinationId: 0, shipmentIds: [$only]);
+    $listOf = static fn (): array => ItemShipments::allowed(ItemShipments::forItems($db, [(int) $item->id])[(int) $item->id] ?? null, null);
 
     // [UR1]
-    $off = $patch($only, $names($run . ' carrier only') + ['state' => 0]);
-    $check('[UR1] ★ a PATCH unpublishing the only method of a product is made at once, no confirmation asked', [$off['error'], $stateOf($only)], ['', 0]);
-    $check('[UR1] ★ its answer\'s warnings say one product cannot be shipped now', $off['warnings'],
-        [['code' => 'no_published_method', 'title' => Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 1)]]);
-    $check('[UR1] ★ the product\'s list is unchanged', $listOf(), [$only]);
+    $off = $patch($only, 0);
+    check('[UR1] ★ a PATCH unpublishing the only method of a product is made at once, no confirmation asked', [$off['status'], $off['error'], $stateOf($only), $off['log']], [200, '', 0, []]);
+    check('[UR1] ★ its answer\'s meta.warnings says one product cannot be shipped now', $off['warnings'], [['code' => 'no_published_method', 'title' => $leavesOne]]);
+    check('[UR1] ★ the product\'s list is unchanged', $listOf(), [$only]);
 
     // [UR2]
-    $on = $patch($only, $names($run . ' carrier only') + ['state' => 1]);
-    $check('[UR2] a PATCH publishing it again is made and warns of nothing', [$on['error'], $stateOf($only), $on['warnings']], ['', 1, []]);
+    $on = $patch($only, 1);
+    check('[UR2] a PATCH publishing it again is made and warns of nothing', [$on['status'], $on['error'], $stateOf($only), $on['warnings']], [200, '', 1, []]);
 
     // [UR3]
-    $freeOff = $patch($free, $names($run . ' carrier free') + ['state' => 0]);
-    $check('[UR3] a PATCH unpublishing a method no list needs is made and warns of nothing', [$freeOff['error'], $stateOf($free), $freeOff['warnings']], ['', 0, []]);
+    $freeOff = $patch($free, 0);
+    check('[UR3] a PATCH unpublishing a method no list needs is made and warns of nothing', [$freeOff['status'], $freeOff['error'], $stateOf($free), $freeOff['warnings']], [200, '', 0, []]);
+} catch (\Throwable $e) {
+    check('[UR0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 } finally {
-    $db->transactionRollback(false);
+    $teardown();
+    $api->close();
 }
 
 // [UR4]
-$check('[UR4] the rollback left no row of the run, and no transaction open', [
-    (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE sku = " . $db->quote($run))->loadResult(),
-    array_sum(array_map(static fn (string $table): int => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ' WHERE name LIKE ' . $db->quote($run . '%'))->loadResult(), $nameTables)),
-    TransactionState::isOpen($db),
-], [0, 0, false]);
+$after = $census();
+$moved = [];
+
+foreach ($before as $key => $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
+        $moved[$key] = [$count, $after[$key] ?? null];
+    }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [UR4] {$busy}\n";
+}
+
+check('[UR4] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
 
 echo "\nshipment unpublish rest: {$pass} passed, {$fail} failed\n";
 

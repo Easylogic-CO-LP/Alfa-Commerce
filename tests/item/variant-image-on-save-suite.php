@@ -185,10 +185,11 @@ try {
     $othersVariant = $fx->combination(itemId: $other, columns: []);
 
     // The pictured variant's image, as a row of its gallery.
-    $db->insertObject('#__alfa_media', (object) [
+    $held = (object) [
         'item_id' => $pictured, 'origin' => 'combination', 'path' => 'images/' . $stem . '-held.png', 'thumbnail' => '', 'alt' => '',
         'ordering' => 0, 'type' => 'image',
-    ]);
+    ];
+    $db->insertObject('#__alfa_media', $held);
 
     /** The variant's gallery: [ordering, path, thumbnail] in order. */
     $gallery = static fn (int $combinationId): array => array_map(

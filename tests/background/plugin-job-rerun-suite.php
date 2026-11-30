@@ -120,11 +120,12 @@ $db->transactionStart();
 try {
     // The plugin's declarations, as core reads them from it: the stock check, a heavy job and one that calls out.
     foreach ([['stock.check', 0, 0], ['heavy.walk', 1, 0], ['remote.call', 0, 1]] as [$name, $heavy, $callsOut]) {
-        $db->insertObject(WorkDeclarations::TABLE, (object) [
+        $declaration = (object) [
             'owner' => $owner, 'name' => $name, 'kind' => Tasks::TYPE_JOB, 'label' => 'PLG_ALFA_RERUNPROBE_JOB', 'covers' => '',
             'heavy' => $heavy, 'calls_out' => $callsOut, 'repeatable' => 0, 'urgent' => 0, 'every_minutes' => 0, 'tells_settled' => 0,
             'enabled' => 1, 'declared_at' => gmdate('Y-m-d H:i:s'),
-        ]);
+        ];
+        $db->insertObject(WorkDeclarations::TABLE, $declaration);
     }
 
     // [PR1]
