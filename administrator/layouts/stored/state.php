@@ -12,7 +12,8 @@
  *   - recheck (string) The task URL of the action, '' for none
  *   - words   (array)  Language keys that word the states, by state (never, running, complete, failed, stale), and
  *                      recheck for the action's label; a state not named takes the shared wording
- *   - follow  (bool)   Follow a running job on the page (the progress layout); false where the page cannot
+ *   - follow  (bool)   Follow a running job on the page (the progress layout); false where the page cannot. Only a
+ *                      user who may use Tools follows one: the progress layout asks the Background screen's own endpoint
  *   - compact (bool)   One line instead of the block
  *
  * @package    Alfa Commerce
@@ -26,6 +27,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
+use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -97,7 +99,7 @@ $form = static function () use ($recheck, $words, $e, $compact): string {
         <?php echo $form(); ?>
     </div>
 <?php endif; ?>
-<?php if (($displayData['follow'] ?? true) && \is_array($status['job'] ?? null)) : ?>
+<?php if (($displayData['follow'] ?? true) && \is_array($status['job'] ?? null) && (bool) Factory::getApplication()->getIdentity()?->authorise('alfa.tools', 'com_alfa')) : ?>
     <?php // The job running, followed while the page is open; it loads the page again when the job ends. ?>
     <?php echo LayoutHelper::render('tasks.progress', ['job' => $status['job'], 'missing' => false, 'id' => (int) $status['job']['id']], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
 <?php endif; ?>
