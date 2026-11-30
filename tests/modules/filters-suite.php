@@ -33,7 +33,8 @@
  *   [FS8] the Discount option: off by default and then neither counted nor drawn; on, its section stands after On
  *         sale, the rules are read once with their counts when counts are shown, and stored with the rest; never in
  *         catalogue-only mode; the rules are ticked as filter[discount][] (several read as OR), reset with the others,
- *         and the items model reads them as the listing's discount filter does.
+ *         and the items model reads them as the listing's discount filter does. The panel's built-in sections are the
+ *         same in every edition (the labels and New arrivals included).
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
@@ -473,6 +474,13 @@ namespace {
 
     $request([], [], false);
     is_same('[FS8] never in catalogue-only mode, whatever the switch', \in_array('discount', $helper::getSectionOrder($on, $helper::getAvailableFilters($on)), true), false);
+
+    is_same('[FS8] ★ the panel\'s built-in sections, in their natural order, the same in every edition of the module: the labels before the item fields, the discount rules and New arrivals among the sale controls', [$natural::FIXED_BEFORE, $natural::FIXED_AFTER], [['category', 'manufacturer', 'label'], ['stock', 'price', 'ordering', 'limit', 'on_sale', 'discount', 'new', 'discount_amount', 'discount_percent']]);
+    is_same('[FS8] the labels are counted with the panel, and New arrivals is the shop\'s own filter field, drawn in its section', [
+        $labels,
+        str_contains((string) file_get_contents($helperFile), "\$newHtml = \$render('new', 'filter');"),
+        (bool) preg_match("/<\?php case 'new': \?>.*?<\?= \\\$form_fields\['new'\]; \?>/s", (string) file_get_contents(filters_path('tmpl/default_form_content.php'))),
+    ], [true, true, true]);
 
     $template = (string) file_get_contents(filters_path('tmpl/default_filters.php'));
     $composer = (string) file_get_contents(filters_path('tmpl/default_form_content.php'));
