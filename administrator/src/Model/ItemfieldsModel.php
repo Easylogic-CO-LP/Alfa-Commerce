@@ -14,6 +14,8 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -55,6 +57,26 @@ class ItemfieldsModel extends AlfaListModel
         }
 
         parent::__construct($config, $factory);
+    }
+
+    /**
+     * The list's state from the request. The modal an editor's Product field button opens (layout=modal, modal=1)
+     * lists only the fields a text can show, the informational ones, whatever the request asks.
+     *
+     * @param string|null $ordering Default ordering column.
+     * @param string|null $direction Default ordering direction.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    protected function populateState($ordering = null, $direction = null)
+    {
+        parent::populateState($ordering, $direction);
+
+        if (self::isModalRequest() && RequestScalar::cmd(Factory::getApplication()->getInput(), 'layout') === 'modal') {
+            $this->setState('filter.informational', 1);
+        }
     }
 
     /**

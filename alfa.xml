@@ -116,8 +116,10 @@
 
         <plugin group="alfa-item-fields" plugin="choice"/>
 
-        <!-- A product's specification values inside a text the shop writes: {alfafield colour}. -->
+        <!-- A product's specification values inside a text the shop writes: {alfafield colour}, and the editor
+             button that puts the token in. -->
         <plugin group="content" plugin="alfafields"/>
+        <plugin group="editors-xtd" plugin="alfafields"/>
 
         <!--
             NO SEARCH ENGINE IS BUNDLED, deliberately.
