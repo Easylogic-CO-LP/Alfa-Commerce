@@ -57,6 +57,7 @@
     "media/js/admin/order-status-note.js": ["76bf4f5bbf7d0a6fa98692eb88fb3dc26ddb20867cf3cad6b937ec30b9f45d0d", "3a44092e894e584ada1c7c00e4a07e2934a1f88683de93360e9b054e10d79d3d"],
     "media/js/admin/orders-list.js": ["aadb7595a15d2149770997a213e8ecbf619a9721aa94bcfdcc096c293bc3cdca", "faf00ebe43ed2fc9e0962755e3c40e2f98aa8a48580c6b8f5ee157bcba221223"],
     "media/js/admin/payment-checkup.js": ["72fd65b3f40840e465e86c36e6ecfd6df48a9a6b9b1065ba300478cf5b832a99", "b0198f42d74e4341d5221a74720e2f54a86c0f516a7cfa6585523d827e6ffa38"],
+    "media/js/admin/price-window.js": ["52538823bd5bf9fa8a1938005f2e82f33d42e02da12b248621733d5f4a980075", "f6cb83977ca6be758d2ebb8c6a49318073f32fd885be130625f35f03826b4257"],
     "media/js/admin/prices.js": ["c2126e7c12a60537b74df78596c5999ab34f9dcc80865d463a40f14239dc7355", "b9e1bf3ccb16d0c8efc6eadecd057efdf6f09f34a0c6bd25fb4712aea246579c"],
     "media/js/admin/related-products.js": ["3ebc40e683f49dbd56b786f8366482eca1fdf075b97a88fa07b3033458dbb546", "9129df617032797ec3084472141ace6b5ac38bcccfea9c80190fd184a68cdbf4"],
     "media/js/admin/runner-kick.js": ["359d8a2039777dca7fdd9d87666a889ea2b1175ef1817e0a0f93ea511e23f35c", "37b035fbb2e1e809a5950560fbbbd661a91bc140781c15eb2f28062f36f06bbd"],

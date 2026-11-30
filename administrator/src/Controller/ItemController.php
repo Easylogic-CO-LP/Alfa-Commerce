@@ -28,7 +28,11 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
@@ -1633,6 +1637,90 @@ class ItemController extends FormController
         $app->sendHeaders();
         echo new \Joomla\CMS\Response\JsonResponse($preview);
         $app->close();
+    }
+
+    /**
+     * The items list's price window, Save: the product's own price rows and its variants' price cells, written by the
+     * item save (ItemWriteService, the product form's model path: the price rows' refusals, the grid's refusals for the
+     * cells, the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
+     * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product another
+     * user holds checked out is refused. A save made on prices changed elsewhere since the window read them is refused
+     * (prices_state). A refused save's rows are shown again, as they were typed.
+     *
+     * Rows are posted only while the editor holds one, as on the product form: an editor emptied of every row changes
+     * none of them.
+     *
+     * @since  2.3.0
+     */
+    public function savePrices(): void
+    {
+        $this->checkToken();
+
+        $app = Factory::getApplication();
+        $itemId = RequestScalar::int($this->input, 'id');
+        $back = 'index.php?option=com_alfa&view=item&layout=prices&id=' . $itemId;
+
+        // Changing the prices is editing the product.
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
+            $this->setRedirect(Route::_($back, false), Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
+
+            return;
+        }
+
+        try {
+            $this->assertRecordUnlocked(id: $itemId, table: self::INLINE_TABLE);
+        } catch (RuntimeException $held) {
+            $this->setRedirect(Route::_($back, false), $held->getMessage(), 'error');
+
+            return;
+        }
+
+        $jform = $this->input->post->get('jform', [], 'array');
+        $data = [
+            'combination_price_cells' => ItemFieldsAdminHelper::priceCells(
+                payload: \is_array($jform['combination_price_cells'] ?? null) ? $jform['combination_price_cells'] : [],
+            ),
+        ];
+
+        // The rows' periods typed in the operator's time zone, stored as UTC, as the product form's save stores them.
+        if (\is_array($jform['prices'] ?? null)) {
+            $data['prices'] = self::storedPriceRows(rows: $jform['prices']);
+        }
+
+        $write = ItemWriteService::change(id: $itemId)->with($data);
+        $state = RequestScalar::string($this->input, 'prices_state');
+
+        if (preg_match(PricesState::PATTERN, $state) === 1) {
+            $write->expectPricesState(state: $state);
+        }
+
+        try {
+            $result = $write->save();
+        } catch (PricesStateChanged) {
+            $this->setRedirect(Route::_($back, false), Text::_('COM_ALFA_PRICE_WINDOW_CHANGED'), 'error');
+
+            return;
+        }
+
+        if (!$result->saved) {
+            foreach ($result->refusals as $refusal) {
+                $app->enqueueMessage($refusal, 'error');
+            }
+
+            if (isset($data['prices'])) {
+                $app->setUserState(PriceWindow::KEPT_POST, ['id' => $itemId, 'prices' => $data['prices']]);
+            }
+
+            $this->setRedirect(Route::_($back, false));
+
+            return;
+        }
+
+        foreach ($result->warnings as $warning) {
+            $app->enqueueMessage($warning['message'], $warning['type']);
+        }
+
+        $this->setRedirect(Route::_($back . '&saved=1', false), Text::_('COM_ALFA_PRICE_WINDOW_SAVED'));
     }
 
     /**

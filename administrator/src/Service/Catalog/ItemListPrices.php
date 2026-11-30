@@ -1,0 +1,345 @@
+<?php
+
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
+
+\defined('_JEXEC') or die;
+
+use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
+use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseInterface;
+
+/**
+ * The Price column of the items list and the variants' prices in the price window: what an anonymous visitor pays for
+ * one piece, with tax, in the shop's default currency, the context the product's price card shows
+ * ({@see AlfapricesField::anyContext()}). Read from the price rows by the shop's own engine, never from the storefront's
+ * price index, so a save shows at once.
+ *
+ * The units of a product are those the shop sells: the product itself when it has no published variant or a published
+ * variant priced as the product (no price row of its own and no discount switch of its own), and each published
+ * variant priced on its own. Two variants with the same own price rows and the same discount switch are priced the
+ * same in every context (discounts and taxes are the product's), so one of them is priced for all: the engine runs
+ * once for each different price, never for each variant. A page's products are loaded in one batch.
+ *
+ * Display bound ({@see self::VARIANT_PRICES}): a product whose published variants have more different prices than that
+ * is not summed up in the list; its cell says so and its price window lists them. So the list never runs the engine
+ * more than VARIANT_PRICES + 1 times for one product, whatever its number of variants, and a page at most that many
+ * times its list limit.
+ *
+ * @since  2.3.0
+ */
+final class ItemListPrices
+{
+    /**
+     * Display bound: the most different variant prices one product's figure is computed from in the list. The same
+     * number as the variants the price window edits in its grid (PriceWindow::GRID_VARIANTS).
+     *
+     * @since  2.3.0
+     */
+    public const VARIANT_PRICES = 20;
+
+    /**
+     * The columns of a price row that decide what it charges: two variants whose own rows agree on these, in the same
+     * order, and with the same discount switch, have the same price.
+     *
+     * @since  2.3.0
+     */
+    private const PRICING_COLUMNS = [
+        'mode', 'value', 'operation', 'override_value', 'override_type',
+        'currency_id', 'country_id', 'usergroup_id', 'user_id',
+        'quantity_start', 'quantity_end', 'publish_up', 'publish_down',
+    ];
+
+    /**
+     * The figure of each product of a list page.
+     *
+     * @param int[] $itemIds The products.
+     *
+     * @return array<int, ItemPriceFigure> By product id.
+     *
+     * @since  2.3.0
+     */
+    public static function forItems(array $itemIds): array
+    {
+        $itemIds = self::ids(ids: $itemIds);
+
+        if ($itemIds === []) {
+            return [];
+        }
+
+        $variants = self::signatures(itemIds: $itemIds, combinationIds: null, publishedOnly: true);
+        $units = [];
+        $weights = [];
+        $figures = [];
+
+        foreach ($itemIds as $itemId) {
+            $own = $variants[$itemId] ?? [];
+            $groups = [];
+            $asProduct = 0;
+
+            foreach ($own as $combinationId => $signature) {
+                if ($signature === null) {
+                    $asProduct++;
+
+                    continue;
+                }
+
+                $groups[$signature] ??= ['unit' => $combinationId, 'count' => 0];
+                $groups[$signature]['count']++;
+            }
+
+            if (\count($groups) > self::VARIANT_PRICES) {
+                $figures[$itemId] = ItemPriceFigure::beyond(prices: \count($groups));
+
+                continue;
+            }
+
+            // The product itself is a unit when it sells as itself: with no published variant, or with one priced as it.
+            if ($own === [] || $asProduct > 0) {
+                $units[$itemId][] = 0;
+                $weights[$itemId][0] = $asProduct;
+            }
+
+            foreach ($groups as $group) {
+                $units[$itemId][] = $group['unit'];
+                $weights[$itemId][$group['unit']] = $group['count'];
+            }
+        }
+
+        $results = self::price(units: $units);
+        $ordered = [];
+
+        foreach ($itemIds as $itemId) {
+            $ordered[$itemId] = $figures[$itemId] ?? self::figure(results: $results[$itemId] ?? [], weights: $weights[$itemId] ?? []);
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * The figure of each of some variants of one product: what a visitor pays for that variant, the variants priced
+     * once for each different price.
+     *
+     * @param int $itemId The product.
+     * @param int[] $combinationIds Its variants; one that is not a current variant of it is left out.
+     *
+     * @return array<int, ItemPriceFigure> By variant id, in the order asked.
+     *
+     * @since  2.3.0
+     */
+    public static function forVariants(int $itemId, array $combinationIds): array
+    {
+        $combinationIds = self::ids(ids: $combinationIds);
+
+        if ($itemId <= 0 || $combinationIds === []) {
+            return [];
+        }
+
+        $signatures = self::signatures(itemIds: [$itemId], combinationIds: $combinationIds, publishedOnly: false)[$itemId] ?? [];
+        $unitOf = [];
+        $representative = [];
+
+        foreach ($combinationIds as $combinationId) {
+            if (!\array_key_exists($combinationId, $signatures)) {
+                continue;
+            }
+
+            $signature = $signatures[$combinationId];
+            $unitOf[$combinationId] = $signature === null ? 0 : ($representative[$signature] ??= $combinationId);
+        }
+
+        if ($unitOf === []) {
+            return [];
+        }
+
+        $results = self::price(units: [$itemId => array_values(array_unique($unitOf))])[$itemId] ?? [];
+        $figures = [];
+
+        foreach ($unitOf as $combinationId => $unit) {
+            $figures[$combinationId] = self::figure(results: [$unit => $results[$unit] ?? null], weights: [$unit => 1]);
+        }
+
+        return $figures;
+    }
+
+    /**
+     * What decides each variant's price: for every variant asked, the digest of its own published price rows (their
+     * pricing columns, in id order) with its discount switch; null for a variant priced as its product. In the grid's
+     * order. Two reads for all the products: their variants, and their variants' own rows.
+     *
+     * @param int[] $itemIds The products.
+     * @param int[]|null $combinationIds Only these variants; null for every one.
+     * @param bool $publishedOnly Only the published variants (the list); every current one otherwise (the window).
+     *
+     * @return array<int, array<int, string|null>> By product, then by variant.
+     *
+     * @since  2.3.0
+     */
+    private static function signatures(array $itemIds, ?array $combinationIds, bool $publishedOnly): array
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $query = $db->getQuery(true)
+            ->select($db->quoteName(['id', 'item_id', 'discount_rules']))
+            ->from($db->quoteName('#__alfa_item_combinations'))
+            ->whereIn($db->quoteName('item_id'), $itemIds)
+            ->where($publishedOnly
+                ? $db->quoteName('state') . ' = ' . CombinationState::PUBLISHED
+                : CombinationState::currentSql(column: $db->quoteName('state')))
+            ->order($db->quoteName('item_id') . ' ASC, ' . $db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC');
+
+        if ($combinationIds !== null) {
+            $query->whereIn($db->quoteName('id'), $combinationIds);
+        }
+
+        $variants = $db->setQuery($query)->loadObjectList() ?: [];
+
+        if ($variants === []) {
+            return [];
+        }
+
+        $rows = [];
+        $prices = $db->getQuery(true)
+            ->select($db->quoteName(array_merge(['combination_id'], self::PRICING_COLUMNS)))
+            ->from($db->quoteName('#__alfa_items_prices'))
+            ->whereIn($db->quoteName('item_id'), $itemIds)
+            ->where($db->quoteName('state') . ' = 1')
+            ->order($db->quoteName('combination_id') . ' ASC, ' . $db->quoteName('id') . ' ASC');
+
+        if ($combinationIds !== null) {
+            $prices->whereIn($db->quoteName('combination_id'), $combinationIds);
+        } else {
+            $prices->where($db->quoteName('combination_id') . ' IS NOT NULL');
+        }
+
+        foreach ($db->setQuery($prices)->loadAssocList() ?: [] as $row) {
+            $combinationId = (int) $row['combination_id'];
+            unset($row['combination_id']);
+            $rows[$combinationId][] = array_values($row);
+        }
+
+        $signatures = [];
+
+        foreach ($variants as $variant) {
+            $own = $rows[(int) $variant->id] ?? [];
+            $switch = $variant->discount_rules === null ? null : (int) $variant->discount_rules;
+
+            $signatures[(int) $variant->item_id][(int) $variant->id] = $own === [] && $switch === null
+                ? null
+                : md5((string) json_encode([$switch, $own]));
+        }
+
+        return $signatures;
+    }
+
+    /**
+     * Price units of some products in one batch, one piece each, under the price card's context.
+     *
+     * @param array<int, int[]> $units Variant ids by product id, 0 for the product itself.
+     *
+     * @return array<int, array<int, PriceResult>> By product, then by unit.
+     *
+     * @since  2.3.0
+     */
+    private static function price(array $units): array
+    {
+        if ($units === []) {
+            return [];
+        }
+
+        return (new PriceCalculator())->calculateUnits(units: $units, quantities: 1, context: AlfapricesField::anyContext());
+    }
+
+    /**
+     * The figure of priced units: one figure when they all cost the same (with the price a sale was taken off when every
+     * one of them is that same sale), else the lowest to the highest; none when no unit has a price.
+     *
+     * @param array<int, PriceResult|null> $results By unit.
+     * @param array<int, int> $weights How many variants each unit stands for, by unit (0 for the product with no variant).
+     *
+     * @since  2.3.0
+     */
+    private static function figure(array $results, array $weights): ItemPriceFigure
+    {
+        $priced = [];
+        $unpriced = 0;
+
+        foreach ($weights as $unit => $weight) {
+            $result = $results[$unit] ?? null;
+
+            if (!$result instanceof PriceResult || !$result->isPriced()) {
+                $unpriced += $weight;
+
+                continue;
+            }
+
+            $priced[] = $result;
+        }
+
+        if ($priced === []) {
+            return ItemPriceFigure::none();
+        }
+
+        $low = $priced[0]->getPrice();
+        $high = $low;
+
+        foreach ($priced as $result) {
+            $price = $result->getPrice();
+            $low = $price->lessThan($low) ? $price : $low;
+            $high = $price->greaterThan($high) ? $price : $high;
+        }
+
+        if (!$low->equals($high)) {
+            return ItemPriceFigure::range(low: $low, high: $high, unpriced: $unpriced);
+        }
+
+        return ItemPriceFigure::price(price: $low, from: self::saleFrom(results: $priced), unpriced: $unpriced);
+    }
+
+    /**
+     * The price a sale was taken off, when every unit is reduced from the same price, above what it charges.
+     *
+     * @param PriceResult[] $results The priced units, all charging the same.
+     *
+     * @since  2.3.0
+     */
+    private static function saleFrom(array $results): ?Money
+    {
+        $from = null;
+
+        foreach ($results as $result) {
+            $before = $result->getBasePriceWithTax();
+
+            if (!$result->isReduced() || !$before->greaterThan($result->getPrice()) || ($from !== null && !$before->equals($from))) {
+                return null;
+            }
+
+            $from = $before;
+        }
+
+        return $from;
+    }
+
+    /**
+     * Positive ids, each once, in the order given.
+     *
+     * @param array $ids The ids.
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    private static function ids(array $ids): array
+    {
+        return array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+    }
+}

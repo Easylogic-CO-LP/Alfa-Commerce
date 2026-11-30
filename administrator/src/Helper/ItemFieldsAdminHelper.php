@@ -2155,19 +2155,21 @@ class ItemFieldsAdminHelper
      * (a value of the combination is no longer offered by the item).
      *
      * @param int $itemId The item id.
+     * @param int|null $limit Only the first so many, in the grid's order (a screen that lists a bounded number of
+     *                        them); null for every one.
      *
      * @return array Combination row objects ordered by ordering.
      *
      * @since  2.0.0
      */
-    public static function getCombinations(int $itemId): array
+    public static function getCombinations(int $itemId, ?int $limit = null): array
     {
         if ($itemId <= 0) {
             return [];
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $combinations = self::loadCombinationRows(itemId: $itemId);
+        $combinations = self::loadCombinationRows(itemId: $itemId, limit: $limit);
 
         if (!$combinations) {
             return [];
@@ -2802,6 +2804,88 @@ class ItemFieldsAdminHelper
 
         foreach ($warnings as $warning) {
             Factory::getApplication()->enqueueMessage($warning, 'warning');
+        }
+    }
+
+    /**
+     * The grid's price cells alone, as a screen that changes the variants' prices and nothing else of them posts them
+     * (the items list's price window): each variant's cell (quick) and the cell as it was drawn (quick_baseline), any
+     * other key dropped.
+     *
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @return array<int, array{quick: array, quick_baseline?: array}> By combination id.
+     *
+     * @since  2.3.0
+     */
+    public static function priceCells(array $payload): array
+    {
+        $cells = [];
+
+        foreach ($payload as $combinationId => $row) {
+            $combinationId = (int) $combinationId;
+
+            if ($combinationId <= 0 || !\is_array($row) || !\is_array($row['quick'] ?? null)) {
+                continue;
+            }
+
+            $cells[$combinationId] = ['quick' => $row['quick']];
+
+            if (\is_array($row['quick_baseline'] ?? null)) {
+                $cells[$combinationId]['quick_baseline'] = $row['quick_baseline'];
+            }
+        }
+
+        return $cells;
+    }
+
+    /**
+     * Write the grid's price cells alone (priceCells()): each current combination's cell by the writer the grid's save
+     * uses for it (upsertQuickRow()), so only what was changed on the page is written, and nothing else of a variant
+     * (its SKU, name, stock, state, order, default) is touched. The refusals are the grid's (combinationSaveRefusals()
+     * judges the same cells before a save writes anything). One transaction: a refusal rolls every cell back and is
+     * thrown with its sentence.
+     *
+     * @param int $itemId The product.
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @throws RuntimeException When a cell is refused; nothing is written.
+     *
+     * @since  2.3.0
+     */
+    public static function savePriceCells(int $itemId, array $payload): void
+    {
+        $cells = self::priceCells(payload: $payload);
+
+        if ($itemId <= 0 || $cells === []) {
+            return;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $existing = self::loadCombinationRows(itemId: $itemId);
+
+        $db->transactionStart(true);
+
+        try {
+            foreach ($cells as $combinationId => $cell) {
+                // A cell of a combination gone or archived since the page was drawn is passed over, as the grid does.
+                if (!isset($existing[$combinationId])) {
+                    continue;
+                }
+
+                self::upsertQuickRow(
+                    itemId:        $itemId,
+                    combinationId: $combinationId,
+                    quick:         $cell['quick'],
+                    baseline:      $cell['quick_baseline'] ?? null,
+                );
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
         }
     }
 
@@ -5001,12 +5085,13 @@ class ItemFieldsAdminHelper
      * never reach the grid, the Studio, the save or the generator.
      *
      * @param int $itemId The item id.
+     * @param int|null $limit Only the first so many; null for every one.
      *
      * @return array<int, object>
      *
      * @since  2.0.0
      */
-    protected static function loadCombinationRows(int $itemId): array
+    protected static function loadCombinationRows(int $itemId, ?int $limit = null): array
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $db->setQuery(
@@ -5016,6 +5101,8 @@ class ItemFieldsAdminHelper
                 ->where($db->qn('item_id') . ' = ' . $itemId)
                 ->where(CombinationState::currentSql(column: $db->qn('state')))
                 ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
+            0,
+            max(0, (int) $limit),
         );
 
         return $db->loadObjectList('id') ?: [];

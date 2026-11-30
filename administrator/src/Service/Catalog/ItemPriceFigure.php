@@ -1,0 +1,126 @@
+<?php
+
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
+
+\defined('_JEXEC') or die;
+
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+
+/**
+ * The price a product, or one of its variants, shows in the items list and in its price window
+ * ({@see ItemListPrices}): what an anonymous visitor pays for one piece, with tax, in the shop's default currency.
+ *
+ *   PRICE   one figure; with a sale, the price it was taken off ($from)
+ *   RANGE   the lowest to the highest, when the variants are priced differently
+ *   NONE    no price applies
+ *   BEYOND  more different variant prices than the list sums up ({@see ItemListPrices::VARIANT_PRICES}): no figure
+ *
+ * @since  2.3.0
+ */
+final class ItemPriceFigure
+{
+    /**
+     * One figure.
+     *
+     * @since  2.3.0
+     */
+    public const PRICE = 'price';
+
+    /**
+     * The lowest to the highest.
+     *
+     * @since  2.3.0
+     */
+    public const RANGE = 'range';
+
+    /**
+     * No price applies.
+     *
+     * @since  2.3.0
+     */
+    public const NONE = 'none';
+
+    /**
+     * More different variant prices than the list sums up.
+     *
+     * @since  2.3.0
+     */
+    public const BEYOND = 'beyond';
+
+    /**
+     * @param string $kind PRICE, RANGE, NONE or BEYOND.
+     * @param Money|null $low The figure, or the lowest of a range.
+     * @param Money|null $high The highest of a range; the figure itself otherwise.
+     * @param Money|null $from The price a sale was taken off: a single figure only, null without a sale.
+     * @param int $unpriced How many of the variants summed up have no price.
+     * @param int $prices How many different variant prices a BEYOND product has.
+     *
+     * @since  2.3.0
+     */
+    private function __construct(
+        public readonly string $kind,
+        public readonly ?Money $low = null,
+        public readonly ?Money $high = null,
+        public readonly ?Money $from = null,
+        public readonly int $unpriced = 0,
+        public readonly int $prices = 0,
+    ) {
+    }
+
+    /**
+     * One figure, with the price it was taken off when a sale gives it.
+     *
+     * @param Money $price What the visitor pays.
+     * @param Money|null $from The price before the sale; null without one.
+     * @param int $unpriced How many of the variants summed up have no price.
+     *
+     * @since  2.3.0
+     */
+    public static function price(Money $price, ?Money $from = null, int $unpriced = 0): self
+    {
+        return new self(kind: self::PRICE, low: $price, high: $price, from: $from, unpriced: $unpriced);
+    }
+
+    /**
+     * The lowest to the highest.
+     *
+     * @param Money $low The lowest.
+     * @param Money $high The highest.
+     * @param int $unpriced How many of the variants summed up have no price.
+     *
+     * @since  2.3.0
+     */
+    public static function range(Money $low, Money $high, int $unpriced = 0): self
+    {
+        return new self(kind: self::RANGE, low: $low, high: $high, unpriced: $unpriced);
+    }
+
+    /**
+     * No price applies.
+     *
+     * @since  2.3.0
+     */
+    public static function none(): self
+    {
+        return new self(kind: self::NONE);
+    }
+
+    /**
+     * More different variant prices than the list sums up.
+     *
+     * @param int $prices How many different prices.
+     *
+     * @since  2.3.0
+     */
+    public static function beyond(int $prices): self
+    {
+        return new self(kind: self::BEYOND, prices: $prices);
+    }
+}

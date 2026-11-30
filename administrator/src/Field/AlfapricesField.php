@@ -301,6 +301,18 @@ class AlfapricesField extends FormField
     }
 
     /**
+     * The pricing context of an any-context price row, the one the product's price card shows its figures for: the
+     * shop's default currency, no place, the anonymous visitor ({@see self::previewContext()}). The items list prices
+     * its Price column under it, so the list says what the card says.
+     *
+     * @since  2.3.0
+     */
+    public static function anyContext(): PriceContext
+    {
+        return self::previewContext(row: []);
+    }
+
+    /**
      * The user groups a price row with no customer account previews under: an
      * any-group row prices as the anonymous visitor, the guest group and its
      * parents; a row scoped to group G prices as a member of G, who holds G and
