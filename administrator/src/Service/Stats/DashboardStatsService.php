@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -720,6 +721,7 @@ final class DashboardStatsService
             fn (): ?array => $this->refundsUp(),
             fn (): ?array => $this->prices(),
             fn (): ?array => $this->stockCheck(),
+            fn (): ?array => $this->reconciliation(),
         ] as $signal) {
             try {
                 $finding = $signal();
@@ -743,7 +745,7 @@ final class DashboardStatsService
         // then ranks within the kind.
         $tier = static fn (array $f): int => match ($f['key']) {
             'unfulfilled', 'promo' => 2,   // the shop has the money, or gave it away
-            'unpaid', 'gateway', 'failed', 'refunds' => 1,   // money in play
+            'unpaid', 'gateway', 'failed', 'refunds', 'reconciliation' => 1,   // money in play
             default => 0,   // no money attached yet
         };
 
@@ -1650,6 +1652,43 @@ final class DashboardStatsService
 
         return [
             'key' => 'stock',
+            'count' => (int) array_sum($counts),
+            'money' => 0.0,
+            'extra' => [
+                'counts' => $counts,
+                'state' => $status['state'],
+                'finished_at' => (string) ($status['summary']['finished_at'] ?? ''),
+                'stale_since' => (string) ($status['stale_since'] ?? ''),
+                'failure' => $attention['failure'],
+                'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),
+            ],
+        ];
+    }
+
+    /**
+     * THE ORDERS' RECONCILIATION CHECK, as its job last kept it: the orders the facts call broken, and the orders
+     * holding more than they ask.
+     *
+     * There only when there is something to act on (ReconciliationStore::attention()): a kept result that lists an
+     * order, or a last run that failed, its reason in short. Read from the store alone: one read; the card itself is
+     * for who may view orders.
+     *
+     * @return array{key: string, count: int, money: float, extra: array}|null Null when there is nothing to act on.
+     *
+     * @since  2.3.0
+     */
+    private function reconciliation(): ?array
+    {
+        $status = (new ReconciliationStore())->status();
+        $attention = ReconciliationStore::attention(status: $status);
+        $counts = $attention['counts'];
+
+        if ($counts === [] && $attention['failure'] === '') {
+            return null;
+        }
+
+        return [
+            'key' => 'reconciliation',
             'count' => (int) array_sum($counts),
             'money' => 0.0,
             'extra' => [

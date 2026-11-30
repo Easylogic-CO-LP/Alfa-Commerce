@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
@@ -515,6 +516,19 @@ final class CoreCardProvider
                     'url' => Route::_('index.php?option=com_alfa&view=inventoryaudit', false),
                     'action' => ['url' => Route::_('index.php?option=com_alfa&task=inventoryaudit.recheck', false), 'label' => Text::_('COM_ALFA_STORED_RECHECK')],
                 ],
+                // The orders' reconciliation check as its job last kept it: the orders it lists as the figure, a line a
+                // kind leading to the orders list with that filter on, where the check stands last, and the same job
+                // queued again as the action.
+                'reconciliation' => [
+                    'severity' => (string) ($extra['state'] ?? '') === ReconciliationStore::STATE_FAILED || isset($extra['counts'][ReconciliationStore::SECTION_NEEDS]) ? 'danger' : 'warning',
+                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_RECONCILIATION'),
+                    'value' => $finding['count'] > 0 ? number_format($finding['count']) : '',
+                    'text' => '',
+                    'lines' => $this->reconciliationLines(extra: $extra, list: $list),
+                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'),
+                    'url' => $list('orders', [(isset($extra['counts'][ReconciliationStore::SECTION_OVERPAID]) && !isset($extra['counts'][ReconciliationStore::SECTION_NEEDS]) ? 'overpaid' : 'reconciliation') => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']),
+                    'action' => ['url' => Route::_('index.php?option=com_alfa&task=orders.recheckReconciliation', false), 'label' => Text::_('COM_ALFA_STORED_RECHECK')],
+                ],
                 default => null,
             };
         }
@@ -590,6 +604,36 @@ final class CoreCardProvider
         }
 
         $lines[] = ['text' => self::storedStateLine(extra: $extra, staleKey: 'COM_ALFA_STOCK_AUDIT_STATE_STALE'), 'url' => $page];
+
+        return $lines;
+    }
+
+    /**
+     * The Reconciliation tile's lines: one a kind (the orders that need reconciliation, the overpaid ones) with its
+     * count, each leading to the orders list with that filter on; last, where the check stands.
+     *
+     * @param array $extra The signal's extra: counts, state, finished_at, stale_since, failure, percent.
+     * @param callable $list fn(string $view, array $filter): string, the list's link with its filter.
+     *
+     * @return list<array{text: string, url: string}>
+     *
+     * @since  2.3.0
+     */
+    private function reconciliationLines(array $extra, callable $list): array
+    {
+        $lines = [];
+
+        foreach ((array) ($extra['counts'] ?? []) as $section => $count) {
+            $lines[] = [
+                'text' => ReconciliationStore::sentence(counts: [(string) $section => (int) $count]),
+                'url' => $list('orders', [($section === ReconciliationStore::SECTION_NEEDS ? 'reconciliation' : 'overpaid') => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']),
+            ];
+        }
+
+        $lines[] = [
+            'text' => self::storedStateLine(extra: $extra, staleKey: 'COM_ALFA_RECONCILIATION_STATE_STALE'),
+            'url' => $list('orders', ['reconciliation' => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']),
+        ];
 
         return $lines;
     }

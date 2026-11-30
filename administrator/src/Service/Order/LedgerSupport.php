@@ -704,6 +704,10 @@ trait LedgerSupport
             return ['detail' => 'saveToTable() failed: ' . ErrorText::of($e), 'shown' => 'saveToTable() failed'];
         }
 
+        // A payment or a shipment row can change the order's reconciliation facts: the kept check is out of date once
+        // this commits.
+        ReconciliationStore::changed(db: $db);
+
         return null;
     }
 
@@ -813,6 +817,8 @@ trait LedgerSupport
             self::warnFailure(message: 'deleteFromTable() failed', failure: $e);
             return false;
         }
+
+        ReconciliationStore::changed(db: $db);
 
         return true;
     }

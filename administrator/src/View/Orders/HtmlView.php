@@ -44,6 +44,16 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
+     * Where the reconciliation check stands (ReconciliationStore::status()) while one of its two filters is on: the
+     * orders they list are those the check kept. Null while neither is on.
+     *
+     * @var array|null
+     *
+     * @since  2.3.0
+     */
+    public ?array $reconciliationStatus = null;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -63,6 +73,7 @@ class HtmlView extends BaseHtmlView
         $this->orderStatuses = AlfaHelper::getOrderStatuses();
         $this->filteredItemName = $model->getFilteredItemName();
         $this->unsatisfiableWaiting = $model->getUnsatisfiableWaitingLabel();
+        $this->reconciliationStatus = $model->getReconciliationStatus();
 
         $this->addToolbar();
 

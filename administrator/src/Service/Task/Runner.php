@@ -743,6 +743,8 @@ final class Runner
             Job\StockAuditJob::NAME => Job\StockAuditJob::class,
             // The store-setup checklist, every six hours and after a change it reads, and its notification.
             Job\SetupChecklistJob::NAME => Job\SetupChecklistJob::class,
+            // The orders' reconciliation check, once a day and after a change of an order's facts, and its notice.
+            Job\ReconciliationJob::NAME => Job\ReconciliationJob::class,
             // A discount rule's reach, when the card's estimate says it is too much work for the form's request.
             Job\DiscountReachJob::NAME => Job\DiscountReachJob::class,
             // The gallery's thumbnails, recreated from Tools > Media.

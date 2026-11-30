@@ -228,6 +228,7 @@ final class OrderCoupons
                 orderLineOf: array_combine($lineIds, $lineIds),
                 currency: $currency,
             );
+            ReconciliationStore::changed(db: $db);
             $totalsAfter = OrderTotalHelper::getBreakdown($orderId);
             $amount = $applied->discountTaxInclMoney($currency);
 
@@ -513,6 +514,8 @@ final class OrderCoupons
                 ->set($db->quoteName('deleted') . ' = 1')
                 ->where($db->quoteName('id_order_cart_rule') . ' = ' . $orderRuleId),
         )->execute();
+        // The order's discounts are one of the pools its documents claim against.
+        ReconciliationStore::changed(db: $db);
     }
 
     /**
