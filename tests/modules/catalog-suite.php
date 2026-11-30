@@ -26,7 +26,9 @@
  *         subjects are one read per type; a subject the visitor is not shown makes no tab; only the first tab is
  *         read with the page, the others when opened; thirty chosen subjects are thirty tabs.
  *   [CT5] the three presentations draw for the three kinds: a grid of cards, a slider of cards, a list of rows; an
- *         image never has an empty description, also when the record has neither a description nor a name.
+ *         image never has an empty description, also when the record has neither a description nor a name; a
+ *         product's row draws under its name what a card draws by its title (the Title slot, its labels), from the
+ *         product the listing read, with no read more.
  *   [CT6] the tree marks the visitor's category, opens its branch and no other, draws only the levels asked for,
  *         opens every branch when told to, and shows the counts when asked.
  *   [CT7] the cache: a list of categories is stored per visitor's category, a showcase of cards once; recently
@@ -186,6 +188,9 @@ namespace {
         /** @var string[] The cache ids asked for, in order. */
         public static array $cacheIds = [];
 
+        /** @var list<array{0: int, 1: string}> The product and the slot of every surface drawn, in order. */
+        public static array $surfaces = [];
+
         public static int $pageCacheExcluded = 0;
 
         /** @var int[] */
@@ -201,6 +206,7 @@ namespace {
             self::$reads = [];
             self::$listings = [];
             self::$cacheIds = [];
+            self::$surfaces = [];
             self::$childReads = [];
             self::$rankings = [];
             self::$rankingIds = [];
@@ -453,10 +459,13 @@ namespace Alfa\Component\Alfa\Site\Helper {
         }
     }
 
+    /** Draws nothing; records which product's slot was drawn. */
     final class Surface
     {
         public static function render(object $owner, mixed $slot): string
         {
+            \Shop::$surfaces[] = [(int) ($owner->id ?? 0), $slot->name];
+
             return '';
         }
 
@@ -946,6 +955,15 @@ namespace {
             is_same("[CT5] {$kind} as a {$displayAs}: the view-all link when there is somewhere to go", str_contains($html, 'data-action="view-all"'), $kind !== 'categories' && !empty($row['show_link']));
         }
     }
+
+    Shop::reset();
+    $params = module_params(shown_as('list', $rows['products']));
+    $groups = AlfaCatalogHelper::getGroups($params, 42);
+    $html = AlfaCatalogHelper::renderGroup($module, $params, $groups[0]);
+    $ids = array_map(static fn (object $item): int => (int) $item->id, $groups[0]['items']);
+    is_same('[CT5] ★ a product\'s row draws its Title slot, the labels a card shows by its title, once per row, from the product the listing read', Shop::$surfaces, array_map(static fn (int $id): array => [$id, 'Title'], $ids));
+    is_same('[CT5] and reads nothing more than the listing', Shop::$reads, ['Items' => 1]);
+    is_same('[CT5] the Title slot sits under the name, inside the row\'s one link', preg_match_all('/<a class="entry-link"[^>]*>\s*(?:<img[^>]*>\s*)?<div class="entry-text">\s*<span class="entry-name">[^<]+<\/span>\s*<\/div>\s*<\/a>/', $html), \count($ids));
 
     Shop::reset();
     $params = module_params(shown_as('grid', $rows['categories']));
