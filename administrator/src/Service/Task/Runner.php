@@ -343,6 +343,37 @@ final class Runner
     }
 
     /**
+     * In how many seconds the first waiting job may start, when one starts within an open administrator page's stretch
+     * of asking (STAFF_REPEAT_CAP_SECONDS): a job owed for a moment ahead, such as a check that gathers a burst of
+     * changes into one run. A page loaded before that moment then asks for its tick at it, so the job starts on time
+     * with no cron and no other page load. One read on the due index; null when none starts within the stretch, and a
+     * failure answers null, logged.
+     *
+     * @since  2.3.0
+     */
+    public static function startsIn(): ?int
+    {
+        $db = self::db();
+
+        try {
+            $seconds = $db->setQuery(
+                'SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(3), MIN(' . $db->quoteName('run_after') . ')) FROM ' . $db->quoteName(DueRead::TABLE)
+                . ' WHERE ' . $db->quoteName('type') . ' = ' . $db->quote(DueRead::TYPE_JOB)
+                . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(DueRead::STATE_PENDING)
+                . ' AND ' . $db->quoteName('run_after') . ' > UTC_TIMESTAMP(3)'
+                . ' AND ' . $db->quoteName('run_after') . ' <= UTC_TIMESTAMP(3) + INTERVAL ' . self::STAFF_REPEAT_CAP_SECONDS . ' SECOND'
+                . ' AND ' . DueRead::runnableOwner(db: $db),
+            )->loadResult();
+        } catch (Throwable $e) {
+            Tasks::log(entry: 'Runner: the next start read failed; no page waits for it: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
+
+            return null;
+        }
+
+        return $seconds === null ? null : max(0, (int) $seconds);
+    }
+
+    /**
      * Whether any of the probes reads a row, in one statement; a failure answers false, logged.
      *
      * @param callable(DatabaseDriver): list<string> $probes The probes, each a SELECT of one column.

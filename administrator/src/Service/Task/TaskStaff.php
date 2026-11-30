@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use DomainException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -439,7 +440,9 @@ final class TaskStaff
         }
 
         return match ((string) $row['state']) {
-            Tasks::STATE_PENDING => Text::_('COM_ALFA_TASKS_PROGRESS_WAITING'),
+            Tasks::STATE_PENDING => StoredMoment::ahead(utc: (string) ($row['run_after'] ?? ''))
+                ? Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: (string) $row['run_after']))
+                : Text::_('COM_ALFA_TASKS_PROGRESS_WAITING'),
             Tasks::STATE_RUNNING => Text::_('COM_ALFA_TASKS_PROGRESS_COUNTING'),
             default => '',
         };
@@ -805,7 +808,7 @@ final class TaskStaff
      * @param int $id The job.
      *
      * @return array{id: int, label: string, heavy: bool, state: string, done: int, total: int, percent: int, error: string,
-     *               started_at: ?string, finished_at: ?string, reportLines: list<string>}|null
+     *               run_after: ?string, started_at: ?string, finished_at: ?string, reportLines: list<string>}|null
      *
      * @since  2.2.0
      */
@@ -828,6 +831,8 @@ final class TaskStaff
             'total' => (int) $row['total_units'],
             'percent' => TaskDocument::percent(row: $row),
             'error' => (string) $row['last_error'],
+            // The moment a waiting job may start: ahead of now while it gathers a burst of changes into one run.
+            'run_after' => $row['run_after'],
             'started_at' => $row['started_at'],
             'finished_at' => $row['finished_at'],
             // What the job reports, so far or at its end, as plain sentences.

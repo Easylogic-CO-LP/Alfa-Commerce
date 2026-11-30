@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
@@ -156,11 +157,30 @@ final class AttentionStrip
         $finished = (string) ($status['summary']['finished_at'] ?? '');
 
         return match ((string) ($status['state'] ?? '')) {
-            StoredResult::STATE_RUNNING => Text::sprintf('COM_ALFA_STORED_STATE_RUNNING_PERCENT', (int) ($status['job']['percent'] ?? 0)),
+            StoredResult::STATE_RUNNING => self::runWords(status: $status),
             StoredResult::STATE_FAILED => Text::sprintf('COM_ALFA_STORED_STATE_FAILED', TaskDocument::shortError(error: (string) ($status['failure'] ?? ''))),
             StoredResult::STATE_STALE => Text::sprintf('COM_ALFA_STORED_CHECKED_CHANGED', StoredMoment::when(utc: $finished)),
             StoredResult::STATE_NEVER => Text::_('COM_ALFA_STORED_STATE_NEVER'),
             default => Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $finished)),
+        };
+    }
+
+    /**
+     * A tile's line while its check's job is on: waiting for its start, with when that is; waiting to be picked up; or
+     * running, with how far. A job that waits is never said to run.
+     *
+     * @param array $status The result's status (StoredResult::status()).
+     *
+     * @since  2.3.0
+     */
+    private static function runWords(array $status): string
+    {
+        $startsAt = StoredResult::startsAt(status: $status);
+
+        return match (true) {
+            $startsAt !== null => Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: $startsAt)),
+            (string) ($status['job']['state'] ?? '') === Tasks::STATE_PENDING => Text::_('COM_ALFA_STORED_STATE_WAITING'),
+            default => Text::sprintf('COM_ALFA_STORED_STATE_RUNNING_PERCENT', (int) ($status['job']['percent'] ?? 0)),
         };
     }
 

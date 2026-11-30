@@ -5,7 +5,9 @@
  * checks the page reads (its figures and the stored check of each tile the viewer may see), so it never claims more
  * than is true; changes made since and a check that failed are said after it, and Update all follows after a dot,
  * with what it does as its title. While any check runs the line counts the checks done instead and offers nothing,
- * and the page follows the runs (dashboard-follow.js), the tiles and this line drawn again in place as each ends.
+ * and the page follows the runs (dashboard-follow.js), the tiles and this line drawn again in place as each ends. A
+ * check whose job waits for a start ahead (a burst of changes gathered into one run) is not counted as running: its
+ * tile says when it starts, and the page follows it from that moment (data-starts-in).
  *
  * Available $displayData:
  *   - checks (array) DashboardChecks::statuses(): list of {label, status}
@@ -37,15 +39,23 @@ $oldest = null;
 $never = false;
 $changed = false;
 $failed = null;
+$firstStart = null;
 
 foreach ($checks as $check) {
     $status = (array) ($check['status'] ?? []);
     $state = (string) ($status['state'] ?? '');
     $finished = (string) ($status['summary']['finished_at'] ?? '');
 
+    $startsAt = StoredResult::startsAt(status: $status);
+
     if ($state === StoredResult::STATE_RUNNING) {
-        $running++;
         $runs[] = (int) ($status['job']['id'] ?? 0);
+
+        if ($startsAt === null) {
+            $running++;
+        } else {
+            $firstStart = $firstStart === null ? $startsAt : min($firstStart, $startsAt);
+        }
     }
 
     if ($finished === '') {
@@ -54,7 +64,7 @@ foreach ($checks as $check) {
         $oldest = $oldest === null ? $finished : min($oldest, $finished);
     }
 
-    $changed = $changed || $state === StoredResult::STATE_STALE;
+    $changed = $changed || $state === StoredResult::STATE_STALE || ($startsAt !== null && !empty($status['stale_since']));
     $failed ??= $state === StoredResult::STATE_FAILED
         ? Text::sprintf('COM_ALFA_DASHBOARD_CHECKS_FAILED', (string) ($check['label'] ?? ''), TaskDocument::shortError(error: (string) ($status['failure'] ?? '')))
         : null;
@@ -77,6 +87,7 @@ $help = Text::_('COM_ALFA_DASHBOARD_UPDATE_ALL_HELP');
     <?php if ($runs !== []) : ?>
         data-url="<?php echo $e(Route::_('index.php?option=com_alfa&task=dashboard.follow', false)); ?>" data-token="<?php echo $e(Session::getFormToken()); ?>"
         data-pause="<?php echo Runner::STAFF_REPEAT_MS; ?>" data-cap="<?php echo Runner::STAFF_REPEAT_CAP_SECONDS * 1000; ?>"
+        data-starts-in="<?php echo $running === 0 && $firstStart !== null ? (StoredMoment::secondsUntil(utc: $firstStart) + 1) * 1000 : 0; ?>"
     <?php endif; ?>>
     <span><?php echo $e(implode(' ', array_filter($said, static fn (string $sentence): bool => $sentence !== ''))); ?></span>
     <?php // Update all, after its dot, only while nothing runs: a run already under way is what the line says instead. ?>

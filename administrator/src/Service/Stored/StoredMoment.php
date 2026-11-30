@@ -70,4 +70,30 @@ final class StoredMoment
     {
         return $utc === '' ? '-' : HTMLHelper::_('date', $utc, Text::_('COM_ALFA_STORED_DATE_FORMAT'));
     }
+
+    /**
+     * Whether a moment is still ahead of now; '' never is.
+     *
+     * @param string $utc The moment, UTC (Y-m-d H:i:s).
+     * @param int|null $now The time it is judged at (a Unix time); null for now.
+     *
+     * @since  2.3.0
+     */
+    public static function ahead(string $utc, ?int $now = null): bool
+    {
+        return $utc !== '' && (int) strtotime(substr($utc, 0, 19) . ' UTC') > ($now ?? time());
+    }
+
+    /**
+     * Whole seconds from now to a moment, 0 for one that has come; '' is 0.
+     *
+     * @param string $utc The moment, UTC (Y-m-d H:i:s).
+     * @param int|null $now The time it is counted from (a Unix time); null for now.
+     *
+     * @since  2.3.0
+     */
+    public static function secondsUntil(string $utc, ?int $now = null): int
+    {
+        return $utc === '' ? 0 : max(0, (int) strtotime(substr($utc, 0, 19) . ' UTC') - ($now ?? time()));
+    }
 }

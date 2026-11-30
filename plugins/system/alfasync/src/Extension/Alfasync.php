@@ -395,11 +395,20 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      */
     private function kickFromAdministrator(HtmlDocument $document): void
     {
-        if ($this->paused() || !Runner::remains()) {
+        if ($this->paused()) {
+            return;
+        }
+
+        // Nothing to do now: a job that starts while the page stays open (a check gathering a burst of changes) has
+        // the page ask at its start instead, so it runs on time with no cron.
+        $startsIn = Runner::remains() ? 0 : Runner::startsIn();
+
+        if ($startsIn === null) {
             return;
         }
 
         $document->addScriptOptions('com_alfa.runner', [
+            'startInMs' => $startsIn > 0 ? ($startsIn + 1) * 1000 : 0,
             'url' => Uri::base(true) . '/index.php?option=com_alfa&task=runner.tick&format=raw', 'token' => Session::getFormToken(),
             'header' => RunnerTrigger::REMAINS_HEADER, 'pauseMs' => Runner::STAFF_REPEAT_MS, 'capMs' => Runner::STAFF_REPEAT_CAP_SECONDS * 1000,
             // The Dashboard's background-work card, drawn again after each tick while it is on the page.

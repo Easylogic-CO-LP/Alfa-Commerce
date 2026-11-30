@@ -28,6 +28,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -51,9 +52,17 @@ $e = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES,
 $checked = static fn (?string $utc): string => Text::sprintf((string) $words['complete'], StoredMoment::when(utc: (string) $utc));
 
 $finishedAt = \is_array($summary) ? (string) ($summary['finished_at'] ?? '') : '';
+
+// A job that waits is never said to run: one waiting for its start says when, one waiting to be picked up says so.
+$startsAt = StoredResult::startsAt(status: $status);
+$onSentence = match (true) {
+    $startsAt !== null => Text::sprintf('COM_ALFA_STORED_STATE_QUEUED_AT', StoredMoment::date(utc: $startsAt)),
+    (string) ($status['job']['state'] ?? '') === Tasks::STATE_PENDING => Text::_('COM_ALFA_STORED_STATE_QUEUED'),
+    default => Text::_((string) $words['running']),
+};
 $sentence = match ($state) {
     StoredResult::STATE_NEVER => Text::_((string) $words['never']),
-    StoredResult::STATE_RUNNING => Text::_((string) $words['running']),
+    StoredResult::STATE_RUNNING => $onSentence,
     StoredResult::STATE_FAILED => Text::sprintf((string) $words['failed'], $e($status['failure'] ?? '')),
     StoredResult::STATE_STALE => Text::sprintf((string) $words['stale'], StoredMoment::when(utc: (string) ($status['stale_since'] ?? ''))),
     default => $checked($finishedAt),

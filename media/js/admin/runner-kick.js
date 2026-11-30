@@ -19,6 +19,9 @@
  * On the Dashboard, while its background-work card is on the page (options.cardUrl), the card is drawn again by the
  * server after each answer and swapped in, so it follows the job; when nothing is left to show, the card goes.
  * No timer of its own: it rides on the ticks.
+ *
+ * A page loaded while nothing was due but a job starts soon (options.startInMs: a check gathering a burst of changes
+ * into one run) asks at that moment instead of at load, so the job starts on time with no cron and no other page load.
  */
 (() => {
     'use strict';
@@ -31,6 +34,8 @@
 
     const pauseMs = Number(options.pauseMs) || 0;
     const capMs = Number(options.capMs) || 0;
+    // The moment the first tick is worth sending: now, or the start of a job that waits for it.
+    const firstAt = Date.now() + (Number(options.startInMs) || 0);
     let startedAt = 0;
     let timer = 0;
     let inFlight = false;
@@ -122,7 +127,7 @@
             timer = 0;
         } else if (remains && !ended && !inFlight && !timer) {
             startedAt = 0;
-            tick();
+            begin();
         }
     });
 
@@ -132,10 +137,26 @@
         timer = 0;
     });
 
-    // The first tick once the page has loaded; in a tab not shown, once it is.
+    // A tick now, or at the start a waiting job has when that is still ahead.
+    function begin() {
+        const wait = firstAt - Date.now();
+
+        if (wait > 0) {
+            timer = window.setTimeout(() => {
+                timer = 0;
+                tick();
+            }, wait);
+
+            return;
+        }
+
+        tick();
+    }
+
+    // The first tick once the page has loaded (or at the waiting job's start); in a tab not shown, once it is.
     const first = () => {
         remains = true;
-        tick();
+        begin();
     };
 
     if (document.readyState === 'complete') {

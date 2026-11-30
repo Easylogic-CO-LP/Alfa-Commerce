@@ -14,7 +14,8 @@
  * the charts' data: each takes its place ([data-dashboard-surface]), the charts are drawn again, and the page goes on
  * with the runs the new line names, so each tile shows its new result as its check ends and nothing else moves. It
  * stops when no run is left, when an answer is a refusal, and after data-cap milliseconds (the next page load follows
- * again). The runs are worked by the runner (the staff kick of the open page, the schedule), never by this script,
+ * again). A run that waits for its start (data-starts-in milliseconds ahead) is first asked about at that moment, and
+ * the cap counts from then. The runs are worked by the runner (the staff kick of the open page, the schedule), never by this script,
  * and it builds no markup.
  */
 (() => {
@@ -107,8 +108,9 @@
             return;
         }
 
-        startedAt = Date.now();
-        later(Number(current.getAttribute('data-pause')) || 3000);
+        const wait = Number(current.getAttribute('data-starts-in')) || 0;
+        startedAt = Date.now() + wait;
+        later(wait + (Number(current.getAttribute('data-pause')) || 3000));
     };
 
     if (document.readyState === 'loading') {

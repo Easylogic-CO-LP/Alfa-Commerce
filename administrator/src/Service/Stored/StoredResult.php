@@ -515,6 +515,27 @@ abstract class StoredResult
     }
 
     /**
+     * The start of the status's job while it waits for a moment ahead of now, such as a check that gathers a burst of
+     * changes into one run: that moment, UTC; null when the job runs, is due, or there is none.
+     *
+     * @param array $status A status (status()).
+     *
+     * @since  2.3.0
+     */
+    public static function startsAt(array $status): ?string
+    {
+        $job = $status['job'] ?? null;
+
+        if (!\is_array($job) || (string) ($job['state'] ?? '') !== Tasks::STATE_PENDING) {
+            return null;
+        }
+
+        $at = (string) ($job['run_after'] ?? '');
+
+        return StoredMoment::ahead(utc: $at) ? $at : null;
+    }
+
+    /**
      * What there is to act on, judged from a status (status()) and nothing else: the kinds of finding of the stored
      * result with their counts, whether that result is complete, out of date or kept while a new run is on; and the
      * failure of the last run, in its short form. Both are empty when the result was never kept, when a run is on with
