@@ -44,10 +44,11 @@
  *   [LE3] ★ the window's save with its editor emptied of every row removes them.
  *   [LE4] ★ a write built in code that leaves prices out keeps them, as a REST write does.
  *   [LU1] ★ the price editor lists no account but those its rows hold; a row's User is Joomla's fancy select searching
- *         the accounts as typed (item.priceUsers).
+ *         the accounts as typed (users.search, the account pickers' one search).
  *   [LU2] ★ the search finds an account by its name, username or e-mail, and nothing for a term of one letter.
- *   [LU3] ★ the search answers a page at most (PriceRowUsers::PAGE, the REST lists' page size), by name.
- *   [LU4] the endpoint asks the form's token and the products' permission, and the copy of a row keeps its account.
+ *   [LU3] ★ the search answers a page at most (AccountSearch::PAGE, the REST lists' page size), by name.
+ *   [LU4] the endpoint asks the form's token and an account picker's permission (AccountSearch::permitted()), and the
+ *         copy of a row keeps its account.
  *   [LQ1] ★ a product sold from several pieces is priced at its opening quantity, as the shop's cards and its price
  *         index price it, not at one piece.
  *   [LQ2] the opening quantity is the shop's catalogue rule (PricingIntent::catalog()); the cell says it only above one.
@@ -88,10 +89,10 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowUsers;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -633,15 +634,15 @@ try {
     $result['users'] = [
         'held' => $optionsOf($userEditor, 'jform[prices][0][user_id]'),
         'new' => $optionsOf($userEditor, 'jform[prices][__PIDX__][user_id]'),
-        'searchable' => (bool) preg_match('~<joomla-field-fancy-select remote-search term-key="like" min-term-length="2"\s+url="index\.php\?option=com_alfa&amp;task=item\.priceUsers&amp;format=json&amp;[0-9a-f]{32}=1"~', $userEditor),
+        'searchable' => (bool) preg_match('~<joomla-field-fancy-select remote-search term-key="like" min-term-length="2"\s+url="index\.php\?option=com_alfa&amp;task=users\.search&amp;format=json&amp;[0-9a-f]{32}=1"~', $userEditor),
     ];
 
     // [LU2] [LU3] the search: by name, username or e-mail, a page at most, nothing for a term shorter than two letters.
     $operatorUsername = (string) $db->setQuery("SELECT username FROM `{$p}users` WHERE id = {$super}")->loadResult();
-    $found = PriceRowUsers::search(term: $operatorUsername);
+    $found = AccountSearch::search(term: $operatorUsername);
     $prefix = 'lp-disposable-' . $run . '-';
 
-    for ($n = 1; $n <= PriceRowUsers::PAGE + 1; $n++) {
+    for ($n = 1; $n <= AccountSearch::PAGE + 1; $n++) {
         $db->setQuery(
             "INSERT INTO `{$p}users` (name, username, email, password, block, registerDate, params, activation, otpKey, otep)"
             . ' VALUES (' . $db->quote('LP disposable ' . $run . ' ' . $n) . ', ' . $db->quote($prefix . $n) . ', ' . $db->quote($prefix . $n . '@example.invalid')
@@ -649,11 +650,11 @@ try {
         )->execute();
     }
 
-    $page = PriceRowUsers::search(term: $prefix);
+    $page = AccountSearch::search(term: $prefix);
     $result['users']['search'] = [
         'operator' => \in_array((string) $super, array_column($found, 'value'), true),
         'shape' => array_keys($found[0] ?? []),
-        'short' => PriceRowUsers::search(term: substr($operatorUsername, 0, 1)),
+        'short' => AccountSearch::search(term: substr($operatorUsername, 0, 1)),
         'page' => \count($page),
         'ordered' => ($page[0]['text'] ?? '') === 'LP disposable ' . $run . ' 1 (' . $prefix . '1)',
     ];
@@ -819,11 +820,11 @@ if (isset($result['error'])) {
     echo "\na price row's User\n";
     check('[LU1] ★ an editor names only the accounts its rows hold: the row\'s User offers Any and its own account, a new row Any alone',
         [$result['users']['held'], $result['users']['new']], [['0', (string) $super], ['0']]);
-    check('[LU1] the User is Joomla\'s fancy select searching the accounts as typed through item.priceUsers, with the form\'s token',
+    check('[LU1] the User is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token',
         $result['users']['searchable'], true);
     check('[LU2] ★ the search finds an account by its username, as value and text, and nothing for one letter',
         [$result['users']['search']['operator'], $result['users']['search']['shape'], $result['users']['search']['short']], [true, ['value', 'text'], []]);
-    check('[LU3] ★ the page bound: of 101 accounts that match, the search answers 100, by name', [$result['users']['search']['page'], $result['users']['search']['ordered']], [PriceRowUsers::PAGE, true]);
+    check('[LU3] ★ the page bound: of 101 accounts that match, the search answers 100, by name', [$result['users']['search']['page'], $result['users']['search']['ordered']], [AccountSearch::PAGE, true]);
 
     echo "\nthe opening quantity\n";
     check('[LQ1] ★ a product sold from 3 pieces is priced at 3, as the shop\'s cards price it: the price from 3, not the price of one',
@@ -871,14 +872,14 @@ check('[LW3] the product form\'s grid and the window draw the price cell with th
 check('[LW7] the window sends the list the figure of the product saved, and the list takes it only from the frame it opened',
     [str_contains($windowScript, "'alfa:item-price'"), str_contains($windowScript, 'event.source !== frame.contentWindow'), str_contains($windowScript, '[data-inline-cell="price"]')],
     [true, true, true]);
-$controllerSource = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/ItemController.php');
+$usersSource = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/UsersController.php');
 $pricesScript = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/prices.js');
-$priceUsers = (string) strstr((string) strstr($controllerSource, 'public function priceUsers(): void'), 'public function savePrices(): void', true);
-check('[LU4] the endpoint asks the form\'s token and the products\' permission and answers the search; the copy of a row gives its account to the copy',
+$accountSearch = (string) strstr($usersSource, 'public function search(): void');
+check('[LU4] the endpoint asks the form\'s token and an account picker\'s permission and answers the search; the copy of a row gives its account to the copy',
     [
-        str_contains($priceUsers, "\$this->checkToken('get');"),
-        str_contains($priceUsers, "AlfaHelper::can(section: 'items', action: 'edit'"),
-        str_contains($priceUsers, 'PriceRowUsers::search('),
+        str_contains($accountSearch, "\$this->checkToken('get');"),
+        str_contains($accountSearch, 'AccountSearch::permitted(user: $app->getIdentity())'),
+        str_contains($accountSearch, 'AccountSearch::search('),
         str_contains($pricesScript, "twin.closest('joomla-field-fancy-select')"),
     ],
     [true, true, true, true]);
