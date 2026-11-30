@@ -13,11 +13,14 @@ namespace Alfa\Component\Alfa\Administrator\Service\Outbound;
 
 /**
  * The one check of an address the shop connects to on an outside party's word (an image's URL a REST API client
- * gives, a webhook's address staff enter): the host is resolved and every address it resolves to must be public and routable, never loopback, private,
- * link-local (a cloud's metadata address), unique-local, shared address space or reserved. The caller connects to the
- * address vetted here and to no other (the connection is pinned to it), so a DNS answer that changes between the
- * check and the connection cannot point inside; its transport follows no redirect, a redirect's address is vetted
- * here as a new one.
+ * gives, a webhook's address staff enter): the host is resolved and every address it resolves to must be public and
+ * routable, never loopback, private, link-local (a cloud's metadata address), unique-local, shared address space or
+ * reserved. An IPv6 address that carries an IPv4 address is refused whatever it carries (IPv4-mapped, IPv4-compatible,
+ * IPv4-translated, NAT64 64:ff9b::/96 and 64:ff9b:1::/48, 6to4 and Teredo): the IPv4 address it reaches is not judged
+ * through it, so none of them leads inside. The caller connects to the address vetted here and to no other (the
+ * connection is pinned to it), so a DNS answer that changes between the check and the connection cannot point
+ * inside; its transport uses no proxy, whatever the environment names, and follows no redirect by itself: a redirect's
+ * address, where the caller follows one at all, is vetted here as a new one.
  *
  * @since  2.3.0
  */
@@ -109,11 +112,40 @@ final class OutboundAddressGuard
         }
 
         foreach ($addresses as $address) {
-            if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE | FILTER_FLAG_GLOBAL_RANGE) === false) {
+            if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE | FILTER_FLAG_GLOBAL_RANGE) === false
+                || self::carriesIpv4(address: $address)) {
                 return [];
             }
         }
 
         return $addresses;
+    }
+
+    /**
+     * Whether an IPv6 address carries an IPv4 address by a mapping that reaches it: IPv4-mapped (::ffff:0:0/96),
+     * IPv4-compatible (::/96), IPv4-translated (::ffff:0:0:0/96), NAT64 (64:ff9b::/96 and the local 64:ff9b:1::/48),
+     * 6to4 (2002::/16) and Teredo (2001::/32). Read from the address's bytes, whatever PHP's own ranges hold.
+     *
+     * @param string $address A valid address.
+     *
+     * @since  2.3.0
+     */
+    private static function carriesIpv4(string $address): bool
+    {
+        $bytes = @inet_pton($address);
+
+        if ($bytes === false || \strlen($bytes) !== 16) {
+            return false;
+        }
+
+        $zeros = static fn (int $from, int $length): bool => substr($bytes, $from, $length) === str_repeat("\0", $length);
+
+        return ($zeros(0, 10) && substr($bytes, 10, 2) === "\xff\xff")
+            || $zeros(0, 12)
+            || ($zeros(0, 8) && substr($bytes, 8, 2) === "\xff\xff" && $zeros(10, 2))
+            || (substr($bytes, 0, 4) === "\x00\x64\xff\x9b" && $zeros(4, 8))
+            || substr($bytes, 0, 6) === "\x00\x64\xff\x9b\x00\x01"
+            || substr($bytes, 0, 2) === "\x20\x02"
+            || substr($bytes, 0, 4) === "\x20\x01\x00\x00";
     }
 }

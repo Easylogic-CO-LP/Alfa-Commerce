@@ -23,6 +23,8 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskRetention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
+use DateTimeImmutable;
+use DateTimeZone;
 use DomainException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -53,6 +55,13 @@ final class OutboundConsumers
      * @since  2.3.0
      */
     public const NOTICE = 'alfa.outbound.dead:';
+
+    /**
+     * The prefix of the notice of a webhook whose address answered a redirect: the consumer's id follows.
+     *
+     * @since  2.3.0
+     */
+    public const FAULT_NOTICE = 'alfa.outbound.fault:';
 
     /**
      * The most changes given up one Retry puts back: a batch size, the rows one statement of the shop's own clean-up
@@ -157,7 +166,7 @@ final class OutboundConsumers
         $rows = [];
 
         foreach ($db->setQuery(
-            'SELECT ' . implode(', ', $db->quoteName(['id', 'kind', 'plugin', 'name', 'url', 'topics', 'state', 'last_attempt_at', 'last_ok', 'last_result', 'last_duration_ms']))
+            'SELECT ' . implode(', ', $db->quoteName(['id', 'kind', 'plugin', 'name', 'url', 'topics', 'state', 'last_attempt_at', 'last_ok', 'last_result', 'last_duration_ms', 'fault_status', 'fault_location']))
             . ' FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' ORDER BY ' . $db->quoteName('name') . ', ' . $db->quoteName('id'),
         )->loadObjectList() ?: [] as $consumer) {
             $id = (int) $consumer->id;
@@ -175,6 +184,8 @@ final class OutboundConsumers
                 'lastOk' => $consumer->last_ok === null ? null : (int) $consumer->last_ok === 1,
                 'lastResult' => (string) $consumer->last_result,
                 'lastDurationMs' => $consumer->last_duration_ms === null ? null : (int) $consumer->last_duration_ms,
+                'faultStatus' => $consumer->fault_status === null ? null : (int) $consumer->fault_status,
+                'faultLocation' => (string) $consumer->fault_location,
             ];
         }
 
@@ -555,6 +566,129 @@ final class OutboundConsumers
     }
 
     /**
+     * Keep a webhook's new secret, sealed. With the overlap, the secret it replaces (when one is kept sealed) keeps
+     * signing alongside it for {@see WebhookSignature::OVERLAP_HOURS} hours, so the receiver can switch without losing a
+     * request; a secret replaced again within the overlap drops the oldest, so at most two sign. Without it (a webhook
+     * just made), no previous secret is kept.
+     *
+     * @param int $id The webhook.
+     * @param string $kept The new secret, sealed ({@see WebhookSecretVault::seal()}).
+     * @param bool $overlap Whether the secret it replaces keeps signing for the overlap.
+     *
+     * @since  2.3.0
+     */
+    public static function replaceSecret(int $id, string $kept, bool $overlap): void
+    {
+        $db = self::db();
+        $keeps = $overlap ? $db->quoteName('secret') . ' LIKE ' . $db->quote(WebhookSecretVault::PREFIX . '%') : '0';
+
+        // In this order: the previous secret and its end are read from the secret before it is replaced.
+        $db->setQuery(
+            $db->getQuery(true)->setQuery(
+                'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET '
+                . $db->quoteName('previous_secret') . ' = CASE WHEN ' . $keeps . ' THEN ' . $db->quoteName('secret') . ' ELSE ' . $db->quote('') . ' END, '
+                . $db->quoteName('previous_until') . ' = CASE WHEN ' . $keeps . ' THEN UTC_TIMESTAMP(6) + INTERVAL ' . WebhookSignature::OVERLAP_HOURS . ' HOUR ELSE NULL END, '
+                . $db->quoteName('secret') . ' = :kept WHERE ' . $db->quoteName('id') . ' = ' . $id,
+            )->bind(':kept', $kept),
+        )->execute();
+    }
+
+    /**
+     * Whether a webhook's previous secret still signs alongside its secret: one is kept and its overlap has not ended.
+     *
+     * @param object $consumer The webhook's row.
+     *
+     * @since  2.3.0
+     */
+    public static function overlaps(object $consumer): bool
+    {
+        $until = (string) ($consumer->previous_until ?? '');
+
+        return (string) ($consumer->previous_secret ?? '') !== '' && $until !== ''
+            && new DateTimeImmutable($until, new DateTimeZone('UTC')) > new DateTimeImmutable('now', new DateTimeZone('UTC'));
+    }
+
+    /**
+     * Forget the previous secrets whose overlap has ended: what the runner's retention pass does, one statement.
+     *
+     * @since  2.3.0
+     */
+    public static function forgetPreviousSecrets(): void
+    {
+        $db = self::db();
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('previous_secret') . ' = ' . $db->quote('')
+            . ', ' . $db->quoteName('previous_until') . ' = NULL WHERE ' . $db->quoteName('previous_until') . ' <= UTC_TIMESTAMP(6)',
+        )->execute();
+    }
+
+    /**
+     * Mark a webhook with the redirect its address answered: nothing is sent to it until staff save it or a test is
+     * taken ({@see self::clearFault()}), and a notice names the status and the Location, which is never followed.
+     *
+     * @param int $id The webhook.
+     * @param int $status The 3xx status.
+     * @param string $location The Location the answer named, '' when none.
+     *
+     * @since  2.3.0
+     */
+    public static function noteFault(int $id, int $status, string $location): void
+    {
+        $db = self::db();
+        $location = substr($location, 0, 2048);
+        $db->setQuery(
+            $db->getQuery(true)->setQuery(
+                'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('fault_status') . ' = ' . $status
+                . ', ' . $db->quoteName('fault_location') . ' = :location WHERE ' . $db->quoteName('id') . ' = ' . $id,
+            )->bind(':location', $location),
+        )->execute();
+
+        try {
+            $name = (string) (self::find(id: $id)->name ?? '');
+            NotificationHelper::push(
+                self::FAULT_NOTICE . $id,
+                NotificationText::of('COM_ALFA_NOTIFY_OUTBOUND_FAULT_TITLE', $name),
+                [
+                    'group' => NotificationHelper::GROUP_GENERAL,
+                    'severity' => 'warning',
+                    'message' => NotificationText::of('COM_ALFA_NOTIFY_OUTBOUND_FAULT_MSG', $name, $status, $location !== '' ? $location : '-'),
+                    'dismissible' => false,
+                    'url' => self::URL,
+                    'view' => ['action' => 'alfa.tools', 'asset' => 'com_alfa'],
+                    'link' => ['action' => 'alfa.tools', 'asset' => 'com_alfa'],
+                ],
+            );
+        } catch (Throwable $e) {
+            Log::add('Outgoing notifications: the notice of webhook #' . $id . '\'s address could not be raised: ' . ErrorText::of($e), Log::WARNING, OutboundFeed::LOG);
+        }
+    }
+
+    /**
+     * Clear a webhook's redirect fault, when staff save it or a test is taken: its waiting changes are sent again.
+     *
+     * @param int $id The webhook.
+     *
+     * @since  2.3.0
+     */
+    public static function clearFault(int $id): void
+    {
+        $db = self::db();
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('fault_status') . ' = NULL, '
+            . $db->quoteName('fault_location') . ' = ' . $db->quote('') . ' WHERE ' . $db->quoteName('id') . ' = ' . $id
+            . ' AND ' . $db->quoteName('fault_status') . ' IS NOT NULL',
+        )->execute();
+
+        try {
+            if (NotificationHelper::isOpen(dedupKey: self::FAULT_NOTICE . $id)) {
+                NotificationHelper::clear(dedupKey: self::FAULT_NOTICE . $id);
+            }
+        } catch (Throwable $e) {
+            Log::add('Outgoing notifications: the notice of webhook #' . $id . '\'s address could not be cleared: ' . ErrorText::of($e), Log::WARNING, OutboundFeed::LOG);
+        }
+    }
+
+    /**
      * Lower a webhook's batch size, as a 413 asks: never raised here, and never below one change.
      *
      * @param int $id The consumer.
@@ -647,7 +781,12 @@ final class OutboundConsumers
             $answer = $delivery->post(consumer: $consumer, body: $body, deliveryId: 'test');
             $took = (int) intdiv(hrtime(true) - $started, 1000000);
             $ok = $answer['status'] >= 200 && $answer['status'] < 300;
-            $result = $answer['status'] === 0 ? 'No answer: ' . $answer['error'] : 'HTTP ' . $answer['status'] . ($ok || $answer['body'] === '' ? '' : ': ' . $answer['body']);
+            $location = (string) ($answer['location'] ?? '');
+            $result = match (true) {
+                $answer['status'] === 0 => 'No answer: ' . $answer['error'],
+                $answer['status'] >= 300 && $answer['status'] < 400 => 'HTTP ' . $answer['status'] . ($location !== '' ? ' to ' . $location : ''),
+                default => 'HTTP ' . $answer['status'] . ($ok || $answer['body'] === '' ? '' : ': ' . $answer['body']),
+            };
         } catch (OutboundAddressRefused | WebhookSecretUnavailable $e) {
             $ok = false;
             $result = $e->reason;
@@ -659,6 +798,11 @@ final class OutboundConsumers
         }
 
         self::noteAttempt(id: $id, ok: $ok, result: $result, took: $took);
+
+        // A test the address took: whatever redirect it answered before is mended, and its waiting changes go again.
+        if ($ok) {
+            self::clearFault(id: $id);
+        }
 
         return ['ok' => $ok, 'result' => $result];
     }

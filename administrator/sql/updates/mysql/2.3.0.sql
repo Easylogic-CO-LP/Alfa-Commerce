@@ -601,3 +601,10 @@ ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `last_duration_ms` int(11) U
 ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `last_attempt_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the change was last handed to its consumer; NULL before the first' AFTER `last_error` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `last_duration_ms` int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds that hand-over took: the request of its whole batch' AFTER `last_attempt_at` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `sent_json` text NULL DEFAULT NULL COMMENT 'The change as it was told on that hand-over, JSON: what staff read as sent' AFTER `last_duration_ms` /** CAN FAIL **/;
+
+-- A webhook's replaced secret that still signs alongside the new one for the rotation's overlap, and the redirect its
+-- address answered, which holds its deliveries until staff mend it.
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_secret` varchar(255) NOT NULL DEFAULT '' COMMENT 'kind webhook: the secret it replaced, sealed, while it still signs alongside it; empty when none' AFTER `secret` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_until` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the replaced secret stops signing: the rotation''s overlap; NULL when none' AFTER `previous_secret` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_status` smallint(5) UNSIGNED NULL DEFAULT NULL COMMENT 'kind webhook: the 3xx its address answered; nothing is sent until staff save it or a test is taken; NULL when none' AFTER `last_duration_ms` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_location` varchar(2048) NOT NULL DEFAULT '' COMMENT 'The Location that 3xx named, shown to staff and never followed' AFTER `fault_status` /** CAN FAIL **/;
