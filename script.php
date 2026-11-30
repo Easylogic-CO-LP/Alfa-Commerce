@@ -3475,12 +3475,20 @@ class com_alfaInstallerScript extends InstallerScript
 
         if ($result['holder'] === $result['named'])
         {
-            $name = \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getTranslatedValue(
-                id:                $result['named'],
-                tableName:         '#__alfa_orders_statuses',
-                primaryColumnName: 'id_orderstatus',
-                field:             'name',
-            );
+            try
+            {
+                $name = \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getTranslatedValue(
+                    id:                $result['named'],
+                    tableName:         '#__alfa_orders_statuses',
+                    primaryColumnName: 'id_orderstatus',
+                    field:             'name',
+                );
+            }
+            catch (\Throwable)
+            {
+                // The role is set: the message names the status by its number alone.
+                $name = '';
+            }
 
             $app->enqueueMessage($this->installerText(
                 key:      'COM_ALFA_INSTALL_CUSTOMER_CANCEL_ROLE_SET',
