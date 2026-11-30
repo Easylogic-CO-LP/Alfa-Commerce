@@ -413,8 +413,9 @@ final class TaskStaff
     }
 
     /**
-     * A job's progress in words for a list: "640 of 1500 (43%)"; "Not counted yet" for a total not counted while it
-     * waits or runs; nothing once it ended with no total (its state says how).
+     * A job's progress in words for a list: "640 of 1500 (43%)"; before its total is known, what that means in its
+     * state (waiting, the progress shown once it starts; started, its work being counted); nothing once it ended with
+     * no total (its state says how).
      *
      * @param array<string, mixed> $row The row.
      *
@@ -426,7 +427,11 @@ final class TaskStaff
             return self::unitsText(done: (int) $row['done_units'], total: (int) $row['total_units'], percent: TaskDocument::percent(row: $row));
         }
 
-        return \in_array($row['state'], [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], true) ? Text::_('COM_ALFA_TASKS_PROGRESS_NOT_COUNTED') : '';
+        return match ((string) $row['state']) {
+            Tasks::STATE_PENDING => Text::_('COM_ALFA_TASKS_PROGRESS_WAITING'),
+            Tasks::STATE_RUNNING => Text::_('COM_ALFA_TASKS_PROGRESS_COUNTING'),
+            default => '',
+        };
     }
 
     /**

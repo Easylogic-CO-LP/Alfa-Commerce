@@ -290,8 +290,8 @@ final class CoreCardProvider
 
     /**
      * The jobs running or waiting, as the Dashboard's background-work card lists them: the job's label and how
-     * far it is ("Recreate thumbnails: 640 of 1500 (42%)", "Not counted yet" for a total not counted), and its progress
-     * page on the Background screen, running first. A failed read lists none, logged.
+     * far it is ("Recreate thumbnails: 640 of 1500 (42%)", or what its state means while its total is not known), and
+     * its progress page on the Background screen, running first. A failed read lists none, logged.
      *
      * @return list<array{text: string, url: string}>
      *
