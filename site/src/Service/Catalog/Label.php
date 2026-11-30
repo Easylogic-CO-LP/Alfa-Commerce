@@ -85,7 +85,8 @@ final readonly class Label
 
     /**
      * A label from its stored settings: a row of Options > Labels, the Options' New label, or a product's own label.
-     * The name is a text by language ({@see MultilingualHelper::resolveLangMap()}) or a plain text.
+     * The name is a text by language ({@see MultilingualHelper::resolveLangMap()}, a product's own label's through
+     * {@see MultilingualHelper::resolveTextMap()}) or a plain text.
      *
      * @param string $key The label's key.
      * @param string $kind One of the KIND_ constants.
@@ -96,11 +97,14 @@ final readonly class Label
     public static function fromSettings(string $key, string $kind, array $settings): self
     {
         $name = $settings['name'] ?? '';
+        $name = \is_object($name) ? (array) $name : $name;
 
         return new self(
             key: $key,
             kind: $kind,
-            name: trim(MultilingualHelper::resolveLangMap(\is_object($name) ? (array) $name : $name)),
+            // A product's own label is the product's text: without one in the page's language it shows the default
+            // language's only as the shop's Options say. A shop's label and the New label are names, which always do.
+            name: trim($kind === self::KIND_CUSTOM ? MultilingualHelper::resolveTextMap(map: $name) : MultilingualHelper::resolveLangMap(map: $name)),
             bg: trim((string) ($settings['bg'] ?? '')),
             color: trim((string) ($settings['color'] ?? '')),
             class: trim((string) ($settings['class'] ?? '')),
