@@ -392,6 +392,23 @@ CREATE TABLE IF NOT EXISTS `#__alfa_shipment_excluded_categories` (
   KEY `idx_category_id` (`category_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- The shipping tax of a shipping method
+
+-- Each method says how its charge is taxed (shipping_tax_mode): fixed, by its own tax rules as before; proportional,
+-- split by the value of the order's shipped goods at each tax rate; highest, at the highest rate of those goods. The
+-- column is added at fixed, so every method of an updated shop keeps taxing its charges, and the invoices of its orders,
+-- as before until the shop chooses otherwise; the default then becomes proportional, which a method made after the
+-- update starts at, as on a new shop. Each parcel freezes how its charge was taxed (shipping_tax_mode) and, for a charge
+-- split over several rates, its parts (shipping_tax_parts); a parcel recorded before is fixed with no parts, and no
+-- placed order or document changes. The ADD statements carry the CAN FAIL marker and the MODIFY statements change only
+-- the default and the comments, so the section runs again harmlessly. The install SQL has the same columns.
+
+ALTER TABLE `#__alfa_shipments` ADD COLUMN `shipping_tax_mode` enum('fixed','proportional','highest') NOT NULL DEFAULT 'fixed' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed' AFTER `price_entry_mode` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_shipments` MODIFY `shipping_tax_mode` enum('fixed','proportional','highest') NOT NULL DEFAULT 'proportional' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed';
+ALTER TABLE `#__alfa_order_shipments` MODIFY `shipping_tax_rate` decimal(10,3) NOT NULL DEFAULT 0.000 COMMENT 'VAT rate the shipping charge was taxed at (24.000 = 24%); 0.000 = untaxed. Frozen with the amounts: a rate cannot be recovered from rounded amounts. For a charge split over several rates (shipping_tax_parts), the parts'' rates weighted by the goods'' net each part was split by (21.000 for goods of 10.00 at 6% and 50.00 at 24%), for display and reconciliation only.';
+ALTER TABLE `#__alfa_order_shipments` ADD COLUMN `shipping_tax_mode` varchar(16) NOT NULL DEFAULT 'fixed' COMMENT 'How the charge''s tax was decided, frozen with it: fixed (one chain: the method''s own tax rules, or the one rate a carrier stated), proportional (the value of the order''s shipped goods at each tax rate) or highest (the highest rate of those goods). A later change of the method''s setting changes no parcel' AFTER `shipping_tax_chain` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_order_shipments` ADD COLUMN `shipping_tax_parts` text NOT NULL DEFAULT ('[]') COMMENT 'The charge at each rate when it is split over several (proportional, goods at more than one rate), frozen with it: a JSON list, each entry {"rate":"6","name":"VAT 6%","items_net":"10.00","net":"0.83","tax":"0.05"}, items_net the goods'' net the charge was split by. The nets add up to shipping_cost_tax_excl and the taxes to its tax; shipping_tax_chain is then []. A change of the charge is split again by items_net. [] = the charge is at one rate (shipping_tax_chain) or untaxed' AFTER `shipping_tax_mode` /** CAN FAIL **/;
+
 -- The movements' link to a transfer
 
 -- With no transfer headers, a movement links to none: the movements lose transfer_id and its key, and the movements'
@@ -410,7 +427,7 @@ ALTER TABLE `#__alfa_inventory_operations` MODIFY `command` varchar(20) NOT NULL
 
 ALTER TABLE `#__alfa_media` MODIFY `thumbnail_origin` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'What the thumbnail was made from: image (the row image) or chosen (a picture chosen on the tile); NULL on a row written before the column was kept';
 ALTER TABLE `#__alfa_order_items` MODIFY `tax_name` text NOT NULL DEFAULT ('') COMMENT 'Applied tax name snapshot, whole: the name of combined rules joined with + can pass 255 characters; a line frozen before the name was kept whole holds what it was given';
-ALTER TABLE `#__alfa_order_shipments` MODIFY `shipping_tax_chain` text NOT NULL DEFAULT ('[]') COMMENT 'The tax rates the charge was calculated with, in the order they apply, each an exact decimal text with the name of the tax rule that applied it, whole (a JSON list, e.g. [{"rate":"10","name":"VAT"},{"rate":"5","name":"Eco levy"}]; a chain frozen before rule names were kept holds the rates alone, e.g. ["10","5"]); [] = untaxed. shipping_tax_rate is their combined rate, for display and reconciliation only.';
+ALTER TABLE `#__alfa_order_shipments` MODIFY `shipping_tax_chain` text NOT NULL DEFAULT ('[]') COMMENT 'The tax rates the charge was calculated with, in the order they apply, each an exact decimal text with the name of the tax rule that applied it, whole (a JSON list, e.g. [{"rate":"10","name":"VAT"},{"rate":"5","name":"Eco levy"}]; a chain frozen before rule names were kept holds the rates alone, e.g. ["10","5"]); [] = untaxed, or split over several rates (shipping_tax_parts). shipping_tax_rate is their combined rate, for display and reconciliation only.';
 ALTER TABLE `#__alfa_document_items` MODIFY `tax_name` text NOT NULL DEFAULT ('') COMMENT 'The applied tax rule name frozen at issue, whole: from the order line or the shipping tax chain, on a credit from the corrected document line; empty on a document issued before names were frozen';
 ALTER TABLE `#__alfa_task_slots` MODIFY `name` varchar(32) NOT NULL COMMENT 'heavy, and any later concurrency class';
 

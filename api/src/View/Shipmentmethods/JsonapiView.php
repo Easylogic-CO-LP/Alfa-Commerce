@@ -39,6 +39,8 @@ class JsonApiView extends BaseApiView
         'bg_color',
         'show_on_product',
         'price_entry_mode',
+        // How the method's charge is taxed: fixed (its own taxes), proportional or highest (by the order's goods).
+        'shipping_tax_mode',
         'categories',
         // The categories the method does not deliver; categories are the ones it serves only.
         'excluded_categories',
@@ -68,6 +70,7 @@ class JsonApiView extends BaseApiView
         'bg_color',
         'show_on_product',
         'price_entry_mode',
+        'shipping_tax_mode',
         'ordering',
         'state',
     ];

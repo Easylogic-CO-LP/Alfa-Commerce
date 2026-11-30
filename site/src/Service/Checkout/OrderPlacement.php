@@ -82,6 +82,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
@@ -170,10 +171,10 @@ class OrderPlacement
 
     /**
      * What the purchase came to, read while the cart still held it (captureCompletedTotals()): the carrier's charge
-     * with and without tax, the rate, basis and ordered tax chain it was formed with, and the grand total with and
-     * without tax.
+     * with and without tax, the rate, basis and ordered tax chain it was formed with, how its tax was decided and its
+     * parts at each rate, and the grand total with and without tax.
      *
-     * @var array{shipping_incl: Money, shipping_excl: Money, shipping_rate: float, shipping_basis: string|null, shipping_chain: array<int, array{rate: string, name: string}>, paid_incl: Money, paid_excl: Money}|null
+     * @var array{shipping_incl: Money, shipping_excl: Money, shipping_rate: float, shipping_basis: string|null, shipping_chain: array<int, array{rate: string, name: string}>, shipping_mode: string, shipping_parts: array<int, array{rate: string, name: string, items_net: string, net: string, tax: string}>, paid_incl: Money, paid_excl: Money}|null
      * @since  2.0.0
      */
     private ?array $completedTotals = null;
@@ -631,6 +632,11 @@ class OrderPlacement
                 // rule's name: the combined rate cannot reproduce a chain's
                 // per-rate rounding, and a document names the rules.
                 $this->order->shipping_tax_chain = $this->completedTotals['shipping_chain'];
+                // And how its tax was decided (the method's Shipping tax), with its
+                // parts at each rate when it was split over several: the parcel
+                // freezes them, and its documents print the shipping per rate.
+                $this->order->shipping_tax_mode = $this->completedTotals['shipping_mode'];
+                $this->order->shipping_tax_parts = $this->completedTotals['shipping_parts'];
                 $this->order->total_paid_tax_incl = $this->completedTotals['paid_incl'];
                 $this->order->total_paid_tax_excl = $this->completedTotals['paid_excl'];
 
@@ -3013,6 +3019,8 @@ class OrderPlacement
             'shipping_rate' => $this->cart->shipmentTaxRate(),
             'shipping_basis' => $this->cart->shipmentChargeBasis()?->value,
             'shipping_chain' => $this->cart->shipmentTaxChain(),
+            'shipping_mode' => $this->cart->shipmentTaxMode()->value,
+            'shipping_parts' => array_map(static fn (ShippingTaxPart $part): array => $part->toArray(), $this->cart->shipmentTaxParts()),
             'paid_incl' => $this->cart->grandTotal(),
             'paid_excl' => $this->cart->grandTotalExcl(),
         ];

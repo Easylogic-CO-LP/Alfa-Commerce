@@ -2212,9 +2212,11 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_shipments` (
   `weight` decimal(24,8) DEFAULT NULL,
   `shipping_cost_tax_excl` decimal(24,8) DEFAULT NULL,
   `shipping_cost_tax_incl` decimal(24,8) DEFAULT NULL,
-  `shipping_tax_rate` decimal(10,3) NOT NULL DEFAULT 0.000 COMMENT 'VAT rate the shipping charge was taxed at (24.000 = 24%); 0.000 = untaxed. Frozen with the amounts: a rate cannot be recovered from rounded amounts.',
+  `shipping_tax_rate` decimal(10,3) NOT NULL DEFAULT 0.000 COMMENT 'VAT rate the shipping charge was taxed at (24.000 = 24%); 0.000 = untaxed. Frozen with the amounts: a rate cannot be recovered from rounded amounts. For a charge split over several rates (shipping_tax_parts), the parts'' rates weighted by the goods'' net each part was split by (21.000 for goods of 10.00 at 6% and 50.00 at 24%), for display and reconciliation only.',
   `shipping_charge_basis` varchar(16) NOT NULL DEFAULT 'tax_included' COMMENT 'What the costs were derived from: tax_included (the gross was the input), tax_excluded (the net was the input) or carrier_stated (a carrier stated them; never recalculated). A staff or REST change of the charge is checked through it.',
-  `shipping_tax_chain` text NOT NULL DEFAULT ('[]') COMMENT 'The tax rates the charge was calculated with, in the order they apply, each an exact decimal text with the name of the tax rule that applied it, whole (a JSON list, e.g. [{"rate":"10","name":"VAT"},{"rate":"5","name":"Eco levy"}]; a chain frozen before rule names were kept holds the rates alone, e.g. ["10","5"]); [] = untaxed. shipping_tax_rate is their combined rate, for display and reconciliation only.',
+  `shipping_tax_chain` text NOT NULL DEFAULT ('[]') COMMENT 'The tax rates the charge was calculated with, in the order they apply, each an exact decimal text with the name of the tax rule that applied it, whole (a JSON list, e.g. [{"rate":"10","name":"VAT"},{"rate":"5","name":"Eco levy"}]; a chain frozen before rule names were kept holds the rates alone, e.g. ["10","5"]); [] = untaxed, or split over several rates (shipping_tax_parts). shipping_tax_rate is their combined rate, for display and reconciliation only.',
+  `shipping_tax_mode` varchar(16) NOT NULL DEFAULT 'fixed' COMMENT 'How the charge''s tax was decided, frozen with it: fixed (one chain: the method''s own tax rules, or the one rate a carrier stated), proportional (the value of the order''s shipped goods at each tax rate) or highest (the highest rate of those goods). A later change of the method''s setting changes no parcel',
+  `shipping_tax_parts` text NOT NULL DEFAULT ('[]') COMMENT 'The charge at each rate when it is split over several (proportional, goods at more than one rate), frozen with it: a JSON list, each entry {"rate":"6","name":"VAT 6%","items_net":"10.00","net":"0.83","tax":"0.05"}, items_net the goods'' net the charge was split by. The nets add up to shipping_cost_tax_excl and the taxes to its tax; shipping_tax_chain is then []. A change of the charge is split again by items_net. [] = the charge is at one rate (shipping_tax_chain) or untaxed',
   `tracking_number` varchar(64) DEFAULT NULL,
   `carrier_name` varchar(255) DEFAULT NULL COMMENT 'Actual carrier name (the courier company handling the parcel)',
   `added` datetime NOT NULL,
@@ -2978,6 +2980,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_shipments` (
   `params` longtext NOT NULL,
   `show_on_product` tinyint(4) NOT NULL,
   `price_entry_mode` enum('tax_included','tax_excluded') NOT NULL DEFAULT 'tax_included' COMMENT 'What a price entered for this method means: tax_included (the customer pays it, the tax is inside) or tax_excluded (the tax is added on top). Set on each method; there is no shop default',
+  `shipping_tax_mode` enum('fixed','proportional','highest') NOT NULL DEFAULT 'proportional' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed',
   -- Translatable fields (name, description) live ONLY in the per-language
   -- tables #__alfa_shipments_<langtag>. No main-table copy.
   `ordering` int(11) DEFAULT 0,
@@ -3062,11 +3065,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_shipment_users` (
 --
 -- Table structure for table `#__alfa_shipment_taxes`
 --
--- The tax rules a shipping method's charge is taxed with, several allowed. No
--- row = the method names none: its charge carries no shipping tax (there is no
--- shop default). Each rule's places, user groups, users and publish window
--- decide whether it applies to a shipment; its category and manufacturer
--- scopes describe goods and are not read for shipping.
+-- The tax rules a shipping method's charge is taxed with, several allowed, read
+-- when the method's shipping tax is fixed (#__alfa_shipments.shipping_tax_mode);
+-- proportional and highest follow the goods instead. No row = the method names
+-- none: under fixed its charge carries no shipping tax (there is no shop
+-- default). Each rule's places, user groups, users and publish window decide
+-- whether it applies to a shipment; its category and manufacturer scopes
+-- describe goods and are not read for shipping.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_shipment_taxes` (
