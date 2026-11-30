@@ -42,8 +42,8 @@ defined('_JEXEC') or die;
  * The module IS its tabs: each configured row is one listing with its own source,
  * categories, order and size, shown as a grid or a slider; one row renders as a
  * plain list, several as a tab strip. Every listing is a catalogue listing: the module never queries products
- * itself. It declares a state on the component's ItemsModel (category scope, sale
- * filter, ordering, or a ranked id list for best sellers / recently viewed) and
+ * itself. It declares a state on the component's ItemsModel (category scope, labels, sale
+ * or featured filter, ordering, or a ranked id list for best sellers / recently viewed) and
  * the model answers with fully decorated cards (visibility, publish window, stock policy,
  * live prices, variants, field plugins, sale badges), exactly as the catalogue
  * page does. The cards are the module's own (its `_card` layout): Alfa's data, and
@@ -194,6 +194,7 @@ final class AlfaItemsHelper
                 limit:             $definition['limit'],
                 ordering:          $definition['ordering'],
                 labelIds:          $definition['labels'],
+                featured:          $definition['featured'],
             );
 
             if ($items === [] && $onlyKey === null) {
@@ -209,15 +210,16 @@ final class AlfaItemsHelper
 
     /**
      * What each tab IS, before any item is read: key, label, listing context or
-     * scope, source, order and size, its "view all" link and its
-     * own card look.
+     * scope, source, labels, whether it keeps to the featured products, order
+     * and size, its "view all" link and its own card look.
      * Categories the visitor may not see are dropped here, so a tab never
      * names a restricted category; a tab whose every category is hidden is
-     * dropped with them.
+     * dropped with them. A tab of the featured products of the whole catalogue,
+     * with no label of its own, is named Featured.
      *
      * @param Registry $params Module parameters.
      *
-     * @return array<int, array{key: string, label: string, context: int, scope: int[], source: string, limit: int, ordering: string, link: string, look: array}>
+     * @return array<int, array{key: string, label: string, context: int, scope: int[], source: string, labels: int[], featured: bool, limit: int, ordering: string, link: string, look: array}>
      *
      * @since  1.0.0
      */
@@ -242,19 +244,28 @@ final class AlfaItemsHelper
 
             $visible = array_keys($names);
 
+            if ($row['label'] !== '') {
+                $label = Text::_($row['label']);
+            } elseif ($names !== []) {
+                $label = implode(', ', $names);
+            } elseif ($row['featured'] && $row['source'] === self::SOURCE_ITEMS) {
+                $label = Text::_('MOD_ALFA_ITEMS_TAB_FEATURED');
+            } else {
+                $label = Text::_('MOD_ALFA_ITEMS_SOURCE_' . strtoupper($row['source']));
+            }
+
             $definitions[] = [
                 'key' => self::TAB_KEY . $index,
-                'label' => $row['label'] !== ''
-                    ? Text::_($row['label'])
-                    : ($names !== [] ? implode(', ', $names) : Text::_('MOD_ALFA_ITEMS_SOURCE_' . strtoupper($row['source']))),
+                'label' => $label,
                 // One category = a listing OF it (its layouts and links); several = a mixed listing scoped to them.
                 'context' => \count($visible) === 1 ? (int) $visible[0] : 0,
                 'scope' => \count($visible) > 1 ? $visible : [],
                 'source' => $row['source'],
                 'labels' => $row['labels'],
+                'featured' => $row['featured'],
                 'limit' => $row['limit'],
                 'ordering' => $row['ordering'],
-                'link' => $row['link'] ? self::viewAllUrl(source: $row['source'], categoryIds: $visible, ordering: $row['ordering'], labelIds: $row['labels']) : '',
+                'link' => $row['link'] ? self::viewAllUrl(source: $row['source'], categoryIds: $visible, ordering: $row['ordering'], labelIds: $row['labels'], featured: $row['featured']) : '',
                 'look' => $row['look'],
             ];
         }
@@ -265,19 +276,22 @@ final class AlfaItemsHelper
     /**
      * Where "view all" of a tab leads: one category = that category's page; several
      * = the catalogue filtered to them; none = the whole catalogue. An on-sale tab
-     * carries the sale filter and a non-default order the sort, so the page shows
-     * the tab's listing in full. Best sellers and recently viewed have no catalogue
-     * page that ranks like them: they link to their single category, or nowhere.
+     * carries the sale filter, a tab of labelled or featured products those filters,
+     * and a non-default order the sort, so the page shows the tab's listing in full.
+     * Best sellers and recently viewed have no catalogue page that ranks like them:
+     * they link to their single category, or nowhere.
      *
      * @param string $source The tab's source.
      * @param int[] $categoryIds The tab's visible categories.
      * @param string $ordering The tab's ordering.
+     * @param int[] $labelIds The tab's labels.
+     * @param bool $featured Whether the tab keeps to the featured products.
      *
      * @return string A routed URL, or '' when there is nowhere to go.
      *
      * @since  1.0.0
      */
-    private static function viewAllUrl(string $source, array $categoryIds, string $ordering, array $labelIds = []): string
+    private static function viewAllUrl(string $source, array $categoryIds, string $ordering, array $labelIds = [], bool $featured = false): string
     {
         $single = \count($categoryIds) === 1 ? (int) $categoryIds[0] : 0;
 
@@ -308,6 +322,11 @@ final class AlfaItemsHelper
             $url .= '&filter[label][]=' . (int) $labelId;
         }
 
+        // A tab of the featured products carries the featured filter, for the same reason.
+        if ($featured) {
+            $url .= '&filter[featured]=1';
+        }
+
         if ($ordering !== self::DEFAULT_ORDERING) {
             $url .= '&list[fullordering]=' . rawurlencode($ordering);
         }
@@ -324,6 +343,8 @@ final class AlfaItemsHelper
      * its links); a category SCOPE narrows a mixed listing without giving it a
      * context. Ranked sources (best sellers, recently viewed) hand the model an id
      * list and restore the rank afterwards, since the model orders only by columns.
+     * A tab that keeps to the featured products hands the model the featured
+     * filter, whatever its source, and its best sellers are ranked among them.
      *
      * @param Registry $params Module parameters (best-seller window and cache).
      * @param int $contextCategoryId The listing's category, 0 for a mixed listing.
@@ -332,6 +353,7 @@ final class AlfaItemsHelper
      * @param int $limit The tab's size.
      * @param string $ordering The tab's ordering (a key of ORDERINGS).
      * @param int[] $labelIds The labels the tab's products tick (any of them); [] for every product.
+     * @param bool $featured Only the featured products (the star of the Items list).
      *
      * @return object[] Decorated items, in display order.
      *
@@ -345,6 +367,7 @@ final class AlfaItemsHelper
         int $limit,
         string $ordering,
         array $labelIds = [],
+        bool $featured = false,
     ): array {
         $source = self::source($source);
         $limit = self::bounded($limit, 1, self::LIMIT_MAX);
@@ -361,6 +384,11 @@ final class AlfaItemsHelper
 
         if ($labelIds !== []) {
             $model->setState('filter.label', $labelIds);
+        }
+
+        // Only the featured products, whatever the source: the listing's own featured filter.
+        if ($featured) {
+            $model->setState('filter.featured', 1);
         }
 
         $ranked = null;
@@ -381,6 +409,7 @@ final class AlfaItemsHelper
                     params:      $params,
                     categoryIds: self::rankScope($contextCategoryId, $scopeCategoryIds),
                     limit:       $limit,
+                    featured:    $featured,
                 );
                 break;
 
@@ -455,17 +484,18 @@ final class AlfaItemsHelper
      * @param int $limit The size.
      * @param string $ordering The ordering (a key of ORDERINGS).
      * @param int[] $labelIds The labels the tab's products tick; [] for every product.
+     * @param bool $featured Only the featured products.
      *
      * @return object[] Decorated items, in display order.
      *
      * @since  1.0.0
      */
-    public static function cachedItems(int $moduleId, Registry $params, int $contextCategoryId, array $scopeCategoryIds, string $source, int $limit, string $ordering, array $labelIds = []): array
+    public static function cachedItems(int $moduleId, Registry $params, int $contextCategoryId, array $scopeCategoryIds, string $source, int $limit, string $ordering, array $labelIds = [], bool $featured = false): array
     {
         $recentlyViewed = self::source($source) === self::SOURCE_RECENTLY_VIEWED;
 
         if ($recentlyViewed || $ordering === 'random') {
-            $items = self::getItems(params: $params, contextCategoryId: $contextCategoryId, scopeCategoryIds: $scopeCategoryIds, source: $source, limit: $limit, ordering: $ordering, labelIds: $labelIds);
+            $items = self::getItems(params: $params, contextCategoryId: $contextCategoryId, scopeCategoryIds: $scopeCategoryIds, source: $source, limit: $limit, ordering: $ordering, labelIds: $labelIds, featured: $featured);
 
             if ($items !== [] && $recentlyViewed) {
                 PageCache::excludeResponse();
@@ -478,7 +508,7 @@ final class AlfaItemsHelper
         $cache->cachemode = 'id';
         $cache->class = self::class;
         $cache->method = 'getItems';
-        $cache->methodparams = [$params, $contextCategoryId, $scopeCategoryIds, $source, $limit, $ordering, $labelIds];
+        $cache->methodparams = [$params, $contextCategoryId, $scopeCategoryIds, $source, $limit, $ordering, $labelIds, $featured];
         // One entry per module, query, pricing context, page (an item's link follows
         // the page's menu item), stock settings, inventory version and online sales (a
         // card drawn to sell is not one drawn for the catalogue only); the cache
@@ -492,6 +522,7 @@ final class AlfaItemsHelper
             $limit,
             $ordering,
             $labelIds,
+            $featured,
             (int) $params->get('bestsellers_days', 90),
             PriceContext::fromSession()->toCacheKey(),
             Factory::getApplication()->getInput()->getInt('Itemid', 0),
@@ -599,24 +630,26 @@ final class AlfaItemsHelper
      * Best-selling item ids, most sold first, recomputed at most every
      * `bestsellers_cache` minutes. The ranking counts units on non-cancelled
      * orders inside the configured window; it is visitor-independent, so caching
-     * it is safe: visibility is applied when the ids are read as a listing.
+     * it is safe: visibility is applied when the ids are read as a listing. A
+     * ranking among the featured products is stored apart from the others.
      *
      * @param Registry $params Module parameters.
      * @param int[] $categoryIds Categories to rank within (empty = all).
      * @param int $limit Items the module will display.
+     * @param bool $featured Rank among the featured products only.
      *
      * @return int[]
      *
      * @since  1.0.0
      */
-    private static function bestSellerIds(Registry $params, array $categoryIds, int $limit): array
+    private static function bestSellerIds(Registry $params, array $categoryIds, int $limit, bool $featured = false): array
     {
         $days = max(0, (int) $params->get('bestsellers_days', 90));
         $wanted = min(self::RANK_CAP, $limit * self::RANK_OVERFETCH);
         $minutes = max(0, (int) $params->get('bestsellers_cache', 60));
 
         if ($minutes === 0) {
-            return self::queryBestSellerIds(days: $days, categoryIds: $categoryIds, limit: $wanted);
+            return self::queryBestSellerIds(days: $days, categoryIds: $categoryIds, limit: $wanted, featured: $featured);
         }
 
         /** @var CallbackController $cache */
@@ -627,8 +660,8 @@ final class AlfaItemsHelper
 
         $ids = $cache->get(
             [self::class, 'queryBestSellerIds'],
-            [$days, $categoryIds, $wanted],
-            md5(serialize([$days, $categoryIds, $wanted])),
+            [$days, $categoryIds, $wanted, $featured],
+            md5(serialize([$days, $categoryIds, $wanted, $featured])),
         );
 
         return \is_array($ids) ? $ids : [];
@@ -638,17 +671,20 @@ final class AlfaItemsHelper
      * Aggregate the order lines into a ranking. Public: the cache controller calls it back.
      *
      * A cancelled sale is not a sale, and trashed orders never count. The window
-     * is on the order's creation moment, in UTC like the stored value.
+     * is on the order's creation moment, in UTC like the stored value. Among the
+     * featured products only, a tab that keeps to them holds its number of best
+     * sellers whenever that many of them have sold.
      *
      * @param int $days Window in days, 0 = all time.
      * @param int[] $categoryIds Categories to rank within (empty = all).
      * @param int $limit Candidates to return.
+     * @param bool $featured Rank among the featured products only.
      *
      * @return int[] Item ids, most sold first.
      *
      * @since  1.0.0
      */
-    public static function queryBestSellerIds(int $days, array $categoryIds, int $limit): array
+    public static function queryBestSellerIds(int $days, array $categoryIds, int $limit, bool $featured = false): array
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
 
@@ -661,6 +697,14 @@ final class AlfaItemsHelper
             ->group($db->quoteName('oi.id_item'))
             ->order($db->quoteName('sold') . ' DESC')
             ->setLimit(max(1, $limit));
+
+        if ($featured) {
+            $query->join(
+                'INNER',
+                $db->quoteName('#__alfa_items', 'fi'),
+                $db->quoteName('fi.id') . ' = ' . $db->quoteName('oi.id_item') . ' AND ' . $db->quoteName('fi.featured') . ' = 1',
+            );
+        }
 
         $cancelled = OrderStatusHelper::getCancelledIds();
 
@@ -1166,13 +1210,13 @@ final class AlfaItemsHelper
     }
 
     /**
-     * The tab rows, normalised: label, source, category ids, ordering, size,
-     * its link and its own card
-     * look (none while it follows the module). Row order is tab order.
+     * The tab rows, normalised: label, source, category ids, label ids, whether
+     * it keeps to the featured products, ordering, size, its link and its own
+     * card look (none while it follows the module). Row order is tab order.
      *
      * @param Registry $params Module parameters.
      *
-     * @return array<int, array{label: string, source: string, categories: int[], limit: int, ordering: string, link: bool, look: array<string, string|int>}>
+     * @return array<int, array{label: string, source: string, categories: int[], labels: int[], featured: bool, limit: int, ordering: string, link: bool, look: array<string, string|int>}>
      *
      * @since  1.0.0
      */
@@ -1190,6 +1234,7 @@ final class AlfaItemsHelper
                 'source' => self::source((string) ($row['source'] ?? '')),
                 'categories' => array_values(array_unique(array_filter(array_map('intval', (array) ($row['categories'] ?? []))))),
                 'labels' => array_values(array_unique(array_filter(array_map('intval', (array) ($row['labels'] ?? []))))),
+                'featured' => (int) ($row['featured'] ?? 0) === 1,
                 'limit' => self::bounded($row['limit'] ?? self::DEFAULT_LIMIT, 1, self::LIMIT_MAX),
                 'ordering' => isset(self::ORDERINGS[$ordering]) ? $ordering : self::DEFAULT_ORDERING,
                 'link' => (bool) ($row['show_link'] ?? false),

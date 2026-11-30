@@ -21,7 +21,8 @@ use Joomla\Registry\Registry;
  *
  * The module drives the component's site Manufacturers model, so what a visitor sees here is what the shop's
  * Manufacturers page shows them: published manufacturers (also the unpublished ones for whoever may edit them), names in
- * the page's language, the logos and the links the shop builds. Nothing here queries a table.
+ * the page's language, the logos and the links the shop builds; the featured ones only when the module says so, by the
+ * model's own filter. Nothing here queries a table.
  *
  * @since  2.3.0
  */
@@ -73,6 +74,11 @@ final class AlfaManufacturersHelper
 
         if ($chosen !== []) {
             $model->setState('filter.manufacturers', $chosen);
+        }
+
+        // Only the featured manufacturers: the model's own featured filter, of all or of the chosen ones.
+        if ((int) $params->get('featured', 0) === 1) {
+            $model->setState('filter.featured', 1);
         }
 
         $model->setState('list.ordering', self::ORDERING[self::choice(params: $params, name: 'ordering', choices: array_keys(self::ORDERING))]);
