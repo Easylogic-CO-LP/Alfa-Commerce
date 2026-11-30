@@ -156,9 +156,9 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
 
 <?php foreach ($afSectionKeys as $afSectionKey): ?>
     <?php
-    // ONE GROUP: the category tree, the manufacturers, the labels, or one item field's facet. Each kind
-    // builds its options here; the group around them (heading, search box, options, the
-    // "nothing found" line) is drawn once, below, for all three.
+    // ONE GROUP: the category tree, the manufacturers, the labels, the discount rules, or one
+    // item field's facet. Each kind builds its options here; the group around them (heading,
+    // search box, options, the "nothing found" line) is drawn once, below, for all of them.
     //
     // An item field's key carries the field id, so the section renders THAT field wherever
     // the merchant put it; the facets are never walked in array order.
@@ -244,8 +244,8 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
             $mMoreFrom = $moreFrom($afSectionKey, $optionCount);
             ob_start(); ?>
             <ul class="af-list">
-            <?php // A flat list of records (the manufacturers, the labels): id, name and, when the facet counted, how
-                  // many products of the result each reaches.
+            <?php // A flat list of records (the manufacturers, the labels, the discount rules): id, name
+                  // and, when the facet counted, how many products of the result each reaches.
             $mIndex = 0;
             foreach ($options as $option): ?>
                 <?php

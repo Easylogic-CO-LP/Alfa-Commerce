@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\OpeningCombination;
@@ -2730,6 +2731,9 @@ class PriceIndexSyncService
             return $work();
         } finally {
             self::$announcement = null;
+
+            // The index is what the storefront's lists filter and count by: a figure stored from them is current no more.
+            CatalogueRevision::moved();
 
             if ($announcement->listening) {
                 $deliver = static function () use ($announcement): void {
