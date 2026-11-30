@@ -10,7 +10,9 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -85,6 +87,13 @@ Text::script('COM_ALFA_SHOWON_BADGE_INVALID');
 Text::script('COM_ALFA_SHOWON_ALWAYS');
 Text::script('COM_ALFA_SHOWON_SET');
 Text::script('COM_ALFA_SHOWON_EDIT');
+Text::script('COM_ALFA_MEDIA_MIME_NOT_SUPPORTED');
+Text::script('COM_ALFA_MEDIA_FILE_TOO_LARGE');
+
+// A file picked in a variant's Image cell is checked as the Images tab checks one, before the form keeps it for its
+// Save: the shop's image types and the server's upload limit.
+$this->getDocument()->addScriptOptions('com_alfa.mimes', MediaHelper::resolveAllowedMimes(ComponentHelper::getParams('com_alfa')->get('media_mime')));
+$this->getDocument()->addScriptOptions('com_alfa.maxUploadSize', MediaHelper::maxUploadBytes());
 
 $combinations = is_array($this->itemCombinations ?? null) ? $this->itemCombinations : [];
 $descriptors = is_array($this->combinationOverrideFields ?? null) ? $this->combinationOverrideFields : [];
@@ -481,8 +490,8 @@ $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock',
                                         <td class="text-center"><span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span></td>
                                         <td><input type="checkbox" class="form-check-input" id="combi-select-<?php echo $combinationId; ?>" aria-label="<?php echo $this->escape($combination->label); ?>" data-select-row></td>
                                         <td class="variant-image-cell">
-                                            <?php // The variant's first image, which opens its window on the Images tab, or a drop zone that
-                                                  // stores a dropped file at once as its first image (item.uploadCombinationImage). ?>
+                                            <?php // The variant's first image, which opens its window on the Images tab, or a drop zone whose
+                                                  // file the product's form posts with its Save, stored then as the variant's image. ?>
                                             <?php echo LayoutHelper::render('combinations.image', [
                                                 'combinationId' => $combinationId,
                                                 'mediaCount'    => $mediaCount,

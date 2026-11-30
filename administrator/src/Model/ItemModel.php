@@ -940,9 +940,11 @@ class ItemModel extends AlfaAdminModel
     {
         $input = Factory::getApplication()->getInput();
         $id = (int) ($data['id'] ?? 0);
+        $uploaded = $input->files->get('jform');
         $write = ($id > 0 ? ItemWriteService::change(id: $id) : ItemWriteService::create())
             ->validated(data: $data, form: $input->post->get('jform', [], 'array'))
-            ->files(files: $input->files->get('jform')['uploads'] ?? []);
+            ->files(files: $uploaded['uploads'] ?? [])
+            ->combinationImages(files: $uploaded['combination_images'] ?? []);
 
         if (RequestScalar::cmd($input, 'task') === 'save2copy') {
             $write->asCopyOf(originalId: RequestScalar::int($input, 'id'));
@@ -959,6 +961,73 @@ class ItemModel extends AlfaAdminModel
         }
 
         return $this->written->saved;
+    }
+
+    /**
+     * Store the images the variants grid's Image cells sent with the product's form, each as its variant's next image,
+     * through the store the variant's own gallery is written by (MediaHelper::saveMedia(), origin combination). Only a
+     * current variant of this product takes one: an id the product does not hold now (another product's variant, one
+     * removed or archived) stores nothing and is said. A file that did not arrive whole is said and stored nowhere; a
+     * file the store refuses (not an image of an allowed type, a plugin's refusal) is said by the store.
+     *
+     * @param int $itemId The product saved.
+     * @param array $files The files as posted, by variant id.
+     * @param ItemWriteService $write The write, for its warnings.
+     *
+     * @since  2.3.0
+     */
+    private function saveCombinationImages(int $itemId, array $files, ItemWriteService $write): void
+    {
+        $posted = [];
+
+        foreach ($files as $combinationId => $file) {
+            // A cell left empty posts no file.
+            if ((int) $combinationId > 0 && \is_array($file) && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $posted[(int) $combinationId] = $file;
+            }
+        }
+
+        if ($posted === [] || $itemId <= 0) {
+            return;
+        }
+
+        $db = $this->alfaDriver();
+        $own = array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__alfa_item_combinations'))
+                ->where($db->quoteName('item_id') . ' = ' . $itemId)
+                ->whereIn($db->quoteName('id'), array_keys($posted))
+                ->where(CombinationState::currentSql(column: $db->quoteName('state'))),
+        )->loadColumn() ?: []);
+
+        foreach ($posted as $combinationId => $file) {
+            if (!\in_array($combinationId, $own, true)) {
+                $write->warn(msg: Text::sprintf('COM_ALFA_COMBINATION_IMAGE_NOT_VARIANT', $combinationId));
+
+                continue;
+            }
+
+            if ((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || (string) ($file['tmp_name'] ?? '') === '') {
+                $write->warn(msg: Text::sprintf(
+                    'COM_ALFA_COMBINATION_IMAGE_NOT_STORED',
+                    htmlspecialchars(InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId), ENT_QUOTES, 'UTF-8'),
+                ));
+
+                continue;
+            }
+
+            // After the images the variant has: its first when it has none, as its cell offered it.
+            MediaHelper::saveMedia(
+                mediaData:    ['new-0' => [
+                    'source' => 'blob:dropped', 'thumbnail' => 'blob:dropped', 'alt' => '', 'type' => 'image',
+                    'position' => \count(MediaHelper::getMediaData(origin: 'combination', itemIDs: $combinationId)),
+                ]],
+                droppedMedia: [$file],
+                itemId:       $combinationId,
+                mediaOrigin:  'combination',
+            );
+        }
     }
 
     /**
@@ -1655,6 +1724,11 @@ class ItemModel extends AlfaAdminModel
                     type: 'error',
                 );
             }
+
+            // VARIANT IMAGES: an image dropped in a variant's Image cell of the grid travels with the product's form and
+            // is stored here, with the product, as the variant's next image. A form closed without saving sent
+            // nothing, so nothing of it was ever written.
+            $this->saveCombinationImages(itemId: (int) $currentId, files: $write->combinationUploads(), write: $write);
 
             // STOCK ADAPTER (see the extraction above): converge the item-level
             // unit to the changed figures through the kernel. It runs only for a

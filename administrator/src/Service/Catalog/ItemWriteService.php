@@ -107,6 +107,13 @@ final class ItemWriteService
     private array $files = [];
 
     /**
+     * The images the variants grid sent with the form, by variant id.
+     *
+     * @since  2.3.0
+     */
+    private array $combinationFiles = [];
+
+    /**
      * Whether the write saves a copy, and the product it copies.
      *
      * @since  2.3.0
@@ -243,6 +250,22 @@ final class ItemWriteService
     public function files(array $files): self
     {
         $this->files = $files;
+
+        return $this;
+    }
+
+    /**
+     * Images for the product's variants, as the variants grid's Image cells post them with the form
+     * (jform[combination_images][<variant id>]): each is stored with the save, as that variant's next image. Only a
+     * current variant of the product saved takes one; another id stores nothing and is said.
+     *
+     * @param array $files The files, by variant id.
+     *
+     * @since  2.3.0
+     */
+    public function combinationImages(array $files): self
+    {
+        $this->combinationFiles = $files;
 
         return $this;
     }
@@ -480,6 +503,18 @@ final class ItemWriteService
     public function uploads(): array
     {
         return $this->files;
+    }
+
+    /**
+     * The images for the product's variants, by variant id ({@see self::combinationImages()}).
+     *
+     * @internal ItemModel::write() reads the write.
+     *
+     * @since  2.3.0
+     */
+    public function combinationUploads(): array
+    {
+        return $this->combinationFiles;
     }
 
     /**

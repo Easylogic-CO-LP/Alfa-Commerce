@@ -9,8 +9,11 @@
 
 /**
  * The Image cell of the variants grid: the variant's first image as a thumbnail, with how many more it has, or a
- * small drop zone for a variant without one. The grid draws it for every row; the upload task draws it again for
- * the row it changed and combinations.js puts that answer in the cell's place, so no markup is made by the script.
+ * small drop zone for a variant without one. A file dropped or chosen there stays in the cell's own file input, which
+ * the product's form posts with its Save: the image is stored then, with the product, as the variant's image
+ * (ItemModel::saveCombinationImages()), and a form closed without saving sends nothing. Until the Save the cell shows
+ * the chosen file, says when it is stored and offers to take it back out; combinations.js fills and shows these parts
+ * only, so no markup is made by the script.
  *
  * Layout variables:
  * @var  int          $combinationId The variant.
@@ -29,6 +32,7 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 $first ??= null;
 $mediaCount = (int) ($mediaCount ?? 0);
 $label = (string) ($label ?? '');
+$imageOf = Text::sprintf('COM_ALFA_COMBINATION_IMAGE_FOR', $label);
 ?>
 <div class="variant-image" data-variant-image data-combination-id="<?php echo (int) $combinationId; ?>">
 <?php if ($first !== null) : ?>
@@ -42,10 +46,20 @@ $label = (string) ($label ?? '');
     </button>
 <?php else : ?>
     <label class="variant-image-drop" data-variant-image-drop title="<?php echo $escape(Text::_('COM_ALFA_COMBINATION_IMAGE_DROP')); ?>">
-        <input type="file" accept="image/*" class="visually-hidden" data-variant-image-file
-               aria-label="<?php echo $escape(Text::_('COM_ALFA_COMBINATION_IMAGE_DROP')); ?>">
-        <span class="icon-upload" aria-hidden="true"></span>
-        <span class="variant-image-drop-text"><?php echo Text::_('COM_ALFA_COMBINATION_IMAGE_DROP_SHORT'); ?></span>
+        <input type="file" name="jform[combination_images][<?php echo (int) $combinationId; ?>]" accept="image/*"
+               class="visually-hidden" data-variant-image-file aria-label="<?php echo $escape($imageOf); ?>">
+        <span class="variant-image-empty" data-variant-image-empty>
+            <span class="icon-upload" aria-hidden="true"></span>
+            <span class="variant-image-drop-text"><?php echo Text::_('COM_ALFA_COMBINATION_IMAGE_DROP_SHORT'); ?></span>
+        </span>
+        <img class="variant-image-picked" data-variant-image-preview data-variant-image-picked alt="<?php echo $escape($imageOf); ?>"
+             width="56" height="56" hidden>
     </label>
+    <button type="button" class="variant-image-clear" data-variant-image-clear data-variant-image-picked hidden
+            title="<?php echo $escape(Text::_('COM_ALFA_COMBINATION_IMAGE_CLEAR')); ?>"
+            aria-label="<?php echo $escape(Text::_('COM_ALFA_COMBINATION_IMAGE_CLEAR')); ?>">
+        <span class="icon-times" aria-hidden="true"></span>
+    </button>
+    <span class="variant-image-note" data-variant-image-picked hidden><?php echo Text::_('COM_ALFA_COMBINATION_IMAGE_ON_SAVE'); ?></span>
 <?php endif; ?>
 </div>
