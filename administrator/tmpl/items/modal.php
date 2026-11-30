@@ -14,7 +14,9 @@
  *   PICK_RECORD      the field Modal_Item (the product form's Related tab): the name picks the product through
  *                    Joomla's modal-content-select script, as Joomla's own article picker does;
  *   PICK_FOR_FIELDS  the editor's Product field button, in a text of no product: the name opens the fields modal for
- *                    that product, whose fields then put {alfafield key item=ID} in the text.
+ *                    that product, whose fields then put {alfafield key item=ID} in the text;
+ *   PICK_TOKEN       the editor's Alfa product button: the name puts {alfaitem ID} where the editor's cursor is, and
+ *                    the categories modal is a link away, for {alfacategory ID}.
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Items\HtmlView $this
  */
@@ -40,6 +42,11 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
 
         <?php if ($this->pick === HtmlView::PICK_FOR_FIELDS) : ?>
             <p><?php echo Text::_('COM_ALFA_ITEMS_MODAL_FIELDS_NOTE'); ?></p>
+        <?php elseif ($this->pick === HtmlView::PICK_TOKEN) : ?>
+            <p><?php echo Text::_('COM_ALFA_ITEMS_MODAL_TOKEN_NOTE'); ?></p>
+            <?php if ($this->pickCategories) : ?>
+                <p><a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->categoriesAddress()); ?>"><?php echo Text::_('COM_ALFA_ITEMS_MODAL_CHOOSE_CATEGORY'); ?></a></p>
+            <?php endif; ?>
         <?php endif; ?>
 
         <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>
@@ -77,6 +84,11 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                         $attributes = 'data-content-select data-content-type="com_alfa.item"'
                             . ' data-id="' . (int) $item->id . '"'
                             . ' data-title="' . $this->escape($title) . '"';
+
+                        // The Alfa product button's token: the product by its id, which never changes.
+                        if ($this->pick === HtmlView::PICK_TOKEN) {
+                            $attributes .= ' data-html="' . $this->escape('{alfaitem ' . (int) $item->id . '}') . '"';
+                        }
                         ?>
                         <tr class="row<?php echo $i % 2; ?>">
                             <td class="text-center">

@@ -122,8 +122,9 @@
         <plugin group="editors-xtd" plugin="alfafields"/>
 
         <!-- The shop's products inside a text: {alfaitem 12}, {alfaitem sku=AB-12} and {alfacategory 5} draw the
-             cards of the shop's lists. -->
+             cards of the shop's lists, and the editor button that puts the tokens in. -->
         <plugin group="content" plugin="alfaitems"/>
+        <plugin group="editors-xtd" plugin="alfaitems"/>
 
         <!--
             NO SEARCH ENGINE IS BUNDLED, deliberately.

@@ -3,8 +3,9 @@
 /**
  * THE EDITOR BUTTONS: WHAT EACH MODAL PUTS IN A TEXT, FOR THE SCREEN THE EDITOR WRITES ON.
  *
- * The Product field button (plg_editors-xtd_alfafields) puts a field's token, {alfafield key}, where the editor's
- * cursor is. Which product the token names follows the text: a product's own texts name the page's product (no item=)
+ * The Alfa product button (plg_editors-xtd_alfaitems) puts {alfaitem ID} or {alfacategory ID} where the editor's cursor
+ * is, from the products modal and the categories modal. The Product field button (plg_editors-xtd_alfafields) puts a
+ * field's token, {alfafield key}, where the editor's cursor is. Which product the token names follows the text: a product's own texts name the page's product (no item=)
  * and the modal shows that product's values beside each field; a page section's body names the product of each page it
  * is drawn on, or one product chosen; any other text (an article, a category's or a manufacturer's description) names
  * the product chosen in the products modal first, by its number (item=ID), and the modal shows its values. Every arm
@@ -24,6 +25,12 @@
  *         be chosen; with one chosen there, item=ID, and the page's product can be named again.
  *   [EB6] the fields modal in a text of no product, with no product chosen: no field to put, the products offered.
  *   [EB7] the fields modal's search, ordering and pages keep the screen, the product and the editor.
+ *   [EB8] ★ the Alfa product button is offered on every editor of the administrator, an article's, a product's and a
+ *         screen's whose texts the Product field button leaves alone, and opens the products for that editor.
+ *   [EB9] ★ its products modal: a product's name puts {alfaitem ID}, by the product's id; the categories are offered
+ *         for the same editor; its search keeps the editor.
+ *   [EB10] ★ its categories modal: a category's name puts {alfacategory ID}, by the category's id; the products are
+ *         offered back for the same editor; its search keeps the editor.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -85,8 +92,8 @@ MailOff::engage();
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
-if (!PluginHelper::isEnabled('editors-xtd', 'alfafields')) {
-    fwrite(STDERR, "Button - Alfa Commerce Fields (plg_editors-xtd_alfafields) is not installed and enabled on this site.\n");
+if (!PluginHelper::isEnabled('editors-xtd', 'alfafields') || !PluginHelper::isEnabled('editors-xtd', 'alfaitems')) {
+    fwrite(STDERR, "Button - Alfa Commerce Fields (plg_editors-xtd_alfafields) and Button - Alfa Commerce Products (plg_editors-xtd_alfaitems) are not both installed and enabled on this site.\n");
     exit(2);
 }
 
@@ -410,6 +417,53 @@ try {
         '[EB7] the fields modal\'s search, ordering and pages keep the screen, the product and the editor',
         [($action($chosen['html'])['context'] ?? ''), (int) ($action($chosen['html'])['item'] ?? 0), ($action($chosen['html'])['editor'] ?? ''), ($action($chosen['html'])['modal'] ?? '')],
         ['com_content.article', $other, $editor, '1'],
+    );
+
+    // [EB8] The Alfa product button.
+    $offered = [];
+
+    foreach ([
+        'article' => ['option' => 'com_content', 'view' => 'article', 'layout' => 'edit', 'id' => 1],
+        'product' => ['option' => 'com_alfa', 'view' => 'item', 'layout' => 'edit', 'id' => $own],
+        'module' => ['option' => 'com_modules', 'view' => 'module', 'layout' => 'edit', 'id' => 1],
+    ] as $screen => $request) {
+        $onScreen($request);
+        $query = $buttonLink('alfaitems', $editor);
+        $offered[$screen] = $query === null ? null : [$query['view'] ?? '', $query['layout'] ?? '', (int) ($query['fields'] ?? 0), $query['editor'] ?? ''];
+    }
+
+    check(
+        '[EB8] ★ the Alfa product button is offered on every editor of the administrator, and opens the products for that editor',
+        $offered,
+        ['article' => ['items', 'modal', 0, $editor], 'product' => ['items', 'modal', 0, $editor], 'module' => ['items', 'modal', 0, $editor]],
+    );
+
+    // [EB9] Its products.
+    $products = $modal('Items', ['editor' => $editor, 'filter' => ['search' => 'id:' . $own]]);
+    check('[EB9] fixture: the products modal draws in this process', $products['error'], null);
+    check('[EB9] ★ a product\'s name puts {alfaitem ID}, by the product\'s id', $tokens($products['html']), ['{alfaitem ' . $own . '}' => $own]);
+    check(
+        '[EB9] ★ the categories are offered for the same editor, and the search keeps the editor',
+        [
+            array_map(static fn (array $query): array => [$query['layout'] ?? '', $query['editor'] ?? ''], $links($products['html'], 'categories')),
+            ($action($products['html'])['editor'] ?? ''),
+            ($action($products['html'])['fields'] ?? ''),
+        ],
+        [[['modal', $editor]], $editor, ''],
+    );
+    check('[EB9] the note says what the token shows', str_contains($products['html'], Text::_('COM_ALFA_ITEMS_MODAL_TOKEN_NOTE')), true);
+
+    // [EB10] Its categories.
+    $categories = $modal('Categories', ['editor' => $editor, 'filter' => ['search' => 'id:' . $category]]);
+    check('[EB10] fixture: the categories modal draws in this process', $categories['error'], null);
+    check('[EB10] ★ a category\'s name puts {alfacategory ID}, by the category\'s id', $tokens($categories['html']), ['{alfacategory ' . $category . '}' => $category]);
+    check(
+        '[EB10] ★ the products are offered back for the same editor, and the search keeps the editor',
+        [
+            array_map(static fn (array $query): array => [$query['layout'] ?? '', $query['editor'] ?? '', (int) ($query['fields'] ?? 0)], $links($categories['html'], 'items')),
+            ($action($categories['html'])['editor'] ?? ''),
+        ],
+        [[['modal', $editor, 0]], $editor],
     );
 } finally {
     $fx->rollback();
