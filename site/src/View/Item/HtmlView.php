@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
+use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\RecentlyViewed;
@@ -280,6 +281,10 @@ class HtmlView extends BaseHtmlView
         $this->declareGalleryAssets();
 
         $this->_prepareDocument();
+
+        // The short description under the title runs the site's content plugins, as an article's intro text does;
+        // the page's meta description was taken from the text as written, above.
+        $this->item->short_desc = ContentPrepare::text((string) ($this->item->short_desc ?? ''));
 
         parent::display($tpl);
     }

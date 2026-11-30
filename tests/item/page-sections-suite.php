@@ -22,6 +22,8 @@
  *         write is what the page shows, and a text they empty leaves no section; a general section a product's
  *         replaces is never prepared, nor what a field or a plugin draws; a text is prepared once in a request,
  *         however often the sections are collected.
+ *   [PS4] the short description under the title runs them too, through the same helper, in the product view once
+ *         the page's meta description was taken from the text as written.
  *
  *   php tests/item/page-sections-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-sections-suite.php
@@ -57,8 +59,13 @@ namespace {
     $sources = [
         'ItemSurface' => ['administrator/src/Event/ItemFields/ItemSurface.php', 'administrator/components/com_alfa/src/Event/ItemFields/ItemSurface.php'],
         'ItemSections' => ['administrator/src/Service/Catalog/ItemSections.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemSections.php'],
+        'ContentPrepare' => ['site/src/Helper/ContentPrepare.php', 'components/com_alfa/src/Helper/ContentPrepare.php'],
         'PageSections' => ['site/src/Helper/PageSections.php', 'components/com_alfa/src/Helper/PageSections.php'],
+        'HtmlView' => ['site/src/View/Item/HtmlView.php', 'components/com_alfa/src/View/Item/HtmlView.php'],
     ];
+
+    // The product view is read as text (it is not run here): every other file is loaded.
+    $view = '';
 
     foreach ($sources as $name => [$inRepository, $onSite]) {
         $file = is_file(\dirname(__DIR__, 2) . '/' . $inRepository) ? \dirname(__DIR__, 2) . '/' . $inRepository : $docroot . '/' . $onSite;
@@ -66,6 +73,12 @@ namespace {
         if (!is_file($file)) {
             fwrite(STDERR, "The component's {$name} was not found: the suite reads the repository or an installed site.\n");
             exit(2);
+        }
+
+        if ($name === 'HtmlView') {
+            $view = (string) file_get_contents($file);
+
+            continue;
         }
 
         require_once $file;
@@ -151,7 +164,7 @@ namespace {
     $prepared = static fn (): array => array_column(\Joomla\CMS\HTML\HTMLHelper::$calls, 1);
 
     // A request of its own: what the earlier arms prepared is forgotten.
-    (new \ReflectionProperty(\Alfa\Component\Alfa\Site\Helper\PageSections::class, 'prepared'))->setValue(null, []);
+    (new \ReflectionProperty(\Alfa\Component\Alfa\Site\Helper\ContentPrepare::class, 'prepared'))->setValue(null, []);
     \Joomla\CMS\HTML\HTMLHelper::$calls = [];
     $sections = $collect(product(
         [product_row(7, 'returns', 0, '', '<p>Write to {emailcloak shop@example.com}.</p>'), product_row(8, '', 40, 'Video', '<p>{loadmoduleid 5}</p>')],
@@ -182,6 +195,19 @@ namespace {
 
     $sections = $collect(product([product_row(9, 'delivery', 0, '', '<p>{nothing}</p>'), product_row(10, '', 50, 'Empty', '{nothing}')]));
     is_same('[PS3] a text the plugins empty leaves no section', [isset($byKey($sections)['own-10']), $byKey($sections)['delivery']['body'] ?? null], [false, '<p></p>']);
+
+    // [PS4] The short description.
+    $prepare = strpos($view, '$this->item->short_desc = ContentPrepare::text(');
+    $meta = strpos($view, 'html:$this->item->short_desc');
+    $document = strpos($view, '$this->_prepareDocument();');
+    // _prepareDocument() takes the meta description from the short description; display() calls it, then prepares.
+    is_same('[PS4] ★ the product view prepares the short description with the same helper, after the meta description was taken from it as written', [$prepare !== false, $meta !== false, $document !== false && $document < $prepare], [true, true, true]);
+
+    \Joomla\CMS\HTML\HTMLHelper::$calls = [];
+    $short = \Alfa\Component\Alfa\Site\Helper\ContentPrepare::text('<p>Ships today. {loadmoduleid 5}</p>');
+    \Alfa\Component\Alfa\Site\Helper\ContentPrepare::text('<p>Ships today. {loadmoduleid 5}</p>');
+    is_same('[PS4] a short description is prepared once in a request, in the context com_alfa.item', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls), \Joomla\CMS\HTML\HTMLHelper::$calls[0][2] ?? null, $short], [1, 'com_alfa.item', '<p>Ships today. <div class="module-5">' . "\n" . '</div></p>']);
+    is_same('[PS4] an empty one is left as it is, with no call', [\Alfa\Component\Alfa\Site\Helper\ContentPrepare::text('  '), \count(\Joomla\CMS\HTML\HTMLHelper::$calls)], ['  ', 1]);
 
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 

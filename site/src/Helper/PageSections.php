@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
-use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
 
@@ -29,9 +28,9 @@ defined('_JEXEC') or die;
  * removes it for that product). A section with nothing inside, or without a title, is not in the collection.
  *
  * The texts the shop writes, the description and the bodies of the general sections and of the product's own, run
- * Joomla's content plugins as an article's text does ({loadmodule}, {loadmoduleid}, email cloaking and the rest), in
- * the context com_alfa.item: once per text in a request, and never the text of a general section a product's section
- * replaces. What a field or a plugin draws in a section is markup already and is left as it is.
+ * Joomla's content plugins as an article's text does ({@see ContentPrepare}): once per text in a request, and never
+ * the text of a general section a product's section replaces. What a field or a plugin draws in a section is markup
+ * already and is left as it is.
  *
  * Every section has a stable key, from which the page derives its element ids: the general section's key, the
  * field's machine name, description, specifications, own-<id> for a product's section of its own, the plugin's
@@ -56,23 +55,6 @@ final class PageSections
     public const SPECIFICATIONS = 'specifications';
 
     /**
-     * The context the content plugins are told the texts come from.
-     *
-     * @since  2.3.0
-     */
-    public const CONTEXT = 'com_alfa.item';
-
-    /**
-     * The texts prepared in this request, by the text as the shop wrote it: each is prepared once, however often the
-     * sections are collected.
-     *
-     * @var array<string, string>
-     *
-     * @since  2.3.0
-     */
-    private static array $prepared = [];
-
-    /**
      * The product page's sections, in display order.
      *
      * @param object $item The product (full_desc, categories, sections, fields, surfaces).
@@ -89,7 +71,7 @@ final class PageSections
         // The description: the product's text, through the content plugins, and whatever a plugin adds under it. Its line
         // breaks are the product's own, so they are drawn before a content plugin puts its markup in.
         $text = trim((string) ($item->full_desc ?? ''));
-        $body = ($text !== '' ? self::prepare(nl2br($text)) : '') . Surface::render($item, ItemSurface::FullDescription);
+        $body = ($text !== '' ? ContentPrepare::text(nl2br($text)) : '') . Surface::render($item, ItemSurface::FullDescription);
         self::put($sections, self::DESCRIPTION, Text::_('COM_ALFA_ITEM_DESCRIPTION'), $body, PHP_INT_MIN, 'core');
 
         // The specifications: the fields placed there, one table row each.
@@ -147,7 +129,7 @@ final class PageSections
         // content plugins.
         foreach ($sections as $key => $section) {
             if ($section['source'] === 'general' || $section['source'] === 'product') {
-                $sections[$key]['body'] = self::prepare($section['body']);
+                $sections[$key]['body'] = ContentPrepare::text($section['body']);
             }
         }
 
@@ -185,23 +167,6 @@ final class PageSections
     public static function key(string $key): string
     {
         return ItemSections::key($key);
-    }
-
-    /**
-     * A text the shop wrote as Joomla's content plugins leave it, as an article's text: once per text in a request. A
-     * text with nothing in it is left as it is.
-     *
-     * @param string $text The text, HTML.
-     *
-     * @since  2.3.0
-     */
-    private static function prepare(string $text): string
-    {
-        if (trim($text) === '') {
-            return $text;
-        }
-
-        return self::$prepared[$text] ??= (string) HTMLHelper::_('content.prepare', $text, '', self::CONTEXT);
     }
 
     /**
