@@ -17,7 +17,9 @@
  * before the save refused it) inside one transaction that is rolled back. The report is read inside that transaction
  * by the check's job (PriceAuditJob::chunk(), run chunk by chunk in this process from a checkpoint, two rows a chunk, so
  * every piece of the check crosses a chunk) and read back from the store (PriceAuditStore), as the page, the tile and
- * the bell read it; the SQL and the engine runs are the job's.
+ * the bell read it; the SQL and the engine runs are the job's. The shop's own discount rules are switched off inside
+ * that transaction, so the run's products are priced by the run's rules alone (a rule of the shop's set to "only this"
+ * would otherwise be the one rule the engine applies) and they come back with the rollback.
  *
  *   [PE1] ★ RulePeriod::status() judges a period as the engine does: an end equal to the clock is still active, a
  *         start equal to the clock has begun, empty and null dates are open ends.
@@ -339,6 +341,10 @@ $result = ['error' => 'not run'];
 $db->transactionStart();
 
 try {
+    // The shop's own rules, switched off inside the transaction: the arms judge what the run's rules give, and a rule of
+    // the shop's that reaches the fixtures' categories, set to "only this", would be the one rule the engine applies.
+    $db->setQuery("UPDATE `{$p}alfa_discounts` SET state = 0 WHERE state = 1")->execute();
+
     // The rules: D1 40% on category A for the manufacturer, combining; D2 30% on category A, compounding; D3 only this,
     // on category A, not started yet; D4 10% on category B, ended. T1 24% on category B, not started yet.
     $d1 = $saveRule('discount', ['tag' => 'D1', 'value' => '40', 'is_amount' => 0, 'behavior' => 1, 'apply_before_tax' => 1, 'categories' => [$catA], 'manufacturers' => [$manufacturer]]);
