@@ -36,11 +36,12 @@
  *   [SC11] ★ a rule naming a product under Products and under Except: products, and a rule naming a category under
  *         Categories and under Except: categories, are saved, each with the one warning that names it and says the
  *         exception wins; the reach leaves out the product, and the products of the category, and keeps the rest.
- *   [SC12] ★ a rule naming one variant of a product takes that variant alone: the engine charges it the rule's price,
+ *   [SC12] ★ a rule naming one variant of a product takes that variant alone: the engine prices it by that rule,
  *         and the product itself and the other variant keep theirs; a rule naming the product whole and excepting its
  *         second variant takes the product and the first variant and leaves the second as it was; each unit is charged
- *         the same on the index's path and the cart's, and (with a prepared price index context) the index records the
- *         rule beside the unit it priced.
+ *         the same on the index's path and the cart's. A variant either list names is priced apart from its product:
+ *         (with a prepared price index context) it has a row of its own in the index, the index records each rule
+ *         beside the unit it priced, and the card's price combination is the variant it opens on.
  *   [SC13] ★ the reach counts the product for both rules, and the Reach list names the variant each takes alone or
  *         leaves out; the saved rule answers its units; a variant under Products while Except: products names it is
  *         saved with the warning that names the product and the variant, and reaches nothing; a variant that is not
@@ -602,7 +603,8 @@ try {
     $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$pVar}, 'ds-{$run}-v1', 'DS-{$run}-V1', 1), ({$pVar}, 'ds-{$run}-v2', 'DS-{$run}-V2', 1)")->execute();
     [$vOne, $vTwo] = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$pVar} ORDER BY id")->loadColumn());
 
-    /** Each unit of the product as the index's path and the cart's path price it: after discounts, the rules, charged. */
+    /** Each unit of the product as the index's path and the cart's path price it: after discounts as a share of its base
+     *  price before them (the shop's prices may hold their tax), the rules, charged. */
     $unitsOf = static function () use ($pVar, $vOne, $vTwo, $context): array {
         PriceDataLoader::forgetLoaded();
         $units = (new PriceCalculator())->calculateUnits([$pVar => [0, $vOne, $vTwo]], 1, $context);
@@ -613,6 +615,7 @@ try {
             $cart = (new PriceCalculator())->calculate(productIds: $pVar, quantities: 1, context: $context, selection: new VariantSelection(combinationId: $combinationId));
             $out[$combinationId] = [
                 'subtotal' => round((float) $unit->getSubtotalPrice()->getAmount(), 2),
+                'share' => (float) $unit->getBasePrice()->getAmount() > 0 ? round((float) $unit->getSubtotalPrice()->getAmount() / (float) $unit->getBasePrice()->getAmount(), 2) : null,
                 'applied' => array_map(static fn ($discount): int => (int) $discount->id, $unit->getDiscounts()->getApplied()),
                 'charged' => [round((float) $unit->getPrice()->getAmount(), 2), round((float) $cart->getPrice()->getAmount(), 2)],
             ];
@@ -620,6 +623,11 @@ try {
 
         return $out;
     };
+    /** The product's variants priced apart from it, as the index and the card's price combination judge them. */
+    $apart = static fn (): array => array_map('intval', $db->setQuery(
+        "SELECT oc.id FROM `{$p}alfa_item_combinations` oc WHERE oc.item_id = {$pVar} AND " . PriceIndexSyncService::ownPriceSql(combinationAlias: 'oc') . ' ORDER BY oc.id',
+    )->loadColumn() ?: []);
+    $apartBefore = $apart();
     $unitsBefore = $unitsOf();
     $byOne = $warningsOf(['tag' => 'D7', 'value' => '10', 'behavior' => 0, 'categories' => [$catA], 'items' => [['item_id' => $pVar, 'combination_id' => $vOne]]]);
     $byWhole = $warningsOf(['tag' => 'D8', 'value' => '30', 'behavior' => 0, 'categories' => [$catA], 'items' => [$pVar], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vTwo]]]);
@@ -629,10 +637,18 @@ try {
     $ours = static fn (array $unit): array => array_values(array_intersect($unit['applied'], [$d7, $d8]));
     $indexed = null;
 
+    $pointer = null;
+    $rowsOfUnits = null;
+
     if (isset($visitorContext)) {
         (new PriceIndexSyncService())->syncItems([$pVar]);
         $at = $db->quote(ActiveDateCondition::now());
         $indexed = [0 => [], $vOne => [], $vTwo => []];
+        $rowsOfUnits = array_map('intval', $db->setQuery(
+            "SELECT combination_id FROM `{$p}alfa_items_price_index` WHERE context_id = {$visitorContext} AND item_id = {$pVar}"
+            . " AND valid_from <= {$at} AND (valid_until IS NULL OR valid_until > {$at}) ORDER BY combination_id",
+        )->loadColumn() ?: []);
+        $pointer = $db->setQuery("SELECT opening_combination_id, price_combination_id FROM `{$p}alfa_items` WHERE id = {$pVar}")->loadRow();
 
         foreach ($db->setQuery(
             "SELECT d.combination_id, d.discount_id FROM `{$p}alfa_items_price_index_discounts` d"
@@ -647,12 +663,15 @@ try {
     $savedD8 = $factory->createModel('Discount', 'Administrator', ['ignore_request' => true])->getItem($d8);
     $variantRules = [
         'units' => [
-            'one' => [$unitsAfter[$vOne]['subtotal'], $ours($unitsAfter[$vOne])],
-            'itself' => [$unitsAfter[0]['subtotal'], $ours($unitsAfter[0])],
+            'one' => [$unitsAfter[$vOne]['share'], $ours($unitsAfter[$vOne])],
+            'itself' => [$unitsAfter[0]['share'], $ours($unitsAfter[0])],
             'two' => [$unitsAfter[$vTwo]['subtotal'] === $unitsBefore[$vTwo]['subtotal'], $ours($unitsAfter[$vTwo])],
         ],
         'paths' => array_map(static fn (array $unit): bool => $unit['charged'][0] === $unit['charged'][1], array_values($unitsAfter)),
+        'apart' => [$apartBefore, $apart()],
         'indexed' => $indexed,
+        'rowsOfUnits' => $rowsOfUnits,
+        'pointer' => $pointer === null ? null : array_map('intval', $pointer),
         'reach' => [$reaches($d7, $pVar), $reaches($d8, $pVar)],
         'notes' => [DiscountUnits::variantsOf(db: $db, discountId: $d7, itemIds: [$pVar]), DiscountUnits::variantsOf(db: $db, discountId: $d8, itemIds: [$pVar])],
         'saved' => ['items' => $savedD8->items, 'excluded_items' => $savedD8->excluded_items],
@@ -764,15 +783,25 @@ if (isset($result['error'])) {
     echo "\na rule naming a variant\n";
     $vr = $result['variantRules'];
     ['d7' => $d7, 'd8' => $d8, 'var' => $pVar, 'one' => $vOne, 'two' => $vTwo, 'apply' => $vApply] = $vr['ids'];
-    check('[SC12] ★ the rule naming the first variant alone prices that variant: 90 of 100 after discounts, by that rule alone', $vr['units']['one'], [90.0, [$d7]]);
-    check('[SC12] ★ the rule naming the product whole and excepting the second variant prices the product itself: 70 of 100, by that rule alone', $vr['units']['itself'], [70.0, [$d8]]);
+    check('[SC12] ★ the rule naming the first variant alone (10%) prices that variant: nine tenths of its base after discounts, by that rule alone', $vr['units']['one'], [0.9, [$d7]]);
+    check('[SC12] ★ the rule naming the product whole (30%) and excepting the second variant prices the product itself: seven tenths of its base, by that rule alone', $vr['units']['itself'], [0.7, [$d8]]);
     check('[SC12] ★ the second variant takes neither rule and keeps the price it had before them', $vr['units']['two'], [true, []]);
     check('[SC12] ★ each unit is charged the same on the index\'s path and the cart\'s', $vr['paths'], [true, true, true]);
+
+    check('[SC12] ★ a variant either list names is priced apart from its product: none before the rules, both after', $vr['apart'], [[], [$vOne, $vTwo]]);
 
     if ($vr['indexed'] === null) {
         echo "  skip [SC12] the price index holds no prepared context for this process's visitor on this shop\n";
     } else {
+        check('[SC12] ★ the index holds a row now for the product itself and for each variant a rule names', $vr['rowsOfUnits'], [0, $vOne, $vTwo]);
         check('[SC12] ★ the index records each rule beside the unit it priced: the product whole rule on the product itself, the variant rule on its variant, none on the variant both leave', [$vr['indexed'][0], $vr['indexed'][$vOne], $vr['indexed'][$vTwo]], [[$d8], [$d7], []]);
+
+        // The fixture's variants have no values, so the card's own rule may open it on none of them.
+        if (!\in_array($vr['pointer'][0], [$vOne, $vTwo], true)) {
+            echo "  skip [SC12] the card opens on no variant of the fixture product, so its price combination is not judged\n";
+        } else {
+            check('[SC12] ★ the card\'s price combination is the variant it opens on, priced apart now that a rule names it', $vr['pointer'][1], $vr['pointer'][0]);
+        }
     }
 
     check('[SC13] ★ the reach counts the product for both rules', $vr['reach'], [true, true]);
