@@ -127,8 +127,8 @@ final class ApiPermissionHolders
 
     /**
      * The groups that hold every one of these permissions on com_alfa (a group with core.admin holds them all), in the
-     * tree's order, each with whether it may sign in to the API (API Login, a Super Users group always), whether it is
-     * among the token's groups, and its accounts with an enabled token. No permission, no group.
+     * tree's order, each with whether it may sign in to the API (Joomla's Web Services Login, a Super Users group
+     * always), whether it is among the token's groups, and its accounts with an enabled token. No permission, no group.
      *
      * @param list<string> $permissions The permissions, each one required.
      *

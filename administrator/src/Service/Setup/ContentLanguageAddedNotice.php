@@ -62,12 +62,12 @@ final class ContentLanguageAddedNotice
     public const KEY_PREFIX = 'alfa.translations.';
 
     /**
-     * Where the notice leads: Tools, Database Sync, where Backfill empty translations is.
+     * Where the notice leads: the Maintenance tab of Tools, where Backfill empty translations is.
      *
      * @var string
      * @since  2.1.1
      */
-    public const BACKFILL_URL = 'index.php?option=com_alfa&view=tools#dbsync';
+    public const BACKFILL_URL = 'index.php?option=com_alfa&view=tools#maintenance';
 
     /**
      * The tables the notice names first, as a merchant counts the shop; the others follow in Backfill's order.
