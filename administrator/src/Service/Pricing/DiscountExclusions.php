@@ -15,8 +15,8 @@ use Joomla\Database\DatabaseInterface;
 
 /**
  * How many published products a saved discount rule's scope takes in and yet never reaches: the products excluded by
- * the rule itself (its excluded products and categories), and the products excluded on their own (their discount rules
- * switch off). Counted over the catalogue's links by the product side of the rule's scope, as the loader matches it:
+ * the rule itself (its excluded products named whole, and its excluded categories), and the products excluded on their
+ * own (their discount rules switch off). A product the rule excepts one variant of is still reached. Counted over the catalogue's links by the product side of the rule's scope, as the loader matches it:
  * its categories, its manufacturers and its products; places, customer groups and customers narrow the shoppers, not
  * the products. Every condition is RuleReach's, the builder the reach itself is counted by.
  *

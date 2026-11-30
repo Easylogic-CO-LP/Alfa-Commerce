@@ -143,8 +143,9 @@ class PriceCalculator
 
     /**
      * The discount rules a unit takes: its combination's own switch when it has one (1 the rules as their scope matched
-     * them, even while the product is excluded; 0 none), else the product's (its switch applied by the loader). The
-     * collection resolves it ({@see PriceDataCollection::getUnitDiscountsFor()}), as the prices editor's preview does.
+     * them, even while the product is excluded; 0 none), else the product's (its switch applied by the loader); of
+     * those, the ones that take in the unit (a rule naming other variants does not, nor one whose exception names it).
+     * The collection resolves it ({@see PriceDataCollection::getUnitDiscountsFor()}), as the prices editor's preview does.
      *
      * @param PriceDataCollection $data The loaded data.
      * @param int $itemId The product.
@@ -156,7 +157,7 @@ class PriceCalculator
      */
     private function unitDiscounts(PriceDataCollection $data, int $itemId, int $combinationId): array
     {
-        return $data->getUnitDiscountsFor($itemId, $combinationId > 0 ? $this->loader->combinationDiscountSwitch($combinationId) : null);
+        return $data->getUnitDiscountsFor($itemId, $combinationId > 0 ? $this->loader->combinationDiscountSwitch($combinationId) : null, max(0, $combinationId));
     }
 
     /**

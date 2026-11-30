@@ -29,6 +29,12 @@ use Joomla\Database\DatabaseInterface;
  * excludes, a product whose own switch takes it out of every rule, and a product that is new while the rule leaves new
  * products out. A tax has none of the four.
  *
+ * A discount's Products and Except: products name a product whole or one of its variants (DiscountUnits). The product
+ * is reached when the rule reaches a unit of it: named whole (or not named, the rule naming no product), or named by a
+ * variant the rule's exceptions do not leave out and whose own switch does not take it out of every rule. An exception
+ * naming the product whole leaves it out; one naming a variant leaves that variant out and keeps the product. Which
+ * units a price takes the rule on is the engine's (PriceDataLoader, DiscountUnits::reaches()).
+ *
  * The shopper side is the place, the customer groups and the customer: here the shopper is the anonymous visitor with
  * no place, the one the price index's default context and the catalogue listing price for, so a rule naming a place or
  * a customer reaches nobody and a rule naming a group reaches the guest's groups only.
@@ -111,6 +117,9 @@ final class RuleReach
      * @param string|null $now The moment a product is judged new at (UTC); the engine's clock when omitted.
      * @param bool $productSwitch Whether the product's own discount rules switch counts: false for a variant set to
      *                            take the rules on its own, which they reach whatever its product's switch.
+     * @param bool $productItself Whether the rule must reach the product itself (its unit 0, the price of a product
+     *                            with no variant chosen): a discount naming only variants of it does not. False: any
+     *                            unit of it.
      *
      * @return string A parenthesised condition.
      *
@@ -118,12 +127,12 @@ final class RuleReach
      *
      * @since  2.3.0
      */
-    public static function sql(string $kind, string $ruleId, string $itemId, ?array $groupIds = null, ?string $now = null, bool $productSwitch = true): string
+    public static function sql(string $kind, string $ruleId, string $itemId, ?array $groupIds = null, ?string $now = null, bool $productSwitch = true, bool $productItself = false): string
     {
         $scopes = self::scopes(kind: $kind);
         $groups = implode(',', array_map('intval', $groupIds ?? self::guestGroups())) ?: '0';
 
-        return '(' . self::productSide(kind: $kind, ruleId: $ruleId, itemId: $itemId, now: $now, productSwitch: $productSwitch)
+        return '(' . self::productSide(kind: $kind, ruleId: $ruleId, itemId: $itemId, now: $now, productSwitch: $productSwitch, productItself: $productItself)
             . ' AND ' . self::scope(scopes: $scopes, table: $scopes['places'], column: 'place_id', ruleId: $ruleId, in: null)
             . ' AND ' . self::scope(scopes: $scopes, table: $scopes['groups'], column: 'usergroup_id', ruleId: $ruleId, in: $groups)
             . ' AND ' . self::scope(scopes: $scopes, table: $scopes['users'], column: 'user_id', ruleId: $ruleId, in: null) . ')';
@@ -170,8 +179,8 @@ final class RuleReach
     }
 
     /**
-     * The condition that a discount rule's own exclusions take a product out: the rule names the product, or a
-     * category the product is in, under Except.
+     * The condition that a discount rule's own exclusions take a product out: the rule names the product whole, or a
+     * category the product is in, under Except. An exception naming one of its variants leaves the product in.
      *
      * @param string $ruleId The rule's id as SQL.
      * @param string $itemId The product's id as SQL.
@@ -188,7 +197,8 @@ final class RuleReach
         $categoryLinks ??= $db->quoteName('#__alfa_items_categories');
 
         return '(EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_excluded_items', 'xi')
-            . ' WHERE ' . $db->quoteName('xi.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('xi.item_id') . ' = ' . $itemId . ')'
+            . ' WHERE ' . $db->quoteName('xi.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('xi.item_id') . ' = ' . $itemId
+            . ' AND ' . $db->quoteName('xi.combination_id') . ' IS NULL)'
             . ' OR EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_excluded_categories', 'xc')
             . ' INNER JOIN ' . $categoryLinks . ' AS ' . $db->quoteName('xic') . ' ON ' . $db->quoteName('xic.item_id') . ' = ' . $itemId
             . ' WHERE ' . $db->quoteName('xc.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('xc.category_id') . ' = ' . $db->quoteName('xic.category_id') . '))';
@@ -236,12 +246,13 @@ final class RuleReach
      * @param string $itemId The product's id as SQL.
      * @param string|null $now The moment a product is judged new at (UTC); the engine's clock when omitted.
      * @param bool $productSwitch Whether the product's own switch counts (see sql()).
+     * @param bool $productItself Whether the product itself must be reached, not only a variant of it (see sql()).
      *
      * @throws InvalidArgumentException For a kind that is neither.
      *
      * @since  2.3.0
      */
-    private static function productSide(string $kind, string $ruleId, string $itemId, ?string $now, bool $productSwitch = true): string
+    private static function productSide(string $kind, string $ruleId, string $itemId, ?string $now, bool $productSwitch = true, bool $productItself = false): string
     {
         $side = self::scopeSide(scopes: self::scopes(kind: $kind), ruleId: $ruleId, itemId: $itemId);
 
@@ -258,9 +269,43 @@ final class RuleReach
             . ' AND ' . NewProducts::reachedByRuleSql(ruleAlias: 'nr', itemAlias: 'ni', momentSql: $db->quote($now ?? ActiveDateCondition::now())) . ')';
 
         return $side
+            . ' AND ' . self::unitSql(ruleId: $ruleId, itemId: $itemId, productItself: $productItself)
             . ' AND NOT ' . self::excludedSql(ruleId: $ruleId, itemId: $itemId)
             . ($productSwitch ? ' AND NOT ' . self::switchedOffSql(itemId: $itemId) : '')
             . ' AND ' . $notLeftOutAsNew;
+    }
+
+    /**
+     * The condition that a discount rule takes in a unit of a product it names: the product whole, or the rule naming
+     * none of it (the scope then decides), or, unless the product itself is asked for, a variant of it the rule names
+     * that its exceptions do not leave out and whose own switch does not take it out of every rule.
+     *
+     * @param string $ruleId The rule's id as SQL.
+     * @param string $itemId The product's id as SQL.
+     * @param bool $productItself Whether only the product itself counts, not a variant of it.
+     *
+     * @since  2.3.0
+     */
+    private static function unitSql(string $ruleId, string $itemId, bool $productItself = false): string
+    {
+        $db = self::db();
+        $rows = ' FROM ' . $db->quoteName('#__alfa_discount_items', 'un') . ' WHERE ' . $db->quoteName('un.discount_id') . ' = ' . $ruleId
+            . ' AND ' . $db->quoteName('un.item_id') . ' = ' . $itemId;
+        $itself = 'EXISTS (SELECT 1' . $rows . ' AND ' . $db->quoteName('un.combination_id') . ' IS NULL)'
+            . ' OR NOT EXISTS (SELECT 1' . $rows . ')';
+
+        if ($productItself) {
+            return '(' . $itself . ')';
+        }
+
+        return '(' . $itself
+            . ' OR EXISTS (SELECT 1' . $rows
+            . ' AND EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_item_combinations', 'uc')
+            . ' WHERE ' . $db->quoteName('uc.id') . ' = ' . $db->quoteName('un.combination_id') . ' AND ' . $db->quoteName('uc.item_id') . ' = ' . $itemId
+            . ' AND COALESCE(' . $db->quoteName('uc.discount_rules') . ', 1) <> 0)'
+            . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_excluded_items', 'ux')
+            . ' WHERE ' . $db->quoteName('ux.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('ux.item_id') . ' = ' . $itemId
+            . ' AND ' . $db->quoteName('ux.combination_id') . ' = ' . $db->quoteName('un.combination_id') . ')))';
     }
 
     /**

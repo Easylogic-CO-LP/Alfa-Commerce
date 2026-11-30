@@ -4726,7 +4726,8 @@ class PriceIndexSyncService
     }
 
     /**
-     * The products a discount names, without the 0 sentinel; none when it names no product.
+     * The products a discount names, whole or by a variant, each once, without the 0 sentinel; none when it names no
+     * product.
      *
      * @return int[]
      *
@@ -4736,7 +4737,7 @@ class PriceIndexSyncService
     {
         return array_map('intval', $this->db->setQuery(
             $this->db->getQuery(true)
-                ->select($this->db->quoteName('item_id'))
+                ->select('DISTINCT ' . $this->db->quoteName('item_id'))
                 ->from($this->db->quoteName('#__alfa_discount_items'))
                 ->where($this->db->quoteName('discount_id') . ' = ' . $discountId)
                 ->where($this->db->quoteName('item_id') . ' > 0'),
