@@ -108,7 +108,6 @@ class PagesectionsModel extends AlfaListModel
         foreach ($items as $item) {
             MultilingualHelper::bindRelated($item, 'categories', $categories);
             $item->field_name = (string) ($fields[(int) $item->id][(int) $item->field_id]['name'] ?? '');
-            $item->type_text = (PageSectionType::tryOf((string) $item->type) ?? PageSectionType::Text)->text();
         }
 
         return $this->enriched = $items;

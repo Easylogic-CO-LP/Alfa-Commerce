@@ -138,8 +138,14 @@ class PagesectionModel extends AlfaAdminModel
         $type = PageSectionType::tryOf((string) ($data['type'] ?? PageSectionType::Text->value)) ?? PageSectionType::Text;
         $defaultTag = MultilingualHelper::getDefaultLanguageTag();
 
-        // A text section is drawn under its title, and the page leaves a section without one out.
-        if ($type === PageSectionType::Text && trim(strip_tags((string) ($data[MultilingualHelper::buildLangFieldKey('title', $defaultTag)] ?? ''))) === '') {
+        // A text section is drawn under its title, and the page leaves a section without one out. A write that leaves
+        // the title out (a REST PATCH of another field) keeps the stored one.
+        $titleKey = MultilingualHelper::buildLangFieldKey('title', $defaultTag);
+        $title = \array_key_exists($titleKey, $data) || $isNew
+            ? (string) ($data[$titleKey] ?? '')
+            : (string) (MultilingualHelper::getMultilingualDataFlat(currentId: $pk, primaryColumnName: PageSectionRecords::LANG_PK, tableName: PageSectionRecords::TABLE)[$titleKey] ?? '');
+
+        if ($type === PageSectionType::Text && trim(strip_tags($title)) === '') {
             $code = MultilingualHelper::getDefaultLanguageCode();
             $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_TEXT_NEEDS_TITLE', (string) (LanguageHelper::getLanguages('lang_code')[$code]->title ?? $code)));
 
