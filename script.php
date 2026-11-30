@@ -2965,6 +2965,31 @@ class com_alfaInstallerScript extends InstallerScript
             // release installed them (PackageHelper::contentHash()).
             'administrator/components/com_alfa/src/Plugin/TargetedHandlersInterface.php' => ['d38ddb8777a884bdf692b8f56682e495fbd815e1812ec4ecbffdc0522eb91daa'],
             'media/com_alfa/js/libraries/keen-slider.js.gz' => ['7a2685e5e72e1f1f8fa7c6b3019dfb9ff20696e4df520215017752cccb8477d5'],
+            // The slider library ships by its minified name, keen-slider.min.js, the name it is registered by. The
+            // copy every earlier release installed (PackageHelper::contentHash()).
+            'media/com_alfa/js/libraries/keen-slider.js' => ['00038bd5374f1061b08d149290ea5ba547e30835d291c45da772e274b5405cd8'],
+            // The jobs and the tasks needing attention that the Tools page listed: the Background screen lists the
+            // shop's work, and the Dashboard's tiles say what needs attention. The copies earlier releases installed
+            // (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/layouts/tasks/attention.php' => [
+                '88c024c7ce031991093dfed36bf761d5ea7bfe164ba9f1bcec470f98c65f93f2',
+                '07e8f8bd841aff5c6d0c8475911359f79827cee6139bd89779d532d743b4866e',
+            ],
+            'administrator/components/com_alfa/layouts/tasks/jobs.php' => [
+                'ae9c11b26bc4b91e054e80f6ea15552fc7567668d481e5706ec4f2caab6a92e1',
+                '9b17e19c0c1a02e19735fc3bfdb6b0d4d47f8ea66c548825c3725c60879b36a2',
+            ],
+            // The places a shop was seeded with: the countries and regions come from one list, brought in by the
+            // importer (PlaceImport). The copy an earlier release installed (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/src/Service/Place/PlaceSeed.php' => ['2de929fdabdcfd17a5561b12f2d0c4bad52a1a8d96f6861c7d5f9b1f6dc70812'],
+            // The discount's sale tag: it is one of the product's labels, drawn by the labels' layouts (item.label,
+            // item.labels). The copies earlier releases installed (PackageHelper::contentHash()).
+            'components/com_alfa/layouts/item/sale_tag.php' => ['19706cb2fc7d65b8dab47cbe735ed56cec6ff01f2b83c3cad0c15963b52b17a2'],
+            'components/com_alfa/src/Helper/SaleTag.php' => [
+                '440a5a67c30b9d9cb5df0ec1e4fc025569cbf19a08be4025f9c1b6a165e7823e',
+                'e6e044a835daab49d95fa0facbcb1f7d571b5cc48f4e8257b801eeed53bee0ae',
+                '0d486cc355567c87cf9974cb0d4f7a4e23dc5e00e34ce0e7610bfbce7791b288',
+            ],
         ],
     ];
 

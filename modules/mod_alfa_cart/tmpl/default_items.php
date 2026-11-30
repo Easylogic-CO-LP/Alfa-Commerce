@@ -117,7 +117,6 @@ $itemsCount = count($items);
 				                        );
 									    ?>
 									<?php endif; ?>
-									<?php echo '&mdash;'; ?>
 									<?php if ($outOfStock): ?>
 										<span class="cart-item-out-of-stock"><?php echo Text::_(string: 'MOD_ALFA_CART_OUT_OF_STOCK'); ?></span>
 									<?php endif; ?>
