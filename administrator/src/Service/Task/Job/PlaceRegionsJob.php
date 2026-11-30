@@ -31,7 +31,7 @@ use Joomla\Database\DatabaseDriver;
 
 /**
  * A new version of the countries and regions list reaching the regions a shop loaded: one job a country, its scope
- * the country's key, asked by the update that brings the version ({@see PlaceImport::oweRegions()}). Its one step
+ * the country's key in lower case, asked by the update that brings the version ({@see PlaceImport::oweRegions()}). Its one step
  * downloads the country's file and loads its regions again as a renewal ({@see PlaceImport::loadRegions()}): the
  * regions the version brought are added unpublished, the shop's own names and codes stay, nothing is deleted.
  *
@@ -57,28 +57,31 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
     public const RETRY_AFTER = 3600;
 
     /**
-     * The scope of a country's job.
+     * The scope key of a country's job: the job's name and the country's key in lower case, as a job's scope is written
+     * (places.regions:gr for GR).
      *
-     * @param string $country The country's key.
+     * @param string $country The country's key, in either case.
      *
      * @since  2.3.0
      */
     public static function scopeFor(string $country): string
     {
-        return self::NAME . ':' . $country;
+        return self::NAME . ':' . self::scope(country: $country);
     }
 
     /**
-     * Owe a country its regions of this version: its job, or the one it already has.
+     * Owe a country its regions of this version: its job, or the one it already has. The job's scope is the key in lower
+     * case; its payload keeps the key as the list writes it.
      *
-     * @param string $country The country's key.
+     * @param string $country The country's key, in either case.
      * @param DateTimeImmutable|null $notBefore Not before this moment; at once when absent.
      *
      * @since  2.3.0
      */
     public static function enqueueFor(string $country, ?DateTimeImmutable $notBefore = null): Enqueued
     {
-        $request = BackgroundWork::core()->job(self::NAME)->scope($country)->with(['country' => $country]);
+        $key = self::key(country: $country);
+        $request = BackgroundWork::core()->job(self::NAME)->scope(self::scope(country: $key))->with(['country' => $key]);
 
         if ($notBefore !== null) {
             $request->notBefore($notBefore);
@@ -99,7 +102,7 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
 
     public function chunk(JobRun $run, int $units): JobChunk
     {
-        $key = (string) ($run->payload['country'] ?? '');
+        $key = self::key(country: (string) ($run->payload['country'] ?? ''));
         /** @var DatabaseDriver $db */
         $db = Factory::getContainer()->get('DatabaseDriver');
         $import = new PlaceImport(db: $db, dataset: new PlaceDataset());
@@ -145,10 +148,34 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
      */
     public function settled(TaskSettlement $settlement): void
     {
-        $key = (string) ($settlement->payload['country'] ?? '');
+        $key = self::key(country: (string) ($settlement->payload['country'] ?? ''));
 
         if ($settlement->event === TaskSettlement::RUN && $settlement->state === Tasks::STATE_FAILED && $key !== '') {
             self::enqueueFor(country: $key, notBefore: new DateTimeImmutable('+1 day', new DateTimeZone('UTC')));
         }
+    }
+
+    /**
+     * A country's key as the list writes it: two capital letters (GR).
+     *
+     * @param string $country The key, in either case.
+     *
+     * @since  2.3.0
+     */
+    private static function key(string $country): string
+    {
+        return strtoupper(trim($country));
+    }
+
+    /**
+     * A country's key as a job's scope: lower case, the only case a scope takes (gr).
+     *
+     * @param string $country The key, in either case.
+     *
+     * @since  2.3.0
+     */
+    private static function scope(string $country): string
+    {
+        return strtolower(trim($country));
     }
 }
