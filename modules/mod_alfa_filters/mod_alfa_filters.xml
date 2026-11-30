@@ -488,6 +488,41 @@
                         max="80"
                         step="1"
                         default=""
+                        hint="16"
+                />
+
+                <!-- The column beside the products exists only without the floating button. Its padding applies
+                     with a Background colour, light or dark, so it is offered only then; each box shows its default. -->
+                <field type="note" name="column_styling_note"
+                       label="MOD_ALFAFILTERS_COLUMN_STYLING_NOTE"
+                       description="MOD_ALFAFILTERS_COLUMN_STYLING_NOTE_DESC"
+                       class="alert alert-info"
+                       showon="fixed_btn:0" />
+
+                <field
+                        name="column_margin"
+                        type="number"
+                        label="MOD_ALFAFILTERS_COLUMN_MARGIN_LABEL"
+                        description="MOD_ALFAFILTERS_COLUMN_MARGIN_DESC"
+                        min="0"
+                        max="80"
+                        step="1"
+                        default=""
+                        hint="0"
+                        showon="fixed_btn:0"
+                />
+
+                <field
+                        name="column_padding"
+                        type="number"
+                        label="MOD_ALFAFILTERS_COLUMN_PADDING_LABEL"
+                        description="MOD_ALFAFILTERS_COLUMN_PADDING_DESC"
+                        min="0"
+                        max="80"
+                        step="1"
+                        default=""
+                        hint="16"
+                        showon="style_surface!:[OR]style_surface_dark!:[AND]fixed_btn:0"
                 />
 
                 <field type="note" name="checkbox_styling_note"
@@ -713,6 +748,8 @@
                         name="layout"
                         type="modulelayout"
                         label="JFIELD_ALT_LAYOUT_LABEL"
+                        class="form-select"
+                        validate="moduleLayout"
                 />
 
                 <field
