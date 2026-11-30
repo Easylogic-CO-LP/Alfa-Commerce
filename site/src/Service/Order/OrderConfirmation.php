@@ -286,7 +286,7 @@ final class OrderConfirmation
         // frozen contributions in their sort order.
         $shipments = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['shipping_cost_tax_incl', 'shipping_cost_tax_excl']))
+                ->select($db->quoteName(['shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate', 'shipping_tax_parts']))
                 ->from($db->quoteName('#__alfa_order_shipments'))
                 ->where($db->quoteName('id_order') . ' = ' . $orderId)
                 ->where(OrderTotalHelper::activeShipmentsWhere($db)),

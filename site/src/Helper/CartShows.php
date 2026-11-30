@@ -100,7 +100,7 @@ final class CartShows
         return match ($row->type) {
             SummaryRow::SUBTOTAL, SummaryRow::DISCOUNT => $this->subtotal,
             SummaryRow::TAX => $this->tax,
-            SummaryRow::SHIPPING => $this->shipping,
+            SummaryRow::SHIPPING, SummaryRow::SHIPPING_TAX => $this->shipping,
             SummaryRow::CONTRIBUTION, SummaryRow::RULE, SummaryRow::TOTAL => $this->total,
             default => throw new UnexpectedValueException('A summary row of a type no switch covers: ' . $row->type),
         };
