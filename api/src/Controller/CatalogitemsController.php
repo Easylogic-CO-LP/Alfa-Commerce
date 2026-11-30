@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchIntent;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 
@@ -63,7 +64,9 @@ class CatalogitemsController extends ApiController
     /**
      * Catalogue list view amended to add filtering of data. A page holds at most
      * {@see HasApiGuards::LIST_PAGE_MOST} products, each priced ({@see HasApiGuards::boundListPage()}). A filter[search]
-     * that matched more products than one search reads says so in meta.warnings, code search_limit
+     * is a listing's search, as the storefront's listing runs it ({@see SearchIntent::ofListingPage()}): it reads up to
+     * {@see \Alfa\Component\Alfa\Site\Model\ItemsModel::SEARCH_CANDIDATE_LIMIT} matches, read a page at a time
+     * with page[offset]; one that matched more says so in meta.warnings, code search_limit
      * ({@see \Alfa\Component\Alfa\Api\View\Catalogitems\JsonApiView::displayList()}).
      *
      * @return static A BaseController object to support chaining.
@@ -78,6 +81,9 @@ class CatalogitemsController extends ApiController
 
         if (\array_key_exists('search', $apiFilterInfo)) {
             $this->modelState->set('filter.search', RequestScalar::member($apiFilterInfo, 'search', 'STRING', 'filter'));
+            // A list is a listing, never a type-ahead: its search reads the listing's candidates and declares its pages
+            // as the storefront's listing does, the first the search expressed and the next ones that search continued.
+            $this->modelState->set('search.intent', SearchIntent::ofListingPage(offset: (int) ($this->input->get('page', [], 'array')['offset'] ?? 0))->value);
         }
 
         if (\array_key_exists('category', $apiFilterInfo)) {
