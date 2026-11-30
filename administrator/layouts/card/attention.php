@@ -21,7 +21,8 @@
  * tile is a block whose lines, action and verb are its own controls, never an anchor
  * around them. A tile whose url the provider blanked (the viewer may not open the
  * target) has no verb. The tint is the weight: red, amber, blue. The strip is one even
- * grid of equal tiles (charts.css): no tile spans a row, so none leaves a hole beside it.
+ * grid of equal tiles (charts.css): no tile spans a row, so none leaves a hole beside it,
+ * and the strip carries its number of tiles (data-tiles), which balances its rows.
  *
  * IT RENDERS NOTHING WHEN THERE IS NOTHING WRONG. Its provider returns an empty array
  * once every signal is quiet, and an empty return here is what the registry reads as
@@ -50,7 +51,8 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     <span class="dash-card-sub"><?php echo $e(Text::plural('COM_ALFA_DASHCARD_ATTENTION_COUNT', \count($rows))); ?></span>
 </span>
 
-<div class="attention">
+<?php // The number of tiles, which the strip's columns are balanced by (charts.css). ?>
+<div class="attention" data-tiles="<?php echo \count($rows); ?>">
     <?php foreach ($rows as $row) : ?>
         <?php
         $row = (array) $row;
