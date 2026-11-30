@@ -135,6 +135,24 @@ class ItemsModel extends UrlListModel
     private const TYPEAHEAD_CANDIDATE_LIMIT = 200;
 
     /**
+     * Candidate cap for a search LISTING: a work bound of one request, the candidate window the provider reads, never a
+     * silent total. When more products match, the listing lists the provider's first ones (its best matches, when it
+     * ranks them) and says so ({@see self::getSearchLimit()}): the visitor reads that more matched and narrows the search.
+     *
+     * @var int
+     * @since  2.3.0
+     */
+    public const SEARCH_CANDIDATE_LIMIT = 1000;
+
+    /**
+     * The candidate cap the search of the current read reached (more products matched than it reads), or null when it
+     * found them all or no search ran. Set by the search branch of getListQuery(), read by the view.
+     *
+     * @since  2.3.0
+     */
+    protected ?int $searchLimitReached = null;
+
+    /**
      * Headroom added to the PROVEN pass bound in {@see self::resolveFacetShowon()}.
      *
      * The bound itself is derived, never guessed: a pass either changes the effective
@@ -251,6 +269,19 @@ class ItemsModel extends UrlListModel
     public function getResultAttribution(): ?ResultAttribution
     {
         return $this->resultAttribution;
+    }
+
+    /**
+     * The candidate cap the search of the current read reached: more products matched than one search reads, and the
+     * listing shows the first of them. Null when the search found every match, or no search ran.
+     *
+     * Only meaningful after {@see self::getItems()} has run.
+     *
+     * @since  2.3.0
+     */
+    public function getSearchLimit(): ?int
+    {
+        return $this->searchLimitReached;
     }
 
     /**
@@ -1110,6 +1141,7 @@ class ItemsModel extends UrlListModel
         // so a relevance order left over from an earlier build would be applied to a later query
         // that has no search at all: ordering rows by ids that are not even in its WHERE.
         $this->relevanceIds = [];
+        $this->searchLimitReached = null;
 
         // THE RESULT SET THIS READ BACKS, decided BEFORE the provider runs: what core knows (the
         // shown order, the offset) travels on the query. Null for a read nobody sees.
@@ -1230,6 +1262,7 @@ class ItemsModel extends UrlListModel
                 // blanks the whole catalog for a stray space or one typed letter.
                 if ($keyword !== '') {
                     $intent = SearchIntent::fromDeclared($this->getState('search.intent'));
+                    $candidateLimit = $intent === SearchIntent::TYPEAHEAD ? self::TYPEAHEAD_CANDIDATE_LIMIT : self::SEARCH_CANDIDATE_LIMIT;
 
                     $result = (new SearchProviderFactory())->getCatalogProvider()->search(
                         // Carries the visitor's principals, so an engine that filters
@@ -1239,13 +1272,16 @@ class ItemsModel extends UrlListModel
                         SearchQuery::forCurrentVisitor(
                             $keyword,
                             MultilingualHelper::getCurrentLanguageTag(),
-                            limit:  $intent === SearchIntent::TYPEAHEAD
-                                ? self::TYPEAHEAD_CANDIDATE_LIMIT
-                                : 1000,
+                            limit:  $candidateLimit,
                             intent: $intent,
                             context: $context,
                         ),
                     );
+
+                    // More matched than one search reads: the listing says so, and lists the first.
+                    if ($result->limitApplied) {
+                        $this->searchLimitReached = $candidateLimit;
+                    }
 
                     // The result must answer in the domain it was asked in: this model
                     // declared ITEM (the query default) and hydrates `a.id` with what

@@ -103,6 +103,16 @@ class HtmlView extends BaseHtmlView
      */
     protected string $resultsCounter = '';
 
+    /**
+     * The candidate cap the listing's search reached (ItemsModel::getSearchLimit()): more products matched than one
+     * search reads, so the listing shows the first of them and says so; null when it found every match. Public: the
+     * listing template, shipped or overridden, prints the note from it.
+     *
+     * @var int|null
+     * @since  2.3.0
+     */
+    public ?int $searchLimit = null;
+
     /** @var string Resolved default card sub-template (the "item" slot) for rows without their own */
     protected $cardTpl = 'item';
 
@@ -276,6 +286,7 @@ class HtmlView extends BaseHtmlView
 
         // Get items data
         $this->items = $itemsModel->getItems();
+        $this->searchLimit = $itemsModel->getSearchLimit();
 
         // THE ATTRIBUTION, read AFTER getItems() because that is what runs the search: the
         // provider's handle (or none) and the shown order. With no handle the templates render
@@ -325,6 +336,11 @@ class HtmlView extends BaseHtmlView
             $first = (int) $this->pagination->limitstart + 1;
             $limit = (int) $this->pagination->limit;
             $this->resultsCounter = Text::sprintf('JLIB_HTML_PAGINATION_NUMBERS', $first, $limit > 0 ? min($first + $limit - 1, $total) : $total, $total);
+
+            // More matched than the search lists: the name says so, as the note under it does.
+            if ($this->searchLimit !== null) {
+                $this->resultsCounter .= ' ' . Text::sprintf('COM_ALFA_ITEMS_SEARCH_LIMITED', $this->searchLimit);
+            }
         } else {
             $this->resultsCounter = Text::_('JGLOBAL_NO_MATCHING_RESULTS');
         }
