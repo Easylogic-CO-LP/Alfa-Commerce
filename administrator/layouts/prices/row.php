@@ -11,7 +11,9 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowUsers;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
 
 /**
  * One price rule as a card, everything always visible:
@@ -213,6 +215,9 @@ if ($mode === 'price' && $value !== '') {
         default => $money(max(0.0, ((float) $value * $calcA) + $calcB), $decimals),
     };
 }
+
+// The account the row holds; 0 for any.
+$rowUser = (int) ($row['user_id'] ?? 0);
 
 $selectHtml = static function (string $name, string $id, array $list, $current, string $anyLabel) use ($esc) {
     $current = (string) (int) $current;
@@ -425,7 +430,13 @@ $calendarForm = PriceRowDates::form(control: $base, row: $row);
             </div>
             <div class="price-inline">
                 <label for="<?php echo $esc($idBase . '_user_id'); ?>"><?php echo Text::_('COM_ALFA_PRICES_USER'); ?></label>
-                <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $options['users'], $row['user_id'] ?? 0, Text::_('COM_ALFA_PRICES_ANY')); ?>
+                <?php // Joomla's fancy select searching the accounts as typed, a page at a time (item.priceUsers), never
+                      // every account of the site; it offers the account the row holds, named. ?>
+                <joomla-field-fancy-select remote-search term-key="like" min-term-length="<?php echo PriceRowUsers::MIN_TERM; ?>"
+                                           url="<?php echo $esc('index.php?option=com_alfa&task=item.priceUsers&format=json&' . Session::getFormToken() . '=1'); ?>"
+                                           search-placeholder="<?php echo $esc(Text::sprintf('COM_ALFA_PRICES_USER_SEARCH', PriceRowUsers::MIN_TERM)); ?>">
+                    <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $rowUser > 0 ? [$rowUser => $options['users'][$rowUser] ?? Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $rowUser)] : [], $rowUser, Text::_('COM_ALFA_PRICES_ANY')); ?>
+                </joomla-field-fancy-select>
             </div>
         </div>
     </div>

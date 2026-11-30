@@ -30,6 +30,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowUsers;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
@@ -1667,6 +1668,32 @@ class ItemController extends FormController
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
         $app->sendHeaders();
         echo new \Joomla\CMS\Response\JsonResponse($preview);
+        $app->close();
+    }
+
+    /**
+     * A price row's User picker, searching as typed (Joomla's fancy select with remote search, the like term): the
+     * accounts whose name, username or e-mail holds the term, by name, at most a page of them (PriceRowUsers), as the
+     * JSON list of {value, text} the picker takes. The editors' permission: a product created or edited.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  2.3.0
+     */
+    public function priceUsers(): void
+    {
+        $this->checkToken('get');
+
+        $app = Factory::getApplication();
+        $user = $app->getIdentity();
+
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $user) && !AlfaHelper::can(section: 'items', action: 'create', user: $user)) {
+            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
+        }
+
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
+        echo json_encode(PriceRowUsers::search(term: RequestScalar::string($this->input, 'like')));
         $app->close();
     }
 

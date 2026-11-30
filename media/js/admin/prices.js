@@ -860,8 +860,14 @@
             }
 
             const twin = targets.find((t) => t.type === field.type && t.tagName === field.tagName && suffix(t) === key);
+            // A searchable select (the User, Joomla's fancy select) offers only the account its row holds and those
+            // found: the source's account is given to the copy with its name before it is chosen.
+            const fancy = twin ? twin.closest('joomla-field-fancy-select') : null;
+            const chosen = field.tagName === 'SELECT' && field.selectedOptions ? field.selectedOptions[0] : null;
 
-            if (twin) {
+            if (fancy && fancy.choicesInstance && chosen && chosen.value !== twin.value) {
+                fancy.choicesInstance.setChoices([{ value: chosen.value, label: chosen.textContent, selected: true }], 'value', 'label', false);
+            } else if (twin) {
                 twin.value = field.value;
             }
         }

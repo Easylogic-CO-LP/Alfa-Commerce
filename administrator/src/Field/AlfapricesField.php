@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowUsers;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
@@ -166,9 +167,15 @@ class AlfapricesField extends FormField
      */
     public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null, int $combinationId = 0, string $presence = ''): string
     {
+        // A row's User is Joomla's fancy select searching the accounts as typed (item.priceUsers).
         Factory::getApplication()->getDocument()->getWebAssetManager()
             ->useStyle('com_alfa.prices')
-            ->useScript('com_alfa.prices');
+            ->useScript('com_alfa.prices')
+            ->usePreset('choicesjs')
+            ->useScript('webcomponent.field-fancy-select');
+
+        Text::script('JGLOBAL_SELECT_NO_RESULTS_MATCH');
+        Text::script('JGLOBAL_SELECT_PRESS_TO_SELECT');
 
         // The live coefficient refresh (prices.js -> item.pricePreview)
         // rebuilds the applied-chips line and hints client-side.
@@ -636,7 +643,8 @@ class AlfapricesField extends FormField
      * The select option lists, loaded once per request and shared by every
      * editor on the page: the published currencies, the places that are
      * published with every parent place (the market rule of
-     * CategoryPickerPolicy), the user groups and the users.
+     * CategoryPickerPolicy) and the user groups. The accounts are not listed:
+     * a row's User searches them as typed (PriceRowUsers).
      *
      * @return array{currencies: array, places: array, usergroups: array, users: array}
      *
@@ -677,7 +685,9 @@ class AlfapricesField extends FormField
             'currencies' => $currencies,
             'places' => $places,
             'usergroups' => $load('SELECT `id`, `title` AS val FROM `#__usergroups` ORDER BY `lft`'),
-            'users' => $load('SELECT `id`, `name` AS val FROM `#__users` ORDER BY `name`'),
+            // The accounts are searched as typed (PriceRowUsers), never listed whole: an editor names the ones its rows
+            // hold (optionsFor()).
+            'users' => [],
         ];
 
         return self::$options;
@@ -696,8 +706,9 @@ class AlfapricesField extends FormField
      * form unchanged writes it back, and the row never becomes a price for every
      * place because its option was missing.
      *
-     * A held customer group or account that was DELETED is listed the same way,
-     * for the same reason.
+     * The accounts its rows hold are named (users), each row's User offering its
+     * own and searching the others. A held customer group or account that was
+     * DELETED is listed the same way as a deleted place, for the same reason.
      *
      * @param array $rows The editor's rows (assoc arrays or objects).
      *
@@ -727,6 +738,9 @@ class AlfapricesField extends FormField
             );
             $options['placeNotes'][$id] = $deleted ? 'COM_ALFA_PRICE_PLACE_DELETED' : 'COM_ALFA_PRICE_PLACE_NOT_ELIGIBLE';
         }
+
+        // The accounts the rows hold, named; the picker searches every other one.
+        $options['users'] = PriceRowUsers::labels(userIds: $held('user_id'));
 
         // A held customer group or account deleted in Joomla since: listed as "#<id> (deleted)", so the select keeps
         // the row's audience and saving the form unchanged never turns the price into one for every group or customer.
