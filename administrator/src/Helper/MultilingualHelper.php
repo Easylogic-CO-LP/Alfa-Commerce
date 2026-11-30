@@ -159,6 +159,8 @@ class MultilingualHelper
         '#__alfa_manufacturers' => ['desc', 'meta_desc'],
         // A product's own page section: its body; its title is a name.
         '#__alfa_item_sections' => ['body'],
+        // A page section of the shop (the Page sections screen): its body; its title is a name.
+        '#__alfa_page_sections' => ['body'],
     ];
 
     /**

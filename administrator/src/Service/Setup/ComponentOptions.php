@@ -11,12 +11,16 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 use Joomla\Registry\Registry;
 use RuntimeException;
 use Throwable;
@@ -315,9 +319,11 @@ final class ComponentOptions
      * page shows changed between the two, the pages Joomla's page cache stored are dropped ({@see PageCache::forget()}).
      * Those Options are Online sales, so no stored page keeps prices and buy buttons the shop no longer shows, or the
      * reverse, and When a translation is missing in a text, so no stored page keeps the default language's text where
-     * the shop now leaves it out, or the reverse. Every path that writes the Options asks it: write() (an install, an
-     * update, Clear everything), Reset to default, and a shop's own Options save, which Joomla writes itself, not
-     * through write() (System - Alfa Commerce Sync asks it after that save).
+     * the shop now leaves it out, or the reverse. When the shop sells online again, the operator is also told how many
+     * published fields the customer chooses had a place outside the buy form, which applies in catalogue-only mode
+     * only: they are in the buy form again ({@see self::sayFieldsBackInBuyForm()}). Every path that writes the Options
+     * asks it: write() (an install, an update, Clear everything), Reset to default, and a shop's own Options save, which
+     * Joomla writes itself, not through write() (System - Alfa Commerce Sync asks it after that save).
      *
      * @param array<string, mixed> $before The Options before the write.
      * @param array<string, mixed> $after The Options written.
@@ -333,8 +339,57 @@ final class ComponentOptions
                 === MultilingualHelper::MISSING_TEXT_EMPTY,
         ];
 
-        if ($shows($before) !== $shows($after)) {
-            PageCache::forget();
+        $was = $shows($before);
+        $now = $shows($after);
+
+        if ($was === $now) {
+            return;
+        }
+
+        PageCache::forget();
+
+        if ($now['sells_online'] && !$was['sells_online']) {
+            self::sayFieldsBackInBuyForm();
+        }
+    }
+
+    /**
+     * Tell the operator, when the shop sells online again, how many published fields the customer chooses have a place
+     * outside the buy form ({@see FieldPlacement::inBuyForm()}): their values were shown there in catalogue-only mode,
+     * and their selectors are in the buy form now. The message links to the item fields the customer chooses. Nothing
+     * is said when there are none; a count that cannot be read says nothing either, the switch stands.
+     *
+     * @since  2.3.0
+     */
+    private static function sayFieldsBackInBuyForm(): void
+    {
+        try {
+            $outside = array_values(array_map(
+                static fn (FieldPlacement $placement): string => $placement->value,
+                array_filter(FieldPlacement::cases(), static fn (FieldPlacement $placement): bool => !$placement->inBuyForm()),
+            ));
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $count = (int) $db->setQuery(
+                $db->createQuery()
+                    ->select('COUNT(*)')
+                    ->from($db->quoteName('#__alfa_item_fields'))
+                    ->where($db->quoteName('informational') . ' = 0')
+                    ->where($db->quoteName('state') . ' = 1')
+                    ->whereIn($db->quoteName('placement'), $outside, ParameterType::STRING),
+            )->loadResult();
+
+            if ($count === 0) {
+                return;
+            }
+
+            $app = Factory::getApplication();
+            $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+            $app->enqueueMessage(
+                Text::plural('COM_ALFA_OPTIONS_SELLING_FIELDS_BACK_IN_BUY_FORM', $count, Route::_('index.php?option=com_alfa&view=itemfields&filter[informational]=0', false)),
+                'notice',
+            );
+        } catch (Throwable) {
+            // A message that cannot be said leaves the switch as it is.
         }
     }
 

@@ -141,8 +141,9 @@ class ItemViewEvent extends LayoutEvent
     }
 
     /**
-     * A page section of its own, under the two columns: the layout data carries the section's title under
-     * 'title' (the field's name, as a rule), the layout draws the body. Passive.
+     * A page section of its own, under the two columns, after the shop's: the layout data carries the section's title
+     * under 'title' (and optionally its key under 'key'), the layout draws the body. Passive. A field is shown as a
+     * section by the shop's own Field page section, never by its placement.
      *
      * @since  2.3.0
      */
@@ -165,8 +166,9 @@ class ItemViewEvent extends LayoutEvent
     /**
      * The builder of the slot the field's placement names: the shop's choice on the field definition
      * ({@see FieldPlacement}), so a plugin that draws a shown-only field calls this and never maps the stored
-     * placement itself. The layout may still differ by placement (a table row for the Specifications section,
-     * a body for a section of its own): read {@see FieldPlacement::of()} for that.
+     * placement itself. The layout may still differ by placement (a table row for the Specifications section): read
+     * {@see FieldPlacement::of()} for that. A selector a customer answers is drawn in buyForm() whatever the
+     * placement: it applies to such a field in catalogue-only mode, where core draws its values there.
      *
      * @since  2.3.0
      */

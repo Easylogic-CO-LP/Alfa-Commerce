@@ -925,6 +925,8 @@ class AlfaHelper
         'manufacturers' => 'manufacturers',
         'label' => 'labels',
         'labels' => 'labels',
+        'pagesection' => 'pagesections',
+        'pagesections' => 'pagesections',
         'itemfield' => 'itemfields',
         'itemfields' => 'itemfields',
         'order' => 'orders',
@@ -1065,7 +1067,7 @@ class AlfaHelper
      * @since  2.0.0
      */
     public const LIST_SCREENS = [
-        'items', 'categories', 'manufacturers', 'labels', 'itemfields',
+        'items', 'categories', 'manufacturers', 'labels', 'pagesections', 'itemfields',
         'orders', 'documents', 'documentseries', 'documenttypes', 'carts',
         'cartrules', 'discounts',
         'locations', 'inventorymovements', 'reservations',
@@ -1084,7 +1086,7 @@ class AlfaHelper
      * @since  2.0.0
      */
     public const FORM_SCREENS = [
-        'item', 'category', 'manufacturer', 'label', 'itemfield',
+        'item', 'category', 'manufacturer', 'label', 'pagesection', 'itemfield',
         'order', 'documenttype', 'series',
         'cartrule', 'discount',
         'location',

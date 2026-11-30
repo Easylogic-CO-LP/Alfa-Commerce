@@ -9,9 +9,9 @@
 
 /**
  * The product page's sections, under the gallery and the buy box: the collection PageSections builds for the
- * product (the description, the specifications table, the shop's and the product's own sections, the fields
- * placed in a section of their own, the plugins' sections), drawn by common/sections.php in the mode the menu item
- * chose. Nothing when the product has no section, or when no mode is given.
+ * product (the description, the specifications table, the shop's page sections that apply to it, the product's own
+ * sections, the plugins' sections), drawn by common/sections.php in the mode the menu item chose. Nothing when the
+ * product has no section, or when no mode is given.
  *
  * Overridable as html/layouts/com_alfa/item/sections.php; the presentations themselves as common/sections.php,
  * common/tabs.php and common/accordion.php.
@@ -23,7 +23,6 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Helper\Layout;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Language\Text;
 
 $item = $displayData['item'] ?? null;
@@ -33,7 +32,7 @@ if (!\is_object($item) || $mode === '') {
     return;
 }
 
-$sections = PageSections::collect($item, ComponentHelper::getParams('com_alfa'));
+$sections = PageSections::collect($item);
 
 if ($sections === []) {
     return;

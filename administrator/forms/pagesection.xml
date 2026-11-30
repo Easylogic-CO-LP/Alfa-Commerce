@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One of the shop's page sections (the Page sections screen, PagesectionModel): its title per language, its key, its
+     type, the informational field a field section shows, its body per language for a text section, the categories it
+     applies to and its state. The list's order is the order the product page shows the sections in. -->
+<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+    <fieldset>
+        <field name="title" type="MultilingualText"
+               multilingual_table="#__alfa_page_sections" multilingual_pk="id_page_section"
+               maxlength="255" filter="safehtml" translateLabel="true"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TITLE" description="COM_ALFA_FORM_DESC_PAGESECTION_TITLE" hint="COM_ALFA_FORM_LBL_PAGESECTION_TITLE"/>
+
+        <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
+
+        <!-- Made from the title in the shop's default language while it is empty (the edit screen, then the save);
+             unique, the save gives a taken key -2, -3 and says so. -->
+        <field name="section_key" type="text" maxlength="64" filter="string"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_KEY" description="COM_ALFA_FORM_DESC_PAGESECTION_KEY" hint="COM_ALFA_FORM_HINT_PAGESECTION_KEY"/>
+
+        <field name="type" type="list" default="text" required="true" validate="options"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TYPE" description="COM_ALFA_FORM_DESC_PAGESECTION_TYPE">
+            <option value="text">COM_ALFA_PAGESECTION_TYPE_TEXT</option>
+            <option value="payment-methods">COM_ALFA_PAGESECTION_TYPE_PAYMENT_METHODS</option>
+            <option value="shipment-methods">COM_ALFA_PAGESECTION_TYPE_SHIPMENT_METHODS</option>
+            <option value="field">COM_ALFA_PAGESECTION_TYPE_FIELD</option>
+        </field>
+
+        <field name="field_id" type="informationalfield" filter="integer" showon="type:field"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_FIELD" description="COM_ALFA_FORM_DESC_PAGESECTION_FIELD">
+            <option value="">COM_ALFA_PAGESECTION_FIELD_CHOOSE</option>
+        </field>
+
+        <field name="body" type="MultilingualEditor"
+               multilingual_table="#__alfa_page_sections" multilingual_pk="id_page_section"
+               editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText" showon="type:text"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_BODY" description="COM_ALFA_FORM_DESC_PAGESECTION_BODY"/>
+
+        <field name="categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_CATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES"/>
+
+        <field
+                name="state"
+                type="list"
+                label="JSTATUS"
+                class="form-select-color-state"
+                default="1"
+                validate="options"
+        >
+            <option value="1">JPUBLISHED</option>
+            <option value="0">JUNPUBLISHED</option>
+            <option value="2">JARCHIVED</option>
+            <option value="-2">JTRASHED</option>
+        </field>
+
+        <field
+                name="created_by"
+                type="user"
+                label="JGLOBAL_FIELD_CREATED_BY_LABEL"
+                validate="UserId"
+        />
+
+        <field
+                name="modified_by"
+                type="user"
+                label="JGLOBAL_FIELD_MODIFIED_BY_LABEL"
+                class="readonly"
+                readonly="true"
+                filter="unset"
+                validate="UserId"
+        />
+
+        <field
+                name="modified"
+                type="calendar"
+                label="JGLOBAL_FIELD_MODIFIED_LABEL"
+                class="form-control"
+                translateformat="true"
+                showtime="true"
+                readonly="true"
+                filter="user_utc"
+        />
+
+        <field name="checked_out" type="hidden" filter="unset"/>
+        <field name="checked_out_time" type="hidden" filter="unset"/>
+    </fieldset>
+</form>
