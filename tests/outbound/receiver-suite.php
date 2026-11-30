@@ -22,7 +22,10 @@
  *   S7   a receiver that does not answer: the change waits for a retry, the reason says no answer;
  *   S8   a secret replaced: for the overlap the header carries a v1 made with each secret, the new one first, so a
  *        receiver on either takes the request; once it has ended, one v1, and the retention pass forgets the
- *        previous secret; a secret made with no overlap keeps none;
+ *        previous secret; a secret made with no overlap keeps none; a secret replaced with the old one stopped at once
+ *        (it may have leaked) is signed alone from the very next request, the old one and any still signing from before
+ *        verifying no more; a replaced secret stopped before its overlap ends signs no more, and stopping it again
+ *        finds nothing to stop; a planned change keeps no old secret the site can no longer open;
  *   S9   the address guard refuses every IPv6 form that carries an IPv4 address (NAT64 64:ff9b::/96 and 64:ff9b:1::/48,
  *        IPv4-translated, IPv4-mapped, 6to4, Teredo), and lets a public IPv6 address through;
  *   S10  a proxy the environment names (http_proxy, HTTPS_PROXY, ALL_PROXY) is not used: the request goes straight to
@@ -379,6 +382,54 @@ try {
     OutboundConsumers::replaceSecret(id: $consumer, kept: WebhookSecretVault::seal(secret: $secret), overlap: false);
     $kept = OutboundConsumers::find(id: $consumer);
     $check('S8e a secret kept with no overlap keeps no previous one', [(string) $kept->previous_secret, $kept->previous_until, WebhookSecretVault::open(kept: (string) $kept->secret)], ['', null, $secret]);
+
+    // A planned change, then the same secret replaced again because it may have leaked: the leak's choice stops at once
+    // the secret it replaces and the one still signing from the planned change.
+    $planned = 'receiver suite planned ' . bin2hex(random_bytes(8));
+    $leaked = 'receiver suite after a leak ' . bin2hex(random_bytes(8));
+    OutboundConsumers::replaceSecret(id: $consumer, kept: WebhookSecretVault::seal(secret: $planned), overlap: true);
+    OutboundConsumers::replaceSecret(id: $consumer, kept: WebhookSecretVault::seal(secret: $leaked), overlap: false);
+    $plan([['status' => 200]]);
+    $row($product + 22);
+    $deliver($port);
+    $signature = $signatureOf();
+    $body = $bodyOf();
+    $check(
+        'S8f a secret replaced with the old one stopped now is signed alone from the next request: neither the old one nor the one before verifies',
+        [substr_count($signature, 'v1='), WebhookSignature::verify(secret: $leaked, header: $signature, body: $body, now: time()), WebhookSignature::verify(secret: $planned, header: $signature, body: $body, now: time()), WebhookSignature::verify(secret: $secret, header: $signature, body: $body, now: time())],
+        [1, true, false, false],
+    );
+
+    // A planned change whose old secret is stopped before its overlap ends.
+    $next = 'receiver suite next ' . bin2hex(random_bytes(8));
+    OutboundConsumers::replaceSecret(id: $consumer, kept: WebhookSecretVault::seal(secret: $next), overlap: true);
+    $stopped = OutboundConsumers::endOverlap(id: $consumer);
+    $plan([['status' => 200]]);
+    $row($product + 23);
+    $deliver($port);
+    $signature = $signatureOf();
+    $body = $bodyOf();
+    $check(
+        'S8g an old secret stopped before its overlap ends signs no more from the next request, and stopping it again finds nothing',
+        [$stopped, substr_count($signature, 'v1='), WebhookSignature::verify(secret: $next, header: $signature, body: $body, now: time()), WebhookSignature::verify(secret: $leaked, header: $signature, body: $body, now: time()), OutboundConsumers::endOverlap(id: $consumer)],
+        [true, 1, true, false, false],
+    );
+
+    // An old secret the site can no longer open (its own secret changed since) could not sign: a planned change does not
+    // keep it, so it stops no request of the overlap. The secret the suite began with is the webhook's again after it.
+    $siteSecret = (string) $app->get('secret');
+    $app->set('secret', 'another site ' . bin2hex(random_bytes(4)));
+
+    try {
+        $foreign = WebhookSecretVault::seal(secret: 'sealed under another site secret');
+    } finally {
+        $app->set('secret', $siteSecret);
+    }
+
+    $consumerSet('secret', $foreign);
+    $keptOld = OutboundConsumers::replaceSecret(id: $consumer, kept: WebhookSecretVault::seal(secret: $secret), overlap: true);
+    $kept = OutboundConsumers::find(id: $consumer);
+    $check('S8h a planned change keeps no old secret the site can no longer open', [$keptOld, (string) $kept->previous_secret, $kept->previous_until], [false, '', null]);
 
     // ── S9: the address guard and the IPv6 forms that carry an IPv4 address ─
     echo "S9 IPv6 forms that carry an IPv4 address\n";

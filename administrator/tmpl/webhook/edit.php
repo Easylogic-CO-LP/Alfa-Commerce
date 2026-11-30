@@ -3,11 +3,12 @@
 /**
  * A webhook's edit screen, a tab a fieldset: General (name, https address, state, changes per request), Topics (the
  * changes it is told of, each with when it is told) and Security (the signing secret, shown masked and never read back,
- * New secret, until when the secret it replaced still signs, and how a request is signed). A webhook whose address
- * answered a redirect says so above its tabs, with the Location, until it is saved. The secret is made by the shop when
- * the webhook is new or staff press New secret, and shown once in the message after that save. A saved webhook has a
- * fourth tab, Deliveries: each change the shop owed it, as a list of its own in a frame, paged and filtered with
- * Joomla's tools, which post the one form named adminForm, here the webhook's.
+ * New secret with the choice of what becomes of the secret replaced, until when a replaced secret still signs and the
+ * button that stops it, and how a request is signed). A webhook whose address answered a redirect says so above its
+ * tabs, with the Location, until it is saved. The secret is made by the shop when the webhook is new or staff press New
+ * secret, and shown once in the message after that save. A saved webhook has a fourth tab, Deliveries: each change the
+ * shop owed it, as a list of its own in a frame, paged and filtered with Joomla's tools, which post the one form named
+ * adminForm, here the webhook's.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -88,12 +89,23 @@ $tab = static fn (string $fieldset): string => Text::_((string) ($fieldsets[$fie
             <?php echo $this->form->renderField('secret_mask'); ?>
             <?php if ((string) ($item->overlap_until ?? '') !== '') : ?>
                 <p class="small"><?php echo Text::sprintf('COM_ALFA_WEBHOOK_PREVIOUS_UNTIL', '<span class="nowrap">' . HTMLHelper::_('date', (string) $item->overlap_until, Text::_('DATE_FORMAT_LC6')) . '</span>'); ?></p>
+                <?php if ($canEdit) : ?>
+                    <?php // The button posts this form as Apply does, with end_overlap set: the replaced secret stops signing at once. ?>
+                    <joomla-toolbar-button task="webhook.endoverlap" form="webhook-form" form-validation>
+                        <button type="button" class="btn btn-sm btn-outline-danger">
+                            <?php echo Text::_('COM_ALFA_WEBHOOK_END_OVERLAP'); ?>
+                        </button>
+                    </joomla-toolbar-button>
+                    <div class="form-text mb-3"><?php echo Text::_('COM_ALFA_WEBHOOK_END_OVERLAP_DESC'); ?></div>
+                <?php endif; ?>
             <?php endif; ?>
             <p class="small text-muted"><?php echo Text::sprintf('COM_ALFA_WEBHOOK_SIGNATURE_HINT', WebhookSignature::HEADER, WebhookSignature::TOLERANCE_SECONDS); ?></p>
         </div>
         <div class="col-lg-5">
             <?php echo $this->form->renderField('secret_note'); ?>
             <?php if (!$isNew && $canEdit) : ?>
+                <?php // What becomes of the secret replaced, posted with the form: kept signing for the overlap (the default) or stopped now. ?>
+                <?php echo $this->form->renderField('rotation'); ?>
                 <?php // The button posts this form as Apply does, with new_secret set: the webhook is saved and the screen stays open with the new secret in the message. ?>
                 <joomla-toolbar-button task="webhook.newsecret" form="webhook-form" form-validation>
                     <button type="button" class="btn btn-secondary">
@@ -118,6 +130,7 @@ $tab = static fn (string $fieldset): string => Text::_((string) ($fieldsets[$fie
     <?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
     <?php echo $this->form->getInput('new_secret'); ?>
+    <?php echo $this->form->getInput('end_overlap'); ?>
     <input type="hidden" name="task" value=""/>
     <?php echo $this->form->getInput('id'); ?>
     <?php echo HTMLHelper::_('form.token'); ?>
