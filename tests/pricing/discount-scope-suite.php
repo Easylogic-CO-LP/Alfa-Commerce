@@ -12,7 +12,9 @@
  *
  * Every arm runs on disposable fixtures of this run's own, written through the real models inside one transaction that
  * is rolled back: products as the item screen saves them (two with their own New choice), rules through the discount
- * model, variant rows and three creation dates by SQL.
+ * model, variant rows and three creation dates by SQL. The shop's own discount rules are switched off inside that
+ * transaction, so the engine prices the fixtures by the run's rules alone (a rule of the shop's set to "only this"
+ * would otherwise be the one rule it applies) and they come back with the rollback.
  *
  *   [SC1] ★ a rule naming products reaches the named product and not another of its category.
  *   [SC2] ★ a product the rule excludes, and a product in a category it excludes, are not reached; the others are.
@@ -340,6 +342,9 @@ $result = ['error' => 'not run'];
 $db->transactionStart();
 
 try {
+    // The shop's own rules, switched off inside the transaction: the arms judge the run's rules, and a rule of the
+    // shop's that reaches the fixtures' category, set to "only this", would be the one rule the engine applies.
+    $db->setQuery("UPDATE `{$p}alfa_discounts` SET state = 0 WHERE state = 1")->execute();
     $params->set(NewProducts::PARAM_DAYS, 0);
     $params->set(NewProducts::PARAM_FROM, NewProducts::FROM_CREATED);
 
