@@ -113,8 +113,8 @@ class DiscountController extends FormController
     /**
      * A product row's variant cell (AJAX) for the product picked in it: the cell DiscountVariantField draws for that
      * product under the row's control (jform[items][items<n>] or jform[excluded_items][excluded_items<n>]), answered as
-     * JSON {html}. A GET carrying the form token, for staff who may edit discounts; a bad token or a missing permission
-     * answers 403, a control of any other shape 400.
+     * JSON {html}. A GET carrying the form token, for staff who may add or edit discounts (the form is either); a bad
+     * token or a missing permission answers 403, a control of any other shape 400.
      *
      * @return void Emits JSON and closes the application.
      *
@@ -127,7 +127,9 @@ class DiscountController extends FormController
                 throw new RuntimeException(Text::_('JINVALID_TOKEN_NOTICE'), 403);
             }
 
-            if (!AlfaHelper::can(section: 'discounts', action: 'edit', user: $this->app->getIdentity())) {
+            $user = $this->app->getIdentity();
+
+            if (!AlfaHelper::can(section: 'discounts', action: 'create', user: $user) && !AlfaHelper::can(section: 'discounts', action: 'edit', user: $user)) {
                 throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
             }
 

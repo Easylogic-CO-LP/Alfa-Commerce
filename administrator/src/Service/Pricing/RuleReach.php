@@ -292,11 +292,10 @@ final class RuleReach
         $db = self::db();
         $rows = ' FROM ' . $db->quoteName('#__alfa_discount_items', 'un') . ' WHERE ' . $db->quoteName('un.discount_id') . ' = ' . $ruleId
             . ' AND ' . $db->quoteName('un.item_id') . ' = ' . $itemId;
-        $itself = 'EXISTS (SELECT 1' . $rows . ' AND ' . $db->quoteName('un.combination_id') . ' IS NULL)'
-            . ' OR NOT EXISTS (SELECT 1' . $rows . ')';
+        $itself = self::itselfSql(ruleId: $ruleId, itemId: $itemId);
 
         if ($productItself) {
-            return '(' . $itself . ')';
+            return $itself;
         }
 
         return '(' . $itself
@@ -308,6 +307,107 @@ final class RuleReach
             . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_excluded_items', 'ux')
             . ' WHERE ' . $db->quoteName('ux.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('ux.item_id') . ' = ' . $itemId
             . ' AND ' . $db->quoteName('ux.combination_id') . ' = ' . $db->quoteName('un.combination_id') . ')))';
+    }
+
+    /**
+     * The condition that a discount rule names a product only by variants and its exceptions leave every one of them
+     * out: what it names of the product it takes away again, so it reaches none of it (its save warns of it). Counted
+     * with the rule's own exclusions (DiscountExclusions).
+     *
+     * @param string $ruleId The rule's id as SQL.
+     * @param string $itemId The product's id as SQL.
+     *
+     * @return string A parenthesised condition.
+     *
+     * @since  2.3.0
+     */
+    public static function unitsExceptedSql(string $ruleId, string $itemId): string
+    {
+        $db = self::db();
+
+        return '(NOT ' . self::itselfSql(ruleId: $ruleId, itemId: $itemId)
+            . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_items', 'ue')
+            . ' WHERE ' . $db->quoteName('ue.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('ue.item_id') . ' = ' . $itemId
+            . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_excluded_items', 'uex')
+            . ' WHERE ' . $db->quoteName('uex.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('uex.item_id') . ' = ' . $itemId
+            . ' AND ' . $db->quoteName('uex.combination_id') . ' = ' . $db->quoteName('ue.combination_id') . ')))';
+    }
+
+    /**
+     * The condition that two discount rules, both reaching a product (productSql()), take in one same unit of it: the
+     * product itself, or one of its published variants whose own switch keeps it in the rules. Two rules that name no
+     * variant of it take in all of it alike. The Reach panel's "stacks with" counts by it: two rules whose units of a
+     * product never meet do not stack on it.
+     *
+     * @param string $ruleA The one rule's id as SQL.
+     * @param string $ruleB The other rule's id as SQL.
+     * @param string $itemId The product's id as SQL.
+     *
+     * @return string A parenthesised condition.
+     *
+     * @since  2.3.0
+     */
+    public static function sharedUnitSql(string $ruleA, string $ruleB, string $itemId): string
+    {
+        $db = self::db();
+        $namesVariants = static fn (string $ruleId): string => '(' . implode(' OR ', array_map(
+            static fn (string $table): string => 'EXISTS (SELECT 1 FROM ' . $db->quoteName($table, 'sv')
+                . ' WHERE ' . $db->quoteName('sv.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('sv.item_id') . ' = ' . $itemId
+                . ' AND ' . $db->quoteName('sv.combination_id') . ' IS NOT NULL)',
+            ['#__alfa_discount_items', '#__alfa_discount_excluded_items'],
+        )) . ')';
+        $variant = $db->quoteName('sc.id');
+
+        return '((NOT ' . $namesVariants($ruleA) . ' AND NOT ' . $namesVariants($ruleB) . ')'
+            . ' OR (' . self::itselfSql(ruleId: $ruleA, itemId: $itemId) . ' AND ' . self::itselfSql(ruleId: $ruleB, itemId: $itemId) . ')'
+            . ' OR EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_item_combinations', 'sc')
+            . ' WHERE ' . $db->quoteName('sc.item_id') . ' = ' . $itemId . ' AND ' . $db->quoteName('sc.state') . ' = ' . CombinationState::PUBLISHED
+            . ' AND COALESCE(' . $db->quoteName('sc.discount_rules') . ', 1) <> 0'
+            . ' AND ' . self::takesVariantSql(ruleId: $ruleA, itemId: $itemId, combinationId: $variant)
+            . ' AND ' . self::takesVariantSql(ruleId: $ruleB, itemId: $itemId, combinationId: $variant) . '))';
+    }
+
+    /**
+     * The condition that a discount rule takes in the product itself, its price with no variant chosen: it names the
+     * product whole, or names none of it (the scope then decides).
+     *
+     * @param string $ruleId The rule's id as SQL.
+     * @param string $itemId The product's id as SQL.
+     *
+     * @return string A parenthesised condition.
+     *
+     * @since  2.3.0
+     */
+    private static function itselfSql(string $ruleId, string $itemId): string
+    {
+        $db = self::db();
+        $rows = ' FROM ' . $db->quoteName('#__alfa_discount_items', 'ui') . ' WHERE ' . $db->quoteName('ui.discount_id') . ' = ' . $ruleId
+            . ' AND ' . $db->quoteName('ui.item_id') . ' = ' . $itemId;
+
+        return '(EXISTS (SELECT 1' . $rows . ' AND ' . $db->quoteName('ui.combination_id') . ' IS NULL) OR NOT EXISTS (SELECT 1' . $rows . '))';
+    }
+
+    /**
+     * The condition that a discount rule takes in one variant of a product: it takes in the product itself or names
+     * that variant, and no exception of it names the variant. The variant's own state and switch are the caller's.
+     *
+     * @param string $ruleId The rule's id as SQL.
+     * @param string $itemId The product's id as SQL.
+     * @param string $combinationId The variant's id as SQL.
+     *
+     * @return string A parenthesised condition.
+     *
+     * @since  2.3.0
+     */
+    private static function takesVariantSql(string $ruleId, string $itemId, string $combinationId): string
+    {
+        $db = self::db();
+        $names = static fn (string $table, string $alias): string => 'EXISTS (SELECT 1 FROM ' . $db->quoteName($table, $alias)
+            . ' WHERE ' . $db->quoteName($alias . '.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName($alias . '.item_id') . ' = ' . $itemId
+            . ' AND ' . $db->quoteName($alias . '.combination_id') . ' = ' . $combinationId . ')';
+
+        return '((' . self::itselfSql(ruleId: $ruleId, itemId: $itemId) . ' OR ' . $names('#__alfa_discount_items', 'tv') . ')'
+            . ' AND NOT ' . $names('#__alfa_discount_excluded_items', 'tx') . ')';
     }
 
     /**

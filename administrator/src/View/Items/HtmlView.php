@@ -126,7 +126,7 @@ class HtmlView extends BaseHtmlView
             $this->reachVariants = DiscountUnits::variantsOf(
                 db: Factory::getContainer()->get(DatabaseInterface::class),
                 discountId: $discountId,
-                itemIds: array_map(static fn (object $item): int => (int) $item->id, (array) $this->items),
+                itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
             );
         }
     }

@@ -257,9 +257,10 @@ final class DiscountReach
     }
 
     /**
-     * The rules a saved rule stacks with, among the other rules given, each with the count of products both reach: one
-     * statement grouped by rule over the products this rule reaches. A batch of the other rules at a time is the job's
-     * way; every other rule at once is the card's when the estimate allows it.
+     * The rules a saved rule stacks with, among the other rules given, each with the count of products both reach
+     * through one same unit (the product itself, or a variant both take in: RuleReach::sharedUnitSql()): one statement
+     * grouped by rule over the products this rule reaches. A batch of the other rules at a time is the job's way; every
+     * other rule at once is the card's when the estimate allows it.
      *
      * @param int $discountId The rule.
      * @param list<object{id: int, name: string}> $others The other combining rules to compare, in their order.
@@ -278,7 +279,8 @@ final class DiscountReach
         $items = $db->quoteName('#__alfa_items', 'a');
         $published = $db->quoteName('a.state') . ' = 1';
         $own = RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $discountId, itemId: $db->quoteName('a.id'));
-        $both = RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'));
+        $both = RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'))
+            . ' AND ' . RuleReach::sharedUnitSql(ruleA: (string) $discountId, ruleB: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'));
         $otherIds = array_map(static fn (object $other): int => (int) $other->id, $others);
         $counts = $db->setQuery(
             'SELECT ' . $db->quoteName('d.id') . ', COUNT(*) AS n FROM ' . $db->quoteName('#__alfa_discounts', 'd')
