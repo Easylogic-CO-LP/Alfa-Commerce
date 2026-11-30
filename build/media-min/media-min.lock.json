@@ -12,7 +12,7 @@
     "media/css/admin/multilingual-fields.css": ["60282da458c0e7ee4d023736aaf4d8939245040ae69c6a517519f52eeccd07a7", "aea7b52e088a9d60c920d57f94782437bfdd515e2c16f61c4b7e8de65fa32168"],
     "media/css/admin/notifications.css": ["59925d0d30650d8d854b70da6d6d5f723a6640264d3471af67252ce51e73b49f", "d298e348250f42d33746100742661e7b586ebbb137688410bd0315416dc0d828"],
     "media/css/admin/orders-list.css": ["55a73452eda396e180de49273d816cb241dc8bb8c85254be19a4693848b942c5", "8cf17eedc781d31d90b0d62f7be7067b20199a47af6b68dc8605d27549ff553e"],
-    "media/css/admin/prices.css": ["005ce9871ac062c767a9303c55259edbce8cf8a0373aee5e98ea9d3b601c6fb2", "a20e5b30263665c2ed1ee44935a472c7f16e9fb967ab826df90893dad0e6864b"],
+    "media/css/admin/prices.css": ["208a129f57098eca324df4c22d18a8d476abb3245ec169b4d625b04f84e34bb8", "7b26ff20b7cdb26d720aa79fb7af5240918dcef537cb1a8a3fef348fa8c6fe5f"],
     "media/css/admin/related-products.css": ["c566c90d38bf7197874ea7851aa18d6b5766fe49a98016c0cdaf214228e5dd7c", "bc403399a7875fe2e73c99cd2ac616c391460db5bd6a6d8057b8ee999a7e65b7"],
     "media/css/admin/seo.css": ["8c58b5319bd579bce1cd2eb853b0c99cec124dd9aa84e960ff0ee16f02c71ff4", "da1e6dfc9492be9639c28a7d3013ddf11fad090aaa928d15b46a0ec2fd7b4826"],
     "media/css/admin/setup-dashboard.css": ["f280146f6a0b1e170e502d75617cddb69bc2db3aa84da8319925ba00ecb61da3", "3dec94aa780bad3a4bf5ce0eeb2fccd246e523068f9b82fc41eeeb92d9d5e83f"],

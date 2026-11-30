@@ -248,14 +248,21 @@
   gap: 0.25rem;
 }
 
-:where(#alfa-app) .prices .sale-by-cycle button {
+/* The cycle button keeps one width whichever word it shows, wide enough for the
+   longer of Amount and Percent in English and Greek, so the input after it does not
+   move when it is clicked; fully rounded, as in the variants grid. */
+:where(#alfa-app) .prices .sale-line .sale-by-cycle button {
   min-width: 4.4rem;
   border-radius: var(--price-radius);
 }
 
-:where(#alfa-app) .prices .sale-line .form-control {
+/* The amount and the percent input sit at the same place, each a pill of its own like
+   the button, never joined to it: the input does not move between the two words. */
+:where(#alfa-app) .prices .sale-by .sale-line .form-control {
   flex: 0 1 6.5rem;
   min-width: 4.5rem;
+  margin-left: 0;
+  border-radius: var(--price-radius);
 }
 
 :where(#alfa-app) .prices .price-row[data-sale-by="amount"] .sale-percent,
