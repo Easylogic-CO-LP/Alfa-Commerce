@@ -12,26 +12,32 @@
  * price window (PriceWindow, layout prices), whose Save (item.savePrices) writes the product's price rows and its
  * variants' price cells through the item save.
  *
- *   [P1] ★ one figure: a product without variants shows what the engine charges, the price card's after-discounts
- *        figure for its any-context row.
- *   [P2] ★ a sale: the sale and the price it was taken off.
- *   [P3] ★ variants priced differently: the lowest to the highest of the product's own price (for a variant priced as
- *        the product) and the variants' own prices; an unpublished variant is not one the visitor can buy.
- *   [P4] ★ no price: a product with no price row says so.
- *   [P5] a variant that cannot be priced is left out of the figure and counted.
- *   [B1] ★ the display bound: 20 different variant prices are summed up, from 20 engine units; 21 are not, and no unit
- *        of that product is priced.
- *   [B2] ★ the bound counts different prices, not variants: 30 variants at one price are one engine unit.
- *   [L1] the list's cell: the figure as a link into the price window, or as text for a user who may not change it.
- *   [W1] the window: up to 20 variants in the grid's own price cells, which post under combination_price_cells.
- *   [W2] past 20, the variants listed with the price a visitor pays for each, at most PriceWindow::LISTED_VARIANTS.
- *   [W3] ★ Save writes the product's rows and the changed variant cell, nothing else of the variants or the product,
- *        and the list's figure follows.
- *   [W4] ★ a variant price the column cannot store is refused with the grid's own sentence, nothing written, and the
- *        typed rows are kept for the window.
- *   [W5] ★ a cell that would take a variant's custom discount with it is refused, nothing written.
- *   [W6] ★ a save over prices changed since the window read them is refused, nothing written.
- *   [W7] ★ a product another user holds checked out opens read only and its save is refused, nothing written.
+ *   [LP1] ★ one figure: a product without variants shows what the engine charges, the price card's after-discounts
+ *         figure for its any-context row.
+ *   [LP2] ★ a sale: the sale and the price it was taken off.
+ *   [LP3] ★ variants priced differently: the lowest to the highest of the product's own price (for a variant priced
+ *         as the product) and the variants' own prices; an unpublished variant is not one the visitor can buy.
+ *   [LP4] ★ no price: a product with no price row says so.
+ *   [LP5] a variant that cannot be priced is left out of the figure and counted.
+ *   [LP6] ★ the display bound: 20 different variant prices are summed up, from 20 engine units; 21 are not, and no
+ *         unit of that product is priced.
+ *   [LP7] ★ the bound counts different prices, not variants: 30 variants at one price are one engine unit.
+ *   [LP8] the list's cell: the figure as a link into the price window, or as text for a user who may not change it.
+ *   [LP9] the list draws the cell with the figure layout and loads the frame and the window's script.
+ *   [LW1] the window: up to 20 variants in the grid, editable, read on the stored prices' state.
+ *   [LW2] a cell posts its variant's price under combination_price_cells, with the cell as it was drawn.
+ *   [LW3] the product form's grid and the window draw the cell with the one layout and the one coefficient helper.
+ *   [LW4] ★ each variant's own discount rules switch: one coefficient set for each switch the variants hold, and each
+ *         cell names the set of its variant (data-quick-rules), in the window as in the grid.
+ *   [LW5] past 20, the variants listed with the price a visitor pays for each, at most PriceWindow::LISTED_VARIANTS.
+ *   [LW6] ★ Save writes the product's rows and the changed variant cell, nothing else of the variants or the product,
+ *         and the list's figure follows.
+ *   [LW7] the window sends the list the saved product's figure, taken only from the frame the list opened.
+ *   [LW8] ★ a variant price the column cannot store is refused with the grid's own sentence, nothing written, and the
+ *         typed rows are kept for the window.
+ *   [LW9] ★ a cell that would take a variant's custom discount with it is refused, nothing written.
+ *   [LW10] ★ a save over prices changed since the window read them is refused, nothing written.
+ *   [LW11] ★ a product another user holds checked out opens read only and its save is refused, nothing written.
  *   [T1] every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: products of this run's own through the real item model, unpublished and excluded from every discount rule
@@ -223,11 +229,15 @@ $product = static function (string $tag, array $rows) use ($saveItem, $tags, $ru
     return $saveItem($data);
 };
 
-/** A variant of a product, written directly, with its own price rows ([mode, value, sale, sale type, operation]). */
-$variant = static function (int $itemId, int $n, array $rows = [], int $state = 1) use ($db, $p): int {
+/**
+ * A variant of a product, written directly, with its own price rows ([mode, value, sale, sale type, operation]) and its
+ * own discount rules switch (null as the product).
+ */
+$variant = static function (int $itemId, int $n, array $rows = [], int $state = 1, ?int $rules = null) use ($db, $p): int {
     $db->setQuery(
-        "INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state, ordering, default_on, manage_stock)"
-        . " VALUES ({$itemId}, " . $db->quote('lp-' . $n) . ", '', {$state}, {$n}, " . ($n === 1 ? 1 : 0) . ', 0)',
+        "INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state, ordering, default_on, manage_stock, discount_rules)"
+        . " VALUES ({$itemId}, " . $db->quote('lp-' . $n) . ", '', {$state}, {$n}, " . ($n === 1 ? 1 : 0) . ', 0, '
+        . ($rules === null ? 'NULL' : (string) $rules) . ')',
     )->execute();
     $combinationId = (int) $db->insertid();
 
@@ -319,24 +329,24 @@ $result = ['error' => 'not run'];
 $db->transactionStart();
 
 try {
-    // [P1] [P2] [P4] products without variants.
+    // [LP1] [LP2] [LP4] products without variants.
     $pOne = $product('one', [$posted('50')]);
     $pSale = $product('sale', [$posted('50', '39', 'final')]);
     $pNone = $product('none', []);
 
-    // [P3] variants: S its own 10, M as the product (20), L its own 22.58, U unpublished at 1.
+    // [LP3] variants: S its own 10, M as the product (20), L its own 22.58, U unpublished at 1.
     $pVar = $product('var', [$posted('20')]);
     $vS = $variant($pVar, 1, [['price', '10', null, 'start', null]]);
     $vM = $variant($pVar, 2);
     $vL = $variant($pVar, 3, [['price', '22.58', null, 'start', null]]);
     $vU = $variant($pVar, 4, [['price', '1', null, 'start', null]], 0);
 
-    // [P5] a product with no price of its own: one variant priced, one adjusting a price that is not there.
+    // [LP5] a product with no price of its own: one variant priced, one adjusting a price that is not there.
     $pPart = $product('part', []);
     $vPriced = $variant($pPart, 1, [['price', '7', null, 'start', null]]);
     $vAdjust = $variant($pPart, 2, [['adjust', '5', null, 'final', '+']]);
 
-    // [B1] 20 and 21 different variant prices; [B2] 30 variants at one price.
+    // [LP6] 20 and 21 different variant prices; [LP7] 30 variants at one price.
     $pTwenty = $product('twenty', [$posted('100')]);
     $twenty = [];
 
@@ -357,7 +367,7 @@ try {
         $variant($pSame, $n, [['price', '33', null, 'start', null]]);
     }
 
-    // [W5] a variant with a custom discount of its own.
+    // [LW9] a variant with a custom discount of its own.
     $pDisc = $product('disc', [$posted('40')]);
     $vDisc = $variant($pDisc, 1, [['price', '30', '25', 'start', null]]);
 
@@ -395,7 +405,7 @@ try {
         'same_price' => $shown($charged($pSame, (int) ($plan['units'][$pSame][0] ?? 0))),
     ];
 
-    // [L1] the list's cell.
+    // [LP8] the list's cell.
     $figureLayout = new FileLayout('prices.figure', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
     $windowUrl = 'index.php?option=com_alfa&view=item&layout=prices&id=' . $pSale;
     $linked = $figureLayout->render(['id' => $pSale, 'figure' => $page[$pSale], 'name' => 'Lamp', 'url' => $windowUrl]);
@@ -408,7 +418,7 @@ try {
         'plain_no_link' => !str_contains($plain, '<a ') && str_contains($plain, Text::_('COM_ALFA_ITEMS_PRICE_NONE')),
     ];
 
-    // [W1] the window of the product with three current variants: the grid, its cells posting the price cells.
+    // [LW1] the window of the product with three current variants: the grid, its cells posting the price cells.
     $windowVar = PriceWindow::open(itemId: $pVar, userId: $super);
     $cellOfS = (new FileLayout('combinations.quickprice', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'))->render([
         'combination' => $windowVar->combinations[0],
@@ -427,7 +437,29 @@ try {
         'cell_baseline' => str_contains($cellOfS, 'name="jform[combination_price_cells][' . $vS . '][quick_baseline][value]" value="10.00000000"'),
     ];
 
-    // [W2] past the grid's bound: the variants listed with their prices.
+    // [LW4] variants with their own discount rules switch: one coefficient set for each switch, named by each cell.
+    $pRules = $product('rules', [$posted('60')]);
+    $variant($pRules, 1, [['price', '10', null, 'start', null]]);
+    $vApply = $variant($pRules, 2, [['price', '11', null, 'start', null]], 1, 1);
+    $variant($pRules, 3, [['price', '12', null, 'start', null]], 1, 0);
+    $windowRules = PriceWindow::open(itemId: $pRules, userId: $super);
+    $rulesCoef = AlfapricesField::gridCoefficients(itemId: $pRules, combinations: $windowRules->combinations);
+    $cellLayout = new FileLayout('combinations.quickprice', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+    $namedSet = static function (object $combination) use ($cellLayout, $pRules, $rulesCoef): string {
+        $html = $cellLayout->render(['combination' => $combination, 'itemId' => $pRules, 'base' => 'x', 'priceCoef' => $rulesCoef, 'openEdit' => false]);
+
+        return preg_match('~data-quick-rules="([a-z]+)"~', $html, $found) ? $found[1] : '';
+    };
+    $applyPreview = AlfapricesField::rowPreview($pRules, [], combinationId: $vApply);
+    $result['rules'] = [
+        'sets' => array_keys($rulesCoef['sets']),
+        'shape' => array_map(static fn (array $set): array => array_keys($set), $rulesCoef['sets']),
+        'apply' => [$rulesCoef['sets']['apply']['a'] ?? null, $rulesCoef['sets']['apply']['b'] ?? null],
+        'apply_preview' => [$applyPreview['a'], $applyPreview['b']],
+        'cells' => array_map($namedSet, $windowRules->combinations),
+    ];
+
+    // [LW5] past the grid's bound: the variants listed with their prices.
     $windowMany = PriceWindow::open(itemId: $pTwentyOne, userId: $super);
     $listedVariants = $windowMany->combinations;
     $lastListed = (int) end($listedVariants)->id;
@@ -441,7 +473,7 @@ try {
         'last_engine' => $shown($charged($pTwentyOne, $lastListed)),
     ];
 
-    // [W3] Save: the product's row from 20 to 25, S's cell from 10 to 12, L's posted as drawn, M's left empty.
+    // [LW6] Save: the product's row from 20 to 25, S's cell from 10 to 12, L's posted as drawn, M's left empty.
     $keptVariants = $untouched($pVar);
     $productRow = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items_prices` WHERE item_id = {$pVar} AND combination_id IS NULL")->loadResult();
     $state = PricesState::ofItems([$pVar])[$pVar];
@@ -468,7 +500,7 @@ try {
         'figure_engine' => $extremes([$charged($pVar), $charged($pVar, $vS), $charged($pVar, $vL)]),
     ];
 
-    // [W4] a variant price the column cannot store: refused before anything is written, the typed rows kept.
+    // [LW8] a variant price the column cannot store: refused before anything is written, the typed rows kept.
     $rowsBefore = $rowsOf($pVar);
     $state = PricesState::ofItems([$pVar])[$pVar];
     $jform['prices'] = [['id' => $productRow] + $posted('26')];
@@ -483,7 +515,7 @@ try {
     ];
     $app->setUserState(PriceWindow::KEPT_POST, null);
 
-    // [W5] switching the variant with a custom discount to an adjustment: refused, nothing written.
+    // [LW9] switching the variant with a custom discount to an adjustment: refused, nothing written.
     $discRows = $rowsOf($pDisc);
     $discRow = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items_prices` WHERE item_id = {$pDisc} AND combination_id IS NULL")->loadResult();
     $refusedDisc = $saveWindow($pDisc, [
@@ -499,7 +531,7 @@ try {
         'rows' => $rowsOf($pDisc) === $discRows,
     ];
 
-    // [W6] a save made on the prices as they were before [W3]: refused, nothing written.
+    // [LW10] a save made on the prices as they were before [LW6]: refused, nothing written.
     $rowsBefore = $rowsOf($pVar);
     $stale = $saveWindow($pVar, [
         'prices' => [['id' => $productRow] + $posted('30')],
@@ -511,7 +543,7 @@ try {
         'rows' => $rowsOf($pVar) === $rowsBefore,
     ];
 
-    // [W7] another user holds the product: the window is read only and the save is refused.
+    // [LW11] another user holds the product: the window is read only and the save is refused.
     $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = " . ($super + 100000) . ", checked_out_time = UTC_TIMESTAMP() WHERE id = {$pVar}")->execute();
     $held = PriceWindow::open(itemId: $pVar, userId: $super);
     $rowsBefore = $rowsOf($pVar);
@@ -534,54 +566,60 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('[P0] the fixtures and the arms run', $result, []);
+    check('[LP0] the fixtures and the arms run', $result, []);
 } else {
     echo "\nthe figure\n";
-    check('[P1] the page answers every product it asked for, in its order', \count($result['order']), 8);
-    check('[P1] ★ a product without variants: one figure, what the engine charges for one piece',
+    check('[LP1] the page answers every product it asked for, in its order', \count($result['order']), 8);
+    check('[LP1] ★ a product without variants: one figure, what the engine charges for one piece',
         [$result['one']['kind'], $result['one']['low'], $result['one']['from']], [ItemPriceFigure::PRICE, $result['one_engine'], null]);
-    check('[P1] ★ the same figure as the price card\'s after-discounts figure for its any-context row', $result['one_amount'], $result['one_card']);
-    check('[P2] ★ a sale typed as the final price: the sale, and the price it was taken off',
+    check('[LP1] ★ the same figure as the price card\'s after-discounts figure for its any-context row', $result['one_amount'], $result['one_card']);
+    check('[LP2] ★ a sale typed as the final price: the sale, and the price it was taken off',
         [$result['sale']['kind'], $result['sale']['low'], $result['sale']['from']],
         [ItemPriceFigure::PRICE, Money::of('39', $currency)->format(false), $result['sale_from']]);
-    check('[P3] ★ variants priced differently: the lowest to the highest of the product\'s price and the variants\' own',
+    check('[LP3] ★ variants priced differently: the lowest to the highest of the product\'s price and the variants\' own',
         [$result['var']['kind'], $result['var']['low'], $result['var']['high']],
         [ItemPriceFigure::RANGE, $result['var_range'][0], $result['var_range'][1]]);
-    check('[P3] the units priced: the product for M, which sells at its price, then S and L; U is unpublished', $result['var_units'], [0, $vS, $vL]);
-    check('[P4] ★ a product with no price row: no price', [$result['none']['kind'], $result['none']['low']], [ItemPriceFigure::NONE, null]);
-    check('[P5] a variant that cannot be priced is left out of the figure and counted',
+    check('[LP3] the units priced: the product for M, which sells at its price, then S and L; U is unpublished', $result['var_units'], [0, $vS, $vL]);
+    check('[LP4] ★ a product with no price row: no price', [$result['none']['kind'], $result['none']['low']], [ItemPriceFigure::NONE, null]);
+    check('[LP5] a variant that cannot be priced is left out of the figure and counted',
         [$result['part']['kind'], $result['part']['low'], $result['part']['unpriced'], $result['part_adjust']],
         [ItemPriceFigure::PRICE, $result['part_price'], 1, null]);
 
     echo "\nthe display bound\n";
-    check('[B1] the bound is 20 different variant prices', ItemListPrices::VARIANT_PRICES, 20);
-    check('[B1] ★ 20 different prices: summed up, the lowest to the highest, from 20 engine units',
+    check('[LP6] the bound is 20 different variant prices', ItemListPrices::VARIANT_PRICES, 20);
+    check('[LP6] ★ 20 different prices: summed up, the lowest to the highest, from 20 engine units',
         [$result['twenty']['kind'], $result['twenty']['low'], $result['twenty']['high'], $result['twenty_units']],
         [ItemPriceFigure::RANGE, $result['twenty_range'][0], $result['twenty_range'][1], 20]);
-    check('[B1] ★ 21 different prices: not summed up, the number said, no unit of it priced',
+    check('[LP6] ★ 21 different prices: not summed up, the number said, no unit of it priced',
         [$result['twentyone']['kind'], $result['twentyone']['prices'], $result['twentyone_units'], $result['twentyone_beyond']],
         [ItemPriceFigure::BEYOND, 21, null, 21]);
-    check('[B2] ★ 30 variants at one price: one figure from one engine unit that stands for all 30',
+    check('[LP7] ★ 30 variants at one price: one figure from one engine unit that stands for all 30',
         [$result['same']['kind'], $result['same']['low'], $result['same_units'], $result['same_weight']],
         [ItemPriceFigure::PRICE, $result['same_price'], 1, [30]]);
 
     echo "\nthe list's cell\n";
-    check('[L1] the cell is the list\'s price cell of the product, a link into its price window titled with its name, with the sale and its price',
+    check('[LP8] the cell is the list\'s price cell of the product, a link into its price window titled with its name, with the sale and its price',
         [$result['cell']['marked'], $result['cell']['link'], $result['cell']['title'], $result['cell']['sale']], [true, true, true, true]);
-    check('[L1] without the window\'s address (a user who may not change prices): text, no link', $result['cell']['plain_no_link'], true);
+    check('[LP8] without the window\'s address (a user who may not change prices): text, no link', $result['cell']['plain_no_link'], true);
 
     echo "\nthe price window\n";
-    check('[W1] up to 20 variants: the grid of every current variant, editable, read on the stored prices\' state',
+    check('[LW1] up to 20 variants: the grid of every current variant, editable, read on the stored prices\' state',
         [$result['window_grid']['variants'], $result['window_grid']['count'], $result['window_grid']['first'], $result['window_grid']['editable'], $result['window_grid']['state']],
         [PriceWindow::VARIANTS_GRID, 4, $vS, true, true]);
-    check('[W1] a cell posts the variant\'s price under combination_price_cells, with the cell as it was drawn',
+    check('[LW2] a cell posts the variant\'s price under combination_price_cells, with the cell as it was drawn',
         [$result['window_grid']['cell_value'], $result['window_grid']['cell_baseline']], [true, true]);
-    check('[W2] 21 variants: listed, each with the price a visitor pays',
+    check('[LW4] ★ one coefficient set for each switch the variants hold, in their order, each with its own a, b and discounts',
+        [$result['rules']['sets'], $result['rules']['shape']],
+        [['apply', 'excluded'], ['apply' => ['a', 'b', 'discounts'], 'excluded' => ['a', 'b', 'discounts']]]);
+    check('[LW4] the apply set is the preview of a variant that applies the rules', $result['rules']['apply'], $result['rules']['apply_preview']);
+    check('[LW4] ★ each cell names its variant\'s set: the one that follows the product, the one that applies, the one excluded',
+        $result['rules']['cells'], ['product', 'apply', 'excluded']);
+    check('[LW5] 21 variants: listed, each with the price a visitor pays',
         [$result['window_list']['variants'], $result['window_list']['count'], $result['window_list']['listed'], $result['window_list']['first']['low'], $result['window_list']['last']],
         [PriceWindow::VARIANTS_LIST, 21, true, $result['window_list']['first_engine'], $result['window_list']['last_engine']]);
 
-    check('[W3] ★ Save writes through the item save and comes back to the window saved', [$result['save']['saved'], $result['save']['message']], [true, Text::_('COM_ALFA_PRICE_WINDOW_SAVED')]);
-    check('[W3] ★ the product\'s row and S\'s cell are written; L, posted as drawn, M, left empty, and U are not',
+    check('[LW6] ★ Save writes through the item save and comes back to the window saved', [$result['save']['saved'], $result['save']['message']], [true, Text::_('COM_ALFA_PRICE_WINDOW_SAVED')]);
+    check('[LW6] ★ the product\'s row and S\'s cell are written; L, posted as drawn, M, left empty, and U are not',
         $result['save']['rows'],
         [
             ['unit' => '0', 'mode' => 'price', 'value' => '25.00000000', 'override_value' => null, 'override_type' => 'start'],
@@ -589,17 +627,17 @@ if (isset($result['error'])) {
             ['unit' => (string) $vL, 'mode' => 'price', 'value' => '22.58000000', 'override_value' => null, 'override_type' => 'start'],
             ['unit' => (string) $vU, 'mode' => 'price', 'value' => '1.00000000', 'override_value' => null, 'override_type' => 'start'],
         ]);
-    check('[W3] ★ nothing else of the product or its variants changes (state, SKU, category, stock tracking, switch, order, default)', $result['save']['untouched'], true);
-    check('[W3] the list\'s figure follows the save', $result['save']['figure'], [ItemPriceFigure::RANGE, $result['save']['figure_engine'][0], $result['save']['figure_engine'][1]]);
+    check('[LW6] ★ nothing else of the product or its variants changes (state, SKU, category, stock tracking, switch, order, default)', $result['save']['untouched'], true);
+    check('[LW6] the list\'s figure follows the save', $result['save']['figure'], [ItemPriceFigure::RANGE, $result['save']['figure_engine'][0], $result['save']['figure_engine'][1]]);
 
-    check('[W4] ★ a variant price the column cannot store is refused with the grid\'s sentence, nothing written',
+    check('[LW8] ★ a variant price the column cannot store is refused with the grid\'s sentence, nothing written',
         [$result['invalid']['saved'], $result['invalid']['said'], $result['invalid']['rows']], [false, true, true]);
-    check('[W4] the typed rows are kept for the window of that product', $result['invalid']['kept'], [$pVar, '26']);
-    check('[W5] ★ a cell that would take the variant\'s custom discount with it is refused, nothing written',
+    check('[LW8] the typed rows are kept for the window of that product', $result['invalid']['kept'], [$pVar, '26']);
+    check('[LW9] ★ a cell that would take the variant\'s custom discount with it is refused, nothing written',
         [$result['discount']['saved'], $result['discount']['said'], $result['discount']['rows']], [false, true, true]);
-    check('[W6] ★ a save over prices changed since the window read them is refused, nothing written',
+    check('[LW10] ★ a save over prices changed since the window read them is refused, nothing written',
         [$result['stale']['saved'], $result['stale']['message'], $result['stale']['rows']], [false, Text::_('COM_ALFA_PRICE_WINDOW_CHANGED'), true]);
-    check('[W7] ★ another user holds the product: the window is read only, the save refused with the list\'s notice, nothing written',
+    check('[LW11] ★ another user holds the product: the window is read only, the save refused with the list\'s notice, nothing written',
         [$result['held']['editable'], $result['held']['by'], $result['held']['saved'], $result['held']['message'], $result['held']['rows']],
         [false, $super + 100000, false, Text::_('COM_ALFA_INLINE_LOCKED'), true]);
 }
@@ -608,7 +646,7 @@ echo "\nthe sources\n";
 $listTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/items/default.php');
 $gridTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/edit_combinations.php');
 $windowScript = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/price-window.js');
-check('[L1] the list draws its Price cell with the figure layout and the window\'s address, and loads the frame and the window\'s script',
+check('[LP9] the list draws its Price cell with the figure layout and the window\'s address, and loads the frame and the window\'s script',
     [
         str_contains($listTemplate, "LayoutHelper::render('prices.figure'"),
         str_contains($listTemplate, "view=item&layout=prices&id="),
@@ -616,11 +654,14 @@ check('[L1] the list draws its Price cell with the figure layout and the window\
         str_contains($listTemplate, "->useScript('com_alfa.admin.price-window')"),
     ],
     [true, true, true, true]);
-check('[W1] the product form\'s grid and the window draw the price cell with the one layout',
-    [str_contains($gridTemplate, "'combinations.quickprice'"), is_file(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices_variants.php')
-        && str_contains(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices_variants.php'), "'combinations.quickprice'")],
-    [true, true]);
-check('[W3] the window sends the list the figure of the product saved, and the list takes it only from the frame it opened',
+$windowTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices_variants.php');
+check('[LW3] the product form\'s grid and the window draw the price cell with the one layout and the one coefficient helper',
+    [
+        str_contains($gridTemplate, "'combinations.quickprice'"), str_contains($windowTemplate, "'combinations.quickprice'"),
+        str_contains($gridTemplate, 'AlfapricesField::gridCoefficients('), str_contains($windowTemplate, 'AlfapricesField::gridCoefficients('),
+    ],
+    [true, true, true, true]);
+check('[LW7] the window sends the list the figure of the product saved, and the list takes it only from the frame it opened',
     [str_contains($windowScript, "'alfa:item-price'"), str_contains($windowScript, 'event.source !== frame.contentWindow'), str_contains($windowScript, '[data-inline-cell="price"]')],
     [true, true, true]);
 
