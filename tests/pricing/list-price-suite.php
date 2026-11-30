@@ -878,7 +878,7 @@ $accountSearch = (string) strstr($usersSource, 'public function search(): void')
 check('[LU4] the endpoint asks the form\'s token and an account picker\'s permission and answers the search; the copy of a row gives its account to the copy',
     [
         str_contains($accountSearch, "\$this->checkToken('get');"),
-        str_contains($accountSearch, 'AccountSearch::permitted(user: $app->getIdentity())'),
+        str_contains($accountSearch, 'AccountSearch::permitted(audience: $audience, user: $app->getIdentity())'),
         str_contains($accountSearch, 'AccountSearch::search('),
         str_contains($pricesScript, "twin.closest('joomla-field-fancy-select')"),
     ],
