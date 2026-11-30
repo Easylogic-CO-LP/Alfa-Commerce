@@ -63,6 +63,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
 use Alfa\Component\Alfa\Site\Service\Data\ValueException;
@@ -859,9 +860,9 @@ class ShipmentLedger
         }
 
         // A charge stated without its net is untaxed; the rate is read as a rate. A method does not carry a line in a
-        // category it does not serve.
+        // category it does not serve, nor one whose product's own shipping list leaves it out.
         $refusal = self::readCharge(data: $data, stored: null)
-            ?? self::categoryRefusal(orderId: $orderId, methodId: $methodId, items: (array) $selectedItems);
+            ?? self::methodRefusal(orderId: $orderId, methodId: $methodId, items: (array) $selectedItems);
 
         if ($refusal !== null) {
             self::warn(message: $refusal, context: 'create()');
@@ -1073,6 +1074,57 @@ class ShipmentLedger
         TransactionState::commitLevel($db);
 
         return $newId;
+    }
+
+    /**
+     * Why a method may not carry a parcel's lines, as the checkout's method list would refuse it: a line in a category
+     * the method does not serve ({@see self::categoryRefusal()}), else a line whose product or variant has a shipping
+     * list of its own that leaves the method out ({@see self::itemListRefusal()}); null when it may.
+     *
+     * @param int $orderId The order.
+     * @param int $methodId The parcel's method; none judges nothing.
+     * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
+     *
+     * @since  2.3.0
+     */
+    private static function methodRefusal(int $orderId, int $methodId, array $items): ?string
+    {
+        return self::categoryRefusal(orderId: $orderId, methodId: $methodId, items: $items)
+            ?? self::itemListRefusal(orderId: $orderId, methodId: $methodId, items: $items);
+    }
+
+    /**
+     * Why a method may not carry a parcel's lines by the products' own shipping lists: the sentence naming the method
+     * and the products (or variants) whose list leaves it out (ItemShipments, the reader the checkout's method list
+     * asks), or null when it may.
+     *
+     * @param int $orderId The order.
+     * @param int $methodId The parcel's method; none judges nothing.
+     * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
+     *
+     * @since  2.3.0
+     */
+    private static function itemListRefusal(int $orderId, int $methodId, array $items): ?string
+    {
+        if ($methodId <= 0 || $items === []) {
+            return null;
+        }
+
+        $refused = ItemShipments::refused($methodId, ItemShipments::ofOrderLines(
+            db: self::db(),
+            orderId: $orderId,
+            orderLineIds: array_keys(self::normaliseItemMap($items)),
+        ));
+
+        if ($refused === []) {
+            return null;
+        }
+
+        return Text::sprintf(
+            'COM_ALFA_SHIPMENT_ITEM_REFUSED',
+            self::resolveMethodName('Shipment', $methodId),
+            implode(', ', array_values(array_unique(array_column($refused, 'name')))),
+        );
     }
 
     /**
@@ -2179,10 +2231,11 @@ class ShipmentLedger
         }
 
         // A net left blank is untaxed; a figure this call does not carry is the row's own. A parcel moved to another
-        // method, or given other lines, is judged by the method's categories as a new one is.
+        // method, or given other lines, is judged by the method's categories and the products' shipping lists as a new
+        // one is.
         $methodChanges = \array_key_exists('id_shipment_method', $data) && (int) $data['id_shipment_method'] !== (int) $oldSnapshot->id_shipment_method;
         $refusal = self::readCharge(data: $data, stored: $oldSnapshot)
-            ?? ($methodChanges || \is_array($selectedItems) ? self::categoryRefusal(
+            ?? ($methodChanges || \is_array($selectedItems) ? self::methodRefusal(
                 orderId: $orderId,
                 methodId: (int) ($data['id_shipment_method'] ?? $oldSnapshot->id_shipment_method),
                 items: \is_array($selectedItems) ? $selectedItems : $oldItemQuantities,
