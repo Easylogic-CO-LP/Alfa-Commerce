@@ -9,7 +9,9 @@
  *        answers one and says more matched; asked for all of them, it says nothing was cut;
  *   SN3  ★ the listing's model carries that to its reader: a search that found every match reports no cap; the cap
  *        it reports is the one it read with, set by the provider's own answer;
- *   SN4  ★ the listing says it where the results are (inside the region a filter swaps), and its region's name says it.
+ *   SN4  ★ the listing says it where the results are (inside the region a filter swaps), and its region's name says it;
+ *   SN5  ★ the REST catalogue says it in meta.warnings (code search_limit, the cap in its detail), after the answer's
+ *        other warnings, and adds none when the search found every match.
  *
  * Read only: the shop's own products are searched, nothing is written.
  *
@@ -42,9 +44,14 @@ use Alfa\Component\Alfa\Administrator\Service\Search\CatalogJoinProvider;
 use Alfa\Component\Alfa\Administrator\Service\Search\QueryNormalizer;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchIntent;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchQuery;
+use Alfa\Component\Alfa\Api\Model\CatalogitemsModel;
+use Alfa\Component\Alfa\Api\View\Catalogitems\JsonapiView as CatalogApiView;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Joomla\CMS\Application\AdministratorApplication;
+use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Pagination\Pagination;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
@@ -139,6 +146,45 @@ $view = (string) file_get_contents(JPATH_ROOT . '/components/com_alfa/src/View/I
 $region = substr($template, (int) strpos($template, '<section data-results'), (int) strpos($template, '</section>') - (int) strpos($template, '<section data-results'));
 $check('SN4 ★ the note is inside the results region a filter swaps', str_contains($region, 'data-search-limited'), true);
 $check('SN4 ★ the region\'s name says it too', str_contains($view, "Text::sprintf('COM_ALFA_ITEMS_SEARCH_LIMITED', \$this->searchLimit)"), true);
+
+// ── SN5 ──────────────────────────────────────────────────────────────────────
+echo "SN5 the REST catalogue says it\n";
+// The REST view over a stand-in of its model that reports a cap (or none), with the page bound's warning already
+// given: the meta the view leaves. No rows are asked, only the meta.
+$restMeta = static function (?int $cap): array {
+    $model = new class (['ignore_request' => true]) extends CatalogitemsModel {
+        public ?int $cap = null;
+
+        public function getSearchLimit(): ?int
+        {
+            return $this->cap;
+        }
+
+        public function pricesPending(): bool
+        {
+            return false;
+        }
+
+        public function getPagination()
+        {
+            return new Pagination(0, 0, 20);
+        }
+    };
+    $model->cap = $cap;
+    $view = new CatalogApiView(['contentType' => 'catalogitems', 'base_path' => JPATH_API . '/components/com_alfa']);
+    $view->setModel($model, true);
+    $document = new JsonapiDocument();
+    $document->addMeta('warnings', [['code' => 'page_limit', 'detail' => 'the page bound', 'parameter' => 'page[limit]']]);
+    $view->setDocument($document);
+    $view->displayList([]);
+
+    return (array) ($document->toArray()['meta'] ?? []);
+};
+$capped = (array) ($restMeta(ItemsModel::SEARCH_CANDIDATE_LIMIT)['warnings'] ?? []);
+$check('SN5 ★ a search past the cap: the page bound\'s warning, then search_limit on filter[search]', [array_column($capped, 'code'), $capped[1]['parameter'] ?? null], [['page_limit', 'search_limit'], 'filter[search]']);
+$check('SN5 ★ its detail names the cap', (string) ($capped[1]['detail'] ?? ''), Text::sprintf('COM_ALFA_API_SEARCH_LIMIT', ItemsModel::SEARCH_CANDIDATE_LIMIT));
+$check('SN5 ★ the detail is the shop\'s words, the cap in them', str_contains((string) ($capped[1]['detail'] ?? ''), (string) ItemsModel::SEARCH_CANDIDATE_LIMIT), true);
+$check('SN5 ★ a search that found every match adds no warning', array_column((array) ($restMeta(null)['warnings'] ?? []), 'code'), ['page_limit']);
 
 echo "\nsearch candidates: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

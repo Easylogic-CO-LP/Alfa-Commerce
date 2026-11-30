@@ -19,7 +19,8 @@
  *   RC8  ★ the bell follows the kept result: its facts are the kinds found; a clean result withdraws them;
  *   RC9  ★ the Dashboard's Reconciliation tile is there only with orders listed (danger when an order needs
  *        reconciliation), none for a clean result;
- *   RC10 the REST orders list reads the same model, so its two filters answer from the kept result too.
+ *   RC10 ★ the REST orders list reads the same model, so its two filters answer from the kept result too, and its
+ *        meta.reconciliation says where the check stands and when it finished; without either filter it says nothing.
  *
  * Everything runs inside one transaction that is rolled back; a census of the touched tables is taken before and
  * after on a second connection.
@@ -62,7 +63,9 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
 use Joomla\CMS\Access\Access;
+use Alfa\Component\Alfa\Api\View\Orders\JsonapiView as OrdersApiView;
 use Joomla\CMS\Application\AdministratorApplication;
+use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -300,6 +303,32 @@ try {
     echo "RC10 the REST list\n";
     $apiModel = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Model/OrdersModel.php');
     $check('RC10 the REST orders list is the same model, its filters answered from the kept result', [str_contains($apiModel, 'extends AdminOrdersModel'), str_contains($apiModel, 'factFilteredIds')], [true, false]);
+
+    // The meta of a REST page of orders under these filters, as the view answers it (no rows asked: only the meta).
+    $restMeta = static function (array $filters) use ($mvc): array {
+        $model = $mvc->createModel('Orders', 'Api', ['ignore_request' => true]);
+        $model->setState('list.limit', 1);
+        $model->setState('list.start', 0);
+
+        foreach ($filters as $name => $value) {
+            $model->setState('filter.' . $name, $value);
+        }
+
+        $view = new OrdersApiView(['contentType' => 'orders', 'base_path' => JPATH_API . '/components/com_alfa']);
+        $view->setModel($model, true);
+        $document = new JsonapiDocument();
+        $view->setDocument($document);
+        $view->displayList([]);
+
+        return (array) ($document->toArray()['meta'] ?? []);
+    };
+    $kept = (array) $store->summary();
+    $check('RC10 ★ filter[reconciliation]: meta.reconciliation says the check is complete and when it finished', $restMeta(['reconciliation' => '1'])['reconciliation'] ?? null, ['state' => StoredResult::STATE_COMPLETE, 'checked_at' => (string) $kept['finished_at'], 'stale_since' => null]);
+    sleep(1);
+    ReconciliationStore::markStale(db: $db);
+    $staleMeta = (array) ($restMeta(['overpaid' => '1'])['reconciliation'] ?? []);
+    $check('RC10 ★ filter[overpaid]: out of date after a change, since when, still naming the check it answers from', [$staleMeta['state'] ?? null, $staleMeta['checked_at'] ?? null, \is_string($staleMeta['stale_since'] ?? null)], [StoredResult::STATE_STALE, (string) $kept['finished_at'], true]);
+    $check('RC10 ★ with neither filter the answer says nothing of the check', \array_key_exists('reconciliation', $restMeta([])), false);
 } finally {
     $db->transactionRollback();
 }

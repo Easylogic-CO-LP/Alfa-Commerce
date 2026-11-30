@@ -150,7 +150,9 @@ class OrdersController extends ApiController
      * are UTC, as every date the API publishes: a bound without a zone is a UTC time and a day is the UTC day;
      * a bound with Z or an offset is read in its own zone. The screen's date presets are not read here.
      * filter[changed_since] is the API's own: the orders with an entry in their history at or after the bound (every
-     * change of an order writes one), a bound that is not a date and time answered 400. A page holds at most
+     * change of an order writes one), a bound that is not a date and time answered 400. filter[reconciliation] and
+     * filter[overpaid] answer from the reconciliation check the shop keeps, and meta.reconciliation says when it ran and
+     * where it stands ({@see \Alfa\Component\Alfa\Api\View\Orders\JsonApiView::displayList()}). A page holds at most
      * {@see HasApiGuards::LIST_PAGE_MOST} orders ({@see HasApiGuards::boundListPage()}).
      *
      * @return static A BaseController object to support chaining.
