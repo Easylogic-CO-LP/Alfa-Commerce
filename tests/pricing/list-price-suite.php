@@ -63,6 +63,11 @@
  *         does not work out the others; a page within the bound prices every product.
  *   [LA3] ★ a product past the bound shows a plain Price link into its price window; without the window, a note.
  *   [LA4] the list prices its page under the bound and says once, above the list, why.
+ *   [LT1] ★ the figure (prices/figure.php) and the variant's price cell (combinations/quickprice.php) are read as
+ *         Joomla reads a component's layouts, so an administrator template's override of either
+ *         (html/layouts/com_alfa/prices/figure.php, html/layouts/com_alfa/combinations/quickprice.php) is the one drawn:
+ *         every render of them names com_alfa's administrator layouts, none the component's folder as its base path,
+ *         and such a layout looks in the template's html/layouts/com_alfa before the component's folder.
  *   [T1] every table of the schema holds exactly the rows it held, read on a second connection,
  *        but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -912,6 +917,37 @@ if (isset($result['error'])) {
 }
 
 echo "\nthe sources\n";
+$priceLayouts = ['component' => 'com_alfa', 'client' => 1];
+$readFirst = static function (string $layoutId) use ($priceLayouts): array {
+    $paths = array_map(static fn (string $path): string => rtrim($path, '/'), (new FileLayout($layoutId, null, $priceLayouts))->getDefaultIncludePaths());
+    $override = array_search(JPATH_THEMES . '/' . Factory::getApplication()->getTemplate() . '/html/layouts/com_alfa', $paths, true);
+    $own = array_search(JPATH_ADMINISTRATOR . '/components/com_alfa/layouts', $paths, true);
+
+    return [$override !== false, $own !== false && ($override === false || $override < $own)];
+};
+$rendersOf = [
+    'item/prices_variants.php' => SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices_variants.php'),
+    'item/edit_combinations.php' => SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/edit_combinations.php'),
+    'item/prices.php' => SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices.php'),
+    'items/default.php' => SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/items/default.php'),
+];
+$withFolder = array_keys(array_filter($rendersOf, static fn (string $source): bool => (bool) preg_match(
+    "~(?:FileLayout|LayoutHelper::render)\\('(?:prices\\.figure|combinations\\.quickprice)',[^;]*?/components/com_alfa/layouts'~s",
+    $source,
+)));
+check('[LT1] ★ every render of the figure and of the variant\'s price cell names com_alfa\'s administrator layouts, none the component\'s folder as its base path',
+    [
+        $withFolder,
+        str_contains($rendersOf['item/prices_variants.php'], "\$layouts = ['component' => 'com_alfa', 'client' => 1];")
+            && str_contains($rendersOf['item/prices_variants.php'], "new FileLayout('combinations.quickprice', null, \$layouts)")
+            && str_contains($rendersOf['item/prices_variants.php'], "new FileLayout('prices.figure', null, \$layouts)"),
+        str_contains($rendersOf['item/edit_combinations.php'], "FileLayout('combinations.quickprice', null, ['component' => 'com_alfa', 'client' => 1])"),
+        (bool) preg_match("~LayoutHelper::render\\('prices\\.figure', \\[.*?\\], null, \\['component' => 'com_alfa', 'client' => 1\\]\\)~s", $rendersOf['item/prices.php']),
+        (bool) preg_match("~LayoutHelper::render\\('prices\\.figure', \\[.*?\\], null, \\['component' => 'com_alfa', 'client' => 1\\]\\)~s", $rendersOf['items/default.php']),
+    ],
+    [[], true, true, true, true]);
+check('[LT1] ★ such a layout looks in the administrator template\'s html/layouts/com_alfa before the component\'s folder',
+    [$readFirst('prices.figure'), $readFirst('combinations.quickprice')], [[true, true], [true, true]]);
 $listTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/items/default.php');
 $gridTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/edit_combinations.php');
 $windowScript = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/item-window.js');

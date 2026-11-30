@@ -25,7 +25,8 @@ use Joomla\CMS\Language\Text;
  * window in the shared action frame (actions.js, data-action-frame-link); without it, plain text.
  *
  * The price window sends this same markup back to the list after a save, and the list puts it in place of the cell
- * (data-inline-cell="price", as the list's other refreshed cells).
+ * (data-inline-cell="price", as the list's other refreshed cells). An administrator template overrides it in
+ * html/layouts/com_alfa/prices/figure.php.
  *
  * @var array $displayData
  *   - int                  $id     The product.

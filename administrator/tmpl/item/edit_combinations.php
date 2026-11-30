@@ -343,8 +343,9 @@ $priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::gridCoeff
 // Shared renderer for field-plugin action buttons (option/variation rows).
 $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
 
-// Each row's price cell: the layout the items list's price window draws its cells with too.
-$quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+// Each row's price cell: the layout the items list's price window draws its cells with too, read as Joomla reads a
+// component's layouts (an administrator template's html/layouts/com_alfa override first).
+$quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice', null, ['component' => 'com_alfa', 'client' => 1]);
 
 // Each row's stock cell: the layout the items list's stock window draws its cells with too.
 $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');

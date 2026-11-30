@@ -46,7 +46,7 @@ $this->getDocument()->getWebAssetManager()
         'figure' => $this->priceFigure,
         'name'   => $window->name,
         'url'    => Route::_('index.php?option=com_alfa&view=item&layout=prices&id=' . $window->itemId, false),
-    ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?></template>
+    ], null, ['component' => 'com_alfa', 'client' => 1]); ?></template>
 <?php endif; ?>
 
 <form action="<?php echo Route::_('index.php?option=com_alfa&view=item&layout=prices&id=' . $window->itemId); ?>"
