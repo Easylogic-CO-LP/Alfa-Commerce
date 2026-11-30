@@ -92,9 +92,10 @@
 
         <!-- The products limited to shipping methods (ItemShipments::productSql): those whose own list, or a
              variant's, names one of the chosen methods; with the second filter, those limited to the chosen methods
-             alone, or those whose list holds no published method. Every method is listed, whatever its state: the
-             ones being looked for are often unpublished or in the trash. A shipping method's delete and unpublish
-             link here. -->
+             alone, those whose list holds no published method, or those whose list holds no published method besides
+             the chosen ones (what unpublishing them would leave with none). Every method is listed, whatever its
+             state: the ones being looked for are often unpublished or in the trash. A shipping method's delete and
+             unpublish link here. -->
         <field name="shipment"
                type="model"
                model="shipments"
@@ -116,6 +117,7 @@
             <option value="">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_ANY</option>
             <option value="only">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_ONLY</option>
             <option value="none">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_NONE</option>
+            <option value="leaving">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_LEAVING</option>
         </field>
 
         <!-- Item-field facets (Size, Color, ...)

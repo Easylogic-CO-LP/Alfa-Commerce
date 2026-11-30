@@ -25,10 +25,12 @@
  *         count; the method and the lists stay, and the product is still limited.
  *   [IS8] ★ a delete of several methods is judged as a whole: two methods that are each other's only alternative on
  *         a product are each confirmable alone and refused together.
- *   [IS9] ★ unpublishing the only method of products is allowed, changes no list and tells the operator how many
- *         products it leaves with no published method; their cart is offered nothing and names them; the Products
- *         list's filter lists exactly them; published again, the cart is offered the method with no list changed.
- *         Unpublishing several methods is judged as a whole too.
+ *   [IS9] ★ unpublishing the only method of products is warned of before it is made: nothing changes until it is
+ *         confirmed, the operator is told how many products it would leave with no published method, with the link
+ *         to exactly them and the button that sends the same change again, confirmed (archive and trash alike, each
+ *         with its own button); confirmed, it is done, changes no list and says nothing after; their cart is offered
+ *         nothing and names them; the Products list's filter lists exactly them; published again at once, the cart
+ *         is offered the method with no list changed. Unpublishing several methods is judged as a whole too.
  *   [IS10] ★ a confirmed delete that leaves a product with only unpublished methods on its list is done, and says so.
  *   [IS11] ★ a method an order names is not deleted: the order keeps naming it and the method stays.
  *   [IS12] ★ the REST resource's model refuses the same deletes with the sentence and the count the API answers 409
@@ -36,6 +38,11 @@
  *   [IS13] ★ "only these" with no method chosen is refused by the forms' rule and by the writer; a list is never
  *         written naming a method that does not exist; an unpublished method of a list is offered to its form, marked.
  *   [IS14] the Products list's filters: limited to a method, limited to methods alone.
+ *   [IS15] ★ the method's form says it before the save: under its status, shown while another status is chosen,
+ *         how many products the change would leave with no published method, with the link to them; a method no list
+ *         needs has no such note. Its save is refused when the form did not show the warning (the products came to
+ *         name the method since), and done when it did, saying nothing after; the count it left is kept for the REST
+ *         answer (tests/api/shipment-unpublish-rest-suite.php drives the REST side).
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -345,13 +352,20 @@ try {
         ];
     };
 
-    /** A change of state through the model: whether it was done and what the operator was told. */
-    $setState = static function (array $ids, int $state) use ($app, $factory): array {
+    /**
+     * A change of state through the model, as the list sends it, confirmed or not: whether it was done, the model's
+     * error and what the operator was told.
+     */
+    $setState = static function (array $ids, int $state, bool $confirmed = false) use ($app, $factory): array {
         $model = $factory->createModel('Shipment', 'Administrator', ['ignore_request' => true]);
+        $model->setState('unpublish.confirmed', $confirmed);
         $pks = $ids;
+        $done = (bool) $model->publish($pks, $state);
+        $error = $model->getError(null, false);
 
-        return ['done' => (bool) $model->publish($pks, $state), 'told' => array_column($app->getMessageQueue(true), 'message')];
+        return ['done' => $done, 'error' => \is_string($error) ? $error : '', 'told' => array_column($app->getMessageQueue(true), 'message')];
     };
+    $stateOf = static fn (int $id): int => (int) $db->setQuery("SELECT state FROM `{$p}alfa_shipments` WHERE id = {$id}")->loadResult();
 
     /** Whether the operator was told a sentence: the message starts with it, the link to the products follows. */
     $toldOf = static function (array $told, string $sentence): bool {
@@ -437,10 +451,24 @@ try {
 
         // [IS9] unpublishing the only method of two products (the product that ships with A only, and the product
         // with variants, whose own list is A), then publishing it again.
-        $leftWithout = Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 2);
-        $off = $setState([$a], 0);
-        check('[IS9] ★ unpublishing the only method of two products is done', [$off['done'], (int) $db->setQuery("SELECT state FROM `{$p}alfa_shipments` WHERE id = {$a}")->loadResult()], [true, 0]);
-        check('[IS9] ★ the operator is told two products have no published method now', $toldOf($off['told'], $leftWithout), true);
+        $warning = htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 2), ENT_QUOTES, 'UTF-8');
+        $asked = $setState([$a], 0);
+        check('[IS9] ★ unpublishing the only method of two products waits for a confirmation: nothing is changed', [$asked['done'], $stateOf($a)], [false, 1]);
+        check('[IS9] ★ the operator is warned before, with how many products, and the model says why', [$toldOf($asked['told'], $warning), $asked['error']],
+            [true, Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 2)]);
+        $button = implode("\n", $asked['told']);
+        check('[IS9] ★ the warning carries the button that sends the same change again, confirmed, for the method chosen',
+            [str_contains($button, 'name="task" value="shipments.unpublish"'), str_contains($button, 'name="confirm" value="1"'), str_contains($button, 'name="cid[]" value="' . $a . '"')],
+            [true, true, true]);
+        check('[IS9] ★ the Products list it links to lists exactly those two products, before the change', $listed([$a], ItemShipments::LIST_LEAVING), $sorted([$onlyA, $variants]));
+        $archive = $setState([$a], 2);
+        $trash = $setState([$a], -2);
+        check('[IS9] archiving or trashing it waits for the same confirmation, each with its own button',
+            [$archive['done'], str_contains(implode("\n", $archive['told']), 'value="shipments.archive"'), $trash['done'], str_contains(implode("\n", $trash['told']), 'value="shipments.trash"'), $stateOf($a)],
+            [false, true, false, true, 1]);
+        $off = $setState([$a], 0, true);
+        check('[IS9] ★ confirmed, unpublishing the only method of two products is done', [$off['done'], $stateOf($a)], [true, 0]);
+        check('[IS9] ★ and nothing is said after it: the warning came before', [$toldOf($off['told'], $warning), $toldOf($off['told'], Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 2))], [false, false]);
         check('[IS9] ★ no list changed', [$listOf($onlyA), $listOf($variants)], [[$a], [$a]]);
         check('[IS9] ★ the Products list of the method\'s products with no published method lists exactly them', $listed([$a], ItemShipments::LIST_NONE), $sorted([$onlyA, $variants]));
         $forgetMethodSet();
@@ -451,16 +479,71 @@ try {
         check('[IS13] ★ the unpublished method of a list is offered to its form, marked; the published one is not among the held',
             [array_keys($held), (string) ($held[$a]->name ?? '')], [[$a], Text::sprintf('COM_ALFA_ITEM_SHIPMENTS_HELD_NOT_PUBLISHED', 'ALFA IS carrier A ' . $run)]);
         $on = $setState([$a], 1);
-        check('[IS9] ★ published again, nothing is said and no list changed', [$on['done'], $toldOf($on['told'], $leftWithout), $listOf($onlyA)], [true, false, [$a]]);
+        check('[IS9] ★ published again at once, nothing is said and no list changed', [$on['done'], $toldOf($on['told'], $warning), $listOf($onlyA)], [true, false, [$a]]);
         $forgetMethodSet();
         $back = $methodsOf([$onlyA, $any]);
         check('[IS9] ★ and the same cart is offered the method again', \in_array($a, $back['offered'], true), true);
 
         $oneOff = $setState([$f], 0);
-        check('[IS9] unpublishing one of a product\'s two methods says nothing', $toldOf($oneOff['told'], Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 1)), false);
+        check('[IS9] unpublishing one of a product\'s two methods is done at once and warns of nothing',
+            [$oneOff['done'], $toldOf($oneOff['told'], htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 1), ENT_QUOTES, 'UTF-8'))], [true, false]);
         $setState([$f], 1);
-        $bothOff = $setState([$f, $g], 0);
-        check('[IS9] ★ unpublishing the two together says the product is left with none', $toldOf($bothOff['told'], Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 1)), true);
+        $bothAsked = $setState([$f, $g], 0);
+        check('[IS9] ★ unpublishing the two together waits: they would leave the product with none', [$bothAsked['done'], $bothAsked['error'], $stateOf($f), $stateOf($g)],
+            [false, Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 1), 1, 1]);
+        $bothOff = $setState([$f, $g], 0, true);
+        check('[IS9] ★ confirmed, both are unpublished', [$bothOff['done'], $stateOf($f), $stateOf($g)], [true, 0, 0]);
+
+        // [IS15] the method's form, before the save: the only method of two products, and a method no list names.
+        $formOf = static function (int $id) use ($factory): array {
+            $model = $factory->createModel('Shipment', 'Administrator', ['ignore_request' => true]);
+            $model->setState('shipment.id', $id);
+            $form = $model->getForm([], true);
+
+            return [
+                'note' => $form && $form->getField('unpublish_warning') !== false,
+                'text' => $form ? (string) $form->getFieldAttribute('unpublish_warning', 'description') : '',
+                'showon' => $form ? (string) $form->getFieldAttribute('unpublish_warning', 'showon') : '',
+                'warned' => $form ? (int) $form->getValue('unpublish_warned') : -1,
+            ];
+        };
+        $formA = $formOf($a);
+        $formWarning = htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_WARNING', 2), ENT_QUOTES, 'UTF-8');
+        check('[IS15] ★ the form of the only method of two products warns under its status, while another status is chosen, and posts back that it did',
+            [$formA['note'], str_starts_with($formA['text'], $formWarning), str_contains($formA['text'], '<a '), $formA['showon'], $formA['warned']],
+            [true, true, true, 'state!:1', 2]);
+        $free = $carrier('K');
+        $formFree = $formOf($free);
+        check('[IS15] the form of a method no list needs has no such note', [$formFree['note'], $formFree['warned']], [false, 0]);
+
+        /** The method's form saved with a status, as the form posts it, and whether the form showed the warning. */
+        $saveForm = static function (int $id, int $state, int $warned) use ($factory, $app, $run): array {
+            $model = $factory->createModel('Shipment', 'Administrator', ['ignore_request' => true]);
+            $form = $model->getForm([], false);
+            $post = ['id' => $id, 'type' => 'standard', 'state' => $state, 'color' => 'rgba(0, 0, 0, 1)', 'bg_color' => 'rgba(214, 214, 214, 1)',
+                'show_on_product' => 1, 'price_entry_mode' => 'tax_included', 'unpublish_warned' => $warned];
+
+            foreach (MultilingualHelper::getLanguageTags() as $tag) {
+                $post['name_' . $tag] = 'ALFA IS carrier A ' . $run;
+            }
+
+            $valid = $form ? $model->validate($form, $post) : false;
+            $saved = \is_array($valid) && $model->save($valid);
+            $error = $model->getError(null, false);
+
+            return [
+                'saved' => $saved, 'error' => \is_string($error) ? $error : '', 'left' => $model->leftWithoutPublished(),
+                'told' => array_column($app->getMessageQueue(true), 'message'),
+            ];
+        };
+        $unwarned = $saveForm($a, 0, 0);
+        check('[IS15] ★ a save from a form that did not show the warning is not made: the form comes back to show it', [$unwarned['saved'], $unwarned['error'], $stateOf($a)],
+            [false, Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_SAVE_FIRST', 2), 1]);
+        $warnedSave = $saveForm($a, 0, 2);
+        check('[IS15] ★ from a form that showed it, the save is made and says nothing after; the count it left is kept for the REST answer',
+            [$warnedSave['saved'], $stateOf($a), $toldOf($warnedSave['told'], Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 2)), $warnedSave['left'], $listOf($onlyA)],
+            [true, 0, false, 2, [$a]]);
+        $setState([$a], 1);
 
         // [IS10] F published again, G still unpublished: the confirmed delete of F leaves the product limited to G alone.
         $setState([$f], 1);

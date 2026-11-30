@@ -36,9 +36,12 @@ class ShipmentsController extends AdminController
     {
         $model = parent::getModel($name, $prefix, $config);
 
-        // The operator's confirmation of a delete that products' shipping lists still name (the button printed
-        // with the model's refusal posts it): the model judges with it, and judges the lists again.
-        $model->setState('delete.confirmed', RequestScalar::int($this->input->post, 'confirm') === 1);
+        // The operator's confirmation of a delete that products' shipping lists still name, or of a change of state
+        // that would leave products with no published method on their lists (the button printed with the model's
+        // message posts it): the model judges with it, and judges the lists again.
+        $confirmed = RequestScalar::int($this->input->post, 'confirm') === 1;
+        $model->setState('delete.confirmed', $confirmed);
+        $model->setState('unpublish.confirmed', $confirmed);
 
         return $model;
     }

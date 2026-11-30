@@ -1,0 +1,196 @@
+<?php
+
+/**
+ * A PLUGIN'S JOB ASKED AGAIN: WHILE IT WAITS THE REQUEST JOINS IT, ONCE IT HAS STARTED IT RUNS ONCE MORE.
+ *
+ * What the Example plugin's stock check says of itself, and every plugin's job is: one waiting or running job per
+ * owner, name and scope (BackgroundWork::of($this)->job()->scope()->enqueue(), written by Runner::enqueue()). A request
+ * while the job waits joins it, its data kept; a request once it has started marks it to run once more from the start
+ * when it finishes, so it always ends having walked what was asked last. Every job a plugin declares reruns so,
+ * whatever its weight and whether it calls other systems (PluginJob::policy()).
+ *
+ *   [PR1] ★ a plugin's declared job reruns on a request after its start: light, heavy, and one that calls out.
+ *   [PR2] ★ a second request while the job waits joins it: the same job, its data kept, nothing to run again.
+ *   [PR3] ★ a request once the job has started joins it and marks it to run once more from the start.
+ *   [PR4] a request for another scope is a job of its own.
+ *   [T1]  every table holds exactly the rows it held, read on a second connection.
+ *
+ * Fixtures: the declarations of a plugin of this run's own (an owner no installed plugin has) and its jobs, written
+ * inside a transaction that is rolled back; nothing runs and nothing is committed.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/background/plugin-job-rerun-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+define('JPATH_BASE', getcwd());
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+use Alfa\Component\Alfa\Administrator\Service\Task\PluginJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Administrator\Service\Task\WorkDeclarations;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Session\Session;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Session\SessionInterface;
+
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+CliSessionRow::watch();
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->createExtensionNamespaceMap();
+
+\defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+
+$db = $container->get('DatabaseDriver');
+$p = $db->getPrefix();
+$conf = $app->getConfig();
+$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
+    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
+    'database' => $conf->get('db'), 'prefix' => $p,
+]);
+
+$pass = 0;
+$fail = 0;
+
+function check(string $what, $got, $want): void
+{
+    global $pass, $fail;
+
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
+}
+
+echo "A plugin's job asked again: joined while it waits, run once more once it has started\n", str_repeat('=', 70), "\n";
+
+/** Every table's row count, on the second connection. */
+$census = static function () use ($oracle, $p): array {
+    $out = [];
+
+    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
+        if (str_contains($table, 'session')) {
+            continue;
+        }
+
+        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
+    }
+
+    return $out;
+};
+
+$before = $census();
+$run = strtolower(bin2hex(random_bytes(3)));
+$owner = 'alfa.rerunprobe' . $run;
+
+$db->transactionStart();
+
+try {
+    // The plugin's declarations, as core reads them from it: the stock check, a heavy job and one that calls out.
+    foreach ([['stock.check', 0, 0], ['heavy.walk', 1, 0], ['remote.call', 0, 1]] as [$name, $heavy, $callsOut]) {
+        $db->insertObject(WorkDeclarations::TABLE, (object) [
+            'owner' => $owner, 'name' => $name, 'kind' => Tasks::TYPE_JOB, 'label' => 'PLG_ALFA_RERUNPROBE_JOB', 'covers' => '',
+            'heavy' => $heavy, 'calls_out' => $callsOut, 'repeatable' => 0, 'urgent' => 0, 'every_minutes' => 0, 'tells_settled' => 0,
+            'enabled' => 1, 'declared_at' => gmdate('Y-m-d H:i:s'),
+        ]);
+    }
+
+    // [PR1]
+    $reruns = [];
+
+    foreach (['stock.check', 'heavy.walk', 'remote.call'] as $name) {
+        $handler = Runner::handler(name: $name, owner: $owner);
+        $reruns[$name] = $handler instanceof PluginJob ? $handler->policy()->rerunOnMerge : null;
+    }
+
+    check('[PR1] ★ every job the plugin declares reruns on a request after its start: light, heavy, and one that calls out', $reruns,
+        ['stock.check' => true, 'heavy.walk' => true, 'remote.call' => true]);
+
+    /** A request for the product's check, as BackgroundWork writes it for the plugin: 15 minutes ahead. */
+    $ask = static fn (int $itemId, string $note) => Runner::enqueue(
+        handler: 'stock.check',
+        scopeKey: 'stock.check:' . $itemId,
+        payload: ['data' => ['item' => $itemId, 'note' => $note]],
+        owner: $owner,
+        notBefore: new \DateTimeImmutable('+15 minutes'),
+    );
+    $row = static fn (int $id): array => (array) $db->setQuery(
+        'SELECT state, rerun, payload FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE id = ' . $id,
+    )->loadAssoc();
+    $dataOf = static fn (int $id): array => (array) (json_decode((string) ($row($id)['payload'] ?? ''), true)['data'] ?? []);
+
+    // [PR2]
+    $first = $ask(42, 'first');
+    $second = $ask(42, 'second');
+    check('[PR2] ★ a second request while the job waits joins it: the same job, its data kept, nothing to run again', [
+        $second->id === $first->id, $first->merged, $second->merged, $dataOf($first->id), (int) ($row($first->id)['rerun'] ?? -1),
+    ], [true, false, true, ['item' => 42, 'note' => 'first'], 0]);
+
+    // [PR3]
+    $db->setQuery('UPDATE ' . $db->quoteName(Tasks::TABLE) . ' SET state = ' . $db->quote(Tasks::STATE_RUNNING) . ' WHERE id = ' . $first->id)->execute();
+    $third = $ask(42, 'third');
+    check('[PR3] ★ a request once the job has started joins it and marks it to run once more from the start', [
+        $third->id === $first->id, $third->merged, (int) ($row($first->id)['rerun'] ?? -1), $dataOf($first->id), $row($first->id)['state'] ?? null,
+    ], [true, true, 1, ['item' => 42, 'note' => 'first'], Tasks::STATE_RUNNING]);
+
+    // [PR4]
+    $otherProduct = $ask(43, 'other');
+    check('[PR4] a request for another product is a job of its own', [$otherProduct->id !== $first->id, $otherProduct->merged], [true, false]);
+} finally {
+    $db->transactionRollback();
+}
+
+$after = $census();
+$moved = [];
+
+foreach ($before as $key => $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
+        $moved[$key] = [$count, $after[$key] ?? null];
+    }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
+}
+
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', [$moved, (int) $oracle->setQuery(
+    'SELECT COUNT(*) FROM ' . $oracle->quoteName(Tasks::TABLE) . ' WHERE owner = ' . $oracle->quote($owner),
+)->loadResult()], [[], 0]);
+
+echo "\nplugin job rerun: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);

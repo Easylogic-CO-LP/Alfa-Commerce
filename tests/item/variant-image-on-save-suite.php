@@ -1,0 +1,305 @@
+<?php
+
+/**
+ * AN IMAGE DROPPED IN A VARIANT'S CELL OF THE VARIANTS GRID IS STORED WITH THE PRODUCT'S SAVE, AND ONLY THEN.
+ *
+ * The cell of a variant without an image keeps a dropped or chosen file in its own file input, which the product's form
+ * posts with its Save (jform[combination_images][<variant id>]). The product's save stores it as that variant's next
+ * image through the store the variant's own gallery is written by (ItemModel::saveCombinationImages(),
+ * MediaHelper::saveMedia(), origin combination). Nothing is sent before the Save, so a form closed without saving
+ * leaves no file and no row.
+ *
+ *   [VI1] the cell of a variant without an image draws a file input the product's form posts, named for the variant,
+ *         and the preview, the note and the remove button, hidden until a file is chosen; the cell of a variant with
+ *         an image draws its thumbnail and no input.
+ *   [VI2] ★ nothing is stored before the Save: the item screen's controller has no task that stores a variant's image
+ *         on its own, and the grid's script posts no file of its own (it puts a dropped file in the cell's input).
+ *   [VI3] ★ a product save that carries an image for one of its variants is made and stores it as that variant's
+ *         image: one media row (origin combination, the variant), its first place, its file and its thumbnail on disk.
+ *   [VI4] ★ a variant that has images takes the new one after them.
+ *   [VI5] ★ a save that carries no image writes no media row and no file.
+ *   [VI6] ★ an image posted for another product's variant is stored on neither: the save stands and says so.
+ *   [VI7] a file that did not arrive whole is stored nowhere: the save stands and names the variant.
+ *   [T1]  every table holds exactly the rows it held, read on a second connection, and no file of the run is left in
+ *         the media folder.
+ *
+ * Fixtures: two products of this run's own (not tracking stock) with variants, written inside the fixture transaction
+ * and rolled back with every media row the saves wrote; the images are small PNG files the run makes, named after the
+ * run, and every file of that name in the media folder is removed when the run ends, whatever happened.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/item/variant-image-on-save-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+define('JPATH_BASE', getcwd());
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+use Alfa\Component\Alfa\Administrator\Controller\ItemController;
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Session\SessionInterface;
+
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+CliSessionRow::watch();
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->getLanguage()->load('com_alfa', JPATH_SITE);
+$app->createExtensionNamespaceMap();
+MailOff::engage();
+
+\defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+
+// The administrator's layouts ask the application for its template; a suite runs from the site docroot, where the
+// administrator's template is out of reach, so an installed template is pinned, as the other suites do.
+$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
+
+if ($installedTemplates !== []) {
+    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
+        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
+    $app->set('themeInherits', '');
+}
+
+$app->loadDocument();
+
+$db = $container->get('DatabaseDriver');
+$p = $db->getPrefix();
+$conf = $app->getConfig();
+$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
+    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
+    'database' => $conf->get('db'), 'prefix' => $p,
+]);
+
+$pass = 0;
+$fail = 0;
+
+function check(string $what, $got, $want): void
+{
+    global $pass, $fail;
+
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
+}
+
+echo "An image dropped in a variant's cell is stored with the product's save, and only then\n", str_repeat('=', 70), "\n";
+
+/** Every table's row count, on the second connection. */
+$census = static function () use ($oracle, $p): array {
+    $out = [];
+
+    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
+        if (str_contains($table, 'session')) {
+            continue;
+        }
+
+        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
+    }
+
+    return $out;
+};
+
+$before = $census();
+$run = strtolower(bin2hex(random_bytes(3)));
+$stem = 'vi-' . $run;
+$folder = MediaHelper::getUploadRoot();
+$made = [];
+
+/** The run's files in the media folder: every name that starts with the run's stem. */
+$runFiles = static fn (): array => array_map('basename', glob($folder . '/' . $stem . '*') ?: []);
+
+// Whatever happens, no file of the run stays: the images it made and every file the saves wrote under its name.
+register_shutdown_function(static function () use (&$made, $folder, $stem): void {
+    foreach (array_merge($made, glob($folder . '/' . $stem . '*') ?: []) as $file) {
+        if (is_file($file)) {
+            @unlink($file);
+        }
+    }
+});
+
+/** A small PNG of the run's own, as a dropped file arrives: its name, type, temporary file, error and size. */
+$dropped = static function (string $name) use (&$made, $stem): array {
+    $file = tempnam(sys_get_temp_dir(), 'alfa-vi-');
+    $image = imagecreatetruecolor(16, 16);
+    imagefill($image, 0, 0, imagecolorallocate($image, 180, 40, 40));
+    imagepng($image, $file);
+    $made[] = $file;
+
+    return ['name' => $stem . '-' . $name . '.png', 'type' => 'image/png', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => (int) filesize($file)];
+};
+
+$fx = new InventoryFixtures(db: $db, token: 'VI' . $run);
+$fx->begin();
+
+try {
+    $operatorId = (int) $db->setQuery(
+        "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id AND u.block = 0 WHERE m.group_id = 8 ORDER BY m.user_id LIMIT 1",
+    )->loadResult();
+    check('fixture: an operator to save as, GD to make the images', [$operatorId > 0, \function_exists('imagepng')], [true, true]);
+    $app->loadIdentity(new User($operatorId));
+
+    $product = $fx->item(columns: ['manage_stock' => 0]);
+    $bare = $fx->combination(itemId: $product, columns: []);
+    $pictured = $fx->combination(itemId: $product, columns: []);
+    $other = $fx->item(columns: ['manage_stock' => 0]);
+    $othersVariant = $fx->combination(itemId: $other, columns: []);
+
+    // The pictured variant's image, as a row of its gallery.
+    $db->insertObject('#__alfa_media', (object) [
+        'item_id' => $pictured, 'origin' => 'combination', 'path' => 'images/' . $stem . '-held.png', 'thumbnail' => '', 'alt' => '',
+        'ordering' => 0, 'type' => 'image',
+    ]);
+
+    /** The variant's gallery: [ordering, path, thumbnail] in order. */
+    $gallery = static fn (int $combinationId): array => array_map(
+        static fn (object $row): array => [(int) $row->ordering, (string) $row->path, (string) $row->thumbnail],
+        $db->setQuery(
+            "SELECT ordering, path, thumbnail FROM `{$p}alfa_media` WHERE origin = 'combination' AND item_id = {$combinationId} ORDER BY ordering, id",
+        )->loadObjectList() ?: [],
+    );
+    $mediaRows = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_media` WHERE path LIKE " . $db->quote('%' . $stem . '%'))->loadResult();
+    $onDisk = static fn (string $relative): bool => $relative !== '' && is_file(JPATH_ROOT . '/' . ltrim($relative, '/'));
+
+    /** The product's save through the one write, with the images its grid's cells post. */
+    $save = static function (int $itemId, array $images) use ($app): array {
+        $app->getMessageQueue(true);
+        $result = ItemWriteService::change(id: $itemId)->combinationImages(files: $images)->save();
+
+        return [
+            'saved' => $result->saved, 'refusals' => $result->refusals,
+            'warnings' => array_map(static fn (array $warning): string => $warning['message'], $result->warnings),
+            'told' => array_column($app->getMessageQueue(true), 'message'),
+        ];
+    };
+
+    // [VI1]
+    $render = static fn (int $combinationId, int $count, ?object $first): string => LayoutHelper::render('combinations.image', [
+        'combinationId' => $combinationId, 'mediaCount' => $count, 'first' => $first, 'label' => 'VI ' . $run,
+    ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+    $empty = $render($bare, 0, null);
+    $full = $render($pictured, 1, (object) ['thumbnail_url' => '/images/' . $stem . '-held.png', 'alt' => '']);
+    check('[VI1] the cell of a variant without an image: a file input the product\'s form posts, named for the variant', [
+        str_contains($empty, 'name="jform[combination_images][' . $bare . ']"'), str_contains($empty, 'data-variant-image-file'),
+    ], [true, true]);
+    check('[VI1] and its preview, its note and its remove button, hidden until a file is chosen', [
+        preg_match_all('/<[^>]*data-variant-image-picked[^>]*\shidden[\s>]/', $empty), str_contains($empty, Text::_('COM_ALFA_COMBINATION_IMAGE_ON_SAVE')),
+        str_contains($empty, 'data-variant-image-clear'),
+    ], [3, true, true]);
+    check('[VI1] the cell of a variant with an image draws its thumbnail and no input', [
+        str_contains($full, 'data-studio-images'), str_contains($full, 'type="file"'),
+    ], [true, false]);
+
+    // [VI2]
+    $script = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/js/admin/combinations.js');
+    check('[VI2] ★ nothing is stored before the Save: no task stores a variant\'s image on its own; the script puts a dropped file in the cell\'s input', [
+        method_exists(ItemController::class, 'uploadCombinationImage'), str_contains($script, 'uploadCombinationImage'),
+        str_contains($script, 'input.files = kept.files'),
+    ], [false, false, true]);
+
+    // [VI5] first, before any image of the run is stored.
+    $none = $save($product, []);
+    check('[VI5] ★ a save that carries no image is made and writes no media row and no file of the run', [
+        $none['saved'], $none['refusals'], $mediaRows(), $runFiles(), $gallery($bare),
+    ], [true, [], 1, [], []]);
+
+    // [VI3]
+    $one = $save($product, [$bare => $dropped('one')]);
+    $stored = $gallery($bare);
+    check('[VI3] ★ the save that carries an image for a variant is made, and says nothing of the image', [
+        $one['saved'], $one['refusals'], array_values(array_filter($one['warnings'], static fn (string $message): bool => str_contains($message, $stem))),
+    ], [true, [], []]);
+    check('[VI3] ★ the image is the variant\'s: one row of its gallery, its first place', [\count($stored), $stored[0][0] ?? null], [1, 0]);
+    check('[VI3] ★ its file and its thumbnail are in the media folder, named after it', [
+        $onDisk($stored[0][1] ?? ''), $onDisk($stored[0][2] ?? ''), str_starts_with(basename($stored[0][1] ?? ''), $stem . '-one'),
+    ], [true, true, true]);
+
+    // [VI4]
+    $later = $save($product, [$pictured => $dropped('two')]);
+    check('[VI4] ★ a variant that has images takes the new one after them', [
+        $later['saved'], array_column($gallery($pictured), 0), str_starts_with(basename($gallery($pictured)[1][1] ?? ''), $stem . '-two'),
+    ], [true, [0, 1], true]);
+
+    // [VI6]
+    $rowsBefore = $mediaRows();
+    $foreign = $save($product, [$othersVariant => $dropped('three')]);
+    check('[VI6] ★ an image posted for another product\'s variant is stored on neither; the save stands and says so', [
+        $foreign['saved'], $mediaRows() === $rowsBefore, $gallery($othersVariant),
+        \in_array(Text::sprintf('COM_ALFA_COMBINATION_IMAGE_NOT_VARIANT', $othersVariant), $foreign['warnings'], true),
+    ], [true, true, [], true]);
+
+    // [VI7]
+    $broken = $save($product, [$bare => ['name' => $stem . '-four.png', 'type' => 'image/png', 'tmp_name' => '', 'error' => UPLOAD_ERR_INI_SIZE, 'size' => 0]]);
+    check('[VI7] a file that did not arrive whole is stored nowhere; the save stands and names the variant', [
+        $broken['saved'], \count($gallery($bare)),
+        \in_array(Text::sprintf('COM_ALFA_COMBINATION_IMAGE_NOT_STORED', htmlspecialchars(InventoryUnitException::labelFor(itemId: $product, combinationId: $bare), ENT_QUOTES, 'UTF-8')), $broken['warnings'], true),
+    ], [true, 1, true]);
+} finally {
+    $fx->rollback();
+}
+
+foreach (array_merge($made, glob($folder . '/' . $stem . '*') ?: []) as $file) {
+    if (is_file($file)) {
+        @unlink($file);
+    }
+}
+
+$after = $census();
+$moved = [];
+
+foreach ($before as $key => $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
+        $moved[$key] = [$count, $after[$key] ?? null];
+    }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
+}
+
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no file of the run is left', [$moved, $runFiles()], [[], []]);
+
+echo "\nvariant image on save: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);

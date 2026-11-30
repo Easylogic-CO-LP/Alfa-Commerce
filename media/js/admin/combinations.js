@@ -735,73 +735,92 @@
         }
     });
 
-    // THE IMAGE COLUMN'S DROP ZONE. A variant without an image takes a dropped or chosen file at once, through the
-    // store the Images tab uses (item.uploadCombinationImage); the answer is the cell drawn again by its layout,
-    // put in the cell's place. The file input carries no name, so the product form never posts it.
+    // THE IMAGE COLUMN'S DROP ZONE. A variant without an image takes a dropped or chosen file into the cell's own file
+    // input, which the product form posts with its Save: the image is stored then, with the product, as the variant's
+    // image, and a form closed without saving sends nothing. The cell's layout holds the preview, the note that says
+    // when it is stored and the button that takes the file back out; this only fills and shows them. A file is checked
+    // first as the Images tab checks one (the shop's image types, the server's upload limit), so the form never keeps
+    // one its Save could not take.
     const imageCellOf = (node) => node.closest('[data-variant-image]');
+    const previewUrls = new WeakMap();
 
-    const formToken = () => {
-        const input = [...document.querySelectorAll('#item-form input[type="hidden"]')].find((field) => /^[a-f0-9]{32}$/.test(field.name));
+    const megabytes = (bytes) => (bytes / 1048576).toFixed(1) + ' MB';
 
-        return input ? input.name : '';
+    const takesImage = (file) => {
+        const mimes = Joomla.getOptions('com_alfa.mimes', []);
+        const types = Array.isArray(mimes) ? mimes : Object.values(mimes || {});
+        const most = Number(Joomla.getOptions('com_alfa.maxUploadSize', 0)) || 0;
+        let refusal = '';
+
+        if (!String(file.type).startsWith('image/') || (types.length > 0 && !types.includes(file.type))) {
+            refusal = Joomla.Text._('COM_ALFA_MEDIA_MIME_NOT_SUPPORTED').replace('%s', file.type || file.name);
+        } else if (most > 0 && file.size > most) {
+            refusal = Joomla.Text._('COM_ALFA_MEDIA_FILE_TOO_LARGE')
+                .replace('%s', file.name).replace('%s', megabytes(file.size)).replace('%s', megabytes(most));
+        }
+
+        if (refusal !== '' && Joomla.renderMessages) {
+            Joomla.renderMessages({ error: [refusal] });
+        }
+
+        return refusal === '';
     };
 
-    const uploadVariantImage = (cell, file) => {
-        if (!cell || !file || cell.classList.contains('is-uploading')) {
-            return;
+    // The cell as its input holds it now: the chosen file's preview with its note and its button, or the empty zone.
+    const showChosen = (cell) => {
+        const input = cell.querySelector('[data-variant-image-file]');
+        const preview = cell.querySelector('[data-variant-image-preview]');
+        const file = input && input.files && input.files.length ? input.files[0] : null;
+        const before = previewUrls.get(cell);
+
+        if (before) {
+            URL.revokeObjectURL(before);
+            previewUrls.delete(cell);
         }
 
-        const body = new FormData();
-        body.append('id', itemId());
-        body.append('combination_id', cell.dataset.combinationId || '0');
-        body.append('file', file);
+        if (preview && file) {
+            const url = URL.createObjectURL(file);
 
-        const token = formToken();
-
-        if (token) {
-            body.append(token, '1');
+            previewUrls.set(cell, url);
+            preview.src = url;
+        } else if (preview) {
+            preview.removeAttribute('src');
         }
 
-        cell.classList.add('is-uploading');
-        cell.setAttribute('aria-busy', 'true');
-
-        fetch('index.php?option=com_alfa&task=item.uploadCombinationImage&format=json', {
-            method: 'POST',
-            body,
-            headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        })
-            .then((response) => response.json())
-            .then((json) => {
-                if (refused(json) || !json.data || !json.data.html) {
-                    throw new Error((json && json.message) || '');
-                }
-
-                const drawn = document.createElement('template');
-                drawn.innerHTML = json.data.html;
-
-                if (drawn.content.firstElementChild) {
-                    cell.replaceWith(drawn.content.firstElementChild);
-                }
-            })
-            .catch((error) => {
-                cell.classList.remove('is-uploading');
-                cell.removeAttribute('aria-busy');
-
-                if (error && error.message && window.Joomla && Joomla.renderMessages) {
-                    Joomla.renderMessages({ error: [error.message] });
-                }
-            });
+        cell.toggleAttribute('data-chosen', !!file);
+        cell.querySelectorAll('[data-variant-image-picked]').forEach((part) => {
+            part.hidden = !file;
+        });
+        cell.querySelectorAll('[data-variant-image-empty]').forEach((part) => {
+            part.hidden = !!file;
+        });
     };
 
     document.addEventListener('change', (event) => {
         const input = event.target.closest('[data-variant-image-file]');
+        const cell = input ? imageCellOf(input) : null;
+
+        if (!cell) {
+            return;
+        }
+
+        if (input.files && input.files.length && !takesImage(input.files[0])) {
+            input.value = '';
+        }
+
+        showChosen(cell);
+    });
+
+    document.addEventListener('click', (event) => {
+        const clear = event.target.closest('[data-variant-image-clear]');
+        const input = clear ? imageCellOf(clear)?.querySelector('[data-variant-image-file]') : null;
 
         if (!input) {
             return;
         }
 
-        uploadVariantImage(imageCellOf(input), input.files && input.files[0]);
         input.value = '';
+        input.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
     ['dragenter', 'dragover'].forEach((type) => document.addEventListener(type, (event) => {
@@ -812,17 +831,18 @@
         }
 
         event.preventDefault();
-        zone.classList.add('is-over');
+        zone.toggleAttribute('data-over', true);
     }));
 
     document.addEventListener('dragleave', (event) => {
         const zone = event.target.closest('[data-variant-image-drop]');
 
         if (zone && !zone.contains(event.relatedTarget)) {
-            zone.classList.remove('is-over');
+            zone.toggleAttribute('data-over', false);
         }
     });
 
+    // A dropped file goes into the cell's input, as a chosen one does, and is checked and shown by its change.
     document.addEventListener('drop', (event) => {
         const zone = event.target.closest('[data-variant-image-drop]');
 
@@ -831,8 +851,20 @@
         }
 
         event.preventDefault();
-        zone.classList.remove('is-over');
-        uploadVariantImage(imageCellOf(zone), event.dataTransfer && event.dataTransfer.files ? event.dataTransfer.files[0] : null);
+        zone.toggleAttribute('data-over', false);
+
+        const file = event.dataTransfer && event.dataTransfer.files.length ? event.dataTransfer.files[0] : null;
+        const input = imageCellOf(zone)?.querySelector('[data-variant-image-file]');
+
+        if (!file || !input) {
+            return;
+        }
+
+        const kept = new DataTransfer();
+
+        kept.items.add(file);
+        input.files = kept.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
     // Generator / filter / bulk tools
