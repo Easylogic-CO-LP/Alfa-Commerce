@@ -817,8 +817,8 @@ if (isset($result['error'])) {
         [ItemPriceFigure::PRICE, $result['same_price'], 1, [30]]);
 
     echo "\nthe list's cell\n";
-    check('[LP8] the cell is the list\'s price cell of the product, a link into its price window titled with its name, with the sale and its price',
-        [$result['cell']['marked'], $result['cell']['link'], $result['cell']['title'], $result['cell']['sale']], [true, true, true, true]);
+    check('[LP8] the cell is the list\'s price cell of the product, a link into its price window titled with its name',
+        [$result['cell']['marked'], $result['cell']['link'], $result['cell']['title']], [true, true, true]);
     check('[LP8] without the window\'s address (a user who may not change prices): text, no link', $result['cell']['plain_no_link'], true);
     check('[LP8] ★ on sale: the price before the sale struck through, then the price paid; seen as the two figures alone',
         [$result['cell']['struck'], $result['cell']['seen']], [true, $result['sale_from'] . ' ' . $result['sale']['low']]);
