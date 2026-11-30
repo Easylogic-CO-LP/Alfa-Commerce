@@ -23,8 +23,9 @@
  *        all after a dot, with what it does as its title; a check never computed is not dated; while a check runs it
  *        counts the checks done, offers nothing and names the runs the page follows;
  *   DF10 ★ every attention tile has one shape: the Stock tile of nine kinds is its figure, the three largest kinds and
- *        "and 6 more", then its foot: when its data was taken, its own Check again (back to the Dashboard), and its
- *        link last with the arrow every tile's link has; the strip renders no tile wider than another;
+ *        "and 6 more", then its foot: when its data was taken, its own Check again (back to the Dashboard; none while
+ *        its check runs or waits, due, to be picked up), and its link last with the arrow every tile's link has; the
+ *        strip renders no tile wider than another;
  *   DF11 ★ the strip's columns are the most that fit its width at a tile's least width (16.25rem and the gaps), chosen
  *        among the counts that keep the rows balanced for its number of tiles (one or two, every count that fills all
  *        rows, half the number rounded up, all of them), for any number: the layout gives the counts, the stylesheet
@@ -37,7 +38,8 @@
  *   DF14 ★ core's tiles are declared through the tile API in their places (CoreCardProvider::TILES), and every tile is
  *        drawn in its place, tiles of one place by contributor, then id;
  *   DF15 ★ a tile's Check again finds the tile among those the viewer may see and runs the check it reads and no other,
- *        a second ask joining the run; the tile shows its check running and offers no Check again until it ends;
+ *        a second ask joining the run; the tile shows its check due, waiting to be picked up, and offers no Check
+ *        again until it ends;
  *   DF16 ★ Update all queues every check the Dashboard reads once, a second Update all joins every one; the update is
  *        kept as one, which the background-work card says as one entry and Background marks on each of its checks;
  *        the open page's follow says when one of them has ended;
@@ -136,6 +138,10 @@ Factory::$application = $app;
 $app->loadLanguage();
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
+// The document an administrator page has, with the component's assets known to it, as the application's dispatch gives
+// every page: the layouts the arms draw (a stored check's block following its job) ask it for their scripts.
+$app->loadDocument();
+$app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');
 
 \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
@@ -508,9 +514,10 @@ try {
         [AttentionStrip::LINES + 1, [true, true, true], true, Text::plural('COM_ALFA_DASHCARD_ATTENTION_LINES_MORE', 6), Text::_('COM_ALFA_STORED_RECHECK'), true, AttentionStrip::PAGE],
     );
     $check(
-        'DF10 ★ every tile says when its data was taken, and has its own Check again while its check is not running',
+        'DF10 ★ every tile says when its data was taken, and has its own Check again unless its check runs or waits, due, to be picked up',
         [\count(array_filter($strip, static fn (array $row): bool => (string) ($row['when'] ?? '') !== '')), \count(array_filter($strip, static fn (array $row): bool => (string) ($row['action']['url'] ?? '') !== ''))],
-        [\count($strip), \count(array_filter($strip, static fn (array $row): bool => !str_starts_with((string) ($row['when'] ?? ''), strstr(Text::_('COM_ALFA_STORED_STATE_RUNNING_PERCENT'), '%', true))))],
+        [\count($strip), \count(array_filter($strip, static fn (array $row): bool => !str_starts_with((string) ($row['when'] ?? ''), strstr(Text::_('COM_ALFA_STORED_STATE_RUNNING_PERCENT'), '%', true))
+            && (string) ($row['when'] ?? '') !== Text::_('COM_ALFA_STORED_STATE_WAITING')))],
     );
     $stripHtml = LayoutHelper::render('card.attention', ['title' => 'COM_ALFA_DASHCARD_ATTENTION', 'data' => ['rows' => $strip]], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
     $withAction = \count(array_filter($strip, static fn (array $row): bool => (string) ($row['action']['url'] ?? '') !== ''));
@@ -705,9 +712,9 @@ try {
     $check('DF15 ★ a tile no one declared, or one the viewer may not see, is not found, so not run', [AttentionStrip::find(tiles: $tiles, key: CoreCardProvider::ID . ':nothing'), AttentionStrip::find(tiles: [$hidden], key: 'alfa.suitea:hidden')], [null, null]);
     $stockRow = array_values(array_filter($stripRows(), static fn (array $row): bool => ($row['tile'] ?? '') === CoreCardProvider::ID . ':stock'))[0] ?? [];
     $check(
-        'DF15 ★ the tile shows its check running and offers no Check again until it ends',
+        'DF15 ★ the tile shows its check due, waiting to be picked up, and offers no Check again until it ends',
         [$stockRow['when'] ?? null, $stockRow['action'] ?? null],
-        [Text::sprintf('COM_ALFA_STORED_STATE_RUNNING_PERCENT', 0), []],
+        [Text::_('COM_ALFA_STORED_STATE_WAITING'), []],
     );
     $controller = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Controller/DashboardController.php');
     $check(
