@@ -4,7 +4,9 @@
  * THE ORDERS' RECONCILIATION FILTERS READ A STORED RESULT: ITS JOB JUDGES EVERY ORDER IN BATCHES WITH THE CLASS THE
  * ORDER SCREEN ASKS, THE LIST, THE TILE AND THE BELL READ WHAT IT KEPT, AND A WRITE OF AN ORDER'S FACTS MARKS IT.
  *
- *   RC1  ★ the job is core's, under its name, light, once a day, labelled for staff;
+ *   RC1  ★ the job is core's, under its name, light, once a day, labelled for staff, and an ask that comes once its
+ *        run has started (a change of an order's facts, Check again) runs it once more from the start when that run
+ *        ends;
  *   RC2  ★ never run: no result, nothing to act on, the filters list nothing and the list says the orders have not
  *        been checked;
  *   RC3  ★ the job, run chunk by chunk in this process (seven orders a chunk), keeps exactly the orders the facts call
@@ -171,7 +173,7 @@ try {
     echo "RC1 the job\n";
     $policy = Runner::handler(name: ReconciliationJob::NAME)?->policy();
     $check('RC1 ★ the handler is core\'s, under its name, declared', [Runner::handler(name: ReconciliationJob::NAME) instanceof ReconciliationJob, \in_array(ReconciliationJob::NAME, Runner::coreHandlerNames(), true)], [true, true]);
-    $check('RC1 ★ light, once a day, labelled, one run for asks that come while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 1440, 'COM_ALFA_TASKS_HANDLER_ORDER_RECONCILIATION', false]);
+    $check('RC1 ★ light, once a day, labelled, one more run from the start for an ask that comes while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 1440, 'COM_ALFA_TASKS_HANDLER_ORDER_RECONCILIATION', true]);
 
     // ── RC2 ───────────────────────────────────────────────────────────────────
     echo "RC2 never run\n";
