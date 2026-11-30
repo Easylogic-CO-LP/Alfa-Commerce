@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Exception;
 use Joomla\CMS\Event\Model;
 use Joomla\CMS\Factory;
@@ -30,6 +31,7 @@ use Joomla\CMS\Table\Table;
 use Joomla\Database\ParameterType;
 use Joomla\String\StringHelper;
 use RuntimeException;
+use Throwable;
 
 /**
  * Item model.
@@ -494,6 +496,18 @@ class FormfieldModel extends AlfaAdminModel
         if ($this->pendingUserInfoDdl !== null) {
             ($this->pendingUserInfoDdl)();
             $this->pendingUserInfoDdl = null;
+
+            // A place field's column gets its key with it: deleting a place looks up the addresses that hold it there.
+            // A column left without one is still read, without the key; the next installation adds it.
+            try {
+                $unkeyed = AddressPlaces::ensureKeys(db: $this->getDatabase());
+            } catch (Throwable $e) {
+                $unkeyed = ['#__alfa_user_info' => ErrorText::of($e)];
+            }
+
+            foreach ($unkeyed as $column => $reason) {
+                Log::add('A place field\'s column ' . $column . ' was left without its key: ' . $reason, Log::WARNING, 'com_alfa');
+            }
         }
 
         $currentId = !$isNew ? intval($data['id']) : intval($this->getState($this->getName() . '.id'));

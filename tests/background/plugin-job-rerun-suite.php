@@ -1,7 +1,8 @@
 <?php
 
 /**
- * A PLUGIN'S JOB ASKED AGAIN: WHILE IT WAITS THE REQUEST JOINS IT, ONCE IT HAS STARTED IT RUNS ONCE MORE.
+ * A PLUGIN'S JOB ASKED AGAIN: WHILE IT WAITS THE REQUEST JOINS IT, ONCE IT HAS STARTED IT RUNS ONCE MORE. SO DOES THE JOB
+ * OF EVERY STORED RESULT.
  *
  * What the Example plugin's stock check says of itself, and every plugin's job is: one waiting or running job per
  * owner, name and scope (BackgroundWork::of($this)->job()->scope()->enqueue(), written by Runner::enqueue()). A request
@@ -13,6 +14,12 @@
  *   [PR2] ★ a second request while the job waits joins it: the same job, its data kept, nothing to run again.
  *   [PR3] ★ a request once the job has started joins it and marks it to run once more from the start.
  *   [PR4] a request for another scope is a job of its own.
+ *   [PR5] ★ the job of every stored result of core (the price check, the inventory audit, the orders' reconciliation,
+ *         the setup checklist, the Dashboard's figures) reruns on a request after its start, as a plugin's does: a run
+ *         judges the data as of its start, so a Check again or a change asked during it is checked by one more run.
+ *   [PR6] ★ asked again while it waits, a stored result's job is joined and nothing runs again; asked once it has
+ *         started, it is marked to run once more from the start (a probe job of the price check's handler, on a scope
+ *         of its own, never the shop's own job).
  *   [T1]  every table holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: the declarations of a plugin of this run's own (an owner no installed plugin has) and its jobs, written
@@ -39,6 +46,8 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResultJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\PluginJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -169,6 +178,33 @@ try {
     // [PR4]
     $otherProduct = $ask(43, 'other');
     check('[PR4] a request for another product is a job of its own', [$otherProduct->id !== $first->id, $otherProduct->merged], [true, false]);
+
+    // [PR5] core's stored results.
+    $stored = [];
+
+    foreach (Runner::coreHandlerNames() as $name) {
+        $handler = Runner::handler(name: $name);
+
+        if ($handler instanceof StoredResultJob) {
+            $stored[$name] = $handler->policy()->rerunOnMerge;
+        }
+    }
+
+    ksort($stored);
+    check('[PR5] the stored results\' jobs were found among core\'s handlers', \count($stored) >= 5, true);
+    check('[PR5] ★ the job of every stored result reruns on a request after its start', array_keys(array_filter($stored, static fn (bool $reruns): bool => !$reruns)), []);
+
+    // [PR6] a probe of the price check's handler on a scope of its own, as an ask writes it.
+    $probe = static fn () => Runner::enqueue(handler: PriceAuditJob::NAME, scopeKey: PriceAuditJob::NAME . ':rerunprobe' . $run, payload: []);
+    $waiting = $probe();
+    $again = $probe();
+    check('[PR6] ★ asked again while it waits, the stored result\'s job is joined and nothing is marked to run again',
+        [$again->id === $waiting->id, $again->merged, (int) ($row($waiting->id)['rerun'] ?? -1)], [true, true, 0]);
+    $db->setQuery('UPDATE ' . $db->quoteName(Tasks::TABLE) . ' SET state = ' . $db->quote(Tasks::STATE_RUNNING) . ' WHERE id = ' . $waiting->id)->execute();
+    $during = $probe();
+    check('[PR6] ★ asked once it has started, it is joined and marked to run once more from the start',
+        [$during->id === $waiting->id, $during->merged, (int) ($row($waiting->id)['rerun'] ?? -1), $row($waiting->id)['state'] ?? null],
+        [true, true, 1, Tasks::STATE_RUNNING]);
 } finally {
     $db->transactionRollback();
 }

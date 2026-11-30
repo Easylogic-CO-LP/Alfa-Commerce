@@ -20,8 +20,8 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceBuilder;
 // phpcs:enable PSR1.Files.SideEffects
 
 /**
- * Product-page render hook for a shipment method. Beyond its part under the method in
- * the shipment-methods area, a shipment plugin may contribute to shared page
+ * Product-page render hook for a shipment method. Beyond the method's row in the
+ * shipment-methods area, a shipment plugin may contribute to shared page
  * slots via the same surfaces vocabulary the item fields use: one container
  * model, source-agnostic rendering.
  *
@@ -44,8 +44,9 @@ class ItemViewEvent extends ShipmentsLayoutEvent
     }
 
     /**
-     * The method's own part under it in the shipment-methods area, after core's drawing of it. Fluent,
-     * no enum import: shipmentMethods()->setLayout('x')->setData([...]).
+     * The method's row in the shipment-methods area. Set, it is the whole row, drawn in place of core's (the
+     * method's image, title and description), so the plugin's layout shows whatever of those it wants shown; not
+     * set, core draws the row. Fluent, no enum import: shipmentMethods()->setLayout('x')->setData([...]).
      *
      *
      * @since  2.0.0

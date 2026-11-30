@@ -580,7 +580,7 @@ final class DocumentIssuer
                 // unchanged and the effect is applied in the same request. A
                 // failure here is no longer a loss: the obligation stays in the
                 // outbox, and the notification centre sends the merchant to
-                // Tools -> Database Sync to finish it.
+                // Apply outstanding stock movements (Background) to finish it.
                 //
                 // drain() does NOT throw on a failed movement: it records it and
                 // reports it in the summary, so the summary is what is checked. The
@@ -3995,7 +3995,7 @@ final class DocumentIssuer
     {
         self::logQuietly(
             entry:    "Document #{$documentId}: stock effect deferred: {$reason}"
-                      . ' (the obligation remains in the outbox; Tools > Database Sync applies it).',
+                      . ' (the obligation remains in the outbox; Apply outstanding stock movements (Background) applies it).',
             priority: Log::ERROR,
             category: 'com_alfa.inventory',
         );

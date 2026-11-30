@@ -20,7 +20,8 @@ use Joomla\CMS\Language\Text;
  * price, written to the variant's single any-context price row (ItemFieldsAdminHelper::upsertQuickRow()). Two or more
  * price rows, or one bound to a currency, place, group, customer, quantity or period, belong to the variant's Edit
  * window: the cell is then locked and never posts. The product form's grid and the items list's price window draw the
- * cell here, and combinations.js drives it the same way in both.
+ * cell here, and combinations.js drives it the same way in both. An administrator template overrides it in
+ * html/layouts/com_alfa/combinations/quickprice.php.
  *
  * Posted under $base: [quick] (mode, operation, value, target) and [quick_baseline], the cell as it was drawn, so a save
  * writes only what was changed on the page.

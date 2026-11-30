@@ -39,7 +39,7 @@ final class TaskAttention
     public const KEY = 'alfa.tasks.attention';
 
     /**
-     * Where the notice links: Tools, the Tasks tab.
+     * Where the notice links: the Background screen.
      *
      * @since  2.1.4
      */

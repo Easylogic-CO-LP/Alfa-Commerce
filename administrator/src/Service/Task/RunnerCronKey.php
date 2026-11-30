@@ -64,7 +64,8 @@ final class RunnerCronKey
     }
 
     /**
-     * Make a key when none is kept (install and update): nobody sees it; staff make the one they copy in Tools > Tasks.
+     * Make a key when none is kept (install and update): nobody sees it; staff make the one they copy on the Background
+     * tab of Tools.
      *
      * @since  2.2.0
      */
@@ -92,7 +93,7 @@ final class RunnerCronKey
     }
 
     /**
-     * Whether a key is kept: Tools > Tasks offers to make the first one when none is.
+     * Whether a key is kept: the Background tab of Tools offers to make the first one when none is.
      *
      * @since  2.2.0
      */

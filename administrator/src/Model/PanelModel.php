@@ -15,6 +15,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 use Alfa\Component\Alfa\Administrator\Event\Panel\PanelListQueryEvent;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasDateRangeFilterTrait;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFormDerivedFiltersTrait;
+use Alfa\Component\Alfa\Administrator\Model\Traits\ResetsPageOnFilterChangeTrait;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Panel\PanelIdentity;
 use Alfa\Component\Alfa\Administrator\Panel\PanelResolver;
@@ -42,6 +43,7 @@ class PanelModel extends ListModel
 {
     use HasDateRangeFilterTrait;
     use HasFormDerivedFiltersTrait;
+    use ResetsPageOnFilterChangeTrait;
 
     /**
      * @since  2.0.0
@@ -98,10 +100,18 @@ class PanelModel extends ListModel
         // validates list[fullordering] against it.
         $this->filter_fields = $this->declaredSortColumns();
 
+        // Before the two reads below write the request's search and state into the panel's filters: the request is
+        // compared with the filters the panel held.
+        $newFilters = $this->requestChangesFilters();
+
         $this->setState('filter.search', $this->getUserStateFromRequest($this->context . '.filter.search', 'filter_search', '', 'string'));
         $this->setState('filter.state', $this->getUserStateFromRequest($this->context . '.filter.state', 'filter_state', '', 'string'));
 
         parent::populateState($ordering, $direction);
+
+        if ($newFilters) {
+            $this->startOnFirstPage();
+        }
 
         // The shared date window, but ONLY for a panel whose form asks for it;
         // otherwise every panel would carry phantom filter.date_* state (and an

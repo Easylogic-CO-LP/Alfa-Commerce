@@ -29,7 +29,9 @@ use Joomla\CMS\Router\Route;
  * @var \Alfa\Component\Alfa\Administrator\View\Item\HtmlView $this
  */
 $window = $this->priceWindow;
-$layouts = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+// The cells and the figures are com_alfa's administrator layouts, read as Joomla reads a component's layouts: the
+// administrator template's html/layouts/com_alfa override first.
+$layouts = ['component' => 'com_alfa', 'client' => 1];
 $unpublished = static fn (object $combination): bool => (int) ($combination->state ?? 0) !== CombinationState::PUBLISHED;
 ?>
 <fieldset id="fieldset-variant-prices" class="options-form">
@@ -46,7 +48,7 @@ $unpublished = static fn (object $combination): bool => (int) ($combination->sta
     $priceCoef = AlfapricesField::gridCoefficients(itemId: $window->itemId, combinations: $window->combinations);
     $this->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
 
-    $quickPriceLayout = new FileLayout('combinations.quickprice', $layouts);
+    $quickPriceLayout = new FileLayout('combinations.quickprice', null, $layouts);
     ?>
     <p class="text-muted small"><?php echo Text::_('COM_ALFA_PRICE_WINDOW_VARIANTS_HINT'); ?></p>
     <div class="table-responsive">
@@ -93,7 +95,7 @@ $unpublished = static fn (object $combination): bool => (int) ($combination->sta
         </table>
     </div>
 <?php else : ?>
-    <?php $figureLayout = new FileLayout('prices.figure', $layouts); ?>
+    <?php $figureLayout = new FileLayout('prices.figure', null, $layouts); ?>
     <p>
         <?php echo Text::sprintf('COM_ALFA_PRICE_WINDOW_LISTED', $window->variantCount, PriceWindow::GRID_VARIANTS); ?>
         <a href="<?php echo Route::_(\Alfa\Component\Alfa\Administrator\Helper\AlfaHelper::withReturn(

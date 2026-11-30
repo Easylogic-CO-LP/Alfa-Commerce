@@ -26,8 +26,8 @@ use Throwable;
  * The obligation stays the stock domain's own record (#__alfa_inventory_effect_outbox): this single only runs its
  * drain first in the change's batch, so the change's other work sees the stock moved. Draining is absolute, so a
  * second run finds nothing left. A drain that leaves the movement owed or refused says so (the stock notice and the
- * timeline) and the obligation keeps its own recovery: this single owes the stock.effects.drain job, and Tools >
- * Database Sync applies what is owed.
+ * timeline) and the obligation keeps its own recovery: this single owes the stock.effects.drain job, and Apply
+ * outstanding stock movements (Background) applies what is owed.
  *
  * A failure around the drain (the order's status not read, a lost connection) is retried with the task engine's
  * backoff, as every other order task's is, and still owes the drain job whatever threw; a task that fails for good

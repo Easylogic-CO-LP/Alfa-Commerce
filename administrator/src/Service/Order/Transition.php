@@ -509,7 +509,7 @@ class Transition
      *
      * Neither refused for good nor waiting for reserved stock: the attempt
      * failed, and the order still owes the movement, which a later attempt
-     * applies (Tools -> Database Sync -> Apply outstanding stock movements). A
+     * applies (Apply outstanding stock movements, on the Background screen). A
      * caller that reports a null stock result shows this to the operator, so
      * the failure is named rather than passed over.
      *
@@ -688,7 +688,7 @@ class Transition
                 ? 'Stock was not moved for ' . $oldStatusId . ' -> ' . $toStatusId
                   . ' (' . $reason . '); a retry cannot apply it: ' . $resolve
                 : 'Stock was not adjusted for ' . $oldStatusId . ' -> ' . $toStatusId
-                  . ' (' . $reason . '); the order still owes it: Tools > Database Sync > Apply outstanding stock movements applies it.',
+                  . ' (' . $reason . '); the order still owes it: Apply outstanding stock movements (Background) applies it.',
             context: [
                 'from' => $oldStatusId,
                 'to' => $toStatusId,
@@ -1356,10 +1356,10 @@ class Transition
      * the order's stock single runs ({@see OrderStock}).
      *
      * Applied by draining the obligation the change committed rather than by calling the reconciler directly: if
-     * this fails (or the process never gets here), the obligation is still recorded and outstanding, and Tools >
-     * Database Sync finishes it. The drain also picks up an obligation an earlier change left owed, which is why a
-     * claim-equal move heals an order the short-circuit would once have skipped for ever: a failed one is opened
-     * again first, so the new status tries it at once and its save says what happened.
+     * this fails (or the process never gets here), the obligation is still recorded and outstanding, and Apply
+     * outstanding stock movements (Background) finishes it. The drain also picks up an obligation an earlier change
+     * left owed, which is why a claim-equal move heals an order the short-circuit would once have skipped for ever: a
+     * failed one is opened again first, so the new status tries it at once and its save says what happened.
      *
      * @param int $orderId The order.
      * @param int $oldStatusId The status it left.

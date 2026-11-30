@@ -648,6 +648,27 @@
     padding: 0 0 1rem;
 }
 
+/* A SECTION AT ITS PLACE (layouts/item/section_block.php): a section placed elsewhere than under the product (under the
+   title, the price or the short description, in the description, beside add to cart, in the buy box) is a small block
+   of its title and its content there. Only its spacing and its title's size here, at the lowest specificity. */
+:where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) :where(.section-block) {
+    margin: 1rem 0;
+}
+
+:where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) :where(.section-block-title) {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+:where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) :where(.section-block-body > :first-child) {
+    margin-top: 0;
+}
+
+:where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) :where(.section-block-body > :last-child) {
+    margin-bottom: 0;
+}
+
 /* The specifications table: the fields placed in the Specifications section, one row each, the label as the row's
    header. */
 :where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) :where(.spec-table) {

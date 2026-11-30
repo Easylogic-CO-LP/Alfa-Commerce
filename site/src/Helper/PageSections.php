@@ -10,7 +10,9 @@
 namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
 use Joomla\CMS\Language\Text;
@@ -22,13 +24,22 @@ defined('_JEXEC') or die;
  * by layouts/common/sections.php in the presentation the menu item chose (stacked, tabs, accordion).
  *
  * In order: the description (the full description with the FullDescription surface), the specifications (the
- * SpecificationsSection surface as a label and value table), then the page sections that apply to the product in the
- * order of the Page sections list (the item's pageSections, PageSectionRecords::forItem()), then the product's own
- * sections of their own in the order of its Sections tab, then the sections plugins contribute (the Sections surface) in
- * contribution order. A product's section that replaces a page section stands in its place, with its own title and
- * body where they are written and the page section's own where they are empty, so a body not translated into the
- * page's language shows the page section's; the row's switch alone hides the page section on the product's page. A
- * section with nothing inside, or without a title, is not in the collection.
+ * SpecificationsSection surface as a label and value table), then the page sections placed with the sections under the
+ * product that the visitor is shown on it now, in the order of the Page sections list (the item's pageSections,
+ * PageSectionRecords::forItem(): the product's categories, the visitor's access levels, the sections' publishing
+ * dates), then the product's own sections of their own in the order of its Sections tab, then the sections plugins
+ * contribute (the Sections surface) in contribution order. A product's section that replaces a page section stands in
+ * its place, with its own title and body where they are written and the page section's own where they are empty, so a
+ * body not translated into the page's language shows the page section's; the row's switch alone hides the page section
+ * on the product's page. A section with nothing inside, or without a title, is not in the collection.
+ *
+ * A page section placed elsewhere on the page ({@see PageSectionPlacement}: under the title, the price or the short
+ * description, in the description, beside add to cart, in the buy box) is not in the collection: it is a small block of
+ * its title and its content (the layout item.section_block) contributed to the slot of its place
+ * ({@see self::contribute()}), in the order of the list among the sections placed there, after what the fields and the
+ * plugins contributed to it. A product's section that replaces it is drawn there in its stead, by the same rules; it is
+ * shown while the section it replaces is, so outside that section's dates, or to a visitor its access level does not
+ * admit, neither is. The presentations, tabs and accordion, are those of the sections under the product only.
  *
  * What a page section shows is its type's ({@see PageSectionType}): a text section its title and body; a payment or
  * shipment methods section that block, framed as in the buy form (the layout item.methods), and the buy form then draws
@@ -91,33 +102,20 @@ final class PageSections
 
         [$replacing, $own] = self::productRows($item);
 
-        // The page sections in the list's order; a product's section takes the place of the one it replaces.
+        // The page sections placed here, in the list's order; a product's section takes the place of the one it
+        // replaces. One placed elsewhere is drawn at its place (contribute()).
         foreach ((array) ($item->pageSections ?? []) as $general) {
             $general = (array) $general;
-            $key = PageSectionRecords::key((string) ($general['key'] ?? ''));
 
-            if ($key === '') {
+            if (PageSectionPlacement::of((string) ($general['placement'] ?? ''))->surface() !== null) {
                 continue;
             }
 
-            $row = $replacing[(int) ($general['id'] ?? 0)] ?? null;
+            $section = self::shown($item, $general, $replacing);
 
-            // The product hides this page section on its page.
-            if ($row !== null && !empty($row->{ItemSections::HIDDEN})) {
-                continue;
+            if ($section !== null) {
+                $sections[$section['key']] = $section;
             }
-
-            // The product's title and body where it wrote them, the page section's own where it did not.
-            $title = trim((string) ($row->title ?? ''));
-            $title = $title !== '' ? $title : self::title($item, $general);
-
-            if ($row !== null && self::hasOwnBody($row)) {
-                self::put($sections, $key, $title, ContentPrepare::text((string) $row->body), 'product');
-
-                continue;
-            }
-
-            self::put($sections, $key, $title, self::body($item, $general), 'general');
         }
 
         // The product's sections of their own, in the order of its tab.
@@ -148,9 +146,9 @@ final class PageSections
     }
 
     /**
-     * Whether a page section of this type draws its block on the product's page: one that applies to the product (the
-     * item's pageSections) that the product neither hides nor replaces with a body of its own. The buy form draws the
-     * payment or the shipment methods block only while no section holds it.
+     * Whether a page section of this type draws its block on the product's page, wherever it is placed: one the visitor
+     * is shown on it (the item's pageSections) that the product neither hides nor replaces with a body of its own. The
+     * buy form draws the payment or the shipment methods block only while no section holds it.
      *
      * @param object $item The product (pageSections, sections).
      * @param PageSectionType $type The type, PaymentMethods or ShipmentMethods.
@@ -179,6 +177,75 @@ final class PageSections
     }
 
     /**
+     * The page sections placed elsewhere than under the product, by the slot of their place, each in the list's order
+     * among those placed there: what {@see self::contribute()} draws. A section the product hides, or one with nothing
+     * inside or without a title, is not among them.
+     *
+     * @param object $item The product (pageSections, sections, fields, surfaces).
+     *
+     * @return array<string, list<array{key: string, title: string, body: string, source: string}>>
+     *
+     * @since  2.3.0
+     */
+    public static function placed(object $item): array
+    {
+        [$replacing] = self::productRows($item);
+        $placed = [];
+
+        foreach ((array) ($item->pageSections ?? []) as $general) {
+            $general = (array) $general;
+            $surface = PageSectionPlacement::of((string) ($general['placement'] ?? ''))->surface();
+
+            if ($surface === null) {
+                continue;
+            }
+
+            $section = self::shown($item, $general, $replacing);
+
+            if ($section !== null && trim($section['body']) !== '' && $section['title'] !== '') {
+                $placed[$surface->value][] = $section;
+            }
+        }
+
+        return $placed;
+    }
+
+    /**
+     * Draw the page sections placed elsewhere than under the product at their places: each a small block of its
+     * title and its content (the layout item.section_block, overridable in a template's html/layouts/com_alfa/item/),
+     * added to the slot of its place after what the slot holds. The product view calls it once the surfaces are
+     * complete, the payment and shipment methods' among them, whose block a methods section draws.
+     *
+     * @param object $item The product (pageSections, sections, fields, surfaces).
+     *
+     * @since  2.3.0
+     */
+    public static function contribute(object $item): void
+    {
+        $placed = self::placed($item);
+
+        if ($placed === []) {
+            return;
+        }
+
+        $slots = $item->surfaces instanceof SurfaceMap ? $item->surfaces->toArray() : (array) ($item->surfaces ?? []);
+
+        foreach ($placed as $slot => $sections) {
+            foreach ($sections as $section) {
+                $slots[$slot][] = [
+                    'layout' => 'item.section_block',
+                    'layoutData' => ['section' => $section, 'slot' => $slot],
+                    'layoutPluginType' => '',
+                    'layoutPluginName' => '',
+                    'showon' => '',
+                ];
+            }
+        }
+
+        $item->surfaces = new SurfaceMap($slots);
+    }
+
+    /**
      * A section key as the page uses it ({@see PageSectionRecords::key()}).
      *
      * @param string $key The key as stored.
@@ -188,6 +255,45 @@ final class PageSections
     public static function key(string $key): string
     {
         return PageSectionRecords::key($key);
+    }
+
+    /**
+     * A page section as the product's page shows it: its key, its title and its body, the product's section that
+     * replaces it standing in its stead (its title and body where it wrote them, the page section's own where it did
+     * not). Null for a section without a key, or one the product hides.
+     *
+     * @param object $item The product.
+     * @param array $general The page section.
+     * @param array<int, object> $replacing The product's sections that replace a page section, by its id.
+     *
+     * @return array{key: string, title: string, body: string, source: string}|null
+     *
+     * @since  2.3.0
+     */
+    private static function shown(object $item, array $general, array $replacing): ?array
+    {
+        $key = PageSectionRecords::key((string) ($general['key'] ?? ''));
+
+        if ($key === '') {
+            return null;
+        }
+
+        $row = $replacing[(int) ($general['id'] ?? 0)] ?? null;
+
+        // The product hides this page section on its page.
+        if ($row !== null && !empty($row->{ItemSections::HIDDEN})) {
+            return null;
+        }
+
+        // The product's title and body where it wrote them, the page section's own where it did not.
+        $title = trim((string) ($row->title ?? ''));
+        $title = $title !== '' ? $title : self::title($item, $general);
+
+        if ($row !== null && self::hasOwnBody($row)) {
+            return ['key' => $key, 'title' => $title, 'body' => ContentPrepare::text((string) $row->body), 'source' => 'product'];
+        }
+
+        return ['key' => $key, 'title' => $title, 'body' => self::body($item, $general), 'source' => 'general'];
     }
 
     /**

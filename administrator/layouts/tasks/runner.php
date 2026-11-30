@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Tools > Tasks: how the shop's background work runs. Its last run, the cron command, and the web-cron address. The
- * address's key is shown once, in the answer to Generate, which also stops the old key; at any other time the card
- * says whether a key exists. Generate is a plain form POST with the form token, answered by TasksController.
+ * The Background tab of Tools: how the shop's background work runs. Its last run, the cron command, and the web-cron
+ * address. The address's key is shown once, in the answer to Generate, which also stops the old key; at any other time
+ * the card says whether a key exists. Generate is a plain form POST with the form token, answered by TasksController.
  *
  * Available $displayData:
  *   - lastTick (array|null) runner.last_tick: at, trigger, singles, chunks, jobs, ms

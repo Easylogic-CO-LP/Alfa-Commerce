@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\View\Extensions;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginSettings;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataStatus;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
@@ -31,7 +32,8 @@ use Throwable;
  * compatibility notification leads) and what Clear Data can do with it, and the three actions as toolbar dialogs on
  * the selected rows: Clear Data, Remove extension only, Remove extension and its data. A plugin without the hook shows
  * "Automatic Clear Data not supported"; a module shows nothing of Clear Data. Opening the page boots each plugin to ask
- * whether it has the hook, which changes nothing.
+ * whether it has the hook, which changes nothing. A plugin with settings of its own shows the way to them, its screen in
+ * Joomla's plugin manager, to a user who may edit plugins there ({@see PluginSettings}).
  *
  * @since  2.1.0
  */
@@ -80,6 +82,14 @@ class HtmlView extends BaseHtmlView
     public bool $busy = false;
 
     /**
+     * Whether a row, or an extension of a package, shows the way to a plugin's settings: the page then says where a
+     * plugin keeps them.
+     *
+     * @since  2.3.0
+     */
+    public bool $showsSettings = false;
+
+    /**
      * Render the page.
      *
      * @param string|null $tpl The template name.
@@ -109,10 +119,18 @@ class HtmlView extends BaseHtmlView
         // A language pack owns no data: its Clear Data cell says so.
         $packs = LanguagePacks::installed();
 
+        // The way to a plugin's settings, for a plugin whose manifest declares any and a user who may edit plugins.
+        $mayEditPlugins = PluginSettings::mayEdit(user: $user);
+        $settings = static fn (array $entry): bool => $mayEditPlugins
+            && $entry['type'] === 'plugin'
+            && PluginSettings::declared(group: (string) $entry['folder'], element: (string) $entry['element']);
+
         foreach ($rows as $row) {
             $row['last'] = $last($row);
             $row['language_pack'] = isset($packs[(int) $row['extension_id']]);
-            $row['children'] = array_map(static fn (array $child): array => $child + ['last' => $last($child)], (array) $row['children']);
+            $row['settings'] = $settings($row);
+            $row['children'] = array_map(static fn (array $child): array => $child + ['last' => $last($child), 'settings' => $settings($child)], (array) $row['children']);
+            $this->showsSettings = $this->showsSettings || $row['settings'] || \in_array(true, array_column($row['children'], 'settings'), true);
             $this->rows[] = $row;
         }
 

@@ -18,8 +18,11 @@ use Alfa\Component\Alfa\Api\Helper\ApiInclude;
 
 /**
  * API Page section model: the admin model plus the title and body resolved in the request language, and every
- * language's when the read asks for them (include=translations). A write posts them per language as the admin form
- * does (title_en_gb, body_en_gb); the key is made from the title when none is sent.
+ * language's when the read asks for them (include=translations). A write takes them in the translations object, as
+ * that read gives them; the key is made from the title when none is sent. The placement, the publishing dates and the
+ * access level are written through the admin form's fields as the Page sections screen writes them: a date as
+ * Y-m-d H:i:s in the account's time zone (its own, else the site's), stored in UTC; a PATCH that leaves one out keeps
+ * it.
  *
  * @since  2.3.0
  */

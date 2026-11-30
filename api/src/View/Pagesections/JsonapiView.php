@@ -17,7 +17,10 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Page sections view: the shop's page sections as the Page sections screen keeps them, in the order the product
- * page shows them, each with the ids of the categories it applies to (none for every product).
+ * page shows them, each with its placement on the product page (sections, title, price, short-description,
+ * full-description, near-add-to-cart or specifications), its publishing dates (UTC, null for no bound), its viewing
+ * access level (the id of a Joomla access level, 1 for Public) and the ids of the categories it applies to (none for
+ * every product).
  *
  * @since  2.3.0
  */
@@ -38,8 +41,12 @@ class JsonApiView extends BaseApiView
         'field_id',
         'title',
         'body',
+        'placement',
         'categories',
         'state',
+        'publish_up',
+        'publish_down',
+        'access',
         'ordering',
         'modified',
         'translations',
@@ -57,8 +64,12 @@ class JsonApiView extends BaseApiView
         'type',
         'field_id',
         'title',
+        'placement',
         'categories',
         'state',
+        'publish_up',
+        'publish_down',
+        'access',
         'ordering',
         'modified',
     ];

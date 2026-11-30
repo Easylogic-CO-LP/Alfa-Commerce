@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use InvalidArgumentException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -96,8 +97,10 @@ class ShipmentController extends BaseController
             return;
         }
 
-        // What leaves the handler is the handler's own failure (Joomla's error page).
-        $plugins->dispatchTo($shipmentPlugin, $shipmentEvent);
+        // What leaves the handler is the handler's own failure (Joomla's error page). A status the handler moves the
+        // order to owes its e-mails to the background: the shopper coming back from the carrier never waits for the
+        // mail server.
+        Tasks::mailInBackground(static fn () => $plugins->dispatchTo($shipmentPlugin, $shipmentEvent));
 
         if ($shipmentEvent->hasRedirect()) {
             $app->redirect($shipmentEvent->getRedirectUrl());

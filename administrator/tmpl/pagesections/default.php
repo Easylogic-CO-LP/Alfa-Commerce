@@ -12,6 +12,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -76,6 +77,9 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                             <?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_TYPE'); ?>
                         </th>
                         <th scope="col" class="d-none d-md-table-cell">
+                            <?php echo Text::_('COM_ALFA_PAGESECTIONS_PLACEMENT'); ?>
+                        </th>
+                        <th scope="col" class="d-none d-md-table-cell">
                             <?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_CATEGORIES'); ?>
                         </th>
                         <?php echo Columns::heads($columnsByAnchor, 'categories'); ?>
@@ -120,7 +124,8 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
-                                <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'pagesections.', $canChange, 'cb'); ?>
+                                <?php // With its dates: a published section that has ended or not begun shows Joomla's expired or pending icon. ?>
+                                <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'pagesections.', $canChange, 'cb', $item->publish_up, $item->publish_down); ?>
                             </td>
                             <td>
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
@@ -140,12 +145,32 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                 <div class="small text-muted">
                                     <?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_KEY'); ?>: <?php echo $this->escape((string) $item->section_key); ?>
                                 </div>
+                                <?php // The publishing dates and the access level, when the section has them: an empty date is no bound,
+                                      // and Public (level 1, which every visitor holds) restricts nobody. ?>
+                                <?php if (!empty($item->publish_up)) : ?>
+                                    <div class="small text-muted">
+                                        <?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_PUBLISH_UP'); ?>: <?php echo HTMLHelper::_('date', $item->publish_up, Text::_('DATE_FORMAT_LC5')); ?>
+                                    </div>
+                                <?php endif; ?>
+                                <?php if (!empty($item->publish_down)) : ?>
+                                    <div class="small text-muted">
+                                        <?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_PUBLISH_DOWN'); ?>: <?php echo HTMLHelper::_('date', $item->publish_down, Text::_('DATE_FORMAT_LC5')); ?>
+                                    </div>
+                                <?php endif; ?>
+                                <?php if ((int) $item->access !== 1) : ?>
+                                    <div class="small text-muted">
+                                        <?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_ACCESS'); ?>: <?php echo $this->escape((string) ($item->access_level ?? '') !== '' ? (string) $item->access_level : '#' . (int) $item->access); ?>
+                                    </div>
+                                <?php endif; ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php echo Text::_($type->text()); ?>
                                 <?php if ($type === PageSectionType::Field) : ?>
                                     <div class="small text-muted"><?php echo $this->escape((string) $item->field_name !== '' ? (string) $item->field_name : '#' . (int) $item->field_id); ?></div>
                                 <?php endif; ?>
+                            </td>
+                            <td class="d-none d-md-table-cell">
+                                <?php echo Text::_(PageSectionPlacement::of((string) $item->placement)->text()); ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php if ((array) $item->categories === []) : ?>

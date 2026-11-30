@@ -375,10 +375,10 @@ class OrderHelper
     }
 
     /**
-     * Boot the admin Items list model with populateState() already run, so the
-     * caller's setState() values aren't overwritten inside getItems(). Rows come
-     * back with the per-language name resolved by the model: single source of
-     * the item query (search, joins, translation) for the order screens.
+     * Boot the admin Items list model for the order screens' product search, reading no request and no remembered
+     * list state: the Products list's filters (category, manufacturer, stock, label and the rest) never narrow the
+     * search of an order or a cart. The caller sets every state it needs. Rows come back with the per-language name
+     * resolved by the model: single source of the item query (search, joins, translation) for the order screens.
      *
      * @return \Joomla\CMS\MVC\Model\ListModel|null
      *
@@ -387,12 +387,7 @@ class OrderHelper
     private static function bootItemsModel()
     {
         $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-        $model = $factory->createModel('Items', 'Administrator');
-
-        if ($model) {
-            // Force populateState() now; later setState() calls then take effect.
-            $model->getState('list.ordering');
-        }
+        $model = $factory->createModel('Items', 'Administrator', ['ignore_request' => true]);
 
         return $model ?: null;
     }

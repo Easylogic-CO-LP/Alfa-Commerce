@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminAware;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFormDerivedFiltersTrait;
+use Alfa\Component\Alfa\Administrator\Model\Traits\ResetsPageOnFilterChangeTrait;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\MVC\Model\ListModel;
@@ -61,6 +62,8 @@ abstract class AlfaListModel extends ListModel
 {
     use HasFormDerivedFiltersTrait;
 
+    use ResetsPageOnFilterChangeTrait;
+
     use AlfaAdminAware;
 
     /**
@@ -84,6 +87,9 @@ abstract class AlfaListModel extends ListModel
      * the world. One suffix, applied before ListModel reads the request, keeps
      * the two apart; nothing else in the stack has to know.
      *
+     * A new search or a changed filter then starts the list on its first page, in the context the list keeps its state
+     * in ({@see ResetsPageOnFilterChangeTrait}).
+     *
      * @param string $ordering Default ordering column.
      * @param string $direction Default ordering direction.
      *
@@ -97,7 +103,13 @@ abstract class AlfaListModel extends ListModel
             $this->context .= '.modal';
         }
 
+        $newFilters = $this->requestChangesFilters();
+
         parent::populateState($ordering, $direction);
+
+        if ($newFilters) {
+            $this->startOnFirstPage();
+        }
     }
 
     /**

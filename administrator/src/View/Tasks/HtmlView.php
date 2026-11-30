@@ -261,9 +261,10 @@ class HtmlView extends BaseHtmlView
             }
         };
 
-        // The main part, then each kind on its own, in the order the run takes them.
+        // The main part, then each kind on its own, in the order the run takes them. The stock movements' entry is the
+        // action's own name, the one its notices tell staff to run.
         $button($actions['tasks.pending'], Text::_('COM_ALFA_TASKS_RUN_PENDING'), main: true);
-        $kinds = ['tasks.run' => 'COM_ALFA_TASKS_RUN_JOBS', 'inventory.effects' => 'COM_ALFA_TASKS_APPLY_STOCK', 'pricing.groupsets' => 'COM_ALFA_TASKS_UPDATE_PRICES'];
+        $kinds = ['tasks.run' => 'COM_ALFA_TASKS_RUN_JOBS', 'inventory.effects' => 'COM_ALFA_TOOLS_STOCK_EFFECTS_TITLE', 'pricing.groupsets' => 'COM_ALFA_TASKS_UPDATE_PRICES'];
 
         foreach ($kinds as $id => $label) {
             if (isset($actions[$id])) {

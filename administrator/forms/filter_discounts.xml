@@ -31,12 +31,14 @@
 
     <fields name="list">
 
+        <!-- The order the list opens in, the rules' order (DiscountsModel::populateState()): the select shows it on
+             the first open, and a filter changed before any sort keeps it. -->
         <field name="fullordering"
                type="list"
                label="COM_ALFA_LIST_FULL_ORDERING"
                description="COM_ALFA_LIST_FULL_ORDERING_DESC"
                onchange="this.form.submit();"
-               default="a.id DESC"
+               default="a.ordering ASC"
         >
             <option value="">JGLOBAL_SORT_BY</option>
             <option value="a.id ASC">COM_ALFA_ID_ASC</option><option value="a.id DESC">COM_ALFA_ID_DESC</option><option value="a.ordering ASC">COM_ALFA_ORDERING_ASC</option><option value="a.ordering DESC">COM_ALFA_ORDERING_DESC</option><option value="name ASC">COM_ALFA_NAME_ASC</option><option value="name DESC">COM_ALFA_NAME_DESC</option><option value="a.state ASC">COM_ALFA_STATE_ASC</option><option value="a.state DESC">COM_ALFA_STATE_DESC</option>

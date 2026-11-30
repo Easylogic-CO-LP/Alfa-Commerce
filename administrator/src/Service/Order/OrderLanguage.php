@@ -71,4 +71,32 @@ final class OrderLanguage
     {
         return '&lang=' . self::tagOf((int) ($order->id_language ?? 0));
     }
+
+    /**
+     * The language of an order read by its id, for a site link: '&lang=<tag>'. For a link built where the order's row
+     * is not at hand (its download links); one read of the row.
+     *
+     * @param int $orderId The order.
+     *
+     * @since  2.3.0
+     */
+    public static function linkSuffixOf(int $orderId): string
+    {
+        $idLanguage = 0;
+
+        try {
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $idLanguage = (int) $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName('id_language'))
+                    ->from($db->quoteName('#__alfa_orders'))
+                    ->where($db->quoteName('id') . ' = :id')
+                    ->bind(':id', $orderId, ParameterType::INTEGER),
+            )->loadResult();
+        } catch (Throwable $e) {
+            // The site's default stands in for an order row that cannot be read, as for a language that is gone.
+        }
+
+        return '&lang=' . self::tagOf($idLanguage);
+    }
 }

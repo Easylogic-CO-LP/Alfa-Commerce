@@ -35,6 +35,18 @@
  *         (description, specifications, own-<id>) are reserved for it.
  *   [PS6] the short description under the title runs the content plugins too, through the same helper, in the product
  *         view once the page's meta description was taken from the text as written.
+ *   [PS7] a section's placement: the placements are the sections under the product (the default) and the six places of
+ *         an informational field, each a product page slot; a section placed elsewhere is not among the sections under
+ *         the product but a block of its title and its content in its place's slot, after what the slot held, in the
+ *         list's order among those placed there; a product's section that replaces it is drawn there in its stead, its
+ *         switch hides it there too, and a product's section of its own stays under the product; a methods section
+ *         placed under the price draws the methods' block there and the buy form draws none; the product view adds the
+ *         blocks once the methods are collected.
+ *   [PS8] a section's dates and access level: a product shows a section within its publishing dates (its start and its
+ *         end included) and to a visitor whose access levels include its level; the sections read once for a request
+ *         are the same for every visitor and moment, so a moment after a section's end leaves it out and one after its
+ *         start shows it from the same read, and a visitor without the level is never shown it from that read; the
+ *         next moment a section the visitor can be shown begins or ends is named, and nothing when none does.
  *
  *   php tests/item/page-sections-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-sections-suite.php
@@ -69,6 +81,8 @@ namespace {
     // The component's own files: beside this suite in the repository, in the component's folders on a site.
     $sources = [
         'ItemSurface' => ['administrator/src/Event/ItemFields/ItemSurface.php', 'administrator/components/com_alfa/src/Event/ItemFields/ItemSurface.php'],
+        'SurfaceMap' => ['administrator/src/Event/ItemFields/SurfaceMap.php', 'administrator/components/com_alfa/src/Event/ItemFields/SurfaceMap.php'],
+        'PageSectionPlacement' => ['administrator/src/Service/Catalog/PageSectionPlacement.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionPlacement.php'],
         'PageSectionType' => ['administrator/src/Service/Catalog/PageSectionType.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionType.php'],
         'PageSectionRecords' => ['administrator/src/Service/Catalog/PageSectionRecords.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionRecords.php'],
         'ItemSections' => ['administrator/src/Service/Catalog/ItemSections.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemSections.php'],
@@ -97,6 +111,9 @@ namespace {
         require_once $file;
     }
 
+    use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
+    use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
+    use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
     use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
@@ -119,10 +136,24 @@ namespace {
         echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
     }
 
-    /** A page section as PageSectionRecords::forItem() hands it to the item, in the list's order. */
-    function page_section(int $id, string $key, string $title, string $body, string $type = 'text', int $fieldId = 0): array
-    {
-        return ['id' => $id, 'key' => $key, 'type' => $type, 'field_id' => $fieldId, 'title' => $title, 'body' => $body, 'categories' => []];
+    /** A page section as PageSectionRecords reads it and forItem() hands it to the item, in the list's order. */
+    function page_section(
+        int $id,
+        string $key,
+        string $title,
+        string $body,
+        string $type = 'text',
+        int $fieldId = 0,
+        string $placement = 'sections',
+        int $access = 1,
+        ?string $up = null,
+        ?string $down = null,
+        array $categories = [],
+    ): array {
+        return [
+            'id' => $id, 'key' => $key, 'type' => $type, 'field_id' => $fieldId, 'placement' => $placement, 'access' => $access,
+            'publish_up' => $up, 'publish_down' => $down, 'title' => $title, 'body' => $body, 'categories' => $categories,
+        ];
     }
 
     /** A product's own section as the item model hands it on, in the order of its rows. */
@@ -289,6 +320,110 @@ namespace {
     ContentPrepare::text('<p>Ships today. {loadmoduleid 5}</p>');
     is_same('[PS6] a short description is prepared once in a request, in the context com_alfa.item', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls), \Joomla\CMS\HTML\HTMLHelper::$calls[0][2] ?? null, $short], [1, 'com_alfa.item', '<p>Ships today. <div class="module-5">' . "\n" . '</div></p>']);
     is_same('[PS6] an empty one is left as it is, with no call', [ContentPrepare::text('  '), \count(\Joomla\CMS\HTML\HTMLHelper::$calls)], ['  ', 1]);
+
+    // [PS7] The placement.
+    is_same('[PS7] ★ the placements: the sections under the product first, the default, then the six places of an informational field', [
+        array_map(static fn (PageSectionPlacement $placement): string => $placement->value, PageSectionPlacement::cases()),
+        PageSectionPlacement::of('')->value,
+        PageSectionPlacement::of(null)->value,
+    ], [['sections', 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications'], 'sections', 'sections']);
+    is_same('[PS7] each place is a product page slot; the sections under the product are none; a value that names no place is none (a save refuses it)', [
+        array_map(static fn (PageSectionPlacement $placement): ?string => $placement->surface()?->value, PageSectionPlacement::cases()),
+        PageSectionPlacement::tryOf('sideways'),
+        PageSectionPlacement::of('sideways')->value,
+    ], [[null, 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications'], null, 'sections']);
+
+    $places = [
+        page_section(41, 'by-title', 'By the title', '<p>At the title.</p>', placement: 'title'),
+        page_section(42, 'by-price', 'By the price', '<p>At the price.</p>', placement: 'price'),
+        page_section(43, 'by-short', 'By the short text', '<p>At the short text.</p>', placement: 'short-description'),
+        page_section(44, 'in-text', 'In the text', '<p>In the description.</p>', placement: 'full-description'),
+        page_section(45, 'by-cart', 'By the cart', '<p>At add to cart.</p>', placement: 'near-add-to-cart'),
+        page_section(46, 'in-box', 'In the box', '<p>In the buy box.</p>', placement: 'specifications'),
+        page_section(47, 'under', 'Under it', '<p>Under the product.</p>'),
+    ];
+    $item = product($places, [], ['price' => [['layout' => 'price.note']]]);
+    is_same('[PS7] ★ a section placed elsewhere is not among the sections under the product; the default one is', keys_of(PageSections::collect($item)), ['description', 'under']);
+
+    $placed = PageSections::placed($item);
+    is_same('[PS7] ★ each placed section is in its place\'s slot, with its title and its content, and in no other', array_map(
+        static fn (array $sections): array => array_map(static fn (array $section): array => [$section['key'], $section['title'], $section['body']], $sections),
+        $placed,
+    ), [
+        'title' => [['by-title', 'By the title', '<p>At the title.</p>']],
+        'price' => [['by-price', 'By the price', '<p>At the price.</p>']],
+        'short-description' => [['by-short', 'By the short text', '<p>At the short text.</p>']],
+        'full-description' => [['in-text', 'In the text', '<p>In the description.</p>']],
+        'near-add-to-cart' => [['by-cart', 'By the cart', '<p>At add to cart.</p>']],
+        'specifications' => [['in-box', 'In the box', '<p>In the buy box.</p>']],
+    ]);
+
+    PageSections::contribute($item);
+    is_same('[PS7] ★ the product view\'s step draws each as a block in its slot, after what the slot held', [
+        $item->surfaces instanceof SurfaceMap,
+        array_column($item->surfaces[ItemSurface::Price->value] ?? [], 'layout'),
+        ($item->surfaces[ItemSurface::Price->value][1]['layoutData']['section']['key'] ?? null),
+        ($item->surfaces[ItemSurface::Price->value][1]['layoutData']['slot'] ?? null),
+        array_column($item->surfaces[ItemSurface::Title->value] ?? [], 'layout'),
+    ], [true, ['price.note', 'item.section_block'], 'by-price', 'price', ['item.section_block']]);
+    is_same('[PS7] a section placed in the description is drawn inside the description section, after the product\'s text', $byKey(PageSections::collect($item))['description']['body'], 'The text.<div data-slot="full-description"></div>');
+
+    $two = product([page_section(51, 'first', 'First', '<p>One.</p>', placement: 'price'), page_section(52, 'second', 'Second', '<p>Two.</p>', placement: 'price')]);
+    is_same('[PS7] the sections placed at one place keep the list\'s order there', array_column(PageSections::placed($two)['price'] ?? [], 'key'), ['first', 'second']);
+
+    $item = product($places, [product_row(61, 42, 'Our price note', '<p>Ours.</p>'), product_row(62, 41, '', '', hidden: true), product_row(63, 0, 'Story', '<p>Made here.</p>')]);
+    $placed = PageSections::placed($item);
+    is_same('[PS7] ★ a product\'s section that replaces a placed section is drawn at its place in its stead; hidden, it is drawn nowhere; one of its own stays under the product', [
+        [$placed['price'][0]['key'] ?? null, $placed['price'][0]['title'] ?? null, $placed['price'][0]['body'] ?? null, $placed['price'][0]['source'] ?? null],
+        isset($placed['title']),
+        keys_of(PageSections::collect($item)),
+    ], [['by-price', 'Our price note', '<p>Ours.</p>', 'product'], false, ['description', 'under', 'own-63']]);
+
+    $payment = page_section(71, 'pay', '', '', PageSectionType::PaymentMethods->value, placement: 'price');
+    $item = product([$payment], [], $methods);
+    $placed = PageSections::placed($item);
+    is_same('[PS7] ★ a Payment methods section placed under the price draws the methods\' block there, headed as the block, and the buy form draws none', [
+        $placed['price'][0]['body'] ?? null,
+        $placed['price'][0]['title'] ?? null,
+        PageSections::holds($item, PageSectionType::PaymentMethods),
+        keys_of(PageSections::collect($item)),
+    ], ['<div data-layout="item.methods" data-kind="payment" data-heading="0"></div>', 'COM_ALFA_ITEM_PAYMENT_METHODS', true, ['description']]);
+    is_same('[PS7] a placed section with nothing inside adds no block', PageSections::placed(product([$payment])), []);
+
+    $contribute = strpos($view, 'PageSections::contribute($this->item);');
+    $shipping = strpos($view, 'foreach ($this->item->shipment_methods as');
+    $display = strpos($view, 'parent::display($tpl);');
+    is_same('[PS7] ★ the product view adds the blocks once the payment and shipment methods are collected, before the page is drawn', [$contribute !== false, $shipping !== false && $shipping < $contribute, $display !== false && $contribute < $display], [true, true, true]);
+
+    // [PS8] The dates and the access level.
+    $now = '2026-12-01 10:00:00';
+    $dated = [
+        page_section(81, 'always', 'Always', '<p>A.</p>'),
+        page_section(82, 'later', 'Later', '<p>B.</p>', up: '2026-12-01 10:10:00'),
+        page_section(83, 'ended', 'Ended', '<p>C.</p>', down: '2026-12-01 09:00:00'),
+        page_section(84, 'now', 'Now', '<p>D.</p>', up: '2026-12-01 09:00:00', down: '2026-12-01 10:20:00'),
+        page_section(85, 'members', 'Members', '<p>E.</p>', access: 2),
+        page_section(86, 'elsewhere', 'Elsewhere', '<p>F.</p>', categories: [99]),
+    ];
+    $shown = static fn (array $levels, string $at, array $categories = [7]): array => array_column(PageSectionRecords::shownOf(sections: $dated, categoryIds: $categories, levels: $levels, now: $at), 'key');
+
+    is_same('[PS8] ★ within its dates a section is shown; before its start or after its end it is not', $shown([1, 5], $now), ['always', 'now']);
+    is_same('[PS8] its start and its end are moments it is shown at', [$shown([1, 5], '2026-12-01 10:10:00'), $shown([1, 5], '2026-12-01 10:20:00')], [['always', 'later', 'now'], ['always', 'later', 'now']]);
+    is_same('[PS8] ★ the same read asked after a section\'s end leaves it out, and after a start shows it: nothing of the moment is kept in the read', [$shown([1, 5], '2026-12-01 10:20:01'), $shown([1, 5], '2026-12-01 10:09:59')], [['always', 'later'], ['always', 'now']]);
+    is_same('[PS8] ★ a visitor whose levels include the section\'s is shown it; one whose levels do not, from the same read, is not', [$shown([1, 2], $now), $shown([1, 5], $now)], [['always', 'now', 'members'], ['always', 'now']]);
+    is_same('[PS8] a section limited to a category is shown on the products of that category only, within its dates as the others', [$shown([1, 5], $now, [7]), $shown([1, 5], $now, [99])], [['always', 'now'], ['always', 'now', 'elsewhere']]);
+
+    $next = static fn (array $sections, array $levels, string $at): ?string => PageSectionRecords::nextChangeOf(sections: $sections, categoryIds: [7], levels: $levels, now: $at);
+    is_same('[PS8] ★ the next moment a section the visitor can be shown begins or ends: the earliest start after now or end at or after now', [
+        $next($dated, [1, 5], $now),
+        $next($dated, [1, 5], '2026-12-01 10:10:00'),
+        $next($dated, [1, 5], '2026-12-01 10:20:01'),
+    ], ['2026-12-01 10:10:00', '2026-12-01 10:20:00', null]);
+    is_same('[PS8] a section the visitor may not see, or of other categories, names no moment for the visitor\'s page', [
+        $next([page_section(91, 'members-later', 'M', '<p>M.</p>', access: 2, up: '2026-12-01 10:05:00')], [1, 5], $now),
+        $next([page_section(91, 'members-later', 'M', '<p>M.</p>', access: 2, up: '2026-12-01 10:05:00')], [1, 2], $now),
+        $next([page_section(92, 'other-later', 'O', '<p>O.</p>', up: '2026-12-01 10:05:00', categories: [99])], [1, 5], $now),
+    ], [null, '2026-12-01 10:05:00', null]);
 
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 

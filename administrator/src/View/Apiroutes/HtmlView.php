@@ -229,7 +229,7 @@ class HtmlView extends BaseHtmlView
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_APIROUTES'), 'generic');
 
         $toolbar = $this->getDocument()->getToolbar();
-        $toolbar->link(Text::_('COM_ALFA_TOOLS_BACK'), 'index.php?option=com_alfa&view=tools#integrity')
+        $toolbar->link(Text::_('COM_ALFA_TOOLS_BACK'), 'index.php?option=com_alfa&view=tools#security')
             ->icon('icon-arrow-left');
         $toolbar->link(Text::_('COM_ALFA_WEBHOOKS_TITLE'), 'index.php?option=com_alfa&view=webhooks')
             ->icon('icon-share-alt');

@@ -248,14 +248,15 @@
                             </td>
                             <td>
                                 <?php // What a visitor pays, as the product's price card shows it; a click opens its
-                                      // price window, read only while another user holds the product. ?>
+                                      // price window, read only while another user holds the product. The figure is
+                                      // com_alfa's layout prices/figure, an administrator template's override first. ?>
                                 <?php if ($this->priceFigures !== null) : ?>
                                     <?php echo LayoutHelper::render('prices.figure', [
                                         'id'     => (int) $item->id,
                                         'figure' => $this->priceFigures[(int) $item->id] ?? null,
                                         'name'   => (string) $item->name,
                                         'url'    => $canEdit ? Route::_('index.php?option=com_alfa&view=item&layout=prices&id=' . (int) $item->id, false) : '',
-                                    ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 <?php endif; ?>
                             </td>
                             <td>
