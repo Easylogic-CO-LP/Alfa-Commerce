@@ -28,6 +28,11 @@
  *   D15  a Retry-After given as an HTTP date further than the step is the wait; the three date forms, seconds, a date
  *        passed and a value that is neither are read as such;
  *   D8   the retention pass removes settled rows past their keeping of a paused consumer too;
+ *   R1   one change given up, tried again from its row, is put back: pending, its attempts reset, due now;
+ *   R2   one given up whose unit waits again is discarded as overtaken instead, the reason kept;
+ *   R3   one given up whose unit has an older change given up that is not tried again is put back all the same;
+ *   R4   one waiting out its backoff is made due now, its attempts kept, with the order's later change that waited with
+ *        it; one sent is left as it is, and one that does not exist is said gone;
  *   V1   a webhook's secret is kept sealed, never as made, and opens to what was sealed; the signature a request
  *        carries is made with the secret opened, which the receiver verifies;
  *   V2   a secret kept as made sends nothing: the change waits for a retry with the reason, nothing is posted;
@@ -389,6 +394,67 @@ try {
         [WebhookClient::retryAfter(value: ' 120 ', now: $then), WebhookClient::retryAfter(value: 'Sun, 06 Nov 1994 08:00:00 GMT', now: $then), WebhookClient::retryAfter(value: 'soon', now: $then), WebhookClient::retryAfter(value: '1.5', now: $then)],
         [120, 0, null, null],
     );
+
+    // ── R: one change tried again from its row ──────────────────────────────
+    echo "R one change tried again\n";
+
+    $setAside();
+    $given = static function (int $id) use ($db): void {
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET ' . $db->quoteName('state') . ' = ' . $db->quote(OutboundDelivery::STATE_DEAD) . ', '
+            . $db->quoteName('pending') . ' = NULL, ' . $db->quoteName('attempts') . ' = ' . (OutboundDelivery::RETRIES + 1) . ', '
+            . $db->quoteName('dead_at') . ' = UTC_TIMESTAMP(6), ' . $db->quoteName('last_error') . ' = ' . $db->quote('HTTP 503') . ' WHERE ' . $db->quoteName('id') . ' = ' . $id,
+        )->execute();
+    };
+
+    $lone = $row(OutboundTopics::STOCK, $product + 50);
+    $given($lone);
+    $check(
+        'R1 a change given up, tried again, is put back: pending, attempts reset, due now',
+        [OutboundConsumers::retryRow(rowId: $lone)['outcome'], $read($lone)['state'], (int) $read($lone)['pending'], (int) $read($lone)['attempts'], $read($lone)['next_attempt_at'], $read($lone)['dead_at']],
+        [OutboundConsumers::ROW_BACK, OutboundDelivery::STATE_PENDING, 1, 0, null, null],
+    );
+
+    $covered = $row(OutboundTopics::STOCK, $product + 51);
+    $given($covered);
+    $row(OutboundTopics::STOCK, $product + 51);
+    $check(
+        'R2 one whose unit waits again is discarded as overtaken, the reason kept',
+        [OutboundConsumers::retryRow(rowId: $covered)['outcome'], $read($covered)['state'], $read($covered)['last_error']],
+        [OutboundConsumers::ROW_OVERTAKEN, OutboundDelivery::STATE_DISCARDED, 'COM_ALFA_OUTBOUND_REASON_OVERTAKEN'],
+    );
+
+    $older = $row(OutboundTopics::STOCK, $product + 52);
+    $newer = $row(OutboundTopics::STOCK, $product + 52, OutboundDelivery::STATE_DEAD);
+    $given($older);
+    $given($newer);
+    $check(
+        'R3 one with an older change of its unit given up and not tried again is put back all the same',
+        [OutboundConsumers::retryRow(rowId: $newer)['outcome'], $read($newer)['state'], $read($older)['state']],
+        [OutboundConsumers::ROW_BACK, OutboundDelivery::STATE_PENDING, OutboundDelivery::STATE_DEAD],
+    );
+
+    $setAside();
+    $opened = $row(OutboundTopics::ORDER_CREATED, $order + 5, more: ['payload' => '3']);
+    $moved = $row(OutboundTopics::ORDER_STATUS, $order + 5, more: ['payload' => '3:4']);
+    $deliver($down);
+    $check('R4a the order\'s oldest change waits out its backoff, the later one with it', [(int) $read($opened)['attempts'], $read($opened)['next_attempt_at'] !== null, $read($moved)['next_attempt_at'] === $read($opened)['next_attempt_at']], [1, true, true]);
+    $check(
+        'R4b tried again, it is due now with its attempts kept, and the later one with it',
+        [OutboundConsumers::retryRow(rowId: $opened)['outcome'], $read($opened)['next_attempt_at'], (int) $read($opened)['attempts'], $read($moved)['next_attempt_at']],
+        [OutboundConsumers::ROW_DUE, null, 1, null],
+    );
+    $deliver($ok);
+    $check('R4c a change sent is left as it is', [OutboundConsumers::retryRow(rowId: $opened)['outcome'], $read($opened)['state']], [OutboundConsumers::ROW_NOT_WAITING, OutboundDelivery::STATE_SENT]);
+
+    try {
+        OutboundConsumers::retryRow(rowId: PHP_INT_MAX);
+        $gone = 'no refusal';
+    } catch (\DomainException) {
+        $gone = 'gone';
+    }
+
+    $check('R4d a change that does not exist is said gone', $gone, 'gone');
 
     // ── V: the secret kept sealed ───────────────────────────────────────────
     echo "V the secret kept sealed\n";

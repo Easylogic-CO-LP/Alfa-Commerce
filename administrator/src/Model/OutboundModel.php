@@ -119,8 +119,10 @@ class OutboundModel extends AlfaListModel
         $query = $db->getQuery(true)
             ->select($db->quoteName([
                 'd.id', 'd.consumer_id', 'd.topic', 'd.subject_id', 'd.unit_id', 'd.payload', 'd.state', 'd.attempts', 'd.next_attempt_at',
-                'd.last_error', 'd.created', 'd.sent_at', 'd.dead_at',
+                'd.last_error', 'd.last_attempt_at', 'd.last_duration_ms', 'd.sent_json', 'd.created', 'd.sent_at', 'd.dead_at',
             ]))
+            // A change that waits out a backoff or a hold, which staff may try again now.
+            ->select('(' . $db->quoteName('d.next_attempt_at') . ' > UTC_TIMESTAMP(6)) AS ' . $db->quoteName('waits'))
             ->select($db->quoteName(['c.name', 'c.kind', 'c.plugin', 'c.url']))
             ->select($db->quoteName('c.state', 'consumer_state'))
             ->select(OutboundConsumers::workSql(db: $db, alias: 'd') . ' AS ' . $db->quoteName('work'))

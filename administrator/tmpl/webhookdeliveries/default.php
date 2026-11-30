@@ -2,8 +2,11 @@
 
 /**
  * One webhook's deliveries: each change the shop owed its address, newest first, with its status, what the address
- * answered and its tries. The Deliveries tab of the webhook's edit screen shows this list in a frame of its own
- * (tmpl=component, modal=1, webhook_id), where Joomla's status filter and pagination post this list's form.
+ * answered, when it was last sent and how long the request took, the change as it was sent (folded), and its tries.
+ * The Deliveries tab of the webhook's edit screen shows this list in a frame of its own (tmpl=component, modal=1,
+ * webhook_id), where Joomla's status filter and pagination post this list's form. Try again now, on a change given up
+ * or waiting out a backoff, posts a form of its own after the list's (the buttons' form attribute) and is answered in
+ * this frame.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -27,6 +30,9 @@ $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn = $this->escape($this->state->get('list.direction'));
 $date = static fn (?string $at): string => (string) $at === '' ? '' : HTMLHelper::_('date', (string) $at, Text::_('DATE_FORMAT_LC6'));
 $said = static fn (string $result): string => str_starts_with($result, 'COM_ALFA_') ? Text::_($result) : $result;
+// The change as it was sent, indented to be read.
+$pretty = static fn (string $json): string => ($decoded = json_decode($json)) === null ? $json : (string) json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$canAct = $this->getCurrentUser()->authorise('alfa.tools', 'com_alfa');
 $tries = OutboundDelivery::RETRIES + 1;
 $badges = [
     OutboundDelivery::STATE_PENDING => ['bg-info text-dark', 'COM_ALFA_WEBHOOK_DELIVERY_WAITING'],
@@ -117,6 +123,15 @@ $tools = '<a href="' . Route::_('index.php?option=com_alfa&view=outbound&filter[
                                 <?php else : ?>
                                     <span class="text-danger"><?php echo $this->escape($said($error)); ?></span>
                                 <?php endif; ?>
+                                <?php if ((string) $item->last_attempt_at !== '') : ?>
+                                    <div class="text-muted"><?php echo Text::sprintf('COM_ALFA_OUTBOUND_LAST_HANDED', '<span class="nowrap">' . $date((string) $item->last_attempt_at) . '</span>', (int) $item->last_duration_ms); ?></div>
+                                <?php endif; ?>
+                                <?php if ((string) $item->sent_json !== '') : ?>
+                                    <details class="outbound-sent">
+                                        <summary><?php echo Text::_('COM_ALFA_OUTBOUND_SENT_JSON'); ?></summary>
+                                        <pre><?php echo $this->escape($pretty((string) $item->sent_json)); ?></pre>
+                                    </details>
+                                <?php endif; ?>
                             </td>
                             <td class="small d-none d-md-table-cell">
                                 <?php if ($attempts === 0 && $state === OutboundDelivery::STATE_SENT) : ?>
@@ -128,6 +143,10 @@ $tools = '<a href="' . Route::_('index.php?option=com_alfa&view=outbound&filter[
                                 <?php endif; ?>
                                 <?php if ($state === OutboundDelivery::STATE_PENDING && (string) $item->next_attempt_at !== '') : ?>
                                     <div class="text-muted nowrap"><?php echo Text::sprintf('COM_ALFA_WEBHOOK_DELIVERY_NEXT_AFTER', $date((string) $item->next_attempt_at)); ?></div>
+                                <?php endif; ?>
+                                <?php // A change given up, or one waiting out a backoff (not an order's later change that waits with it). ?>
+                                <?php if ($canAct && ($state === OutboundDelivery::STATE_DEAD || ($state === OutboundDelivery::STATE_PENDING && (int) $item->waits === 1 && $error !== ''))) : ?>
+                                    <button type="submit" form="webhook-delivery-row" name="row" value="<?php echo (int) $item->id; ?>" class="btn btn-sm btn-outline-secondary mt-1"><?php echo Text::_('COM_ALFA_OUTBOUND_TRY_NOW'); ?></button>
                                 <?php endif; ?>
                             </td>
                             <td class="small nowrap d-none d-md-table-cell"><?php echo $date((string) $item->created); ?></td>
@@ -148,3 +167,10 @@ $tools = '<a href="' . Route::_('index.php?option=com_alfa&view=outbound&filter[
         </div>
     </div>
 </form>
+
+<?php if ($canAct) : ?>
+    <form id="webhook-delivery-row" method="post" action="<?php echo Route::_('index.php?option=com_alfa&task=outbound.retryRow'); ?>">
+        <input type="hidden" name="webhook_id" value="<?php echo (int) $this->webhookId; ?>">
+        <?php echo HTMLHelper::_('form.token'); ?>
+    </form>
+<?php endif; ?>

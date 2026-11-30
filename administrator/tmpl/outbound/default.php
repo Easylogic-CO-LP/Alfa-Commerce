@@ -2,7 +2,10 @@
 
 /**
  * The outgoing notifications: the card of who is told of the shop's changes, with what each consumer is owed and the
- * staff actions on it, then the filters and the list of every change owed or delivered, in its state of work.
+ * staff actions on it, then the filters and the list of every change owed or delivered, in its state of work: when it
+ * was last handed over and how long that took, the change as it was told (folded), and Try again now on a change given
+ * up or waiting out a backoff. The rows' buttons post a form of their own, after the list's, through their form
+ * attribute: a form is never inside another.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -30,6 +33,12 @@ $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn = $this->escape($this->state->get('list.direction'));
 $date = fn (?string $at): string => (string) $at === '' ? '' : '<span class="nowrap">' . HTMLHelper::_('date', (string) $at, Text::_('DATE_FORMAT_LC6')) . '</span>';
 $said = static fn (string $result): string => str_starts_with($result, 'COM_ALFA_') ? Text::_($result) : $result;
+// The change as it was told, indented to be read.
+$pretty = static fn (string $json): string => ($decoded = json_decode($json)) === null ? $json : (string) json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$canAct = $this->getCurrentUser()->authorise('alfa.tools', 'com_alfa');
+// A change given up, or one that waits out a backoff or a hold (not an order's later change that waits with it).
+$retriable = static fn (object $item): bool => (string) $item->state === OutboundDelivery::STATE_DEAD
+    || ((string) $item->state === OutboundDelivery::STATE_PENDING && (int) $item->waits === 1 && (string) $item->last_error !== '');
 $badge = [
     TaskStaff::WORK_RUNNING => 'text-bg-info',
     TaskStaff::WORK_WAITING => 'bg-secondary',
@@ -119,13 +128,25 @@ $ended = [
                                 <?php elseif ((string) $item->dead_at !== '') : ?>
                                     <div class="small text-muted mt-1"><?php echo Text::sprintf('COM_ALFA_TASKS_STOPPED', $date((string) $item->dead_at)); ?></div>
                                 <?php endif; ?>
+                                <?php if ($canAct && $retriable($item)) : ?>
+                                    <button type="submit" form="outbound-row" name="row" value="<?php echo $id; ?>" class="btn btn-sm btn-outline-secondary mt-1"><?php echo Text::_('COM_ALFA_OUTBOUND_TRY_NOW'); ?></button>
+                                <?php endif; ?>
                             </td>
                             <td class="d-none d-lg-table-cell small">
                                 <?php if ((string) $item->last_error !== '') : ?>
                                     <p class="text-danger mb-1"><?php echo $this->escape($said((string) $item->last_error)); ?></p>
                                 <?php endif; ?>
                                 <?php if ($item->work === TaskStaff::WORK_ATTENTION) : ?>
-                                    <p class="mb-0"><?php echo Text::plural('COM_ALFA_OUTBOUND_ATTEMPTS', (int) $item->attempts); ?></p>
+                                    <p class="mb-1"><?php echo Text::plural('COM_ALFA_OUTBOUND_ATTEMPTS', (int) $item->attempts); ?></p>
+                                <?php endif; ?>
+                                <?php if ((string) $item->last_attempt_at !== '') : ?>
+                                    <p class="text-muted mb-1"><?php echo Text::sprintf('COM_ALFA_OUTBOUND_LAST_HANDED', $date((string) $item->last_attempt_at), (int) $item->last_duration_ms); ?></p>
+                                <?php endif; ?>
+                                <?php if ((string) $item->sent_json !== '') : ?>
+                                    <details class="outbound-sent">
+                                        <summary><?php echo Text::_('COM_ALFA_OUTBOUND_SENT_JSON'); ?></summary>
+                                        <pre><?php echo $this->escape($pretty((string) $item->sent_json)); ?></pre>
+                                    </details>
                                 <?php endif; ?>
                             </td>
                             <td class="d-none d-lg-table-cell small"><?php echo $date((string) $item->created); ?></td>
@@ -144,3 +165,12 @@ $ended = [
         </div>
     </div>
 </form>
+
+<?php if ($canAct) : ?>
+    <form id="outbound-row" method="post" action="<?php echo Route::_('index.php?option=com_alfa&task=outbound.retryRow'); ?>">
+        <?php if ($this->returnAddress !== '') : ?>
+            <input type="hidden" name="return" value="<?php echo $this->escape(base64_encode($this->returnAddress)); ?>">
+        <?php endif; ?>
+        <?php echo HTMLHelper::_('form.token'); ?>
+    </form>
+<?php endif; ?>

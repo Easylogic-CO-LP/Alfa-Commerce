@@ -2,7 +2,7 @@
 
 /**
  * The Background screen's Outgoing notifications tab: the consumers of the shop's changes (webhooks and plugins) and what each is owed: what waits, what was
- * given up after the last retry or refused, and the last delivery with its answer. Staff put the changes given up back
+ * given up after the last retry or refused, and the last delivery with its answer and how long it took. Staff put the changes given up back
  * in the queue (Retry), discard them (they are never sent and stop being counted), and pause or resume a consumer
  * (paused, nothing new is queued for it and nothing waiting is sent or lost). Every action is a plain form POST with
  * the form token, answered by OutboundController.
@@ -94,6 +94,9 @@ $form = static function (string $task, int $id, string $label, string $class) us
                             <?php if ($row['lastAttemptAt'] !== '') : ?>
                                 <span class="nowrap"><?php echo HTMLHelper::_('date', (string) $row['lastAttemptAt'], Text::_('DATE_FORMAT_LC6')); ?></span>
                                 <div class="<?php echo $row['lastOk'] === true ? 'text-success' : 'text-danger'; ?> text-break"><?php echo $e($said((string) $row['lastResult'])); ?></div>
+                                <?php if ($row['lastDurationMs'] !== null) : ?>
+                                    <div class="text-muted"><?php echo Text::sprintf('COM_ALFA_OUTBOUND_TOOK_MS', (int) $row['lastDurationMs']); ?></div>
+                                <?php endif; ?>
                             <?php else : ?>
                                 <?php echo Text::_('COM_ALFA_WEBHOOK_NEVER'); ?>
                             <?php endif; ?>
