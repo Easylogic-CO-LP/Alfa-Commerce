@@ -15,11 +15,12 @@
  *        weighted rate, and the parts' stored text read back and refused when it is not a list of parts.
  *   [G1]-[G2] the cart hands the calculation its shipped goods: payable lines only, virtual products left out, each
  *        line's effective rate, its first tax rule's name and its net after its own discounts.
- *   [L1]-[L14] the parcel ledger, on orders and shipping methods of the run's own: a charge entered on a Proportional
+ *   [L1]-[L15] the parcel ledger, on orders and shipping methods of the run's own: a charge entered on a Proportional
  *        method (tax excluded and tax included), a Highest method, a Fixed method; a 0% item, a discounted item, only
  *        untaxed items, a virtual item; a figure or a rate that is not the calculation's refused, naming the split;
  *        a change of a split parcel split again by its frozen parts, its rate kept; the placement parcel a carrier
- *        writes with its order's parts, and refused when they do not make its charge.
+ *        writes with its order's parts, refused when they do not make its charge, and a further parcel at no charge
+ *        holding the same split of nothing.
  *   [S1]-[S6] the setting and the schema: the resolver reads the method's mode; the method form offers the three
  *        choices, Proportional by default, and its Shipping taxes only under Fixed; the install SQL, the update file
  *        (an updated shop's methods at Fixed, a new method at Proportional) and script.php NEW_COLUMNS agree; no other
@@ -778,6 +779,14 @@ $refusedCarrier = ShipmentLedger::for($wrong)->pending()->cost($wrong->shipmentT
 sts_check('[L14] a carrier\'s write whose parts do not make the charge it states is refused; nothing is written',
     [$refusedCarrier, (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_order_shipments` WHERE id_order = {$orderL14}")->loadResult()],
     [false, 0]);
+
+// A further parcel a carrier records at no charge on the same order, as its documentation shows: cost(0, 0, the rate).
+$app->getMessageQueue(true);
+$furtherParcel = (int) ShipmentLedger::for($orderObject)->pending()->cost(0, 0, $orderObject->shipmentTaxRate())->save();
+sts_check('[L15] a further parcel at no charge on a split order is the same split of nothing: Proportional, the weighted rate, its parts at zero over the same values',
+    $parcel($furtherParcel),
+    ['excl' => 0, 'incl' => 0, 'rate' => '21.000', 'chain' => [], 'mode' => 'proportional',
+        'parts' => $storedParts([['6', 1000, 0, 0], ['24', 5000, 0, 0]], $mixedNames), 'basis' => 'tax_excluded']);
 
 // [S] the setting and the schema
 sts_section('[S] the setting and the schema');

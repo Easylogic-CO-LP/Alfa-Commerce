@@ -878,6 +878,15 @@ class ShipmentLedger
         $parts = $entered
             ? ($itemsCharge?->parts ?? [])
             : ShippingTaxPart::listOf(value: $data['shipping_tax_parts'] ?? null, currency: OrderCurrency::of(orderId: $orderId));
+
+        // A further parcel a carrier writes at no charge on an order whose charge was split (cost(0, 0, the order's
+        // rate)) is the same split of nothing: its parts at zero, worked out by the one calculation, so the parcel
+        // still says how a charge given to it later is split.
+        if (!$entered && $parts !== null && $parts !== [] && $basis?->mode() !== null
+            && ExactAmount::of((string) $data['shipping_cost_tax_incl'])->isZero()
+            && ExactAmount::of((string) $data['shipping_cost_tax_excl'])->isZero()) {
+            $parts = ShippingTaxSplit::again(entered: Money::zero(OrderCurrency::of(orderId: $orderId)), entry: $basis->mode(), parts: $parts)->parts;
+        }
         $chain = match (true) {
             $itemsCharge !== null => $itemsCharge->chain,
             $entered => self::resolvedChain(methodId: $methodId, orderId: $orderId),
