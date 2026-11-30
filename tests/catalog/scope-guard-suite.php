@@ -125,6 +125,17 @@ MailOff::engage();
 
 $app->loadDocument();
 
+// The administrator's layouts render here as a page draws them, asking the application for its template; a suite runs
+// from the site docroot, where the administrator's template is not among the installed templates, so an installed one
+// is pinned, as the suites that already draw the administrator's layouts do.
+$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
+
+if ($installedTemplates !== []) {
+    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
+        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
+    $app->set('themeInherits', '');
+}
+
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
