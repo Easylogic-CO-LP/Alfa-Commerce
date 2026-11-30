@@ -17,7 +17,12 @@ use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
+use Joomla\CMS\Log\Log;
+use Throwable;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
@@ -72,6 +77,16 @@ class HtmlView extends BaseHtmlView
     public bool $setupReady = false;
 
     /**
+     * Where the Dashboard's figures stand (DashboardFiguresStore::status()): when its job last computed them, whether
+     * they are out of date, the run on. The cards read the kept figures; the page says how old they are.
+     *
+     * @var array
+     *
+     * @since  2.3.0
+     */
+    public array $figuresStatus = [];
+
+    /**
      * @param string $tpl The name of the template file to parse.
      *
      * @return void
@@ -82,11 +97,27 @@ class HtmlView extends BaseHtmlView
     {
         $this->cardHtml = SetupHelper::renderCard();
 
+        // The figures every card reads, as the Dashboard's job kept them. Opened on figures never computed, out of date
+        // for longer than a few minutes, or computed on another day, the page owes a run due now and follows it.
+        $figures = new DashboardFiguresStore();
+        $this->figuresStatus = $figures->status();
+
+        if (DashboardFiguresStore::owedOnOpening(status: $this->figuresStatus)) {
+            try {
+                TaskStaff::dueNow(id: DashboardFiguresStore::owe()->id);
+                $this->figuresStatus = $figures->status();
+            } catch (Throwable $e) {
+                Log::add('Dashboard: the figures could not be queued: ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+            }
+        }
+
         // Resolved ONCE, before any card is asked for anything: the period is read
         // from the request through user state here, so the switcher's link both
         // answers this page load and is remembered for the next.
         $this->days = DashboardPeriod::days();
-        $scope = DashboardPeriod::scope();
+        // The kept figures' run is part of the cards' cache scope: figures computed again are never served from cards
+        // cached over the figures before them.
+        $scope = DashboardPeriod::scope() . '.' . substr((string) ($this->figuresStatus['summary']['run'] ?? 'none'), 0, 16);
 
         // Every surface the screen exposes, in enum order. The registry fills them;
         // adding a card is a declaration by whoever owns it, never an edit here. The

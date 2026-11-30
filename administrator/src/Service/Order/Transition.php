@@ -29,6 +29,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEvent;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Exception;
 use Joomla\CMS\Factory;
@@ -1252,6 +1253,8 @@ class Transition
             subjectId: $orderId,
             payload: $oldStatusId . ':' . $toStatusId,
         );
+        // The Dashboard's figures read the orders' statuses: out of date once this move commits.
+        DashboardFiguresStore::markStaleAfterCommit(db: TransactionState::driver(Factory::getContainer()->get('DatabaseDriver')));
 
         // An allowed unpaid completion is an exception, not a silent pass:
         // it belongs on the timeline, showing money was owed at the time.

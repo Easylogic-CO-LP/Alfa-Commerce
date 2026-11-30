@@ -20,6 +20,21 @@
                 <option value="0">JNO</option>
             </field>
 
+            <!-- The featured manufacturers alone (the star of the Manufacturers list), read by the page's model as
+                 filter.featured (ManufacturersModel::populateState()); the page's search and pages narrow them further. -->
+            <field
+                    name="manufacturers_featured"
+                    type="radio"
+                    layout="joomla.form.field.radio.switcher"
+                    default="0"
+                    filter="integer"
+                    label="COM_ALFA_MENU_MANUFACTURERS_FEATURED_LABEL"
+                    description="COM_ALFA_MENU_MANUFACTURERS_FEATURED_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+
             <!-- Placeholder fill for this listing; empty inherits the global config. -->
             <field
                     name="media_placeholder_manufacturers"

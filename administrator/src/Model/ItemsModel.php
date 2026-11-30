@@ -84,6 +84,7 @@ class ItemsModel extends AlfaListModel
         if (empty($config['filter_fields'])) {
             $config['filter_fields'] = [
                 'state', 'a.state',
+                'featured', 'a.featured',
                 'ordering', 'a.ordering',
                 'created_by', 'a.created_by',
                 'modified_by', 'a.modified_by',
@@ -476,6 +477,13 @@ class ItemsModel extends AlfaListModel
             $query->where('a.state = ' . (int) $published);
         } elseif (empty($published)) {
             $query->where('(a.state IN (0, 1))');
+        }
+
+        // Featured or not: the star of the list (the REST API's filter[featured]).
+        $featured = $this->getState('filter.featured');
+
+        if (is_numeric($featured)) {
+            $query->where($db->quoteName('a.featured') . ' = ' . ((int) $featured === 1 ? 1 : 0));
         }
 
         // Stock: in, running low, out. The dashboard's stock tiles link here with these

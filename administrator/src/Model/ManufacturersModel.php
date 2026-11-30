@@ -46,6 +46,7 @@ class ManufacturersModel extends AlfaListModel
                 'modified_by', 'a.modified_by',
                 'id', 'a.id',
                 'state', 'a.state',
+                'featured', 'a.featured',
                 'website', 'a.website',
                 // Translatable: resolved via the lang-table COALESCE alias.
                 'name',
@@ -160,6 +161,13 @@ class ManufacturersModel extends AlfaListModel
             $query->where('a.state = ' . (int) $published);
         } elseif (empty($published)) {
             $query->where('(a.state IN (0, 1))');
+        }
+
+        // Featured or not: the star of the list (the REST API's filter[featured]).
+        $featured = $this->getState('filter.featured');
+
+        if (is_numeric($featured)) {
+            $query->where($db->quoteName('a.featured') . ' = ' . ((int) $featured === 1 ? 1 : 0));
         }
 
         // Filter by search in title

@@ -122,6 +122,19 @@
         </field>
 
         <!--
+            products: the rule reaches these products alone, within its other parts.
+            No row = every product the other parts take in (no 0 sentinel: the list is
+            empty instead). A row names a whole product: a tax names no variant.
+        -->
+        <field
+                name="items"
+                type="DiscountItems"
+                variants="false"
+                label="COM_ALFA_FORM_LBL_TAX_ITEMS"
+                description="COM_ALFA_FORM_DESC_TAX_ITEMS"
+        />
+
+        <!--
             manufacturers: 0 = applies to ALL manufacturers.
             <option value="0"> instead of header="...".
             Removed default="0": redundant when option value="0" is first.
@@ -188,10 +201,6 @@
                 multiple="true"
                 label="COM_ALFA_FORM_TAX_ALLOWEDUSERS_LBL"
                 description="COM_ALFA_FORM_TAX_ALLOWEDUSERS_DESC"
-                layout="joomla.form.field.list-fancy-select"
-                query="SELECT `id`, `name` AS val FROM `#__users`"
-                key_field="id"
-                value_field="val"
         >
             <option value="0">COM_ALFA_FORM_USER_ALL</option>
         </field>

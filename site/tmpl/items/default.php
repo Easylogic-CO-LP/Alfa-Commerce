@@ -82,12 +82,6 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
 <p class="list-prices-notice" role="status"><?php echo Text::_('COM_ALFA_ITEMS_PRICES_PENDING'); ?></p>
 <?php endif; ?>
 
-<?php // The shop is building its search index: this search could not read every product yet, said so a short list is
-      // not taken for the shop's whole answer. ?>
-<?php if ($this->searchPartial) : ?>
-<p class="list-search-notice" role="status"><?php echo Text::_('COM_ALFA_ITEMS_SEARCH_PARTIAL'); ?></p>
-<?php endif; ?>
-
 <?php // THE RESULTS REGION: the pagination and the list. Focusable by its markup (tabindex -1),
       // which an override keeps or drops; list-form.js brings it into view after a filter swap
       // (alfa:results:updated) and on a page the view marks (data-results-reveal: a later page, a submitted filter),
@@ -96,6 +90,16 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
 <section data-results tabindex="-1"<?php echo $this->resultsCounter !== '' ? ' aria-labelledby="results-counter"' : ''; ?><?php echo $this->revealResults ? ' data-results-reveal' : ''; ?>>
     <?php if ($this->resultsCounter !== '') : ?>
     <span id="results-counter" hidden><?php echo $this->escape($this->resultsCounter); ?></span>
+    <?php endif; ?>
+    <?php // More products matched the search than one search lists: said where the results are, inside the region a
+          // filter swaps, so it always speaks of the list shown. ?>
+    <?php if ($this->searchLimit !== null) : ?>
+    <p class="search-limited" data-search-limited><?php echo Text::sprintf('COM_ALFA_ITEMS_SEARCH_LIMITED', (int) $this->searchLimit); ?></p>
+    <?php endif; ?>
+    <?php // The shop is building its search index and this search could not read every product yet: said there too, so
+          // a short list is not taken for the shop's whole answer. ?>
+    <?php if ($this->searchPartial) : ?>
+    <p class="list-search-notice" data-search-partial><?php echo Text::_('COM_ALFA_ITEMS_SEARCH_PARTIAL'); ?></p>
     <?php endif; ?>
     <?php echo $this->pagination->getListFooter(); ?>
     <?php

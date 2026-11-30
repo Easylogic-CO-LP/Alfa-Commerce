@@ -234,8 +234,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 this.filterForm.dispatchEvent(new Event('change', { bubbles: true }));
             });
 
-            // Manufacturer and label reset: each a flat list of checkboxes.
-            ['manufacturer', 'label'].forEach((section) => {
+            // Manufacturer, label and discount rule reset: each a flat list of checkboxes.
+            ['manufacturer', 'label', 'discount'].forEach((section) => {
                 const resetBtn = qs('.af-reset-' + section, this.wrapper);
                 resetBtn?.addEventListener('click', () => {
                     this.filterForm.querySelectorAll('input[name="filter[' + section + '][]"]').forEach(cb => {
@@ -272,8 +272,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const hasCategory = this.filterForm.querySelector('input[name="filter[category][]"]:checked') !== null;
             toggle('.af-reset-category', hasCategory);
 
-            // Manufacturer, label: any checked
-            ['manufacturer', 'label'].forEach((section) => {
+            // Manufacturer, label, discount rule: any checked
+            ['manufacturer', 'label', 'discount'].forEach((section) => {
                 const hasChecked = this.filterForm.querySelector('input[name="filter[' + section + '][]"]:checked') !== null;
                 toggle('.af-reset-' + section, hasChecked);
             });

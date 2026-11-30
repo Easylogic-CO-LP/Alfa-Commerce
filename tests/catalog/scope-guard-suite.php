@@ -24,11 +24,34 @@
  *   [SG9] ★ a discount whose customer group and customer no longer exist offers both to its form, marked as
  *         deleted; saved with what its form posts, the two parts are stored as they were, never as every group or
  *         every customer; emptied on purpose, a part is stored as every one.
+ *   [SG10] ★ a users scope field drawn is Joomla's fancy select searching the accounts as typed (users.search, with the
+ *         form's token, from two letters), never every account of the site: it offers the form's own option, the
+ *         accounts the record holds by name and the deleted one marked, both selected, and no other account; the held
+ *         accounts are named with one query.
+ *   [SG11] ★ every account picker of the forms is the search, with no query and no layout of its own: the users scope
+ *         fields (products, categories, discounts, taxes, cart rules, payment and shipping methods, checkout fields)
+ *         of every account, the order status's administrator recipients of the staff; each kind's search answers the
+ *         sections of its forms, and no field of the forms lists the accounts by a query.
+ *   [SG12] ★ each kind's search answers whoever may create or edit in one of its sections and nobody else, a visitor
+ *         neither; the endpoint asks the form's token, then that permission, before it answers; each section declares
+ *         both.
+ *   [SG13] ★ the staff search finds the accounts not blocked that can log in to the administrator, as Joomla decides
+ *         it (a group that allows the login, or a Super User's), never a blocked one, a customer, or one whose other
+ *         group denies the login; the order status's administrator recipients field searches them (users.search,
+ *         audience staff) and offers the recipients it holds by name and e-mail, the blocked one and the deleted one
+ *         marked, all selected, named with one query.
+ *   [SG14] ★ a recipient that can no longer log in to the administrator (by its groups, or since its other group denies
+ *         it) is marked in the recipients field, is never sent the order's details: the status e-mail names it first
+ *         as not sent to, once, and sends to the staff alone; the order's history says it in one line naming it; the
+ *         one definition of "the status tells staff" counts the staff alone.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: categories, manufacturers, a place, payment and shipping methods, a customer group, a product with a
- * price row and discounts of this run's own, written inside the fixture transaction and rolled back. The group and
- * the account that "no longer exist" are ids above every existing one, never rows of the shop.
+ * price row, discounts and accounts (with their groups) of this run's own, and for SG13 a deny of the administrator
+ * login on one group in the site's root rules, written inside the fixture transaction and rolled back. SG14 reads the
+ * newest order that names a currency and the first order status, gives that status this run's accounts as its
+ * administrator recipients and runs its e-mail with mail off (nothing is sent), all inside the same transaction. The
+ * group and the account that "no longer exist" are ids above every existing one, never rows of the shop.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/scope-guard-suite.php
  *
@@ -52,12 +75,21 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Field\ScopeusergroupsField;
+use Alfa\Component\Alfa\Administrator\Field\ScopeusersField;
+use Alfa\Component\Alfa\Administrator\Field\StaffusersField;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
+use Joomla\CMS\Access\Access;
 use Joomla\CMS\Event\User\UserGroupBeforeDeleteEvent;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Helper\UserGroupsHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Table\Usergroup;
@@ -68,6 +100,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -379,13 +412,354 @@ try {
     $saveDiscount(['id' => $orphaned, 'tag' => 'orphaned', 'usergroups' => [], 'users' => $users['posted']]);
     check('[SG9] emptied on purpose, the groups are every group and the customers stay',
         [$rowsOf('alfa_discount_usergroups', 'discount_id', $orphaned, 'usergroup_id'), $rowsOf('alfa_discount_users', 'discount_id', $orphaned, 'user_id')], [[0], [$goneUser]]);
+
+    // [SG10] a discount's users field drawn for the operator's account and the deleted one, beside an account of this
+    // run's own that it must not offer.
+    $db->setQuery(
+        "INSERT INTO `{$p}users` (name, username, email, password, block, registerDate, params, activation, otpKey, otep)"
+        . ' VALUES (' . $db->quote('SG disposable ' . $run) . ', ' . $db->quote('sg-disposable-' . $run) . ', '
+        . $db->quote('sg-disposable-' . $run . '@example.invalid') . ", '', 1, UTC_TIMESTAMP(), '{}', '', '', '')",
+    )->execute();
+    $otherUser = (int) $db->insertid();
+    check('fixture: an account the field must not offer', $otherUser > 0, true);
+    $picker = $factory->createModel('Discount', 'Administrator', ['ignore_request' => true])->getForm([], false)
+        ->getField('users', null, [$operatorId, $goneUser]);
+    $counted = $db->getCount();
+    (new \ReflectionMethod($picker, 'getOptions'))->invoke($picker);
+    $counted = $db->getCount() - $counted;
+    $drawn = (string) $picker->input;
+    preg_match('~<joomla-field-fancy-select\b([^>]*)>~', $drawn, $element);
+    preg_match_all('~<option value="([^"]*)"([^>]*)>([^<]*)</option>~', $drawn, $listed, PREG_SET_ORDER);
+    $offered = [];
+
+    foreach ($listed as [, $value, $attributes, $text]) {
+        $offered[$value] = [html_entity_decode($text, ENT_QUOTES, 'UTF-8'), str_contains($attributes, 'selected')];
+    }
+
+    check('[SG10] ★ a users scope field is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token, from two letters',
+        [$picker instanceof ScopeusersField, (bool) preg_match('~^ remote-search term-key="like" min-term-length="2" url="index\.php\?option=com_alfa&amp;task=users\.search&amp;format=json&amp;[0-9a-f]{32}=1"~', $element[1] ?? '')],
+        [true, true]);
+    check('[SG10] ★ it offers All Users, the account the discount holds by name and the deleted one marked, both selected, and no other account',
+        $offered,
+        [
+            0 => [Text::_('COM_ALFA_FORM_USER_ALL'), false],
+            $operatorId => [AccountSearch::labels(userIds: [$operatorId])[$operatorId] ?? 'missing', true],
+            $goneUser => [Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser), true],
+        ]);
+    check('[SG10] the accounts it holds are named with one query, whatever the number of the site\'s accounts', $counted, 1);
+
+    // [SG12] who may search: a user granted exactly the permissions given on com_alfa.
+    $granted = static fn (array $permissions): User => new class ($permissions) extends User {
+        /**
+         * @param string[] $permissions The permissions granted.
+         */
+        public function __construct(private readonly array $permissions)
+        {
+            parent::__construct();
+        }
+
+        public function authorise($action, $assetname = null)
+        {
+            return $assetname === 'com_alfa' && \in_array($action, $this->permissions, true);
+        }
+    };
+    $searchers = [];
+    $everySection = [];
+
+    foreach (AccountSearch::SECTIONS as $audience => $sections) {
+        foreach ($sections as $section) {
+            $searchers[$audience . ':' . $section] = [
+                AccountSearch::permitted(audience: $audience, user: $granted(['alfa.' . $section . '.edit'])),
+                AccountSearch::permitted(audience: $audience, user: $granted(['alfa.' . $section . '.create'])),
+            ];
+            $everySection[] = $section;
+        }
+    }
+
+    check('[SG12] ★ who may edit or who may create in any one of the sections whose forms pick a kind of accounts may search that kind',
+        $searchers, array_fill_keys(array_keys($searchers), [true, true]));
+    $viewer = $granted([
+        ...array_map(static fn (string $section): string => 'alfa.' . $section . '.view', $everySection),
+        'alfa.orders.edit', 'alfa.users.edit', 'alfa.users.create',
+    ]);
+    check('[SG12] ★ nobody else: a visitor may not, nor a user who views those sections and edits others (orders, customers); one who edits discounts alone may not search the staff; a kind no form picks is searched by nobody',
+        [
+            AccountSearch::permitted(audience: AccountSearch::ALL, user: new User(0)),
+            AccountSearch::permitted(audience: AccountSearch::STAFF, user: new User(0)),
+            AccountSearch::permitted(audience: AccountSearch::ALL, user: $viewer),
+            AccountSearch::permitted(audience: AccountSearch::STAFF, user: $viewer),
+            AccountSearch::permitted(audience: AccountSearch::STAFF, user: $granted(['alfa.discounts.edit'])),
+            AccountSearch::permitted(audience: 'customers', user: $granted(['alfa.discounts.edit', 'alfa.orderstatuses.edit'])),
+        ],
+        [false, false, false, false, false, false]);
+
+    // [SG13] the staff: groups read as Joomla reads them, then accounts of this run's own in a group that may log in
+    // to the administrator, in a Super Users group, blocked, a customer's, and one whose other group comes to deny it.
+    $rootRules = Access::getAssetRules(1);
+    $groupPaths = array_map(static fn (object $group): array => array_map('intval', (array) $group->path), UserGroupsHelper::getInstance()->getAll());
+    ksort($groupPaths);
+    $groupIds = array_keys($groupPaths);
+    $may = static fn (int $group, string $action): ?bool => $rootRules->allow($action, $groupPaths[$group]);
+    $loginGroup = $superGroup = $customerGroup = $denyGroup = 0;
+
+    foreach ($groupIds as $group) {
+        $admin = $may($group, 'core.admin');
+        $login = $may($group, 'core.login.admin');
+        $superGroup = $superGroup ?: ($admin === true ? $group : 0);
+        $loginGroup = $loginGroup ?: ($login === true && $admin !== true ? $group : 0);
+        $customerGroup = $customerGroup ?: ($login !== true && $admin !== true ? $group : 0);
+    }
+
+    foreach ($groupIds as $group) {
+        if ($loginGroup > 0 && !\in_array($group, $groupPaths[$loginGroup], true) && $may($group, 'core.admin') !== true) {
+            $denyGroup = $group;
+
+            break;
+        }
+    }
+
+    check('fixture: groups that may log in to the administrator, as Super Users or by the login alone, one that may not, and one to deny the login',
+        [$loginGroup > 0, $superGroup > 0, $customerGroup > 0, $denyGroup > 0], [true, true, true, true]);
+    $account = static function (string $tag, int $block, array $groups) use ($db, $p, $run): int {
+        $db->setQuery(
+            "INSERT INTO `{$p}users` (name, username, email, password, block, registerDate, params, activation, otpKey, otep)"
+            . ' VALUES (' . $db->quote('SG staff ' . $run . ' ' . $tag) . ', ' . $db->quote('sg-staff-' . $run . '-' . $tag) . ', '
+            . $db->quote('sg-staff-' . $run . '-' . $tag . '@example.invalid') . ", '', {$block}, UTC_TIMESTAMP(), '{}', '', '', '')",
+        )->execute();
+        $id = (int) $db->insertid();
+
+        foreach ($groups as $group) {
+            $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$id}, " . (int) $group . ')')->execute();
+        }
+
+        return $id;
+    };
+    $staffA = $account('a', 0, [$loginGroup]);
+    $staffB = $account('b', 1, [$loginGroup]);
+    $staffC = $account('c', 0, [$customerGroup]);
+    $staffD = $account('d', 0, [$loginGroup, $denyGroup]);
+    $staffE = $account('e', 0, [$superGroup]);
+    $searched = static fn (string $audience): array => array_map('intval', array_column(AccountSearch::search(term: 'sg-staff-' . $run, audience: $audience), 'value'));
+    $staffFound = [$searched(AccountSearch::STAFF), $searched(AccountSearch::ALL)];
+
+    $root = $db->setQuery("SELECT rules FROM `{$p}assets` WHERE id = 1")->loadResult();
+    $rules = json_decode((string) $root, true) ?: [];
+    $rules['core.login.admin'][$denyGroup] = 0;
+    $db->setQuery("UPDATE `{$p}assets` SET rules = " . $db->quote(json_encode($rules, JSON_FORCE_OBJECT)) . ' WHERE id = 1')->execute();
+    Access::clearStatics();
+    $denied = $searched(AccountSearch::STAFF);
+
+    check('[SG13] ★ the staff search finds the account of a group that may log in to the administrator and the Super User, never the blocked one or the customer; every account search finds all five',
+        $staffFound, [[$staffA, $staffD, $staffE], [$staffA, $staffB, $staffC, $staffD, $staffE]]);
+    check('[SG13] ★ an account whose other group denies the administrator login is no longer found, as Joomla no longer lets it in',
+        $denied, [$staffA, $staffE]);
+
+    $recipients = $factory->createModel('Orderstatus', 'Administrator', ['ignore_request' => true])->getForm([], false)
+        ->getField('admin_recipient_ids', null, [$staffA, $staffB, $goneUser]);
+    $counted = $db->getCount();
+    (new \ReflectionMethod($recipients, 'getOptions'))->invoke($recipients);
+    $counted = $db->getCount() - $counted;
+    $drawn = (string) $recipients->input;
+    preg_match('~<joomla-field-fancy-select\b([^>]*)>~', $drawn, $element);
+    preg_match_all('~<option value="([^"]*)"([^>]*)>([^<]*)</option>~', $drawn, $listed, PREG_SET_ORDER);
+    $offered = [];
+
+    foreach ($listed as [, $value, $attributes, $text]) {
+        $offered[$value] = [html_entity_decode($text, ENT_QUOTES, 'UTF-8'), str_contains($attributes, 'selected')];
+    }
+
+    $staffLabel = static fn (string $tag): string => 'SG staff ' . $run . ' ' . $tag . ' (sg-staff-' . $run . '-' . $tag . '), sg-staff-' . $run . '-' . $tag . '@example.invalid';
+    check('[SG13] ★ the order status\'s administrator recipients field is Joomla\'s fancy select searching the staff as typed (users.search, audience staff), with the form\'s token, from two letters',
+        [
+            $recipients instanceof StaffusersField,
+            (bool) preg_match('~^ remote-search term-key="like" min-term-length="2" url="index\.php\?option=com_alfa&amp;task=users\.search&amp;audience=staff&amp;format=json&amp;[0-9a-f]{32}=1"~', $element[1] ?? ''),
+            str_contains($element[1] ?? '', 'placeholder="' . htmlspecialchars(Text::sprintf('COM_ALFA_STAFF_USERS_SEARCH', AccountSearch::MIN_TERM), ENT_QUOTES, 'UTF-8') . '"'),
+        ],
+        [true, true, true]);
+    check('[SG13] ★ it offers the recipients it holds by name and e-mail, the blocked one and the deleted one marked, all selected, and no other account',
+        $offered,
+        [
+            $staffA => [$staffLabel('a'), true],
+            $staffB => [Text::sprintf('COM_ALFA_STAFF_USERS_BLOCKED', $staffLabel('b')), true],
+            $goneUser => [Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser), true],
+        ]);
+    check('[SG13] the recipients it holds are named with one query', $counted, 1);
+
+    // [SG14] SG13's accounts as recipients: a (staff), b (blocked), c (a customer's group), d (staff by its group, denied
+    // by its other one since SG13), e (a Super User), and the deleted one.
+    $held = $factory->createModel('Orderstatus', 'Administrator', ['ignore_request' => true])->getForm([], false)
+        ->getField('admin_recipient_ids', null, [$staffA, $staffC, $staffD, $staffB, $goneUser]);
+    $counted = $db->getCount();
+    $heldOptions = (new \ReflectionMethod($held, 'getOptions'))->invoke($held);
+    $counted = $db->getCount() - $counted;
+    check('[SG14] ★ the recipients field marks the ones that can no longer log in to the administrator, by their groups or since another group denies it, beside the blocked and the deleted one; named with one query',
+        [array_column(array_map(static fn (object $option): array => [(int) $option->value, (string) $option->text], $heldOptions), 1, 0), $counted],
+        [[
+            $staffA => $staffLabel('a'),
+            $staffC => Text::sprintf('COM_ALFA_STAFF_USERS_NO_ADMIN', $staffLabel('c')),
+            $staffD => Text::sprintf('COM_ALFA_STAFF_USERS_NO_ADMIN', $staffLabel('d')),
+            $staffB => Text::sprintf('COM_ALFA_STAFF_USERS_BLOCKED', $staffLabel('b')),
+            $goneUser => Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser),
+        ], 1]);
+
+    $address = static fn (string $tag): string => 'sg-staff-' . $run . '-' . $tag . '@example.invalid';
+    $recipientsOf = static function (int $status, array $users) use ($db, $p): void {
+        foreach ($users as $user) {
+            $db->setQuery("INSERT INTO `{$p}alfa_orderstatus_recipients` (id_orderstatus, id_user) VALUES ({$status}, " . (int) $user . ')')->execute();
+        }
+    };
+    $statusBase = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_orders_statuses`")->loadResult();
+    $recipientsOf($statusBase, [$staffA, $staffB, $staffC, $staffD, $staffE, $goneUser]);
+    $recipientsOf($statusBase + 1, [$staffB, $staffC]);
+    $resolved = EmailService::adminRecipients(statusId: $statusBase);
+    sort($resolved['send']);
+    ksort($resolved['skip']);
+    $wanted = ['send' => [$address('a'), $address('e')], 'skip' => [$address('c') => $staffLabel('c'), $address('d') => $staffLabel('d')]];
+    sort($wanted['send']);
+    ksort($wanted['skip']);
+    check('[SG14] ★ the status e-mail goes to its staff recipients alone; the ones that can no longer log in to the administrator are named among those it is not sent to; a blocked or a deleted one is neither',
+        $resolved, $wanted);
+    $tellsStaff = static fn (int $status): int => (int) $db->setQuery(
+        'SELECT ' . EmailService::staffRecipientsSql(statusColumn: 't.id') . ' FROM (SELECT ' . $status . ' AS id) AS t',
+    )->loadResult();
+    check('[SG14] the one definition of "the status tells staff" counts the staff alone: a status whose recipients are all blocked or without administrator access owes no e-mail',
+        [$tellsStaff($statusBase), $tellsStaff($statusBase + 1)], [1, 0]);
+
+    // The e-mail itself: an order that names a currency, the first status, its recipients a and c, mail off.
+    $orderId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_orders` WHERE id_currency > 0 ORDER BY id DESC LIMIT 1")->loadResult();
+    $realStatus = (int) $db->setQuery("SELECT id FROM `{$p}alfa_orders_statuses` ORDER BY id LIMIT 1")->loadResult();
+    check('fixture: an order to e-mail about and a status to e-mail for', [$orderId > 0, $realStatus > 0], [true, true]);
+    $db->setQuery("DELETE FROM `{$p}alfa_orderstatus_recipients` WHERE id_orderstatus = {$realStatus}")->execute();
+    $recipientsOf($realStatus, [$staffA, $staffC]);
+    $sending = static function (array $settled) use ($orderId, $realStatus): array {
+        $reported = [];
+        EmailService::deliverForStatus(
+            orderId: $orderId,
+            statusId: $realStatus,
+            attempt: static fn (string $unit): bool => !\in_array($unit, $settled, true),
+            outcome: static function (string $unit, string $outcome, string $error) use (&$reported): void {
+                $reported[] = [$unit, $outcome, $outcome === EmailService::OUTCOME_SKIPPED ? $error : ''];
+            },
+            customer: false,
+        );
+
+        return $reported;
+    };
+    $skipUnit = EmailService::UNIT_SKIPPED . 'admin:' . $address('c');
+    check('[SG14] ★ sending, the e-mail first names the recipient without administrator access as not sent to, then attempts the staff one alone (mail is off: nothing is sent)',
+        $sending([]), [[$skipUnit, EmailService::OUTCOME_SKIPPED, $staffLabel('c')], ['admin:' . $address('a'), EmailService::OUTCOME_MAIL_OFF, '']]);
+    check('[SG14] once: a run that finds it settled (a retry, a resend) does not name it again',
+        $sending([$skipUnit]), [['admin:' . $address('a'), EmailService::OUTCOME_MAIL_OFF, '']]);
+
+    // The order's history line the e-mail's run writes for it, then settles the unit; never one of those sent.
+    $lastEntry = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_order_activity_log`")->loadResult();
+    (new \ReflectionMethod(OrderStatusEmail::class, 'recordSkipped'))->invoke(null, $orderId, 0, ['key' => 'COM_ALFA_ORDER_TASK_STATUS_EMAIL', 'args' => [['status' => $realStatus]]], $staffLabel('c'));
+    $entries = $db->setQuery(
+        "SELECT * FROM `{$p}alfa_order_activity_log` WHERE id > {$lastEntry} AND id_order = {$orderId} AND event = 'order.email_skipped'",
+    )->loadObjectList() ?: [];
+    $line = isset($entries[0]) ? OrderHistoryHelper::line(entry: $entries[0], order: (object) ['id' => $orderId]) : '';
+    $context = isset($entries[0]) ? (json_decode((string) $entries[0]->context, true) ?: []) : [];
+    $runSource = (string) strstr(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/Task/OrderStatusEmail.php'), 'public function run(TaskRun $run): void');
+    $settles = [
+        strpos($runSource, 'if ($outcome === EmailService::OUTCOME_SKIPPED) {'),
+        strpos($runSource, 'self::recordSkipped('),
+        strpos($runSource, '$run->unit(unit: $unit, outcome: TaskRun::DONE);'),
+    ];
+    check('[SG14] ★ the order\'s history says it in one line naming the recipient; the run writes it, then settles the unit, and lists it never among those sent',
+        [
+            \count($entries),
+            $context['text']['key'] ?? null,
+            str_contains($line, $staffLabel('c')),
+            str_contains((string) ($entries[0]->summary ?? ''), $staffLabel('c') . ': the account can no longer log in to the administrator'),
+            !\in_array(false, $settles, true) && $settles[0] < $settles[1] && $settles[1] < $settles[2],
+            array_column((new \ReflectionMethod(OrderStatusEmail::class, 'sentUnits'))->invoke(null, [
+                ['unit' => $skipUnit, 'outcome' => 'done', 'at' => '2026-11-30 10:00:00'],
+                ['unit' => 'admin:' . $address('a'), 'outcome' => 'done', 'at' => '2026-11-30 10:00:01'],
+            ]), 'unit'),
+        ],
+        [1, 'COM_ALFA_ORDER_TASK_EMAIL_SKIPPED', true, true, true, ['admin:' . $address('a')]]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
     $fx->rollback();
+    Access::clearStatics();
 }
+
+// [SG11] every account picker of the forms, the sections each kind's search answers, and no field listing the accounts.
+$pickers = [];
+$pickerSections = [AccountSearch::ALL => [], AccountSearch::STAFF => []];
+$listing = [];
+
+foreach (glob(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/*.xml') ?: [] as $file) {
+    $form = basename($file, '.xml');
+    $xml = simplexml_load_string(SourceFile::read($file));
+
+    if ($xml === false) {
+        $pickers[$form] = 'unreadable';
+
+        continue;
+    }
+
+    foreach ($xml->xpath('//field[@type="scopeusers" or @type="staffusers"]') ?: [] as $field) {
+        $audience = (string) $field['type'] === 'staffusers' ? AccountSearch::STAFF : AccountSearch::ALL;
+        $pickers[$form . ':' . $field['name']] = [$audience, isset($field['query']), (string) $field['layout']];
+        $pickerSections[$audience][AlfaHelper::permissionSection($form)] = true;
+    }
+
+    foreach ($xml->xpath('//field[@query]') ?: [] as $field) {
+        if (stripos((string) $field['query'], '#__users') !== false) {
+            $listing[] = $form . ':' . $field['name'];
+        }
+    }
+}
+
+ksort($pickers);
+$answered = [];
+
+foreach ($pickerSections as $audience => $sections) {
+    $sections = array_keys($sections);
+    $searchedSections = AccountSearch::SECTIONS[$audience];
+    sort($sections);
+    sort($searchedSections);
+    $answered[$audience] = $sections === $searchedSections;
+}
+
+check('[SG11] ★ every account picker of the forms is the search, with no query and no layout of its own: the users scope fields every account, the recipients the staff',
+    $pickers,
+    [
+        ...array_fill_keys(['cartrule:allowedUsers', 'category:allowedUsers', 'discount:users', 'formfield:users', 'item:allowedUsers'], [AccountSearch::ALL, false, '']),
+        'orderstatus:admin_recipient_ids' => [AccountSearch::STAFF, false, ''],
+        ...array_fill_keys(['payment:users', 'shipment:users', 'tax:users'], [AccountSearch::ALL, false, '']),
+    ]);
+check('[SG11] each kind\'s search answers the sections of its forms, and only them', $answered, [AccountSearch::ALL => true, AccountSearch::STAFF => true]);
+check('[SG11] ★ no field of the forms lists the accounts by a query', $listing, []);
+
+// [SG12] the endpoint, and the permissions it asks.
+$searchSource = (string) strstr(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/UsersController.php'), 'public function search(): void');
+$asked = [
+    strpos($searchSource, "\$this->checkToken('get');"),
+    strpos($searchSource, 'AccountSearch::permitted(audience: $audience, user: $app->getIdentity())'),
+    strpos($searchSource, 'AccountSearch::search('),
+];
+check('[SG12] ★ the endpoint (users.search) asks the form\'s token, then the permission, before it answers',
+    [!\in_array(false, $asked, true), $asked[0] < $asked[1], $asked[1] < $asked[2]], [true, true, true]);
+$actions = [];
+
+foreach (simplexml_load_string(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/access.xml'))->xpath('//action') ?: [] as $action) {
+    $actions[(string) $action['name']] = true;
+}
+
+$declared = [];
+
+foreach (AccountSearch::SECTIONS as $sections) {
+    foreach ($sections as $section) {
+        $declared[$section] = [isset($actions['alfa.' . $section . '.create']), isset($actions['alfa.' . $section . '.edit'])];
+    }
+}
+
+check('[SG12] each of those sections declares its create and edit permissions (access.xml)', $declared, array_fill_keys(array_keys($declared), [true, true]));
 
 $after = $census();
 $moved = [];

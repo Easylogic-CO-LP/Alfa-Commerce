@@ -15,7 +15,7 @@
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-sync-benchmark.php
  *
  * What it reports for each run: the products asked and handled, their sellable units (the product and each published
- * combination with price rows of its own), the live pricing contexts, the index rows the writer wrote (one per unit,
+ * combination priced apart from it), the live pricing contexts, the index rows the writer wrote (one per unit,
  * context and period), the milliseconds in all and per product, per unit and per row, and whether anything was left to
  * the background work (a rebuild lock another writer held, a chunk that failed).
  *

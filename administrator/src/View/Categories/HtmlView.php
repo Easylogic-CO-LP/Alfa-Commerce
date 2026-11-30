@@ -92,7 +92,7 @@ class HtmlView extends BaseHtmlView
             $toolbar->addNew('category.add');
         }
 
-        // State changes need edit.state; batch and check-in are editing and need edit.
+        // State changes, featuring among them, need edit.state; batch and check-in are editing and need edit.
         if ($canChange || $canEdit) {
             $dropdown = $toolbar->dropdownButton('status-group')
                 ->text('JTOOLBAR_CHANGE_STATUS')
@@ -106,6 +106,8 @@ class HtmlView extends BaseHtmlView
             if ($canChange) {
                 $childBar->publish('categories.publish')->listCheck(true);
                 $childBar->unpublish('categories.unpublish')->listCheck(true);
+                $childBar->standardButton('featured', 'COM_ALFA_TOOLBAR_FEATURE', 'categories.featured')->listCheck(true);
+                $childBar->standardButton('unfeatured', 'COM_ALFA_TOOLBAR_UNFEATURE', 'categories.unfeatured')->listCheck(true);
                 $childBar->archive('categories.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {

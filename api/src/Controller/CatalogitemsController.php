@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Joomla\CMS\MVC\Controller\ApiController;
+use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
  * The storefront catalogue controller: READ ONLY.
@@ -61,7 +62,10 @@ class CatalogitemsController extends ApiController
 
     /**
      * Catalogue list view amended to add filtering of data. A page holds at most
-     * {@see HasApiGuards::LIST_PAGE_MOST} products, each priced ({@see HasApiGuards::boundListPage()}).
+     * {@see HasApiGuards::LIST_PAGE_MOST} products, each priced ({@see HasApiGuards::boundListPage()}). A filter[search]
+     * that matched more products than one search reads says so in meta.warnings, code search_limit, and one that could
+     * not read every product while the shop builds its search index, code search_partial
+     * ({@see \Alfa\Component\Alfa\Api\View\Catalogitems\JsonApiView::displayList()}).
      *
      * @return static A BaseController object to support chaining.
      *
@@ -89,6 +93,18 @@ class CatalogitemsController extends ApiController
         // choice, else the shop's days).
         if (\array_key_exists('new', $apiFilterInfo)) {
             $this->modelState->set('filter.new', (int) (bool) RequestScalar::member($apiFilterInfo, 'new', 'INT', 'filter'));
+        }
+
+        // Featured: filter[featured]=1 lists only the featured products, as a menu item set to featured products only.
+        // The storefront lists no products for not being featured, so 0 is refused rather than read as no filter.
+        $featured = $this->featuredFilter(filters: $apiFilterInfo);
+
+        if ($featured === 0) {
+            throw new Save('filter[featured] takes 1 here, the featured products only: the catalogue has no list of the others.', 400);
+        }
+
+        if ($featured === 1) {
+            $this->modelState->set('filter.featured', 1);
         }
 
         // The products that tick any of the labels: filter[label][]=3&filter[label][]=5, or one id.

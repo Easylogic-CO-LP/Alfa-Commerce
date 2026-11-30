@@ -106,9 +106,9 @@ class Dispatcher extends ComponentDispatcher
             // Never let the tamper banner break the page.
         }
 
-        // Ambient setup tick: serve the CACHED checklist verdict (recompute at most
-        // once per TTL), which is also what pushes/clears the `alfa.setup`
-        // notification on a real transition. A cache hit costs one read. Admin only:
+        // Ambient setup tick: one read of the KEPT checklist, owing its first run when
+        // none was kept; the checklist's job judges the steps and pushes/clears the
+        // `alfa.setup` notification on a real transition, never a page. Admin only:
         // this dispatcher serves the storefront too, and shoppers must never pay for
         // (or trigger) admin housekeeping.
         try {
@@ -176,7 +176,7 @@ class Dispatcher extends ComponentDispatcher
      * pages and modules that show a visitor's own data keep themselves out of the page cache without it). The link to
      * the plugin is offered only to a user who may manage plugins. Cost on every Alfa administrator HTML page: one
      * indexed read of the plugin's extension row (SyncPluginState::read(); the guest's view levels are read once per
-     * request), besides the checklist's own read of the same row through SetupHelper::sync(); one more read, of the
+     * request), besides the checklist's own read of its kept summary through SetupHelper::sync(); one more read, of the
      * plugin's id, only when a warning is shown.
      *
      * @since  2.1.2

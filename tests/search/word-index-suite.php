@@ -27,7 +27,7 @@
  *   WI9    relevance: a whole code first, then the name's first word whole, a later word of the name whole, a word the
  *          name's first word only begins;
  *   WI10   a product no longer in the shop loses its words; one unpublished keeps them;
- *   T1     every table holds exactly the rows it held: everything ran in one transaction that is rolled back.
+ *   WI11   every table holds exactly the rows it held: everything ran in one transaction that is rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/word-index-suite.php
  *
@@ -358,8 +358,8 @@ try {
     WordIndex::forget();
 }
 
-echo "T1 the tables\n";
-$check('T1 every table holds exactly the rows it held', array_diff_assoc($census(), $before), []);
+echo "WI11 the tables\n";
+$check('WI11 every table holds exactly the rows it held', array_diff_assoc($census(), $before), []);
 
 echo "\nword index: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -105,6 +105,16 @@ class HtmlView extends BaseHtmlView
     protected string $resultsCounter = '';
 
     /**
+     * The candidate cap the listing's search reached (ItemsModel::getSearchLimit()): more products matched than one
+     * search reads, so the listing shows the first of them and says so; null when it found every match. Public: the
+     * listing template, shipped or overridden, prints the note from it.
+     *
+     * @var int|null
+     * @since  2.3.0
+     */
+    public ?int $searchLimit = null;
+
+    /**
      * @var bool Whether the list could not narrow or sort by a price for this visitor, whose own prices are not in the
      *           price index yet (ItemsModel::pricesPending()): the template says so above the results.
      */
@@ -113,7 +123,7 @@ class HtmlView extends BaseHtmlView
     /**
      * @var bool Whether the search could not search every product: the shop's search index does not hold some of them
      *           yet, and more of them wait than one search reads directly (ItemsModel::searchPartial()). The template
-     *           says so above the results.
+     *           says so where the results are, and the results region's name says it too.
      */
     protected bool $searchPartial = false;
 
@@ -290,6 +300,7 @@ class HtmlView extends BaseHtmlView
 
         // Get items data
         $this->items = $itemsModel->getItems();
+        $this->searchLimit = $itemsModel->getSearchLimit();
 
         // A sort or a filter by a price the index cannot give this visitor yet: said on the page. A passing state of
         // one visitor, so the response stays out of the page cache.
@@ -355,8 +366,19 @@ class HtmlView extends BaseHtmlView
             $first = (int) $this->pagination->limitstart + 1;
             $limit = (int) $this->pagination->limit;
             $this->resultsCounter = Text::sprintf('JLIB_HTML_PAGINATION_NUMBERS', $first, $limit > 0 ? min($first + $limit - 1, $total) : $total, $total);
+
+            // More matched than the search lists: the name says so, as the note under it does.
+            if ($this->searchLimit !== null) {
+                $this->resultsCounter .= ' ' . Text::sprintf('COM_ALFA_ITEMS_SEARCH_LIMITED', $this->searchLimit);
+            }
         } else {
             $this->resultsCounter = Text::_('JGLOBAL_NO_MATCHING_RESULTS');
+        }
+
+        // A search that could not read every product while the shop builds its search index: the name says so too, with
+        // products or none.
+        if ($this->searchPartial) {
+            $this->resultsCounter .= ' ' . Text::_('COM_ALFA_ITEMS_SEARCH_PARTIAL');
         }
 
         $this->_prepareDocument();

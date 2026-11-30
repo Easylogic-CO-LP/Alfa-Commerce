@@ -9,6 +9,7 @@
     // No direct access
     defined('_JEXEC') or die;
 
+    use Alfa\Component\Alfa\Administrator\Button\FeaturedButton;
     use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
     use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
     use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -99,6 +100,9 @@
                             </th>
                         <?php endif; ?>
 
+                        <th scope="col" class="w-1 text-center d-none d-md-table-cell">
+                            <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ITEMS_FEATURED', 'a.featured', $listDirn, $listOrder); ?>
+                        </th>
 
                         <th  scope="col" class="w-1 text-center">
                             <?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
@@ -166,6 +170,15 @@
                                 </td>
                             <?php endif; ?>
 
+                            <td class="text-center d-none d-md-table-cell">
+                                <?php // The star: a click features the product or takes it off (items.featured,
+                                      // items.unfeatured), for those who may change its state. ?>
+                                <?php echo (new FeaturedButton())->render((int) $item->featured, $i, [
+                                    'task_prefix' => 'items.',
+                                    'disabled'    => !$canChange,
+                                    'id'          => 'featured-' . (int) $item->id,
+                                ]); ?>
+                            </td>
 
                             <td class="text-center">
                                 <?php // An archived product leaves the archive only through the

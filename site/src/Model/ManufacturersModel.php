@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper as AdminAlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Router\Route;
+use Joomla\Registry\Registry;
 
 /**
  * Methods supporting a list of Alfa records.
@@ -24,6 +25,13 @@ use Joomla\CMS\Router\Route;
  */
 class ManufacturersModel extends UrlListModel
 {
+    /**
+     * The Manufacturers menu item's option that shows the featured manufacturers alone.
+     *
+     * @since  2.3.0
+     */
+    public const FEATURED_PARAM = 'manufacturers_featured';
+
     /**
      * Constructor.
      *
@@ -49,6 +57,42 @@ class ManufacturersModel extends UrlListModel
         }
 
         parent::__construct($config);
+    }
+
+    /**
+     * The state from the request, then the page's own options: the menu item's Only featured narrows the page to the
+     * featured manufacturers (filter.featured, which no address sets). A read that declares its own state
+     * (ignore_request: the catalogue module, the search) never runs this.
+     *
+     * @param string|null $ordering Unused.
+     * @param string|null $direction Unused.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    protected function populateState($ordering = null, $direction = null): void
+    {
+        parent::populateState($ordering, $direction);
+
+        // getParams() exists only on SiteApplication: the active menu item's options merged over the component's.
+        if (method_exists($this->app, 'getParams') && self::menuFeaturedOnly(params: $this->app->getParams('com_alfa'))) {
+            $this->setState('filter.featured', 1);
+        }
+    }
+
+    /**
+     * Whether the page's options ask for the featured manufacturers alone: the menu item's Only featured.
+     *
+     * @param Registry $params The page's options (the active menu item's over the component's).
+     *
+     * @return bool
+     *
+     * @since  2.3.0
+     */
+    public static function menuFeaturedOnly(Registry $params): bool
+    {
+        return (int) $params->get(self::FEATURED_PARAM, 0) === 1;
     }
 
     /**
@@ -101,6 +145,12 @@ class ManufacturersModel extends UrlListModel
             $query->where('a.state = 1');
         } else {
             $query->where('(a.state IN (0, 1))');
+        }
+
+        // The featured manufacturers only: the menu item's Only featured or a catalogue module's tab (state only, no
+        // request sets it).
+        if ((bool) $this->getState('filter.featured')) {
+            $query->where($db->quoteName('a.featured') . ' = 1');
         }
 
         // FILTER BY MANUFACTURER ID LIST: the hydration constraint the engine-typed

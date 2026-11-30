@@ -827,6 +827,8 @@ class CartRepository
      * @param string $emptyBefore Empty carts untouched since this are expired.
      * @param string $linesBefore Carts with lines untouched since this are expired.
      * @param int $limit The most ids to return.
+     * @param int $after Only carts after this id: a walk through the table in bites, each bite after the last id of
+     *                   the one before, so a cart that stays (in use) is never offered again in the same walk.
      *
      * @return int[] Expired cart ids, ascending.
      *
@@ -834,21 +836,20 @@ class CartRepository
      *
      * @since  2.0.0
      */
-    public function findExpiredCartIds(string $emptyBefore, string $linesBefore, int $limit = 200): array
+    public function findExpiredCartIds(string $emptyBefore, string $linesBefore, int $limit = 200, int $after = 0): array
     {
         if ($limit <= 0) {
             return [];
         }
 
         $db = $this->db;
-        $hasLines = CartActivity::hasLines($db);
 
         try {
             return $this->ids($db->setQuery(
                 'SELECT ' . $db->quoteName('a.id')
                 . ' FROM ' . $db->quoteName('#__alfa_cart', 'a')
-                . ' WHERE ((NOT ' . $hasLines . ' AND ' . $db->quoteName('a.updated') . ' < ' . $db->quote($emptyBefore) . ')'
-                . ' OR (' . $hasLines . ' AND ' . $db->quoteName('a.updated') . ' < ' . $db->quote($linesBefore) . '))'
+                . ' WHERE ' . $this->expiredWhere(emptyBefore: $emptyBefore, linesBefore: $linesBefore)
+                . ($after > 0 ? ' AND ' . $db->quoteName('a.id') . ' > ' . $after : '')
                 . ' ORDER BY ' . $db->quoteName('a.id') . ' ASC',
                 0,
                 $limit,
@@ -856,6 +857,48 @@ class CartRepository
         } catch (Throwable $e) {
             throw new CartPersistenceException('findExpiredCartIds', 0, $e);
         }
+    }
+
+    /**
+     * How many carts have outlasted their retention window now: the total a walk through them reports its progress
+     * against.
+     *
+     * @param string $emptyBefore Empty carts untouched since this are expired.
+     * @param string $linesBefore Carts with lines untouched since this are expired.
+     *
+     * @throws CartPersistenceException When the database refuses the statement.
+     *
+     * @since  2.3.0
+     */
+    public function countExpiredCarts(string $emptyBefore, string $linesBefore): int
+    {
+        $db = $this->db;
+
+        try {
+            return (int) $db->setQuery(
+                'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_cart', 'a')
+                . ' WHERE ' . $this->expiredWhere(emptyBefore: $emptyBefore, linesBefore: $linesBefore),
+            )->loadResult();
+        } catch (Throwable $e) {
+            throw new CartPersistenceException('countExpiredCarts', 0, $e);
+        }
+    }
+
+    /**
+     * The carts (alias a) whose silence has outlasted their window: an empty one its own, one with lines its own.
+     *
+     * @param string $emptyBefore Empty carts untouched since this are expired.
+     * @param string $linesBefore Carts with lines untouched since this are expired.
+     *
+     * @since  2.3.0
+     */
+    private function expiredWhere(string $emptyBefore, string $linesBefore): string
+    {
+        $db = $this->db;
+        $hasLines = CartActivity::hasLines($db);
+
+        return '((NOT ' . $hasLines . ' AND ' . $db->quoteName('a.updated') . ' < ' . $db->quote($emptyBefore) . ')'
+            . ' OR (' . $hasLines . ' AND ' . $db->quoteName('a.updated') . ' < ' . $db->quote($linesBefore) . '))';
     }
 
     /**

@@ -11,6 +11,7 @@
 
     use Joomla\CMS\HTML\HTMLHelper;
 
+    use Alfa\Component\Alfa\Administrator\Button\FeaturedButton;
     use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
     use Joomla\CMS\Factory;
     use Joomla\CMS\Router\Route;
@@ -87,6 +88,9 @@
                             </th>
                         <?php endif; ?>
 
+                        <th scope="col" class="w-1 text-center d-none d-md-table-cell">
+                            <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_CATEGORIES_FEATURED', 'a.featured', $listDirn, $listOrder); ?>
+                        </th>
 
                         <th  scope="col" class="w-1 text-center">
                             <?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
@@ -137,6 +141,15 @@
                                 </td>
                             <?php endif; ?>
 
+                            <td class="text-center d-none d-md-table-cell">
+                                <?php // The star: a click features the category or takes it off (categories.featured,
+                                      // categories.unfeatured), for those who may change its state. ?>
+                                <?php echo (new FeaturedButton())->render((int) $item->featured, $i, [
+                                    'task_prefix' => 'categories.',
+                                    'disabled'    => !$canChange,
+                                    'id'          => 'featured-' . (int) $item->id,
+                                ]); ?>
+                            </td>
 
                             <td class="text-center">
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'categories.', $canChange, 'cb'); ?>

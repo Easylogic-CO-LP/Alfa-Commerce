@@ -29,9 +29,11 @@ use Joomla\CMS\Language\Text;
  * delivers, and its secret. The secret is made by the shop (32 random bytes as hex) when the webhook is created and
  * whenever staff ask for a new one; it is shown once, in the message after that save, and never again: no read of
  * this model, no list and no REST route returns it. It is kept sealed ({@see WebhookSecretVault}); a save whose new
- * secret cannot be sealed is refused. A secret replaced keeps signing alongside the new one for the rotation's overlap
- * ({@see WebhookSignature::OVERLAP_HOURS}). The form is handed a mask that says only whether one is set. A save clears
- * the redirect fault the address answered, if any: its waiting changes are sent again.
+ * secret cannot be sealed is refused. When staff replace a secret they choose what becomes of the old one: it keeps
+ * signing alongside the new one for the rotation's overlap ({@see WebhookSignature::OVERLAP_HOURS}), the planned
+ * change and the default, or it stops at once, when it may have leaked; a replaced secret still signing can be stopped
+ * later too. The form is handed a mask that says only whether one is set. A save clears the redirect fault the
+ * address answered, if any: its waiting changes are sent again.
  *
  * @since  2.3.0
  */
@@ -64,13 +66,22 @@ class WebhookModel extends AlfaAdminModel
     ];
 
     /**
-     * The fields of the form that are not columns: the ask for a new secret, and the mask that stands for the secret.
+     * The fields of the form that are not columns: the ask for a new secret, what becomes of the secret it replaces,
+     * the ask to stop a replaced secret that still signs, and the mask that stands for the secret.
      *
      * @var string[]
      *
      * @since  2.3.0
      */
-    private const FORM_ONLY = ['new_secret', 'secret_mask'];
+    private const FORM_ONLY = ['new_secret', 'rotation', 'end_overlap', 'secret_mask'];
+
+    /**
+     * The choice that stops a replaced secret at once (it may have leaked); any other keeps it signing for the overlap,
+     * the planned change.
+     *
+     * @since  2.3.0
+     */
+    public const ROTATION_NOW = 'now';
 
     /**
      * Build the edit form.
@@ -196,6 +207,9 @@ class WebhookModel extends AlfaAdminModel
         $user = $this->getCurrentUser();
         $now = Factory::getDate()->toSql();
         $secret = $id === 0 || !empty($data['new_secret']) ? WebhookSignature::newSecret() : null;
+        // A secret replaced keeps signing for the overlap unless staff chose to stop it now.
+        $stopNow = (string) ($data['rotation'] ?? '') === self::ROTATION_NOW;
+        $endOverlap = !empty($data['end_overlap']);
 
         // Sealed before anything is saved: a secret that cannot be kept sealed leaves the webhook as it was.
         try {
@@ -236,17 +250,25 @@ class WebhookModel extends AlfaAdminModel
 
         $saved = (int) $this->getState($this->getName() . '.id');
 
+        $moment = static fn (string $utc): string => HTMLHelper::_('date', $utc, Text::_('DATE_FORMAT_LC6'));
+
         // The secret is written after the save, sealed, so no listener of the save's events is handed it; the secret
-        // itself is shown once, here. A secret replaced keeps signing alongside the new one for the overlap.
+        // itself is shown once, here, with what became of the one it replaced: signing alongside it for the overlap (the
+        // planned change, the default), or stopped at once (it may have leaked).
         if ($secret !== null) {
-            OutboundConsumers::replaceSecret(id: $saved, kept: $kept, overlap: $id > 0);
-            $until = $id > 0 ? (string) (OutboundConsumers::find(id: $saved)->previous_until ?? '') : '';
+            $overlaps = OutboundConsumers::replaceSecret(id: $saved, kept: $kept, overlap: $id > 0 && !$stopNow);
             Factory::getApplication()->enqueueMessage(
-                $until === ''
-                    ? Text::sprintf('COM_ALFA_WEBHOOK_SECRET_ONCE', $secret)
-                    : Text::sprintf('COM_ALFA_WEBHOOK_SECRET_ROTATED', $secret, HTMLHelper::_('date', $until, Text::_('DATE_FORMAT_LC6')), WebhookSignature::OVERLAP_HOURS),
+                match (true) {
+                    $id > 0 && $stopNow => Text::sprintf('COM_ALFA_WEBHOOK_SECRET_REPLACED_NOW', $secret, $moment(Factory::getDate()->toSql())),
+                    $overlaps => Text::sprintf('COM_ALFA_WEBHOOK_SECRET_ROTATED', $secret, $moment((string) OutboundConsumers::find(id: $saved)->previous_until), WebhookSignature::OVERLAP_HOURS),
+                    // A webhook just made, or an old secret that could no longer sign (the site's own secret changed).
+                    default => Text::sprintf('COM_ALFA_WEBHOOK_SECRET_ONCE', $secret),
+                },
                 'warning',
             );
+        } elseif ($endOverlap && OutboundConsumers::endOverlap(id: $saved)) {
+            // A replaced secret stopped before its overlap ended: it may have leaked after all.
+            Factory::getApplication()->enqueueMessage(Text::sprintf('COM_ALFA_WEBHOOK_OVERLAP_ENDED', $moment(Factory::getDate()->toSql())), 'warning');
         }
 
         // Saved by staff: a redirect the address answered before is taken as mended, and its waiting changes go again.

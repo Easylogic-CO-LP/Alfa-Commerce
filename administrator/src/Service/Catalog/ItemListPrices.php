@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
@@ -28,10 +29,11 @@ use Joomla\Database\DatabaseInterface;
  * never from the storefront's price index, so a save shows at once.
  *
  * The units of a product are those the shop sells: the product itself when it has no published variant or a published
- * variant priced as the product (no price row of its own and no discount switch of its own), and each published
- * variant priced on its own. Two variants with the same own price rows and the same discount switch are priced the
- * same in every context (discounts and taxes are the product's), so one of them is priced for all: the engine runs
- * once for each different price, never for each variant. A page's products are loaded in one batch.
+ * variant priced as the product (no price row of its own, no discount switch of its own and no discount rule naming
+ * it), and each published variant priced on its own. Two variants with the same own price rows, the same discount
+ * switch and the same discount rules naming them are priced the same in every context (every other discount and the
+ * taxes are the product's), so one of them is priced for all: the engine runs once for each different price, never
+ * for each variant. A page's products are loaded in one batch.
  *
  * Display bound ({@see self::VARIANT_PRICES}): a product whose published variants have more different prices than that
  * is not summed up in the list; its cell says so and its price window lists them. So the list never runs the engine
@@ -64,7 +66,7 @@ final class ItemListPrices
 
     /**
      * The columns of a price row that decide what it charges: two variants whose own rows agree on these, in the same
-     * order, and with the same discount switch, have the same price.
+     * order, with the same discount switch and the same discount rules naming them, have the same price.
      *
      * @since  2.3.0
      */
@@ -232,8 +234,9 @@ final class ItemListPrices
 
     /**
      * What decides each variant's price: for every variant asked, the digest of its own published price rows (their
-     * pricing columns, in id order) with its discount switch; null for a variant priced as its product. In the grid's
-     * order. Two reads for all the products: their variants, and their variants' own rows.
+     * pricing columns, in id order) with its discount switch and the discount rules that name it (DiscountUnits); null
+     * for a variant priced as its product. In the grid's order. Four reads for all the products: their variants, their
+     * variants' own rows, and the rules naming them in each of the two lists.
      *
      * @param int[] $itemIds The products.
      * @param int[]|null $combinationIds Only these variants; null for every one.
@@ -285,15 +288,17 @@ final class ItemListPrices
             $rows[$combinationId][] = array_values($row);
         }
 
+        $named = DiscountUnits::rulesNaming(db: $db, combinationIds: array_map(static fn (object $variant): int => (int) $variant->id, $variants));
         $signatures = [];
 
         foreach ($variants as $variant) {
             $own = $rows[(int) $variant->id] ?? [];
             $switch = $variant->discount_rules === null ? null : (int) $variant->discount_rules;
+            $rules = $named[(int) $variant->id] ?? null;
 
-            $signatures[(int) $variant->item_id][(int) $variant->id] = $own === [] && $switch === null
+            $signatures[(int) $variant->item_id][(int) $variant->id] = $own === [] && $switch === null && $rules === null
                 ? null
-                : md5((string) json_encode([$switch, $own]));
+                : md5((string) json_encode([$switch, $own, $rules]));
         }
 
         return $signatures;

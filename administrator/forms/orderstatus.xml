@@ -270,20 +270,18 @@
   <!--
       Admin-side notification. Multi-user picker -> join table; each
       picked user receives the admin email separately. Empty list =
-      no admin email. SqlField key_field / value_field are explicit
-      because Joomla defaults the latter to the field's `name`, which
-      would collide with the column name we read.
+      no admin email. The picker searches the staff as typed (the
+      accounts not blocked that can log in to the administrator),
+      never listing every account; a recipient blocked, deleted or no
+      longer able to log in to the administrator stays listed, marked,
+      and is sent nothing.
   -->
   <fieldset name="emails_admin" label="COM_ALFA_FORM_FIELDSET_ORDER_STATUS_EMAILS_ADMIN">
 
-      <field name="admin_recipient_ids" type="sql"
+      <field name="admin_recipient_ids" type="staffusers"
              input_type="list"
              multiple="true"
              default=""
-             layout="joomla.form.field.list-fancy-select"
-             query="SELECT `u`.`id`, CONCAT(`u`.`name`, ' - ', `u`.`email`) AS `label` FROM `#__users` AS `u` WHERE `u`.`block` = 0 ORDER BY `u`.`name` ASC"
-             key_field="id"
-             value_field="label"
              label="COM_ALFA_FORM_LBL_ORDER_STATUS_ADMIN_RECIPIENTS"
              description="COM_ALFA_FORM_LBL_ORDER_STATUS_ADMIN_RECIPIENTS_DESC"/>
 

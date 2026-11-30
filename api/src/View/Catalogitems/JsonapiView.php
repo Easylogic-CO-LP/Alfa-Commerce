@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Api\View\Catalogitems;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
@@ -67,6 +69,7 @@ class JsonApiView extends BaseApiView
         'quantity_step',
         'price',
         'discount_rules',
+        'featured',
         'labels',
         'categories',
         'manufacturers',
@@ -99,6 +102,7 @@ class JsonApiView extends BaseApiView
         'stockStatus',
         'is_virtual',
         'price',
+        'featured',
         'medias',
         'labels',
         'variant',
@@ -106,12 +110,15 @@ class JsonApiView extends BaseApiView
     ];
 
     /**
-     * A filter[search] that could not read every product while the shop builds its search index adds
-     * meta.search-partial (ItemsModel::searchPartial()): the list may lack products that match.
-     *
      * The list, and meta.prices-pending when the caller's own prices are not in the price index yet: the list was then
      * neither sorted nor narrowed by a price or a discount rule (ItemsModel::pricesPending()); the prices it carries are
      * the caller's own.
+     *
+     * A filter[search] that matched more products than one search reads lists the products of the first matches only
+     * (ItemsModel::getSearchLimit()), and meta.warnings says so, {code: search_limit, detail, parameter: filter[search]},
+     * beside the answer's other warnings, so a caller narrows the search instead of taking the list for every match. One
+     * that could not read every product while the shop builds its search index (ItemsModel::searchPartial()) says so
+     * the same way, code search_partial: the list may lack products that match.
      *
      * @param array|null $items The items, prepared; read from the model when null.
      *
@@ -129,12 +136,30 @@ class JsonApiView extends BaseApiView
             }
         }
 
-        if ($this->getModel()->searchPartial()) {
-            $this->getDocument()->addMeta('search-partial', true);
-        }
-
         if ($this->getModel()->pricesPending()) {
             $this->getDocument()->addMeta('prices-pending', true);
+        }
+
+        $searchLimit = $this->getModel()->getSearchLimit();
+
+        if ($searchLimit !== null) {
+            // addMeta() replaces a key: the warnings already given (the page bound's) are kept before this one.
+            $document = $this->getDocument();
+            $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
+                'code' => 'search_limit',
+                'detail' => Text::sprintf('COM_ALFA_API_SEARCH_LIMIT', $searchLimit),
+                'parameter' => 'filter[search]',
+            ]]);
+        }
+
+        if ($this->getModel()->searchPartial()) {
+            // The same way: after the warnings already given.
+            $document = $this->getDocument();
+            $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
+                'code' => 'search_partial',
+                'detail' => Text::sprintf('COM_ALFA_ITEMS_LIST_SEARCH_PARTIAL', WordIndex::LIVE_ITEMS),
+                'parameter' => 'filter[search]',
+            ]]);
         }
 
         return parent::displayList($items);

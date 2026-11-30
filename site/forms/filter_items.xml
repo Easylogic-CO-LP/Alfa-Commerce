@@ -169,6 +169,23 @@
             <option value="1">COM_ALFA_FILTER_NEW_YES</option>
         </field>
 
+        <!-- Featured -->
+        <!--
+            When set to 1: only the featured products (the star of the Items list, the product's Featured switch).
+            Empty value = show all items. A menu item presets it (Only featured), and a module's View all link carries
+            it; the listing's own bar shows it only while it is active (ItemsModel::getFilterForm()).
+        -->
+        <field
+                name="featured"
+                type="radio"
+                label="COM_ALFA_FILTER_FEATURED_LBL"
+                class="btn-group"
+                onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_FEATURED_ALL</option>
+            <option value="1">COM_ALFA_FILTER_FEATURED_YES</option>
+        </field>
+
         <!-- Minimum discount amount -->
         <!--
             Maps to: WHERE pf.discount_amount >= X
@@ -236,6 +253,9 @@
         >
             <option value="a.ordering ASC">COM_ALFA_ORDERING_ASC</option>
             <option value="a.ordering DESC">COM_ALFA_ORDERING_DESC</option>
+            <!-- The featured products first, then the others, each the newest first (ItemsModel::getListQuery()).
+                 Requires 'a.featured' in ItemsModel::$filter_fields -->
+            <option value="a.featured DESC">COM_ALFA_FEATURED_DESC</option>
             <option value="name ASC">COM_ALFA_NAME_ASC</option>
             <option value="name DESC">COM_ALFA_NAME_DESC</option>
             <option value="a.id ASC">COM_ALFA_ID_ASC</option>

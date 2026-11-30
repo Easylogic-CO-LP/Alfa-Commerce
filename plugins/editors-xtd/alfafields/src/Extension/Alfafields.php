@@ -32,22 +32,24 @@ use Throwable;
  * modal-content-select script, and this plugin only builds the button.
  *
  * The button is offered in the administrator where a text that runs the content plugins is written: a product's texts
- * (the product screen), the general page sections (Alfa Commerce's Options) and a Joomla article. It is offered to a
- * user who may open the modal: Joomla's access to Alfa Commerce and Alfa Commerce's permission to view item fields,
- * the permissions the modal's own screen asks.
+ * (the product screen), a page section's body (its record on the Page sections screen), a category's and a
+ * manufacturer's description (their screens) and a Joomla article. It is offered to a user who may open the modal:
+ * Joomla's access to Alfa Commerce and Alfa Commerce's permission to view item fields, the permissions the modal's own
+ * screen asks.
  *
  * @since  2.3.0
  */
 final class Alfafields extends CMSPlugin implements SubscriberInterface
 {
     /**
-     * The screens, as option.view, where the button is offered besides Alfa Commerce's Options.
+     * The screens, as option.view, where the button is offered: the records of Alfa Commerce whose texts run the content
+     * plugins (a product, a page section, a category, a manufacturer), and a Joomla article.
      *
      * @var list<string>
      *
      * @since  2.3.0
      */
-    private const SCREENS = ['com_alfa.item', 'com_content.article'];
+    private const SCREENS = ['com_alfa.item', 'com_alfa.pagesection', 'com_alfa.category', 'com_alfa.manufacturer', 'com_content.article'];
 
     /**
      * The button's picture in the editor's menu: the Item Fields picture of Alfa Commerce's menu.
@@ -142,21 +144,15 @@ final class Alfafields extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Whether the screen being drawn writes a text that runs the content plugins: a product, Alfa Commerce's Options
-     * (the general page sections) or a Joomla article.
+     * Whether the screen being drawn writes a text that runs the content plugins: a product, a page section, a category,
+     * a manufacturer or a Joomla article ({@see self::SCREENS}).
      *
      * @since  2.3.0
      */
     private function writesPreparedText(): bool
     {
         $input = $this->getApplication()->getInput();
-        $option = RequestScalar::cmd(input: $input, name: 'option');
-        $view = RequestScalar::cmd(input: $input, name: 'view');
 
-        if ($option === 'com_config') {
-            return $view === 'component' && RequestScalar::cmd(input: $input, name: 'component') === 'com_alfa';
-        }
-
-        return \in_array($option . '.' . $view, self::SCREENS, true);
+        return \in_array(RequestScalar::cmd(input: $input, name: 'option') . '.' . RequestScalar::cmd(input: $input, name: 'view'), self::SCREENS, true);
     }
 }

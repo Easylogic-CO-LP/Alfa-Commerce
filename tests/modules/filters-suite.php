@@ -23,9 +23,25 @@
  *   [FS6] the form: each padding and margin box shows its default as its hint; the column's padding is offered only
  *         while a Background colour is chosen and the column exists; the Layout field is a form-select with the
  *         moduleLayout rule, as in every Alfa module; every language key the manifest names is defined.
+ *   [FS7] the counts, stored: asked three times in a request the panel is counted once; a later request of the same
+ *         state and context is served from the store, the price range and the number of products with it; the
+ *         catalogue revision or the inventory version moving, the entry's age passing MAX_AGE, another state, other
+ *         settings that change what is counted: counted again; an entry is served only to its own key; the store never
+ *         holds more than SLOTS entries; with the shop's caching off nothing is stored; the key and the stamp are the
+ *         items model's, every filter it applies is a facet state, and the catalogue revision moves at every change
+ *         point of the catalogue, the Featured actions included.
+ *   [FS8] the Discount option: off by default and then neither counted nor drawn; on, its section stands after On
+ *         sale, the rules are read once with their counts when counts are shown, and stored with the rest; never in
+ *         catalogue-only mode; the rules are ticked as filter[discount][] (several read as OR), reset with the others,
+ *         and the items model reads them as the listing's discount filter does. The panel's built-in sections are the
+ *         same in every edition (the labels and New arrivals included).
+ *
+ * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
+ * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
  *
  * It runs in the repository and on a site alike: in the repository the module's language file and media are in its
- * own folder; on a site the installer has put them in the site's language and media folders.
+ * own folder; on a site the installer has put them in the site's language and media folders. module=<folder> runs it
+ * on another filters module of the same build (its manifest's namespace and strings are read from it).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/modules/filters-suite.php
  *   php tests/modules/filters-suite.php joomla=<docroot>     (from the repository)
@@ -60,8 +76,11 @@ namespace {
     $module = rtrim((string) ($options['module'] ?? ''), '/');
 
     foreach ([$module, \dirname(__DIR__, 2) . '/modules/mod_alfa_filters', $docroot . '/modules/mod_alfa_filters'] as $candidate) {
-        if ($candidate !== '' && is_file($candidate . '/mod_alfa_filters.xml')) {
+        $manifests = $candidate === '' ? [] : (glob($candidate . '/mod_alfa_filters*.xml') ?: []);
+
+        if ($manifests !== []) {
             define('FILTERS_MODULE', $candidate);
+            define('FILTERS_NAME', basename($manifests[0], '.xml'));
 
             break;
         }
@@ -71,6 +90,21 @@ namespace {
         fwrite(STDERR, "mod_alfa_filters was not found: pass module=<its folder>.\n");
         exit(2);
     }
+
+    // The module's namespace and the prefix of its strings, as its manifest names them.
+    $filtersManifest = simplexml_load_file(FILTERS_MODULE . '/' . FILTERS_NAME . '.xml');
+    define('FILTERS_NS', trim((string) $filtersManifest->namespace) . '\\Site\\');
+    define('FILTERS_PREFIX', preg_replace('/DESC$/', '', trim((string) $filtersManifest->description)));
+
+    spl_autoload_register(static function (string $class): void {
+        if (str_starts_with($class, FILTERS_NS)) {
+            $file = FILTERS_MODULE . '/src/' . str_replace('\\', '/', substr($class, \strlen(FILTERS_NS))) . '.php';
+
+            if (is_file($file)) {
+                require_once $file;
+            }
+        }
+    });
 
     /** A file of the module wherever it lives: its own folder, else the site's language or media folder. */
     function filters_path(string $relative): string
@@ -88,13 +122,13 @@ namespace {
         }
 
         if (str_starts_with($relative, 'media/')) {
-            return $docroot . '/media/mod_alfa_filters' . substr($relative, 5);
+            return $docroot . '/media/' . FILTERS_NAME . substr($relative, 5);
         }
 
         return $own;
     }
 
-    foreach (['src/Dispatcher/Dispatcher.php', 'mod_alfa_filters.xml', 'media/css/filters.css', 'language/en-GB/mod_alfa_filters.ini'] as $needed) {
+    foreach (['src/Dispatcher/Dispatcher.php', FILTERS_NAME . '.xml', 'media/css/filters.css', 'media/js/filters.js', 'language/en-GB/' . FILTERS_NAME . '.ini'] as $needed) {
         if (!is_file(filters_path($needed))) {
             fwrite(STDERR, "The module's {$needed} was not found at " . filters_path($needed) . ".\n");
             exit(2);
@@ -142,7 +176,7 @@ namespace {
      */
     function written(array $settings, int $moduleId = 12): array
     {
-        $class = new \ReflectionClass(\Alfa\Module\AlfaFilters\Site\Dispatcher\Dispatcher::class);
+        $class = new \ReflectionClass(FILTERS_NS . 'Dispatcher\\Dispatcher');
         $dispatcher = $class->newInstanceWithoutConstructor();
         $wa = new \Joomla\CMS\WebAsset\WebAssetManager();
         $class->getProperty('wa')->setValue($dispatcher, $wa);
@@ -225,17 +259,255 @@ namespace {
     ], [true, true]);
 
     // [FS6] The form.
-    $manifest = simplexml_load_file(filters_path('mod_alfa_filters.xml'));
+    $manifest = simplexml_load_file(filters_path(FILTERS_NAME . '.xml'));
     $field = static fn (string $name): ?\SimpleXMLElement => $manifest->xpath('//field[@name="' . $name . '"]')[0] ?? null;
     is_same('[FS6] ★ each padding and margin box shows its default as its hint', [(string) $field('column_margin')['hint'], (string) $field('column_padding')['hint'], (string) $field('panel_padding')['hint']], ['0', '16', '16']);
     is_same('[FS6] the column\'s padding is offered while a Background colour is chosen, light or dark, and the column exists; its margin while the column exists', [(string) $field('column_padding')['showon'], (string) $field('column_margin')['showon']], ['style_surface!:[OR]style_surface_dark!:[AND]fixed_btn:0', 'fixed_btn:0']);
     is_same('[FS6] the boxes are numbers from 0 to 80 with nothing stored by default', array_map(static fn (string $name): array => [(string) $field($name)['type'], (string) $field($name)['min'], (string) $field($name)['max'], (string) $field($name)['default']], ['column_margin', 'column_padding']), [['number', '0', '80', ''], ['number', '0', '80', '']]);
     is_same('[FS6] ★ the Layout field is a form-select with the moduleLayout rule', [(string) $field('layout')['type'], (string) $field('layout')['class'], (string) $field('layout')['validate']], ['modulelayout', 'form-select', 'moduleLayout']);
 
-    $defined = array_keys(parse_ini_file(filters_path('language/en-GB/mod_alfa_filters.ini'), false, INI_SCANNER_RAW) ?: []);
-    preg_match_all('/MOD_ALFAFILTERS_[A-Z0-9_]*[A-Z0-9]/', (string) file_get_contents(filters_path('mod_alfa_filters.xml')), $named);
-    $sys = array_keys(parse_ini_file(filters_path('language/en-GB/mod_alfa_filters.sys.ini'), false, INI_SCANNER_RAW) ?: []);
+    $defined = array_keys(parse_ini_file(filters_path('language/en-GB/' . FILTERS_NAME . '.ini'), false, INI_SCANNER_RAW) ?: []);
+    preg_match_all('/' . FILTERS_PREFIX . '[A-Z0-9_]*[A-Z0-9]/', (string) file_get_contents(filters_path(FILTERS_NAME . '.xml')), $named);
+    $sys = array_keys(parse_ini_file(filters_path('language/en-GB/' . FILTERS_NAME . '.sys.ini'), false, INI_SCANNER_RAW) ?: []);
     is_same('[FS6] every language key the manifest names is defined', array_values(array_diff(array_unique($named[0]), $defined, $sys)), []);
+
+    // The shop's core files the module reads through, from the repository or from the site.
+    $core = static function (string $repository, string $site) use ($docroot): string {
+        $own = \dirname(__DIR__, 2) . '/' . $repository;
+
+        return (string) file_get_contents(is_file($own) ? $own : $docroot . '/' . $site);
+    };
+
+    // The module's helper (the class with getAvailableFilters()) and its store.
+    $helperFile = array_values(array_filter(
+        glob(FILTERS_MODULE . '/src/Helper/*Helper.php') ?: [],
+        static fn (string $file): bool => str_contains((string) file_get_contents($file), 'public static function getAvailableFilters('),
+    ))[0] ?? '';
+    $helper = FILTERS_NS . 'Helper\\' . basename($helperFile, '.php');
+    $store = FILTERS_NS . 'Helper\\FacetStore';
+    $histogram = method_exists($helper, 'getPriceHistogram');
+    $labels = str_contains((string) file_get_contents($helperFile), 'getAvailableLabels(');
+
+    // Joomla's cache: an array, kept by the callback controller the store is made with.
+    StandInCacheFactory::$controller = new class () extends \Joomla\CMS\Cache\Controller\CallbackController {
+        public function __construct()
+        {
+            $this->cache = new class () {
+                public function get($id, $group = null): mixed
+                {
+                    return \StandInCacheFactory::$entries[$id] ?? false;
+                }
+            };
+        }
+
+        public function store($data, $id, $group = null, $wrkarounds = true)
+        {
+            \StandInCacheFactory::$entries[$id] = serialize($data);
+
+            return true;
+        }
+    };
+
+    /** A new request: the request's answers, the price range it kept and the cache it made go; the store stays. */
+    $request = static function (array $state = [], array $alfa = [], bool $online = true) use ($store, $helper): void {
+        foreach ([[$store, 'answers', []], [$store, 'cache', null], [$helper, 'priceRange', null]] as [$class, $property, $value]) {
+            (new ReflectionProperty($class, $property))->setValue(null, $value);
+        }
+
+        StandInItemsModel::$calls = [];
+        StandInItemsModel::$state = $state;
+        \Joomla\CMS\Component\ComponentHelper::$alfa = $alfa + ['enable_cache' => 1];
+        \Alfa\Component\Alfa\Site\Helper\ShopMode::$online = $online;
+    };
+    $asked = static fn (): array => (static function (array $counts): array {
+        ksort($counts);
+
+        return $counts;
+    })(array_count_values(StandInItemsModel::$calls));
+    $once = static fn (array $facets): array => (static function (array $counts): array {
+        ksort($counts);
+
+        return $counts;
+    })(array_fill_keys($facets, 1));
+    $facets = array_merge(['fields', 'manufacturers', 'price', 'stamp', 'stock', 'total'], $labels ? ['labels'] : [], $histogram ? ['histogram'] : []);
+    $settings = new \Joomla\Registry\Registry(['product_count' => 1]);
+
+    // [FS7] The counts, stored.
+    $request();
+    $first = $helper::getAvailableFilters($settings);
+    $helper::getAvailableFilters($settings);
+    $helper::getAvailableFilters($settings);
+    is_same('[FS7] ★ asked three times in a request (the dispatcher\'s two checks and its layout), the panel is counted once', $asked(), $once($facets));
+    is_same('[FS7] the price range and the number of products come with the same answer, rounded out as the slider reads it', [$helper::getMinMaxPrice(), $helper::getResultCount(), $asked()], [['min' => 9.0, 'max' => 121.0], 6, $once($facets)]);
+
+    $request();
+    is_same('[FS7] ★ a later request of the same state and context is served from the store: only the stamp is read', [$helper::getAvailableFilters($settings), $helper::getMinMaxPrice(), $helper::getResultCount(), $asked()], [$first, ['min' => 9.0, 'max' => 121.0], 6, ['stamp' => 1]]);
+
+    StandInItemsModel::$stamp = [2, 1];
+    $request();
+    $helper::getAvailableFilters($settings);
+    $revision = $asked();
+    StandInItemsModel::$stamp = [2, 2];
+    $request();
+    $helper::getAvailableFilters($settings);
+    is_same('[FS7] the catalogue revision moving, or the inventory version: counted again', [$revision, $asked()], [$once($facets), $once($facets)]);
+
+    $age = static function (int $seconds): void {
+        foreach (StandInCacheFactory::$entries as $id => $stored) {
+            $entry = unserialize($stored);
+            $entry['built'] = time() - $seconds;
+            StandInCacheFactory::$entries[$id] = serialize($entry);
+        }
+    };
+    $age($store::MAX_AGE - 5);
+    $request();
+    $helper::getAvailableFilters($settings);
+    $young = $asked();
+    $age($store::MAX_AGE + 1);
+    $request();
+    $helper::getAvailableFilters($settings);
+    is_same('[FS7] served while it is at most MAX_AGE old, counted again past it', [$young, $asked()], [['stamp' => 1], $once($facets)]);
+
+    $request(['filter.manufacturer' => [3]]);
+    $helper::getAvailableFilters($settings);
+    $other = $asked();
+    $request(['filter.manufacturer' => [3]]);
+    $helper::getAvailableFilters(new \Joomla\Registry\Registry(['product_count' => 0]));
+    is_same('[FS7] another filter state, other settings that change what is counted: counted again', [$other, $asked()], [$once($facets), $once(array_diff($facets, ['stock']))]);
+
+    // Two states whose keys share a place.
+    $slot = static fn (array $counts, array $state): int => hexdec(substr(md5(serialize([md5(serialize($state)), $counts])), 0, 6)) % $store::SLOTS;
+    $shared = null;
+
+    for ($a = 1, $places = []; $shared === null && $a < 5000; $a++) {
+        $place = $slot([true, false], ['filter.manufacturer' => [$a]]);
+
+        if (isset($places[$place])) {
+            $shared = [$places[$place], $a];
+        }
+
+        $places[$place] = $a;
+    }
+
+    $request(['filter.manufacturer' => [$shared[0]]]);
+    $helper::getAvailableFilters($settings);
+    $request(['filter.manufacturer' => [$shared[1]]]);
+    $helper::getAvailableFilters($settings);
+    $request(['filter.manufacturer' => [$shared[0]]]);
+    $helper::getAvailableFilters($settings);
+    is_same('[FS7] an entry is served only to its own key: a state whose place another took is counted again', $asked(), $once($facets));
+
+    StandInCacheFactory::$entries = [];
+
+    for ($a = 1; $a <= 3 * $store::SLOTS; $a++) {
+        $request(['filter.manufacturer' => [$a]]);
+        $helper::getAvailableFilters($settings);
+    }
+
+    is_same('[FS7] ★ the store never holds more than SLOTS entries, however many states are reached', [\count(StandInCacheFactory::$entries) <= $store::SLOTS, \count(StandInCacheFactory::$entries) > $store::SLOTS / 2], [true, true]);
+
+    StandInCacheFactory::$entries = [];
+    $request([], ['enable_cache' => 0]);
+    $helper::getAvailableFilters($settings);
+    $helper::getAvailableFilters($settings);
+    $off = $asked();
+    $request([], ['enable_cache' => 0]);
+    $helper::getAvailableFilters($settings);
+    is_same('[FS7] the shop\'s caching off: nothing stored, counted once a request', [$off, $asked(), StandInCacheFactory::$entries], [$once(array_diff($facets, ['stamp'])), $once(array_diff($facets, ['stamp'])), []]);
+
+    $made = array_values(array_filter(StandInCacheFactory::$made, static fn (array $made): bool => ($made[1]['defaultgroup'] ?? '') === $store::GROUP))[0] ?? [];
+    is_same('[FS7] the store is Joomla\'s cache, the module\'s own group, kept MAX_AGE, on whatever the site\'s caching', [$made[0] ?? '', $store::GROUP, $made[1]['caching'] ?? null, $made[1]['lifetime'] ?? null], ['callback', FILTERS_NAME, true, (int) ceil($store::MAX_AGE / 60)]);
+    is_same('[FS7] MAX_AGE is the category tree\'s own (the panel\'s figures and the tree\'s are never apart for longer)', preg_match('/COUNT_TREE_MAX_AGE = (\d+);/', $core('site/src/Helper/CategoryHelper.php', 'components/com_alfa/src/Helper/CategoryHelper.php'), $tree) ? (int) $tree[1] : null, $store::MAX_AGE);
+
+    $model = $core('site/src/Model/ItemsModel.php', 'components/com_alfa/src/Model/ItemsModel.php');
+    is_same('[FS7] the key and the stamp are the items model\'s: the facet states it copies, the visitor\'s context and the Options, and [catalogue revision, inventory version]', [
+        substr_count($model, 'foreach (self::FACET_STATES as $key) {'),
+        (bool) preg_match('/public function getFacetKey\(\): string\s*\{.*?MultilingualHelper::getCurrentLanguageTag\(\),\s*\(new CatalogAccessPolicy\(\)\)->cacheKey\(\),.*?PriceIndexSyncService::readContext\(context: PriceContext::fromSession\(\)\).*?PriceIndexSyncService::isBuilding\(\),\s*\(new StockVisibilityPolicy\(\)\)->cacheKey\(\),\s*ComponentHelper::getParams\(\'com_alfa\'\)->toString\(\),/s', $model),
+        str_contains($model, 'return [CatalogueRevision::current(db: $db), InventoryAvailabilityService::inventoryVersion(db: $db)];'),
+    ], [2, true, true]);
+
+    $revisionFile = $core('administrator/src/Service/Catalog/CatalogueRevision.php', 'administrator/components/com_alfa/src/Service/Catalog/CatalogueRevision.php');
+    is_same('[FS7] ★ the catalogue revision moves after the commit at every change point: the administrator\'s saves, state changes and deletes of the catalogue\'s records, every write of the price index, the products\' visibility, categories and manufacturers, products owed a rebuild', [
+        substr_count($core('administrator/src/Model/AlfaAdminModel.php', 'administrator/components/com_alfa/src/Model/AlfaAdminModel.php'), 'CatalogueRevision::changedFor($this->alfaEntity);'),
+        (bool) preg_match("/private const ENTITIES = \['item', 'category', 'manufacturer', 'itemfield', 'label', 'discount'\];/", $revisionFile),
+        (bool) preg_match('/self::\$announcement = null;\s*\/\/[^\n]*\n\s*CatalogueRevision::moved\(\);/', $core('administrator/src/Service/PriceIndexSyncService.php', 'administrator/components/com_alfa/src/Service/PriceIndexSyncService.php')),
+        substr_count($core('administrator/src/Service/Catalog/VisibilityNotifier.php', 'administrator/components/com_alfa/src/Service/Catalog/VisibilityNotifier.php'), 'CatalogueRevision::moved();'),
+        substr_count($core('administrator/src/Service/Catalog/EntityChangeNotifier.php', 'administrator/components/com_alfa/src/Service/Catalog/EntityChangeNotifier.php'), 'CatalogueRevision::moved();'),
+        substr_count($core('administrator/src/Service/Projection/ProjectionManager.php', 'administrator/components/com_alfa/src/Service/Projection/ProjectionManager.php'), 'CatalogueRevision::moved();'),
+        str_contains($revisionFile, "PostCommit::defer(db: \$db, label: 'the catalogue revision moved'") && str_contains($revisionFile, " ON DUPLICATE KEY UPDATE ' . \$db->quoteName('value') . ' = CAST(' . \$db->quoteName('value') . ' AS UNSIGNED) + 1'"),
+    ], [3, true, true, 1, 1, 2, true]);
+
+    // Every filter state the items model reads is one its facets are read under, and so one the key holds.
+    preg_match('/public const FACET_STATES = \[(.*?)\];/s', $model, $declared);
+    preg_match_all("/'((?:filter|search)\.[a-z_]+)'/", $declared[1] ?? '', $facetStates);
+    preg_match_all("/getState\('(filter\.[a-z_]+)'/", $model, $read);
+    is_same('[FS7] ★ every filter the items model applies is a facet state, so the stored counts and the facet sub-models follow it (Only featured included)', [array_values(array_diff(array_unique($read[1]), $facetStates[1])), \in_array('filter.featured', $facetStates[1], true)], [[], true]);
+
+    $featuredTrait = $core('administrator/src/Model/Traits/HasFeaturedTrait.php', 'administrator/components/com_alfa/src/Model/Traits/HasFeaturedTrait.php');
+    is_same('[FS7] ★ the Featured and Unfeatured actions (and the star) move the catalogue revision after their commit, in the transaction that writes the flag, only when a record changed', [
+        (bool) preg_match('/if \(\$changing !== \[\]\) \{.*?\$this->featuredChanged\(ids: \$changing\);\s*(?:\/\/[^\n]*\n\s*)*CatalogueRevision::changedFor\(entity: \$this->alfaEntity, db: \$db\);\s*\}\s*TransactionState::commitLevel\(db: \$db\);/s', $featuredTrait),
+        str_contains($revisionFile, 'public static function changedFor(string $entity, ?DatabaseDriver $db = null): void'),
+    ], [true, true]);
+
+    // [FS8] The Discount option.
+    $request();
+    $natural = FILTERS_NS . 'Section\\FilterSections';
+    $off = $helper::getAvailableFilters($settings);
+    is_same('[FS8] ★ off by default: neither counted nor drawn', [(string) ($field('show_discount')['default'] ?? ''), \in_array('discount', $helper::getSectionOrder($settings, $off), true), isset($asked()['discounts:counts']) || isset($asked()['discounts:names']), $off['discount']], ['0', false, false, []]);
+
+    $on = new \Joomla\Registry\Registry(['product_count' => 1, 'show_discount' => 1]);
+    $request();
+    $with = $helper::getAvailableFilters($on);
+    $order = $helper::getSectionOrder($on, $with);
+    is_same('[FS8] ★ on: its section stands right after On sale, and the rules are read once, with their counts, and handed to the panel', [
+        array_search('discount', $order, true) === array_search('on_sale', $order, true) + 1,
+        $asked()['discounts:counts'] ?? 0,
+        $with['discount'],
+    ], [true, 1, StandInItemsModel::$rules]);
+
+    $request();
+    $helper::getAvailableFilters($on);
+    $stored = $asked();
+    $request();
+    $helper::getAvailableFilters(new \Joomla\Registry\Registry(['product_count' => 0, 'show_discount' => 1]));
+    is_same('[FS8] stored with the panel\'s other counts; with counts hidden the rules are read without them', [$stored, $asked()['discounts:names'] ?? 0], [['stamp' => 1], 1]);
+
+    $request([], [], false);
+    is_same('[FS8] never in catalogue-only mode, whatever the switch', \in_array('discount', $helper::getSectionOrder($on, $helper::getAvailableFilters($on)), true), false);
+
+    is_same('[FS8] ★ the panel\'s built-in sections, in their natural order, the same in every edition of the module: the labels before the item fields, the discount rules and New arrivals among the sale controls', [$natural::FIXED_BEFORE, $natural::FIXED_AFTER], [['category', 'manufacturer', 'label'], ['stock', 'price', 'ordering', 'limit', 'on_sale', 'discount', 'new', 'discount_amount', 'discount_percent']]);
+    is_same('[FS8] the labels are counted with the panel, and New arrivals is the shop\'s own filter field, drawn in its section', [
+        $labels,
+        str_contains((string) file_get_contents($helperFile), "\$newHtml = \$render('new', 'filter');"),
+        (bool) preg_match("/<\?php case 'new': \?>.*?<\?= \\\$form_fields\['new'\]; \?>/s", (string) file_get_contents(filters_path('tmpl/default_form_content.php'))),
+    ], [true, true, true]);
+
+    $template = (string) file_get_contents(filters_path('tmpl/default_filters.php'));
+    $composer = (string) file_get_contents(filters_path('tmpl/default_form_content.php'));
+    $script = (string) file_get_contents(filters_path('media/js/filters.js'));
+    is_same('[FS8] ★ the rules are a flat list of checkboxes named filter[discount][] (several read as OR), each with its count, ticked from the request, and reset with the others', [
+        (bool) preg_match('/\$isCatalogueSection = static fn \(string \$key\): bool => \\\\in_array\(\$key, \[[^\]]*\'discount\'[^\]]*\], true\)/', $composer),
+        str_contains($template, 'name="filter[<?= $afSectionKey ?>][]"'),
+        str_contains($template, '$isChecked = in_array($optionId, $alfa_active_filters[$afSectionKey] ?? []);'),
+        str_contains($template, '<span class="af-count">(<?= (int) $optionCountShown ?>)</span>'),
+        substr_count($script, "['manufacturer', 'label', 'discount'].forEach((section) => {"),
+    ], [true, true, true, true, 2]);
+
+    $strings = [];
+
+    foreach (glob(\dirname(filters_path('language/en-GB/' . FILTERS_NAME . '.ini'), 2) . '/*/' . FILTERS_NAME . '.ini') ?: [] as $file) {
+        $strings[basename(\dirname($file))] = parse_ini_file($file, false, INI_SCANNER_RAW) ?: [];
+    }
+
+    is_same('[FS8] its section is named in every language the module ships', array_keys(array_filter($strings, static fn (array $keys): bool => !isset($keys[FILTERS_PREFIX . 'FILTER_DISCOUNT'], $keys[FILTERS_PREFIX . 'SHOW_DISCOUNT_LABEL'], $keys[FILTERS_PREFIX . 'SHOW_DISCOUNT_DESC']))), []);
+    is_same('[FS8] the panel\'s composer lists it by that name', str_contains((string) file_get_contents(FILTERS_MODULE . '/src/Section/FilterSections.php'), "'discount' => '" . FILTERS_PREFIX . "FILTER_DISCOUNT',"), true);
+    is_same('[FS8] ★ the items model reads the rules as the listing\'s discount filter does: without its own selection, from the rules the index recorded beside the visitor\'s row, published, one grouped count; none when no price is read; the customer\'s name first', [
+        (bool) preg_match('/public function getAvailableDiscounts\(bool \$withCounts = false\): array\s*\{\s*if \(!ShopMode::sellsOnline\(\) \|\| !\$this->pricesReadable\(\) \|\| PriceIndexSyncService::isBuilding\(\)\) \{\s*return \[\];\s*\}\s*\$model = \$this->createFilterSubModel\(\[\'filter\.discount\'\]\);/', $model),
+        str_contains($model, "->join('INNER', \$db->quoteName(PriceIndexSyncService::DISCOUNTS_TABLE, 'pd') . ' ON ' . implode(' AND ', array_map(\$row, ['context_id', 'item_id', 'combination_id', 'valid_from'])))"),
+        str_contains($model, "' AND ' . \$db->quoteName('dr.state') . ' = 1')"),
+        str_contains($model, "->select(\$db->quoteName('pd.discount_id') . ', COUNT(DISTINCT ' . \$db->quoteName('a.id') . ') AS ' . \$db->quoteName('cnt'))"),
+        str_contains($model, "\$name = trim((string) (\$rule->name_customer ?? '')) ?: trim((string) (\$rule->name ?? ''));"),
+    ], [true, true, true, true, true]);
 
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 
@@ -271,6 +543,229 @@ namespace Joomla\CMS\WebAsset {
             $this->scripts[] = $content;
 
             return $this;
+        }
+    }
+}
+
+namespace Joomla\CMS {
+    /** The application and the container, as far as the module's helper and its store ask them. */
+    final class Factory
+    {
+        public static function getApplication(): object
+        {
+            return new class () {
+                public function bootComponent(string $component): object
+                {
+                    return new class () {
+                        public function getMVCFactory(): object
+                        {
+                            return new class () {
+                                public function createModel(string $name, string $prefix = '', array $config = []): object
+                                {
+                                    return \StandInItemsModel::$instance ??= new \StandInItemsModel();
+                                }
+                            };
+                        }
+                    };
+                }
+            };
+        }
+
+        public static function getContainer(): object
+        {
+            return new class () {
+                public function get(string $id): object
+                {
+                    return $id === 'DatabaseDriver' ? new \StandInDatabase() : \StandInCacheFactory::$instance ??= new \StandInCacheFactory();
+                }
+            };
+        }
+    }
+}
+
+namespace Joomla\CMS\Component {
+    /** The shop's Options, as the case sets them. */
+    final class ComponentHelper
+    {
+        /** @var array<string, mixed> */
+        public static array $alfa = [];
+
+        public static function getParams(string $option): \Joomla\Registry\Registry
+        {
+            return new \Joomla\Registry\Registry($option === 'com_alfa' ? self::$alfa : []);
+        }
+    }
+}
+
+namespace Alfa\Component\Alfa\Site\Helper {
+    /** The category tree keeps its own store; nothing of it is under test here. */
+    final class CategoryHelper
+    {
+        public static function getCategoryTree(int $parentId = 0, int $maxDepth = 0, bool $includeCount = false): array
+        {
+            return [];
+        }
+    }
+
+    /** Whether the shop sells online, as the case sets it. */
+    final class ShopMode
+    {
+        public static bool $online = true;
+
+        public static function sellsOnline(): bool
+        {
+            return self::$online;
+        }
+    }
+}
+
+namespace {
+    /** The items model: every facet it is asked for is recorded, over a state and a stamp the case sets. */
+    final class StandInItemsModel
+    {
+        public static ?self $instance = null;
+
+        /** @var list<string> */
+        public static array $calls = [];
+
+        /** @var array<string, mixed> The listing's filter state. */
+        public static array $state = [];
+
+        /** @var array{0: int, 1: int} [catalogue revision, inventory version]. */
+        public static array $stamp = [1, 1];
+
+        /** @var array<int, array{id: int, name: string, count: int}> */
+        public static array $rules = [14 => ['id' => 14, 'name' => 'Black Friday', 'count' => 3], 9 => ['id' => 9, 'name' => 'Spring', 'count' => 1]];
+
+        public function getState($key, $default = null)
+        {
+            return self::$state[$key] ?? $default;
+        }
+
+        public function getFacetKey(): string
+        {
+            return md5(serialize(self::$state));
+        }
+
+        public function getFacetStamp(): array
+        {
+            self::$calls[] = 'stamp';
+
+            return self::$stamp;
+        }
+
+        public function getAvailableManufacturers(): array
+        {
+            self::$calls[] = 'manufacturers';
+
+            return [3 => ['id' => 3, 'name' => 'Acme']];
+        }
+
+        public function getAvailableLabels(bool $withCounts = false): array
+        {
+            self::$calls[] = 'labels';
+
+            return [2 => ['id' => 2, 'name' => 'Eco'] + ($withCounts ? ['count' => 4] : [])];
+        }
+
+        public function getAvailableDiscounts(bool $withCounts = false): array
+        {
+            self::$calls[] = 'discounts:' . ($withCounts ? 'counts' : 'names');
+
+            return $withCounts ? self::$rules : array_map(static fn (array $rule): array => ['id' => $rule['id'], 'name' => $rule['name']], self::$rules);
+        }
+
+        public function getAvailableItemFieldValues(): array
+        {
+            self::$calls[] = 'fields';
+
+            return [];
+        }
+
+        public function getFacetGroupCounts(int $fieldId): array
+        {
+            self::$calls[] = 'groups';
+
+            return [];
+        }
+
+        public function getAvailableStockCounts(): array
+        {
+            self::$calls[] = 'stock';
+
+            return ['in' => 5, 'out' => 1];
+        }
+
+        public function getAvailablePriceRange(): array
+        {
+            self::$calls[] = 'price';
+
+            return ['min' => 9.5, 'max' => 120.2];
+        }
+
+        public function getTotal(): int
+        {
+            self::$calls[] = 'total';
+
+            return 6;
+        }
+
+        /** The price histogram's sub-model (a filters module that draws one). */
+        public function createFilterSubModel(array $excludeKeys): self
+        {
+            self::$calls[] = 'histogram';
+
+            return $this;
+        }
+
+        public function getListQuery(): object
+        {
+            return new class () {
+                public function __call(string $name, array $arguments): static
+                {
+                    return $this;
+                }
+            };
+        }
+    }
+
+    /** Joomla's cache controller factory: records what it was asked for, hands the case's controller. */
+    final class StandInCacheFactory
+    {
+        public static ?self $instance = null;
+
+        public static ?object $controller = null;
+
+        /** @var list<array{0: string, 1: array}> */
+        public static array $made = [];
+
+        /** @var array<string, string> The stored entries by id, serialized as Joomla's callback controller stores them. */
+        public static array $entries = [];
+
+        public function createCacheController($type = 'output', $options = []): object
+        {
+            self::$made[] = [$type, $options];
+
+            return self::$controller;
+        }
+    }
+
+    /** The connection a price histogram reads its buckets from: none. */
+    final class StandInDatabase
+    {
+        public function setQuery($query): static
+        {
+            return $this;
+        }
+
+        public function loadObjectList(): array
+        {
+            return [];
+        }
+
+        public function loadResult(): int
+        {
+            return 0;
         }
     }
 }

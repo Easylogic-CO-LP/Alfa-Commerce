@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\Service\Pricing;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
@@ -626,11 +627,13 @@ class PriceDataLoader
      *                          product with no manufacturer gets only the rules
      *                          that target all manufacturers
      *   6. Product scope      - discount names no product (no row) or names
-     *                          this product
+     *                          this product, whole or by one of its variants
      *
-     * Then the rule's exclusions: a product it names, or a product in a category it names, is never reached
+     * Then the rule's exclusions: a product it names whole, or a product in a category it names, is never reached
      * (RuleReach::excludedSql(), the wording the reach counts read too). The product's own switch is applied on the
-     * collection (loadBatch()), not here, so a variant set to take the rules still finds them.
+     * collection (loadBatch()), not here, so a variant set to take the rules still finds them. What the rule names of
+     * the product by its variants rides on each row (unit_only, unit_except: DiscountUnits::restrictions()), and the
+     * collection gives a unit only the rules that take it in.
      *   3. Place scope        - discount targets all places (place_id=0/NULL)
      *                          or the visitor's place or a place above it
      *                          (RulePrecedence orders what matched)
@@ -700,12 +703,13 @@ class PriceDataLoader
 
             // Scope 6: Product
             // The rule's own products: no row reaches every product the other parts take in; a row names the one
-            // product it reaches (the 0 row, should one be written, reads as every product like the other parts).
+            // product it reaches, whole or by a variant (the 0 row, should one be written, reads as every product like
+            // the other parts).
             ->join('LEFT', '#__alfa_discount_items AS di ON di.discount_id = d.id')
             ->where('(di.discount_id IS NULL OR di.item_id = 0 OR di.item_id = ic.item_id)')
 
-            // Except: a product the rule names, or a product in a category it names, is never reached, whatever the
-            // scope above takes in.
+            // Except: a product the rule names whole, or a product in a category it names, is never reached, whatever
+            // the scope above takes in. A variant it names is left out by its unit entry, below.
             ->where('NOT ' . RuleReach::excludedSql(ruleId: 'd.id', itemId: 'ic.item_id', categoryLinks: $this->categoryLinks()))
 
             // New products: a rule that leaves them out does not reach a product new at the moment, within the shop's
@@ -761,8 +765,22 @@ class PriceDataLoader
         );
 
         $db->setQuery($query);
+        $rows = $db->loadObjectList() ?: [];
 
-        return $this->inPrecedence(grouped: $this->groupByProductId($db->loadObjectList() ?: [], 'item_id'), chain: $chain);
+        // What each rule names of each product, whole or by its variants: the units a price takes the rule on.
+        $units = DiscountUnits::restrictions(
+            db: $db,
+            ruleIds: array_map(static fn (object $row): int => (int) $row->id, $rows),
+            itemIds: array_map(static fn (object $row): int => (int) $row->item_id, $rows),
+        );
+
+        foreach ($rows as $row) {
+            $entry = $units[(int) $row->id][(int) $row->item_id] ?? null;
+            $row->unit_only = $entry['only'] ?? null;
+            $row->unit_except = $entry['except'] ?? [];
+        }
+
+        return $this->inPrecedence(grouped: $this->groupByProductId($rows, 'item_id'), chain: $chain);
     }
 
     // Tax fetching
@@ -770,8 +788,9 @@ class PriceDataLoader
     /**
      * Fetch active taxes for the given products, matched to the visitor's context.
      *
-     * Scope matching follows the same five-dimension logic as fetchDiscounts().
-     * See that method's doc block for the full explanation.
+     * Scope matching follows the same logic as fetchDiscounts(), products
+     * included; a tax has no exclusions and no new-products choice. See that
+     * method's doc block for the full explanation.
      *
      * @param array $productIds Product IDs
      * @param PriceContext $context Pricing context
@@ -814,6 +833,11 @@ class PriceDataLoader
             ->join('LEFT', '#__alfa_tax_manufacturers AS tm ON tm.tax_id = t.id')
             ->join('LEFT', $this->manufacturerLinks() . ' AS im ON im.item_id = ic.item_id')
             ->where('(tm.tax_id IS NULL OR tm.manufacturer_id = 0 OR tm.manufacturer_id = im.manufacturer_id)')
+
+            // Scope 6: Product, as for discounts: no row reaches every product the other parts take in; a row names
+            // the one product it reaches.
+            ->join('LEFT', '#__alfa_tax_items AS ti ON ti.tax_id = t.id')
+            ->where('(ti.tax_id IS NULL OR ti.item_id = 0 OR ti.item_id = ic.item_id)')
 
             // Scope 3: Place: the visitor's place or a place above it
             ->join('LEFT', '#__alfa_tax_places AS tp ON tp.tax_id = t.id')

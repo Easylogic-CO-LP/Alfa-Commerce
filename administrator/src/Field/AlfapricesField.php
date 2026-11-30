@@ -14,8 +14,8 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowUsers;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
@@ -167,7 +167,7 @@ class AlfapricesField extends FormField
      */
     public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null, int $combinationId = 0, string $presence = ''): string
     {
-        // A row's User is Joomla's fancy select searching the accounts as typed (item.priceUsers).
+        // A row's User is Joomla's fancy select searching the accounts as typed (AccountSearch, users.search).
         Factory::getApplication()->getDocument()->getWebAssetManager()
             ->useStyle('com_alfa.prices')
             ->useScript('com_alfa.prices')
@@ -449,8 +449,9 @@ class AlfapricesField extends FormField
      * the variant takes: by its own switch as the engine resolves it for the
      * unit (PriceDataCollection::getUnitDiscountsFor()), the rules even while
      * the product is excluded, none, or the product's when it follows the
-     * product. The switch is the choice its Studio holds now when given, else
-     * the one it stores.
+     * product; of those, the rules that take in the variant (a rule naming
+     * other variants does not, nor one whose exception names it). The switch
+     * is the choice its Studio holds now when given, else the one it stores.
      *
      * @param int $itemId The item id (0 = a product not saved yet).
      * @param array $row The price row values.
@@ -512,6 +513,8 @@ class AlfapricesField extends FormField
             (int) ($row['user_id'] ?? 0),
             $quantity,
             $unitSwitch ?? 'product',
+            // A rule may name one variant: the unit is part of what is previewed.
+            $combinationId,
         ]);
 
         if (isset(self::$previews[$key])) {
@@ -521,7 +524,7 @@ class AlfapricesField extends FormField
         $context = self::previewContext(row: $row);
 
         $collection = $reader->loadBatch(productIds: [$itemId], context: $context);
-        $discounts = $collection->getUnitDiscountsFor($itemId, $unitSwitch);
+        $discounts = $collection->getUnitDiscountsFor($itemId, $unitSwitch, $combinationId);
         $taxes = $collection->getTaxesFor($itemId);
         $engine = new PriceComputationEngine();
 
@@ -644,7 +647,7 @@ class AlfapricesField extends FormField
      * editor on the page: the published currencies, the places that are
      * published with every parent place (the market rule of
      * CategoryPickerPolicy) and the user groups. The accounts are not listed:
-     * a row's User searches them as typed (PriceRowUsers).
+     * a row's User searches them as typed (AccountSearch).
      *
      * @return array{currencies: array, places: array, usergroups: array, users: array}
      *
@@ -685,7 +688,7 @@ class AlfapricesField extends FormField
             'currencies' => $currencies,
             'places' => $places,
             'usergroups' => $load('SELECT `id`, `title` AS val FROM `#__usergroups` ORDER BY `lft`'),
-            // The accounts are searched as typed (PriceRowUsers), never listed whole: an editor names the ones its rows
+            // The accounts are searched as typed (AccountSearch), never listed whole: an editor names the ones its rows
             // hold (optionsFor()).
             'users' => [],
         ];
@@ -740,7 +743,7 @@ class AlfapricesField extends FormField
         }
 
         // The accounts the rows hold, named; the picker searches every other one.
-        $options['users'] = PriceRowUsers::labels(userIds: $held('user_id'));
+        $options['users'] = AccountSearch::labels(userIds: $held('user_id'));
 
         // A held customer group or account deleted in Joomla since: listed as "#<id> (deleted)", so the select keeps
         // the row's audience and saving the form unchanged never turns the price into one for every group or customer.

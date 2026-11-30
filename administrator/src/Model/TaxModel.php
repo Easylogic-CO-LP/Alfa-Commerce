@@ -47,8 +47,8 @@ use Throwable;
  *
  *   delete()  - SPECIAL SEQUENCE (order is critical):
  *               1. Capture each tax's scope BEFORE the delete, while the scope
- *                  tables (tax_categories etc.) still exist, as a condition naming
- *                  its categories by id.
+ *                  tables (tax_categories, tax_items etc.) still exist, as a
+ *                  condition naming its categories and products by id.
  *               2. the scope pivots are cascaded explicitly below
  *               3. syncReach() re-indexes what the scopes reach WITHOUT the tax
  *                  (final_price may drop since tax is now gone).
@@ -171,6 +171,7 @@ class TaxModel extends AlfaAdminModel
     {
         if ($item = parent::getItem($pk)) {
             $item->categories = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_tax_categories', 'tax_id', 'category_id');
+            $item->items = array_map('intval', AlfaHelper::getAssocsFromDb($item->id, '#__alfa_tax_items', 'tax_id', 'item_id'));
             $item->manufacturers = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_tax_manufacturers', 'tax_id', 'manufacturer_id');
             $item->places = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_tax_places', 'tax_id', 'place_id');
 
@@ -190,7 +191,7 @@ class TaxModel extends AlfaAdminModel
      * it reads the scope associations committed in the step before it:
      *
      *   1. parent::save()           - writes the #__alfa_taxes row
-     *   2. setAssocsToDb() x 5     - writes categories, manufacturers, places, users, usergroups
+     *   2. setAssocsToDb() x 6     - writes categories, products, manufacturers, places, users, usergroups
      *      (1 and 2, with the translations, in ONE transaction: committed together, and
      *      onAlfaAdminAfterSave announced at that commit)
      *   3. PriceIndexSyncService   - reads the scope above, re-indexes affected items
@@ -239,9 +240,9 @@ class TaxModel extends AlfaAdminModel
         // BEFORE Step 2 overwrites the scope pivots. Products that drop OUT of scope
         // on this save must be re-indexed too, or they keep a stale tax in the
         // price index; worst case a product left UNTAXED in the index (global ->
-        // specific). The scope is kept as a condition naming its categories by id
-        // (taxScope()), so it still names them after the save; a global scope is
-        // every published product.
+        // specific). The scope is kept as a condition naming its categories and
+        // products by id (taxScope()), so it still names them after the save; a
+        // global scope is every published product.
         $priceIndexSyncService = new PriceIndexSyncService();
         $previousScope = '';
 
@@ -261,7 +262,7 @@ class TaxModel extends AlfaAdminModel
             }
         }
 
-        // Translations + the five scope pivots must be atomic. Each setAssocsToDb
+        // Translations + the six scope pivots must be atomic. Each setAssocsToDb
         // DELETEs the tax's rows then re-INSERTs; a failure between them would leave
         // zero scope rows, which the pricing engine reads as "applies EVERYWHERE".
         // Wrapping them means a mid-rewrite failure restores the prior scope intact.
@@ -303,6 +304,8 @@ class TaxModel extends AlfaAdminModel
             // means "applies to ALL" in the pricing engine.
             $assignZeroIdIfDataEmpty = true;
             AlfaHelper::setAssocsToDb($currentId, $data['categories'] ?? [], '#__alfa_tax_categories', 'tax_id', 'category_id', $assignZeroIdIfDataEmpty);
+            // The products: no row names every product the other parts take in, so an empty list writes none.
+            AlfaHelper::setAssocsToDb($currentId, $data['items'] ?? [], '#__alfa_tax_items', 'tax_id', 'item_id');
             AlfaHelper::setAssocsToDb($currentId, $data['manufacturers'] ?? [], '#__alfa_tax_manufacturers', 'tax_id', 'manufacturer_id', $assignZeroIdIfDataEmpty);
             AlfaHelper::setAssocsToDb($currentId, $data['places'] ?? [], '#__alfa_tax_places', 'tax_id', 'place_id', $assignZeroIdIfDataEmpty);
 
@@ -423,7 +426,7 @@ class TaxModel extends AlfaAdminModel
      * CRITICAL ORDER: must capture the scopes BEFORE the delete:
      *
      *   Step 1: For each tax, call taxScope() while the scope tables
-     *           (tax_categories etc.) still exist.
+     *           (tax_categories, tax_items etc.) still exist.
      *
      *   Step 2: the scope pivots are cascaded explicitly below
      *
@@ -460,8 +463,8 @@ class TaxModel extends AlfaAdminModel
         $priceIndexSyncService = new PriceIndexSyncService();
 
         // Step 1: capture the scope of each tax BEFORE deleting, while its scope
-        // tables exist: a condition naming its categories by id (taxScope()),
-        // which still names them once the rows are gone.
+        // tables exist: a condition naming its categories and products by id
+        // (taxScope()), which still names them once the rows are gone.
         $scopes = [];
 
         foreach ($pks as $pk) {
@@ -493,6 +496,7 @@ class TaxModel extends AlfaAdminModel
         // Scope/link pivots of the deleted rows.
         foreach ([
             '#__alfa_tax_categories',
+            '#__alfa_tax_items',
             '#__alfa_tax_manufacturers',
             '#__alfa_tax_places',
             '#__alfa_tax_usergroups',

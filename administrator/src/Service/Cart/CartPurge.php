@@ -64,17 +64,18 @@ final class CartPurge
      * @param int $limit The most carts to consider in this pass.
      * @param bool $dryRun Report what would go, and take nothing.
      * @param string|null $now The moment to measure from; the clock when omitted.
+     * @param int $after Only carts after this id: the pass is one bite of a walk, after the last id of the bite before.
      *
      * @return array{
      *     examined: int, purged: int, skipped: int, more: bool, dryRun: bool,
-     *     ids: int[], emptyBefore: string, linesBefore: string, windows: array
-     * }
+     *     ids: int[], emptyBefore: string, linesBefore: string, windows: array, last: int
+     * } last is the highest id examined, the next bite's cursor (the cursor given when none was).
      *
      * @throws CartPersistenceException When the database refuses a statement.
      *
      * @since  2.0.0
      */
-    public function run(int $limit = 200, bool $dryRun = false, ?string $now = null): array
+    public function run(int $limit = 200, bool $dryRun = false, ?string $now = null, int $after = 0): array
     {
         // ONE reading of the clock, used by the search and by every delete it
         // leads to. Two readings would let a cart be selected under one instant
@@ -84,7 +85,7 @@ final class CartPurge
         $emptyBefore = $this->retention->emptyExpiredBefore($now);
         $linesBefore = $this->retention->linesExpiredBefore($now);
 
-        $candidates = $this->repository->findExpiredCartIds($emptyBefore, $linesBefore, $limit);
+        $candidates = $this->repository->findExpiredCartIds($emptyBefore, $linesBefore, $limit, $after);
 
         $purged = 0;
         $skipped = 0;
@@ -121,6 +122,7 @@ final class CartPurge
             'emptyBefore' => $emptyBefore,
             'linesBefore' => $linesBefore,
             'windows' => $this->retention->windows(),
+            'last' => $candidates === [] ? $after : (int) max($candidates),
         ];
 
         $this->report($result);

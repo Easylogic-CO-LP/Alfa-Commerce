@@ -60,6 +60,8 @@
 
             <?php echo $this->form->renderField('state'); ?>
 
+            <?php echo $this->form->renderField('featured'); ?>
+
             <?php echo $this->form->renderField('version_note'); ?>
 
             <fieldset class="options-form">

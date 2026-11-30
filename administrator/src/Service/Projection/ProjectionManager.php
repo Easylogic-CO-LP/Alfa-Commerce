@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Search\ItemSearchProjection;
@@ -857,6 +858,8 @@ class ProjectionManager
             return;
         }
 
+        CatalogueRevision::moved();
+
         try {
             self::mark(itemIds: $itemIds);
             CatalogueRebuildJob::enqueue();
@@ -880,6 +883,8 @@ class ProjectionManager
      */
     public static function oweWhere(string $condition): void
     {
+        CatalogueRevision::moved();
+
         try {
             self::markForRebuildWhere(condition: $condition);
             CatalogueRebuildJob::enqueue();

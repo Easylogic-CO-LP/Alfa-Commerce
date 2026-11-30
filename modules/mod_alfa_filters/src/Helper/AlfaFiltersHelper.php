@@ -21,7 +21,7 @@ class AlfaFiltersHelper
      *
      * @var string[]
      */
-    private const PRICE_SECTIONS = ['price', 'on_sale', 'discount_amount', 'discount_percent'];
+    private const PRICE_SECTIONS = ['price', 'on_sale', 'discount', 'discount_amount', 'discount_percent'];
 
     private static $itemsModel = null;
     private static array $paramsCache = [];
@@ -119,17 +119,17 @@ class AlfaFiltersHelper
     }
 
     /**
-     * Build the available filter options: the category tree (depth/product-count from params), the
-     * manufacturers and the labels available under the current item filters.
+     * Build the available filter options: the category tree (depth/product-count from params), and what the current
+     * item filters leave of the manufacturers, the labels, the discount rules (when the module shows them), the item
+     * fields' values and availability, counted once for a filter state and context and stored ({@see FacetStore}).
      *
      * @param Registry $params The module parameters.
      *
-     * @return array ['category' => category tree, 'manufacturer' => available manufacturers, 'label' => available labels].
+     * @return array ['category' => category tree, 'manufacturer' => available manufacturers, 'label' => available labels,
+     *               'discount' => available discount rules, 'fields' => item field facets, 'stock' => availability].
      */
     public static function getAvailableFilters(Registry $params): array
     {
-        $model = self::getItemsModel();
-
         $subcategory_depth = (int) $params->get('subcatecory_depth', 2);
         $productCount = (bool) $params->get('product_count', 1);
 
@@ -153,47 +153,85 @@ class AlfaFiltersHelper
             includeCount: $productCount,
         );
 
-        $allManufacturers = $model->getAvailableManufacturers();
-
-        // The labels the result reaches, of those the shop offers as filters; with how many products tick each when
-        // the merchant shows counts.
-        $allLabels = $model->getAvailableLabels(withCounts: $productCount);
-
-        // Item-field value facets (Size, Color, ...), grouped per filterable field.
-        $itemFields = $model->getAvailableItemFieldValues();
-
-        // WHETHER A FIELD GROUPS IS THE FIELD'S OWN DECISION, made once in its type
-        // settings. There is deliberately no module-level override: a blanket switch here
-        // would stomp every field's setting at once (turning grouping on for fields a
-        // merchant had explicitly left ungrouped), which is worse than having no override
-        // at all. If per-module variation is ever needed it belongs per FIELD, not blanket.
-        //
-        // The group COUNTS are the one extra query the feature costs, so they are fetched
-        // only for the fields that actually group. A catalogue with grouping off nowhere
-        // queries exactly what it did before the feature existed.
-        foreach ($itemFields as $fieldId => $facet) {
-            $itemFields[$fieldId]['group_active'] = (bool) ($facet['group_default'] ?? false);
-
-            if (empty($itemFields[$fieldId]['group_active']) || empty($facet['groups']['groups'])) {
-                continue;
-            }
-
-            $counts = $model->getFacetGroupCounts((int) $fieldId);
-
-            foreach ($itemFields[$fieldId]['groups']['groups'] as $token => $group) {
-                $itemFields[$fieldId]['groups']['groups'][$token]['count'] = (int) ($counts[$token] ?? 0);
-            }
-        }
+        $counted = self::counted(params: $params);
 
         return [
             'category' => $allCategories,
-            'manufacturer' => $allManufacturers,
-            'label' => $allLabels,
-            'fields' => $itemFields,
-            // Availability: how many sellable / not, under the other active filters.
-            // Two counts, so only when the merchant shows counts at all.
-            'stock' => $productCount ? $model->getAvailableStockCounts() : [],
+            'manufacturer' => $counted['manufacturer'],
+            'label' => $counted['label'],
+            'discount' => $counted['discount'],
+            'fields' => $counted['fields'],
+            'stock' => $counted['stock'],
         ];
+    }
+
+    /**
+     * What the current item filters leave, counted once for a filter state and context: stored, and served while
+     * the catalogue and the stock are as they were counted ({@see FacetStore}).
+     *
+     * @param Registry $params The module parameters: whether counts and discount rules are shown.
+     *
+     * @return array{manufacturer: array, label: array, discount: array, fields: array, stock: array, price: array{min: float|null, max: float|null}, total: int}
+     */
+    private static function counted(Registry $params): array
+    {
+        $model = self::getItemsModel();
+        $productCount = (bool) $params->get('product_count', 1);
+        $showDiscount = (bool) $params->get('show_discount', 0);
+
+        return FacetStore::counted(model: $model, counts: [$productCount, $showDiscount], count: static function () use ($model, $productCount, $showDiscount): array {
+            $allManufacturers = $model->getAvailableManufacturers();
+
+            // The labels the result reaches, of those the shop offers as filters; with how many products tick each when
+            // the merchant shows counts.
+            $allLabels = $model->getAvailableLabels(withCounts: $productCount);
+
+            // The discount rules that price products of the result now, when the module shows them; OR between several.
+            $allDiscounts = $showDiscount ? $model->getAvailableDiscounts(withCounts: $productCount) : [];
+
+            // Item-field value facets (Size, Color, ...), grouped per filterable field.
+            $itemFields = $model->getAvailableItemFieldValues();
+
+            // WHETHER A FIELD GROUPS IS THE FIELD'S OWN DECISION, made once in its type
+            // settings. There is deliberately no module-level override: a blanket switch here
+            // would stomp every field's setting at once (turning grouping on for fields a
+            // merchant had explicitly left ungrouped), which is worse than having no override
+            // at all. If per-module variation is ever needed it belongs per FIELD, not blanket.
+            //
+            // The group COUNTS are the one extra query the feature costs, so they are fetched
+            // only for the fields that actually group. A catalogue with grouping off nowhere
+            // queries exactly what it did before the feature existed.
+            foreach ($itemFields as $fieldId => $facet) {
+                $itemFields[$fieldId]['group_active'] = (bool) ($facet['group_default'] ?? false);
+
+                if (empty($itemFields[$fieldId]['group_active']) || empty($facet['groups']['groups'])) {
+                    continue;
+                }
+
+                $counts = $model->getFacetGroupCounts((int) $fieldId);
+
+                foreach ($itemFields[$fieldId]['groups']['groups'] as $token => $group) {
+                    $itemFields[$fieldId]['groups']['groups'][$token]['count'] = (int) ($counts[$token] ?? 0);
+                }
+            }
+
+            $range = $model->getAvailablePriceRange();
+
+            return [
+                'manufacturer' => $allManufacturers,
+                'label' => $allLabels,
+                'discount' => $allDiscounts,
+                'fields' => $itemFields,
+                // Availability: how many sellable / not, under the other active filters.
+                // Two counts, so only when the merchant shows counts at all.
+                'stock' => $productCount ? $model->getAvailableStockCounts() : [],
+                'price' => [
+                    'min' => $range['min'] !== null ? floor($range['min']) : null,
+                    'max' => $range['max'] !== null ? ceil($range['max']) : null,
+                ],
+                'total' => (int) $model->getTotal(),
+            ];
+        });
     }
 
     /**
@@ -222,7 +260,12 @@ class AlfaFiltersHelper
             $params->get('filter_sections', ''),
         );
 
-        // Catalogue only: no price is read, so the panel draws no price range and no sale or saving filter.
+        // The discount rules only where the module shows them.
+        if (!(bool) $params->get('show_discount', 0)) {
+            $sections = array_values(array_diff($sections, ['discount']));
+        }
+
+        // Catalogue only: no price is read, so the panel draws no price range and no sale, saving or discount rule filter.
         return ShopMode::sellsOnline()
             ? $sections
             : array_values(array_diff($sections, self::PRICE_SECTIONS));
@@ -238,7 +281,10 @@ class AlfaFiltersHelper
      */
     public static function getResultCount(): int
     {
-        return (int) self::getItemsModel()->getTotal();
+        $model = self::getItemsModel();
+
+        // Counted with the panel's other figures when the panel was asked for first, as both render paths do.
+        return (int) (FacetStore::answered(model: $model)['total'] ?? $model->getTotal());
     }
 
     /**
@@ -371,6 +417,13 @@ class AlfaFiltersHelper
     {
         if (self::$priceRange === null) {
             $model = self::getItemsModel();
+            $answered = FacetStore::answered(model: $model);
+
+            // Counted with the panel's other figures when the panel was asked for first, as both render paths do.
+            if ($answered !== null) {
+                return self::$priceRange = $answered['price'];
+            }
+
             $priceRange = $model->getAvailablePriceRange();
 
             self::$priceRange = [

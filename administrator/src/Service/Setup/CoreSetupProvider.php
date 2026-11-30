@@ -23,7 +23,6 @@ use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 
@@ -357,7 +356,9 @@ final class CoreSetupProvider
                 $location = trim((string) ComponentHelper::getParams('com_alfa')->get('media_save_location', '/images/commerce'));
                 $path = JPATH_ROOT . '/' . ltrim($location, '/');
 
-                // A missing folder is fine when its parent can create it on first upload.
+                // A missing folder is fine when its parent can create it on first upload. The rights read are those of
+                // the process that runs the check: the web server's in a request, the console user's under the console
+                // (the same account where PHP runs as the site's own user).
                 return is_dir($path) ? is_writable($path) : is_writable(\dirname($path));
             });
 
@@ -375,9 +376,14 @@ final class CoreSetupProvider
             ->cta('index.php?option=com_config')
             ->tour('com_alfa.joomla-basics')
             ->priority(150)
+            // Joomla's configuration only, never the request that runs the check: the checklist's job runs under a
+            // storefront page, the REST API or the console too, whose address says nothing of the site's. Force HTTPS
+            // for the entire site, or a site address (live_site) on https, which every address Joomla makes then uses.
             ->probe(static function (): bool {
-                return (int) Factory::getApplication()->get('force_ssl', 0) === 2
-                    || str_starts_with(Uri::root(), 'https://');
+                $app = Factory::getApplication();
+
+                return (int) $app->get('force_ssl', 0) === 2
+                    || str_starts_with(strtolower(trim((string) $app->get('live_site', ''))), 'https://');
             });
 
         return $this->checks;

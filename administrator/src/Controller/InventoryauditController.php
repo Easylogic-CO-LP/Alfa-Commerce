@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -24,7 +25,9 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryReservedFloorEx
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitRetirementException;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAuditJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockRepairJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use InvalidArgumentException;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
@@ -125,6 +128,7 @@ class InventoryauditController extends BaseController
         }
 
         $this->setMessage(text: $message);
+        $this->checkAgain();
     }
 
     /**
@@ -210,6 +214,10 @@ class InventoryauditController extends BaseController
                     type: 'warning',
                 );
 
+                if ($repaired > 0) {
+                    $this->checkAgain();
+                }
+
                 return;
             }
 
@@ -219,6 +227,7 @@ class InventoryauditController extends BaseController
         }
 
         $this->setMessage(text: Text::sprintf('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_DONE', $repaired, $corrected, $released));
+        $this->checkAgain();
     }
 
     /**
@@ -309,6 +318,7 @@ class InventoryauditController extends BaseController
             (string) $result['operation_id'],
             (int) $result['rows'],
         ));
+        $this->checkAgain();
     }
 
     /**
@@ -480,6 +490,8 @@ class InventoryauditController extends BaseController
                 $this->resolvedLabel(action: $action, resolutionId: (int) $result['resolution_id'], asUnit: false),
             );
 
+        $this->checkAgain();
+
         if ($queued === 0) {
             $this->setMessage(text: $message);
 
@@ -631,6 +643,8 @@ class InventoryauditController extends BaseController
             $applied += (int) $drained['applied'];
         }
 
+        $this->checkAgain();
+
         if ($owed === []) {
             $this->setMessage(text: $message);
 
@@ -641,6 +655,52 @@ class InventoryauditController extends BaseController
             text: $message . ' ' . Text::sprintf('COM_ALFA_INVENTORY_AUDIT_PRIORITISE_OWED', \count(value: $owed), $applied, \count(value: $owed) - $applied),
             type: $applied < \count(value: $owed) ? 'warning' : 'message',
         );
+    }
+
+    /**
+     * Queue the stock check, due now, and go back to the page, which follows the job while it is open. A second ask while
+     * one waits or runs joins it: there is one check at a time. A POST with the form token, by a Super User.
+     *
+     * @throws NotAllowed Without a POST, the form token or Super User rights.
+     *
+     * @since  2.3.0
+     */
+    public function recheck(): void
+    {
+        $this->operator();
+        $this->setRedirect(url: Route::_(url: self::AUDIT_PAGE, xhtml: false));
+        $queued = $this->checkAgain();
+
+        if ($queued === null) {
+            $this->setMessage(text: Text::_('COM_ALFA_STOCK_AUDIT_RECHECK_FAILED'), type: 'error');
+
+            return;
+        }
+
+        $this->setMessage(text: Text::_($queued->joined ? 'COM_ALFA_STOCK_AUDIT_RECHECK_JOINED' : 'COM_ALFA_STOCK_AUDIT_RECHECK_QUEUED'), type: 'info');
+    }
+
+    /**
+     * The stock check owed again, due now: after a repair made here, so the page the operator returns to follows the
+     * check and then shows the result with the repair in it; and on "Check again". A check that cannot be queued is
+     * logged, and the page says the result is out of date.
+     *
+     * @return Enqueued|null The job, or null when it could not be queued.
+     *
+     * @since  2.3.0
+     */
+    private function checkAgain(): ?Enqueued
+    {
+        try {
+            $queued = StockAuditJob::enqueue();
+            TaskStaff::dueNow(id: $queued->id);
+
+            return $queued;
+        } catch (Throwable $e) {
+            Log::add(entry: 'Stock check: the check could not be queued: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR, category: 'com_alfa');
+
+            return null;
+        }
     }
 
     /**

@@ -33,9 +33,9 @@ use Joomla\CMS\Session\Session;
 class SetupController extends BaseController
 {
     /**
-     * Re-evaluate the checklist NOW and return the freshly rendered card. This is the
-     * "the user asked for truth" path; it bypasses the 6h cache (and, through the
-     * evaluation, reconciles the `alfa.setup` notification).
+     * Return the rendered card. Asked plainly it owes a run of the checklist's job due now ("Check again", the card
+     * refreshed after a step was dealt with) and shows the kept checklist with the run on; asked with follow=1 (the
+     * card following a run) it owes nothing and shows where the kept checklist stands.
      *
      *
      * @since  2.0.0
@@ -51,7 +51,7 @@ class SetupController extends BaseController
         $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
         $this->app->sendHeaders();
 
-        echo SetupHelper::renderCard(fresh: true);
+        echo SetupHelper::renderCard(fresh: !$this->input->getBool('follow', false));
 
         $this->app->close();
     }
@@ -78,8 +78,8 @@ class SetupController extends BaseController
 
     /**
      * Run one check's auto-fix (e.g. create the storefront menu items) and return the
-     * re-evaluated card. A failed provision answers 409 with the reason as text; the
-     * page keeps its current card.
+     * card, which follows the run of the checklist's job the fix owes. A failed provision
+     * answers 409 with the reason as text; the page keeps its current card.
      *
      *
      * @since  2.0.0
@@ -117,8 +117,7 @@ class SetupController extends BaseController
     }
 
     /**
-     * Ignore one step of the checklist (a recommended or optional step that is not done) and return the re-evaluated
-     * card. A step that is not on the checklist, a required step or a done one answers 409 with the sentence; the page
+     * Ignore one step of the checklist (a recommended or optional step that is not done) and return the card. A step that is not on the checklist, a required step or a done one answers 409 with the sentence; the page
      * keeps its current card.
      *
      *
@@ -136,7 +135,7 @@ class SetupController extends BaseController
     }
 
     /**
-     * Show an ignored step again and return the re-evaluated card. Any stored step is taken off the ignored list,
+     * Show an ignored step again and return the card. Any stored step is taken off the ignored list,
      * whether it is on the checklist now or not. A list that cannot be read or written answers 409 with the sentence.
      *
      *
@@ -154,7 +153,8 @@ class SetupController extends BaseController
     }
 
     /**
-     * Answer a change of the ignored list: 409 with its sentence when it was refused, else the card, evaluated afresh.
+     * Answer a change of the ignored list: 409 with its sentence when it was refused, else the card, the kept checklist
+     * read with the list as it now stands (no step is judged again for it).
      *
      * @param array{ok: bool, error: string} $result What the change answered.
      *
@@ -176,7 +176,7 @@ class SetupController extends BaseController
         $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
         $this->app->sendHeaders();
 
-        echo SetupHelper::renderCard(fresh: true);
+        echo SetupHelper::renderCard();
 
         $this->app->close();
     }

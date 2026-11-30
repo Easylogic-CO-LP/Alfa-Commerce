@@ -25,9 +25,10 @@ use Joomla\Database\ParameterType;
  * filter[changed_since] instead of every product.
  *
  * The writers: InventoryService (the statement that moves a product's stock figures, and a move into or out of the
- * archive), the product's save, a change of a product's state from the list (ItemModel::publish()), the combination's
- * own save (its prices) and its removal (CombinationService::remove()), the REST API's units batch (UnitBatch, a unit's
- * prices), and the price index's announcement of the periods that begin.
+ * archive), the product's save, a change of a product's state from the list (ItemModel::publish()) and of its featured
+ * flag (ItemModel::featuredChanged()), the combination's own save (its prices) and its removal
+ * (CombinationService::remove()), the REST API's units batch (UnitBatch, a unit's prices), and the price index's
+ * announcement of the periods that begin.
  *
  * @api WRITE: mark() records on the products the time their stock, prices or own fields changed; now() and bound()
  *      read the time and a changed_since bound.

@@ -430,7 +430,8 @@ final class TaskStaff
 
     /**
      * What a job of core reports, read from its checkpoint or its result: the thumbnails job's report, the stock
-     * repair's counts and the product it stopped at; null for a row with none.
+     * repair's counts and the product it stopped at, a stored result's sentence of what it found (its findings kept in
+     * its own store, never in the result); null for a row with none.
      *
      * @param array<string, mixed> $row The row.
      *
@@ -447,8 +448,29 @@ final class TaskStaff
         return match ((string) $row['handler']) {
             Job\ThumbnailsRecreateJob::NAME => ThumbnailRecreation::reportOf(checkpoint: $row['checkpoint'] ?? null),
             Job\StockRepairJob::NAME => Job\StockRepairJob::reportOf(row: $row),
-            default => null,
+            Job\CartRetentionJob::NAME => Job\CartRetentionJob::reportOf(row: $row),
+            default => self::storedReport(row: $row),
         };
+    }
+
+    /**
+     * The report of a stored result's job once it is done: the sentence its result holds; null for any other job.
+     *
+     * @param array<string, mixed> $row The row.
+     *
+     * @return array{sentence: string}|null
+     *
+     * @since  2.3.0
+     */
+    private static function storedReport(array $row): ?array
+    {
+        if ((string) ($row['state'] ?? '') !== Tasks::STATE_DONE || ($row['result'] ?? null) === null) {
+            return null;
+        }
+
+        $result = json_decode((string) $row['result'], true);
+
+        return \is_array($result) && \is_array($result['counts'] ?? null) && \is_string($result['sentence'] ?? null) ? ['sentence' => $result['sentence']] : null;
     }
 
     /**
@@ -468,6 +490,14 @@ final class TaskStaff
 
         if (!\is_array($report)) {
             return [];
+        }
+
+        if (isset($report['sentence'])) {
+            return [$report['sentence'] !== '' ? (string) $report['sentence'] : Text::_('COM_ALFA_TASKS_STORED_REPORT_NONE')];
+        }
+
+        if ((string) $row['handler'] === Job\CartRetentionJob::NAME) {
+            return [Text::sprintf('COM_ALFA_TASKS_CART_RETENTION_REPORT', (int) $report['purged'], (int) $report['skipped'], (int) $report['examined'], (int) ($report['windows']['empty'] ?? 0), (int) ($report['windows']['lines'] ?? 0))];
         }
 
         if ((string) $row['handler'] === Job\StockRepairJob::NAME) {

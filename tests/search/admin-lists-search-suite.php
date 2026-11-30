@@ -16,7 +16,7 @@
  *        and the source type; no leading wildcard;
  *   AL6  ★ the order's Table writes an order whose name the database splits (customer_name_rest): the save succeeds and
  *        the later words follow the name;
- *   T1     every table holds exactly the rows it held: everything ran in one transaction that is rolled back.
+ *   AL7    every table holds exactly the rows it held: everything ran in one transaction that is rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/admin-lists-search-suite.php
  *
@@ -267,8 +267,8 @@ try {
     WordIndex::forget();
 }
 
-echo "T1 the tables\n";
-$check('T1 every table holds exactly the rows it held', array_diff_assoc($census(), $before), []);
+echo "AL7 the tables\n";
+$check('AL7 every table holds exactly the rows it held', array_diff_assoc($census(), $before), []);
 
 echo "\nadmin lists search: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

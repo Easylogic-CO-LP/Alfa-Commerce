@@ -205,9 +205,9 @@
     </field>
 
     <!--
-        products: the rule reaches these products alone, within its other parts.
-        No row = every product the other parts take in (no 0 sentinel: the list is
-        empty instead).
+        products: the rule reaches these products alone, within its other parts; a row names a product whole or one
+        of its variants, which the rule then reaches alone. No row = every product the other parts take in (no 0
+        sentinel: the list is empty instead).
     -->
     <field
             name="items"
@@ -216,8 +216,9 @@
             description="COM_ALFA_FORM_DESC_DISCOUNT_ITEMS"
     />
 
-    <!-- Except: products, the exception to the products above. A product named here is never reached by the rule,
-         whatever its scope takes in: the exception wins (RuleReach). A variant is left out by its own switch. -->
+    <!-- Except: products, the exception to the products above. A product named here whole is never reached by the
+         rule, whatever its scope takes in: the exception wins (RuleReach). A variant named here is left out alone, and
+         the rule keeps the product and its other variants. -->
     <field
             name="excluded_items"
             type="DiscountItems"
@@ -271,10 +272,6 @@
             multiple="true"
             label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_LBL"
             description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_DESC"
-            layout="joomla.form.field.list-fancy-select"
-            query="SELECT `id`, `name` AS val FROM `#__users`"
-            key_field="id"
-            value_field="val"
     >
       <option value="0">COM_ALFA_FORM_USER_ALL</option>
     </field>

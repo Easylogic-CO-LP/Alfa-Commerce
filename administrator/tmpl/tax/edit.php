@@ -42,6 +42,7 @@ $input = Factory::getApplication()->getInput();
                 <?php echo $this->form->renderField('behavior'); ?>
                 <?php echo $this->form->renderField('desc'); ?>
                 <?php echo $this->form->renderField('categories'); ?>
+                <?php echo $this->form->renderField('items'); ?>
                 <?php echo $this->form->renderField('manufacturers'); ?>
                 <?php echo $this->form->renderField('places'); ?>
                 <?php echo $this->form->renderField('usergroups'); ?>

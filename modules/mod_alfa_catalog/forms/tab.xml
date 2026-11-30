@@ -47,6 +47,21 @@
             <option value="recently_viewed">MOD_ALFA_CATALOG_SOURCE_RECENTLY_VIEWED</option>
         </field>
 
+        <!-- Only the featured products (the star of the Items list), whatever the source. -->
+        <field
+                name="featured"
+                type="radio"
+                layout="joomla.form.field.radio.switcher"
+                default="0"
+                filter="integer"
+                label="MOD_ALFA_CATALOG_FEATURED_LBL"
+                description="MOD_ALFA_CATALOG_FEATURED_DESC"
+                showon="kind:products"
+        >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+
         <field
                 name="categories"
                 type="categories"
@@ -181,6 +196,21 @@
                 showon="kind:categories[AND]cat_select:chosen"
         />
 
+        <!-- Only the featured categories (the star of the Categories list); in a tree, its first level. -->
+        <field
+                name="cat_featured"
+                type="radio"
+                layout="joomla.form.field.radio.switcher"
+                default="0"
+                filter="integer"
+                label="MOD_ALFA_CATALOG_CAT_FEATURED_LBL"
+                description="MOD_ALFA_CATALOG_CAT_FEATURED_DESC"
+                showon="kind:categories"
+        >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+
         <field
                 name="cat_ordering"
                 type="list"
@@ -278,6 +308,21 @@
                 hint="MOD_ALFA_CATALOG_MAN_IDS_HINT"
                 showon="kind:manufacturers"
         />
+
+        <!-- Only the featured manufacturers (the star of the Manufacturers list). -->
+        <field
+                name="man_featured"
+                type="radio"
+                layout="joomla.form.field.radio.switcher"
+                default="0"
+                filter="integer"
+                label="MOD_ALFA_CATALOG_MAN_FEATURED_LBL"
+                description="MOD_ALFA_CATALOG_MAN_FEATURED_DESC"
+                showon="kind:manufacturers"
+        >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
 
         <field
                 name="man_show"

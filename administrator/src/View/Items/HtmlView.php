@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -59,6 +60,15 @@ class HtmlView extends BaseHtmlView
      * @since  2.3.0
      */
     public ?array $reach = null;
+
+    /**
+     * The Reach layout's variant notes, for the products of the page the rule names by their variants: the variants it
+     * alone reaches and the variants it leaves out, by label (DiscountUnits::variantsOf()).
+     *
+     * @var array<int, array{only: list<string>, except: list<string>}>
+     * @since  2.3.0
+     */
+    public array $reachVariants = [];
 
     /**
      * The Price column: each product's figure of the page, by product id (ItemListPrices); null when it could not be
@@ -171,6 +181,12 @@ class HtmlView extends BaseHtmlView
 
         if ($standing !== null) {
             $this->reach = ['id' => $discountId, 'standing' => $standing, 'count' => $reach->reached(discountId: $discountId)];
+            // The page's products only: what the rule names of them by their variants.
+            $this->reachVariants = DiscountUnits::variantsOf(
+                db: Factory::getContainer()->get(DatabaseInterface::class),
+                discountId: $discountId,
+                itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
+            );
         }
     }
 
@@ -202,8 +218,8 @@ class HtmlView extends BaseHtmlView
             $toolbar->addNew('item.add');
         }
 
-        // State changes need edit.state; batch and check-in are editing and need edit; the restore
-        // needs core.admin.
+        // State changes, featuring among them, need edit.state; batch and check-in are editing and need
+        // edit; the restore needs core.admin.
         if ($canChange || $canEdit || $canRestore) {
             $dropdown = $toolbar->dropdownButton('status-group')
                 ->text('JTOOLBAR_CHANGE_STATUS')
@@ -217,6 +233,8 @@ class HtmlView extends BaseHtmlView
             if ($canChange) {
                 $childBar->publish('items.publish')->listCheck(true);
                 $childBar->unpublish('items.unpublish')->listCheck(true);
+                $childBar->standardButton('featured', 'COM_ALFA_TOOLBAR_FEATURE', 'items.featured')->listCheck(true);
+                $childBar->standardButton('unfeatured', 'COM_ALFA_TOOLBAR_UNFEATURE', 'items.unfeatured')->listCheck(true);
                 $childBar->archive('items.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {

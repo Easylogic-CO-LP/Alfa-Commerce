@@ -726,6 +726,14 @@
       "attributes": {
         "defer": true
       }
+    },
+    {
+      "name": "com_alfa.admin.discount-variants",
+      "type": "script",
+      "uri": "com_alfa/admin/discount-variants.min.js",
+      "attributes": {
+        "defer": true
+      }
     }
   ]
 }
