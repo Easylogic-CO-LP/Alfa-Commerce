@@ -1863,9 +1863,9 @@ class ItemsModel extends UrlListModel
 
             if ($item->stock_action == -1) {
                 $item->stock_action = $settings->get('stock_action');
-                $item->stock_low_message = $settings->get('stock_low_message');
-                $item->stock_zero_message = $settings->get('stock_zero_message');
             }
+
+            // The product's own stock messages, else the shop's, whatever its stock action.
             $item->stock_low_message = $item->stock_low_message ?: $settings->get('stock_low_message');
             $item->stock_zero_message = $item->stock_zero_message ?: $settings->get('stock_zero_message');
 
@@ -2523,10 +2523,9 @@ class ItemsModel extends UrlListModel
 
         if ((int) $item->stock_action === -1) {
             $item->stock_action = $settings->get('stock_action');
-            $item->stock_low_message = $settings->get('stock_low_message');
-            $item->stock_zero_message = $settings->get('stock_zero_message');
         }
 
+        // The product's own stock messages, else the shop's, whatever its stock action.
         $item->stock_low_message = $item->stock_low_message ?: $settings->get('stock_low_message');
         $item->stock_zero_message = $item->stock_zero_message ?: $settings->get('stock_zero_message');
 

@@ -170,7 +170,8 @@
             />
             <field
                     name="new_product_from"
-                    type="list"
+                    type="radio"
+                    class="btn-group"
                     default="created"
                     validate="options"
                     label="COM_ALFA_CONFIG_NEW_PRODUCT_FROM"
@@ -180,9 +181,9 @@
                 <option value="published">COM_ALFA_CONFIG_NEW_PRODUCT_FROM_PUBLISHED</option>
             </field>
 
-            <!-- The New label's look and places (Labels::newLabel()), drawn on a product while it is new; with no days
-                 above there is no label, so the fields show only then. A product hides it or moves it on its Labels
-                 tab. -->
+            <!-- The New label's look and places (Labels::newLabel()), drawn on a product while it is new by the days
+                 above, or always on a product that asks for it on its Labels tab, so the fields show whatever the
+                 days. A product hides it, always shows it or moves it to another corner on its Labels tab. -->
             <field
                     name="new_label"
                     type="subform"
@@ -191,7 +192,6 @@
                     default='{"name":"New"}'
                     label="COM_ALFA_CONFIG_NEW_LABEL"
                     description="COM_ALFA_CONFIG_NEW_LABEL_DESC"
-                    showon="new_product_days!:0"
             />
         </fieldset>
 
@@ -348,8 +348,8 @@
             />
 
             <field name="stock_zero_message"
-                   label="COM_ALFA_FORM_LBL_ITEM_STOCK_AVAILABILITY"
-                   description="COM_ALFA_FORM_DESC_ITEM_STOCK_AVAILABILITY"
+                   label="COM_ALFA_FORM_LBL_ITEM_ZERO_STOCK_MESSAGE"
+                   description="COM_ALFA_CONFIG_STOCK_ZERO_MESSAGE_DESC"
                    type="editor"
             />
 
