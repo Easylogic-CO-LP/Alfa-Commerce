@@ -530,15 +530,48 @@ final class SyncHelper
     }
 
     /**
+     * The tables the Tools backfill fills, with what it needs for each. The tables the forms declare
+     * ({@see self::getMultilingualSchema()}) are filled from the first language that has a text, the
+     * default first. The tables translated outside any form ({@see self::languageTablesOutsideForms()}:
+     * a product's own sections, its variants' texts, the item fields' values) are filled from the default
+     * language alone (MultilingualHelper::backfillEmptyTranslations(), defaultOnly): the storefront reads
+     * them with the default language's fallback, so a copy shows what was shown, and a variant's text written
+     * in another language only stays an override of that language.
+     *
+     * @return array<string, array{pk: string, fields: string[], aliasFields: string[], aliasScope: string[], defaultOnly: bool}>
+     *
+     * @since  2.3.0
+     */
+    public static function backfillSchema(): array
+    {
+        $schema = [];
+
+        foreach (self::getMultilingualSchema() as $table => $definition) {
+            $schema[$table] = $definition + ['defaultOnly' => false];
+        }
+
+        foreach (self::languageTablesOutsideForms() as $table => $definition) {
+            $schema[$table] = $definition + [
+                'aliasFields' => MultilingualAliasConfig::FIELDS[$table] ?? [],
+                'aliasScope' => MultilingualAliasConfig::SCOPE[$table] ?? [],
+                'defaultOnly' => true,
+            ];
+        }
+
+        return $schema;
+    }
+
+    /**
      * The language tables of rows translated outside any form, so the form scan
      * cannot find them: a field's values (the Values tab) and a product's variants
      * (the Variants grid). The storefront search, the listings and the filters join
      * them from the first request on, so they are made with every other language
      * table, never on a first save.
      *
-     * Kept out of {@see self::getMultilingualSchema()}: the translation backfill
-     * walks that schema, and a variant keeps a language row only while it
-     * overrides the product's text there.
+     * Kept out of {@see self::getMultilingualSchema()}, which is what the forms
+     * declare. The translation backfill fills them too ({@see self::backfillSchema()}),
+     * from the default language alone: a variant keeps a language row only while
+     * it overrides the product's text there.
      *
      * @return array<string, array{pk: string, fields: string[]}>
      *

@@ -1103,7 +1103,9 @@ final class CoreToolProvider
     }
 
     /**
-     * Fill empty translations, one chunk per request, across EVERY translatable table.
+     * Fill empty translations, one chunk per request, across EVERY translatable table: the ones the forms
+     * declare, and a product's own sections, its variants' texts and the item fields' values, which are
+     * filled from the default language alone ({@see SyncHelper::backfillSchema()}).
      *
      * THE MANY TABLES ARE FLATTENED ONTO ONE CURSOR. The chunk contract carries a
      * single offset, so the tables are laid end to end (offset 0 to N1 is the first
@@ -1146,7 +1148,7 @@ final class CoreToolProvider
             }
 
             $db = Factory::getContainer()->get('DatabaseDriver');
-            $schema = SyncHelper::getMultilingualSchema();
+            $schema = SyncHelper::backfillSchema();
             $plan = [];
             $total = 0;
 
@@ -1200,6 +1202,7 @@ final class CoreToolProvider
                     aliasUniqueScope:  $entry['definition']['aliasScope'],
                     offset:            $cursor,
                     limit:             $step,
+                    defaultOnly:       $entry['definition']['defaultOnly'],
                 );
 
                 if (($result['written'] ?? 0) > 0) {
@@ -1234,7 +1237,9 @@ final class CoreToolProvider
      * `#__alfa_categories` feeds the category cache; categories AND manufacturers are
      * both materialised as search entity documents, so each announces its chunk
      * through the entity notifier. The other backfillable tables are read live and
-     * need nothing.
+     * need nothing; a product's sections, its variants' texts and the item fields'
+     * values are read, the search documents included, with the default language's
+     * text where a language has none, which is exactly what their backfill copies.
      *
      * @param string $table The table just backfilled.
      * @param int $offset Local offset of the chunk within that table.
