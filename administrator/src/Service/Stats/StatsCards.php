@@ -279,7 +279,7 @@ final class StatsCards
                 'kind' => 'area',
                 'labels' => $money['labels'],
                 'series' => $series,
-            ], ChartHelper::moneyFormat($stats->currency())),
+            ], ChartHelper::moneyFormat($this->stats->currency())),
         ];
     }
 }
