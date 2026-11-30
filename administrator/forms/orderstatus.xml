@@ -272,8 +272,9 @@
       picked user receives the admin email separately. Empty list =
       no admin email. The picker searches the staff as typed (the
       accounts not blocked that can log in to the administrator),
-      never listing every account; a blocked or deleted recipient
-      stays listed, marked.
+      never listing every account; a recipient blocked, deleted or no
+      longer able to log in to the administrator stays listed, marked,
+      and is sent nothing.
   -->
   <fieldset name="emails_admin" label="COM_ALFA_FORM_FIELDSET_ORDER_STATUS_EMAILS_ADMIN">
 

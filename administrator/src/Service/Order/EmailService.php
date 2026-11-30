@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
@@ -114,6 +115,23 @@ class EmailService
      * @since  2.1.4
      */
     public const OUTCOME_MAIL_OFF = 'mail_off';
+
+    /**
+     * A recipient's outcome: not sent, by the shop's rule: an administrator recipient that can no longer log in to the
+     * administrator is not sent the order's details ({@see AccountSearch::staffCondition()}). Reported once, before
+     * anything is sent, with how the recipient is named as its error; settled, never attempted again.
+     *
+     * @since  2.3.0
+     */
+    public const OUTCOME_SKIPPED = 'skipped';
+
+    /**
+     * How the unit of a recipient not sent to begins, before its role and address (skipped:admin:...): never the unit
+     * of one sent to.
+     *
+     * @since  2.3.0
+     */
+    public const UNIT_SKIPPED = 'skipped:';
 
     /**
      * Default layout id for the order-email wrapper. Order-email layouts
@@ -778,7 +796,8 @@ class EmailService
 
     /**
      * Whether entering a status sends anything: the status tells the customer, or has an administrator recipient who
-     * may receive mail (not blocked, an address set). The two facts {@see self::deliverForStatus()} returns on at once
+     * may receive mail (not blocked, an address set, able to log in to the administrator). The two facts
+     * {@see self::deliverForStatus()} returns on at once
      * when both are missing, read in one statement: what a status change reads to decide whether its e-mail single has
      * work.
      *
@@ -807,9 +826,11 @@ class EmailService
     }
 
     /**
-     * Whether a status has an administrator recipient who may receive mail (not blocked, an address set), as an SQL
-     * condition on the status column a query names: the one definition of "the status tells staff", read by
-     * {@see self::notifiesForStatus()} and by the order statuses list, which publishes it as notifies_staff.
+     * Whether a status has an administrator recipient who may receive mail (not blocked, an address set, able to log in
+     * to the administrator: {@see AccountSearch::staffCondition()}), as an SQL condition on the status column a query
+     * names: the one definition of "the status tells staff", read by {@see self::notifiesForStatus()} and by the order
+     * statuses list, which publishes it as notifies_staff. The status e-mail sends to those recipients alone
+     * ({@see self::adminRecipients()}).
      *
      * @param string $statusColumn The status id column of the query it goes into, e.g. 's.id' or 'a.id'.
      *
@@ -826,7 +847,8 @@ class EmailService
             ->join('INNER', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('r.id_user'))
             ->where($db->quoteName('r.id_orderstatus') . ' = ' . $db->quoteName($statusColumn))
             ->where($db->quoteName('u.block') . ' = 0')
-            ->where($db->quoteName('u.email') . " <> ''");
+            ->where($db->quoteName('u.email') . " <> ''")
+            ->where(AccountSearch::staffCondition(db: $db, accountColumn: 'u.id'));
 
         return 'EXISTS (' . $recipients . ')';
     }
@@ -834,10 +856,13 @@ class EmailService
     /**
      * The status e-mail of an order, one recipient at a time, each recipient's outcome reported as it comes.
      *
-     * The recipients are the status's: the customer when `notify_customer` is set, and every user in
-     * `admin_recipient_ids`. Each is a unit named by role and address (customer:..., admin:...). A recipient the
-     * caller declines (one recorded sent before) is skipped; every other one is sent to and its outcome reported:
-     * self::OUTCOME_SENT, OUTCOME_FAILED (nothing was delivered) or OUTCOME_UNKNOWN (handed over with no answer).
+     * The recipients are the status's: the customer when `notify_customer` is set, and the users in
+     * `admin_recipient_ids` who may receive mail ({@see self::adminRecipients()}). Each is a unit named by role and
+     * address (customer:..., admin:...). An administrator recipient that can no longer log in to the administrator is
+     * not sent the order's details: its unit (skipped:admin:...) is reported self::OUTCOME_SKIPPED, with how the
+     * recipient is named, before anything is sent. A recipient the caller declines (one recorded sent before) is left
+     * out; every other one is sent to and its outcome reported: self::OUTCOME_SENT, OUTCOME_FAILED (nothing was
+     * delivered) or OUTCOME_UNKNOWN (handed over with no answer).
      * With sending mail switched off for the site nothing is sent: each recipient is OUTCOME_MAIL_OFF.
      * A send never throws: an exception from here was raised before any recipient was sent to, so nothing was
      * delivered. An order or a status that no longer exists owes nothing.
@@ -891,9 +916,20 @@ class EmailService
         }
 
         $notifyCustomer = $customer && ($customerAsked || (int) ($status->notify_customer ?? 0) === 1);
-        $adminRecipients = self::resolveAdminRecipientEmails(statusId: $statusId);
+        $recipients = self::adminRecipients(statusId: $statusId);
+        $adminRecipients = $recipients['send'];
 
-        if (!$notifyCustomer && empty($adminRecipients)) {
+        // A recipient that can no longer log in to the administrator is not sent the order's details: reported once,
+        // before anything is sent, so the order's history names it.
+        foreach ($recipients['skip'] as $address => $name) {
+            $unit = self::UNIT_SKIPPED . 'admin:' . $address;
+
+            if ($attempt($unit)) {
+                $outcome($unit, self::OUTCOME_SKIPPED, $name);
+            }
+        }
+
+        if (!$notifyCustomer && $adminRecipients === []) {
             return;
         }
 
@@ -2211,50 +2247,61 @@ class EmailService
     }
 
     /**
-     * Pull every admin recipient email address registered for the status.
+     * An order status's administrator recipients, as its e-mail reads them: the addresses it is sent to (not blocked,
+     * an address set, able to log in to the administrator) and the ones it is not sent to because they can no longer
+     * log in to the administrator, each with how it is named. A blocked or deleted recipient is neither: nothing is
+     * sent to it, as its picker says. The staff test is {@see AccountSearch::staffCondition()}, read on the status's
+     * recipients alone. An address reached through two accounts is sent to once, when one of them may receive it.
      *
-     * Joins `#__alfa_orderstatus_recipients` to `#__users` so blocked /
-     * deleted users are filtered out automatically (the JOIN drops
-     * orphan rows; blocked users excluded by the WHERE). Results are
-     * de-duplicated as belt-and-suspenders against the same address
-     * being reachable through two user accounts.
+     * @param int $statusId The status.
      *
-     * @param int $statusId Status PK whose admin recipients to load.
+     * @return array{send: list<string>, skip: array<string, string>} The addresses sent to; the addresses not sent to,
+     *                                                                 each with its recipient's name.
      *
-     * @return string[] Distinct, non-empty admin email addresses.
-     *
-     * @since  1.0.0
+     * @since  2.3.0
      */
-    private static function resolveAdminRecipientEmails(int $statusId): array
+    public static function adminRecipients(int $statusId): array
     {
+        $none = ['send' => [], 'skip' => []];
+
         if ($statusId <= 0) {
-            return [];
+            return $none;
         }
 
         try {
             $db = Factory::getContainer()->get('DatabaseDriver');
-            $query = $db->getQuery(true)
-                ->select($db->quoteName('u.email'))
-                ->from($db->quoteName('#__alfa_orderstatus_recipients', 'r'))
-                ->join(
-                    'INNER',
-                    $db->quoteName('#__users', 'u')
-                        . ' ON ' . $db->quoteName('u.id')
-                        . ' = ' . $db->quoteName('r.id_user'),
-                )
-                ->where($db->quoteName('r.id_orderstatus') . ' = ' . (int) $statusId)
-                ->where($db->quoteName('u.block') . ' = 0');
-
-            $db->setQuery(query: $query);
-            $emails = $db->loadColumn() ?: [];
-        } catch (Exception $e) {
-            return [];
+            $rows = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['u.name', 'u.username', 'u.email']))
+                    ->select(AccountSearch::staffCondition(db: $db, accountColumn: 'u.id') . ' AS ' . $db->quoteName('staff'))
+                    ->from($db->quoteName('#__alfa_orderstatus_recipients', 'r'))
+                    ->join('INNER', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('r.id_user'))
+                    ->where($db->quoteName('r.id_orderstatus') . ' = :statusId')
+                    ->where($db->quoteName('u.block') . ' = 0')
+                    ->bind(':statusId', $statusId, ParameterType::INTEGER),
+            )->loadObjectList() ?: [];
+        } catch (Throwable) {
+            return $none;
         }
 
-        return array_values(array_unique(array_filter(
-            array_map('strval', $emails),
-            static fn (string $email): bool => $email !== '',
-        )));
+        $send = [];
+        $skip = [];
+
+        foreach ($rows as $row) {
+            $address = trim((string) $row->email);
+
+            if ($address === '') {
+                continue;
+            }
+
+            if ((int) $row->staff === 1) {
+                $send[$address] = $address;
+            } else {
+                $skip[$address] = AccountSearch::label(user: $row, audience: AccountSearch::STAFF);
+            }
+        }
+
+        return ['send' => array_values($send), 'skip' => array_diff_key($skip, $send)];
     }
 
     /**

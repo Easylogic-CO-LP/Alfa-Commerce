@@ -112,7 +112,7 @@ final class OrderHistoryHelper
                 'order.status_changed' => self::statusChanged(context: $context, entry: $entry),
                 'order.edited' => self::edited(context: $context),
                 'order.transition_refused' => self::statusRefused(context: $context, entry: $entry),
-                'order.email_sent', 'order.email_failed', 'order.email_held', 'order.email_resent', 'order.hook_failed',
+                'order.email_sent', 'order.email_failed', 'order.email_held', 'order.email_resent', 'order.email_skipped', 'order.hook_failed',
                 'order.hook_held', 'order.hook_rerun', 'order.task_resolved', 'order.automation_superseded',
                 'dispute.recorded', 'dispute.reported', 'dispute.changed', 'dispute.evidence_sent', 'dispute.won', 'dispute.lost',
                 'dispute.closed', 'dispute.reopened', 'dispute.waits', 'dispute.joined', 'dispute.separate', 'dispute.noted' => self::text(text: $context['text'] ?? null),

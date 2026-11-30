@@ -63,6 +63,7 @@ $actionColors = [
 	'email_resent'       => 'info',
 	'email_held'         => 'warning',
 	'email_failed'       => 'danger',
+	'email_skipped'      => 'warning',
 ];
 ?>
 

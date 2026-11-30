@@ -40,12 +40,18 @@
  *         group denies the login; the order status's administrator recipients field searches them (users.search,
  *         audience staff) and offers the recipients it holds by name and e-mail, the blocked one and the deleted one
  *         marked, all selected, named with one query.
+ *   [SG14] ★ a recipient that can no longer log in to the administrator (by its groups, or since its other group denies
+ *         it) is marked in the recipients field, is never sent the order's details: the status e-mail names it first
+ *         as not sent to, once, and sends to the staff alone; the order's history says it in one line naming it; the
+ *         one definition of "the status tells staff" counts the staff alone.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: categories, manufacturers, a place, payment and shipping methods, a customer group, a product with a
  * price row, discounts and accounts (with their groups) of this run's own, and for SG13 a deny of the administrator
- * login on one group in the site's root rules, written inside the fixture transaction and rolled back. The group and
- * the account that "no longer exist" are ids above every existing one, never rows of the shop.
+ * login on one group in the site's root rules, written inside the fixture transaction and rolled back. SG14 reads the
+ * newest order that names a currency and the first order status, gives that status this run's accounts as its
+ * administrator recipients and runs its e-mail with mail off (nothing is sent), all inside the same transaction. The
+ * group and the account that "no longer exist" are ids above every existing one, never rows of the shop.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/scope-guard-suite.php
  *
@@ -73,10 +79,13 @@ use Alfa\Component\Alfa\Administrator\Field\ScopeusersField;
 use Alfa\Component\Alfa\Administrator\Field\StaffusersField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Event\User\UserGroupBeforeDeleteEvent;
 use Joomla\CMS\Factory;
@@ -575,6 +584,100 @@ try {
             $goneUser => [Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser), true],
         ]);
     check('[SG13] the recipients it holds are named with one query', $counted, 1);
+
+    // [SG14] SG13's accounts as recipients: a (staff), b (blocked), c (a customer's group), d (staff by its group, denied
+    // by its other one since SG13), e (a Super User), and the deleted one.
+    $held = $factory->createModel('Orderstatus', 'Administrator', ['ignore_request' => true])->getForm([], false)
+        ->getField('admin_recipient_ids', null, [$staffA, $staffC, $staffD, $staffB, $goneUser]);
+    $counted = $db->getCount();
+    $heldOptions = (new \ReflectionMethod($held, 'getOptions'))->invoke($held);
+    $counted = $db->getCount() - $counted;
+    check('[SG14] ★ the recipients field marks the ones that can no longer log in to the administrator, by their groups or since another group denies it, beside the blocked and the deleted one; named with one query',
+        [array_column(array_map(static fn (object $option): array => [(int) $option->value, (string) $option->text], $heldOptions), 1, 0), $counted],
+        [[
+            $staffA => $staffLabel('a'),
+            $staffC => Text::sprintf('COM_ALFA_STAFF_USERS_NO_ADMIN', $staffLabel('c')),
+            $staffD => Text::sprintf('COM_ALFA_STAFF_USERS_NO_ADMIN', $staffLabel('d')),
+            $staffB => Text::sprintf('COM_ALFA_STAFF_USERS_BLOCKED', $staffLabel('b')),
+            $goneUser => Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser),
+        ], 1]);
+
+    $address = static fn (string $tag): string => 'sg-staff-' . $run . '-' . $tag . '@example.invalid';
+    $recipientsOf = static function (int $status, array $users) use ($db, $p): void {
+        foreach ($users as $user) {
+            $db->setQuery("INSERT INTO `{$p}alfa_orderstatus_recipients` (id_orderstatus, id_user) VALUES ({$status}, " . (int) $user . ')')->execute();
+        }
+    };
+    $statusBase = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_orders_statuses`")->loadResult();
+    $recipientsOf($statusBase, [$staffA, $staffB, $staffC, $staffD, $staffE, $goneUser]);
+    $recipientsOf($statusBase + 1, [$staffB, $staffC]);
+    $resolved = EmailService::adminRecipients(statusId: $statusBase);
+    sort($resolved['send']);
+    ksort($resolved['skip']);
+    $wanted = ['send' => [$address('a'), $address('e')], 'skip' => [$address('c') => $staffLabel('c'), $address('d') => $staffLabel('d')]];
+    sort($wanted['send']);
+    ksort($wanted['skip']);
+    check('[SG14] ★ the status e-mail goes to its staff recipients alone; the ones that can no longer log in to the administrator are named among those it is not sent to; a blocked or a deleted one is neither',
+        $resolved, $wanted);
+    $tellsStaff = static fn (int $status): int => (int) $db->setQuery(
+        'SELECT ' . EmailService::staffRecipientsSql(statusColumn: 't.id') . ' FROM (SELECT ' . $status . ' AS id) AS t',
+    )->loadResult();
+    check('[SG14] the one definition of "the status tells staff" counts the staff alone: a status whose recipients are all blocked or without administrator access owes no e-mail',
+        [$tellsStaff($statusBase), $tellsStaff($statusBase + 1)], [1, 0]);
+
+    // The e-mail itself: an order that names a currency, the first status, its recipients a and c, mail off.
+    $orderId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_orders` WHERE id_currency > 0 ORDER BY id DESC LIMIT 1")->loadResult();
+    $realStatus = (int) $db->setQuery("SELECT id FROM `{$p}alfa_orders_statuses` ORDER BY id LIMIT 1")->loadResult();
+    check('fixture: an order to e-mail about and a status to e-mail for', [$orderId > 0, $realStatus > 0], [true, true]);
+    $db->setQuery("DELETE FROM `{$p}alfa_orderstatus_recipients` WHERE id_orderstatus = {$realStatus}")->execute();
+    $recipientsOf($realStatus, [$staffA, $staffC]);
+    $sending = static function (array $settled) use ($orderId, $realStatus): array {
+        $reported = [];
+        EmailService::deliverForStatus(
+            orderId: $orderId,
+            statusId: $realStatus,
+            attempt: static fn (string $unit): bool => !\in_array($unit, $settled, true),
+            outcome: static function (string $unit, string $outcome, string $error) use (&$reported): void {
+                $reported[] = [$unit, $outcome, $outcome === EmailService::OUTCOME_SKIPPED ? $error : ''];
+            },
+            customer: false,
+        );
+
+        return $reported;
+    };
+    $skipUnit = EmailService::UNIT_SKIPPED . 'admin:' . $address('c');
+    check('[SG14] ★ sending, the e-mail first names the recipient without administrator access as not sent to, then attempts the staff one alone (mail is off: nothing is sent)',
+        $sending([]), [[$skipUnit, EmailService::OUTCOME_SKIPPED, $staffLabel('c')], ['admin:' . $address('a'), EmailService::OUTCOME_MAIL_OFF, '']]);
+    check('[SG14] once: a run that finds it settled (a retry, a resend) does not name it again',
+        $sending([$skipUnit]), [['admin:' . $address('a'), EmailService::OUTCOME_MAIL_OFF, '']]);
+
+    // The order's history line the e-mail's run writes for it, then settles the unit; never one of those sent.
+    $lastEntry = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_order_activity_log`")->loadResult();
+    (new \ReflectionMethod(OrderStatusEmail::class, 'recordSkipped'))->invoke(null, $orderId, 0, ['key' => 'COM_ALFA_ORDER_TASK_STATUS_EMAIL', 'args' => [['status' => $realStatus]]], $staffLabel('c'));
+    $entries = $db->setQuery(
+        "SELECT * FROM `{$p}alfa_order_activity_log` WHERE id > {$lastEntry} AND id_order = {$orderId} AND event = 'order.email_skipped'",
+    )->loadObjectList() ?: [];
+    $line = isset($entries[0]) ? OrderHistoryHelper::line(entry: $entries[0], order: (object) ['id' => $orderId]) : '';
+    $context = isset($entries[0]) ? (json_decode((string) $entries[0]->context, true) ?: []) : [];
+    $runSource = (string) strstr(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/Task/OrderStatusEmail.php'), 'public function run(TaskRun $run): void');
+    $settles = [
+        strpos($runSource, 'if ($outcome === EmailService::OUTCOME_SKIPPED) {'),
+        strpos($runSource, 'self::recordSkipped('),
+        strpos($runSource, '$run->unit(unit: $unit, outcome: TaskRun::DONE);'),
+    ];
+    check('[SG14] ★ the order\'s history says it in one line naming the recipient; the run writes it, then settles the unit, and lists it never among those sent',
+        [
+            \count($entries),
+            $context['text']['key'] ?? null,
+            str_contains($line, $staffLabel('c')),
+            str_contains((string) ($entries[0]->summary ?? ''), $staffLabel('c') . ': the account can no longer log in to the administrator'),
+            !\in_array(false, $settles, true) && $settles[0] < $settles[1] && $settles[1] < $settles[2],
+            array_column((new \ReflectionMethod(OrderStatusEmail::class, 'sentUnits'))->invoke(null, [
+                ['unit' => $skipUnit, 'outcome' => 'done', 'at' => '2026-11-30 10:00:00'],
+                ['unit' => 'admin:' . $address('a'), 'outcome' => 'done', 'at' => '2026-11-30 10:00:01'],
+            ]), 'unit'),
+        ],
+        [1, 'COM_ALFA_ORDER_TASK_EMAIL_SKIPPED', true, true, true, ['admin:' . $address('a')]]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
