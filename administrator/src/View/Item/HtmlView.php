@@ -242,10 +242,10 @@ class HtmlView extends FormView
         // The field is shown whatever the product's tracking: the window draws no tracking switch for its showon to read.
         $this->form->setFieldAttribute('stock', 'showon', '');
 
-        // Back from a save: the product's Stock (a product with variants: the cell that opened the window) and
-        // Available cells as the list draws them now.
+        // Back from a save: the product's Stock (the cell that opened the window: a product with variants, or any on a
+        // shop with several locations) and Available cells as the list draws them now.
         if ($this->stockWindow->exists && RequestScalar::int(Factory::getApplication()->getInput(), 'saved') === 1) {
-            if ($this->stockWindow->variants !== StockWindow::VARIANTS_NONE) {
+            if ($this->stockWindow->variants !== StockWindow::VARIANTS_NONE || $this->stockWindow->perLocation) {
                 $this->stockCells['stock'] = ItemListCells::stock(
                     itemId: $itemId,
                     canEdit: AlfaHelper::can(section: 'items', action: 'edit', user: $this->getCurrentUser()),

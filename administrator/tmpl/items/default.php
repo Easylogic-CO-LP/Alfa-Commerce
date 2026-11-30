@@ -263,10 +263,12 @@
                                       // off is stocked per variant, not untracked. Its total says how
                                       // many variants hold it, and a click opens its stock window, where
                                       // the variants' stock is changed (read only while another user
-                                      // holds the product). A product without variants keeps the inline
-                                      // editor; a tracked one whose stock is not edited inline (an
-                                      // archived one) shows its figure without the pencil. ?>
-                                <?php if ($hasVariants) : ?>
+                                      // holds the product). On a shop with several locations a product
+                                      // without variants opens the same window, its stock at each
+                                      // location; on a shop with one it keeps the inline editor. A
+                                      // tracked one whose stock is not edited here (an archived one)
+                                      // shows its figure without the pencil. ?>
+                                <?php if ($hasVariants || ($this->stockPerLocation && !empty($item->stock_inline_editable))) : ?>
                                     <?php echo LayoutHelper::render('inventory.stock', [
                                         'id'       => (int) $item->id,
                                         'name'     => (string) $item->name,

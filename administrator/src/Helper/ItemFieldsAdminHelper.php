@@ -3001,6 +3001,150 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * The variants' stock by location alone, as a screen that changes the variants' stock and nothing else of them
+     * posts it on a shop with several locations (the items list's stock window): each variant's figure at each location
+     * ([stock][location]) and the figure it was drawn with ([stock_baseline][location]), as the variant's Edit window
+     * posts its stock section; any other key dropped.
+     *
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @return array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> By combination id, in
+     *                                                                                          the shape posted.
+     *
+     * @since  2.3.0
+     */
+    public static function locationStockCells(array $payload): array
+    {
+        $cells = [];
+
+        foreach ($payload as $combinationId => $row) {
+            $combinationId = (int) $combinationId;
+
+            if ($combinationId <= 0 || !\is_array($row) || !\is_array($row['stock'] ?? null)) {
+                continue;
+            }
+
+            $cell = ['stock' => [], 'stock_baseline' => []];
+
+            foreach (array_keys($cell) as $key) {
+                foreach (\is_array($row[$key] ?? null) ? $row[$key] : [] as $locationId => $figure) {
+                    if ((int) $locationId > 0 && \is_scalar($figure)) {
+                        $cell[$key][(int) $locationId] = (string) $figure;
+                    }
+                }
+            }
+
+            if ($cell['stock'] !== []) {
+                $cells[$combinationId] = $cell;
+            }
+        }
+
+        return $cells;
+    }
+
+    /**
+     * How many figures the cells hold (locationStockCells()): the work a save of them asks for.
+     *
+     * @param array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> $cells The cells.
+     *
+     * @since  2.3.0
+     */
+    public static function locationStockFigures(array $cells): int
+    {
+        return array_sum(array_map(static fn (array $cell): int => \count($cell['stock']), $cells));
+    }
+
+    /**
+     * What the variant Edit window's stock section would refuse of each variant's figures (studioStockPlan(), no
+     * tracking switch), before anything is written: a figure that is not a number or was posted without the figure it
+     * was drawn with, a target the inventory service would refuse. Each refusal names its variant.
+     *
+     * @param int $itemId The product.
+     * @param array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> $cells locationStockCells().
+     *
+     * @return string[] Translated refusal texts; empty when the save may run.
+     *
+     * @since  2.3.0
+     */
+    public static function locationStockRefusals(int $itemId, array $cells): array
+    {
+        $refusals = [];
+        $labels = null;
+
+        foreach ($cells as $combinationId => $cell) {
+            $plan = self::studioStockPlan(
+                itemId: $itemId,
+                combinationId: $combinationId,
+                row: [],
+                postedStock: $cell['stock'],
+                postedBaseline: $cell['stock_baseline'],
+                postedOpening: [],
+            );
+
+            foreach ($plan['refusals'] as $refusal) {
+                $labels ??= self::combinationLabels(itemId: $itemId);
+                $refusals[] = Text::sprintf(
+                    'COM_ALFA_STOCK_WINDOW_VARIANT_REFUSED',
+                    self::escapedText(text: $labels[$combinationId] ?? ('#' . $combinationId)),
+                    $refusal,
+                );
+            }
+        }
+
+        return $refusals;
+    }
+
+    /**
+     * Write the variants' stock by location alone (locationStockCells()), each variant's changed figures converged to
+     * through the stock ledger by the writer the variant's Edit window uses (applyCombinationLocationStock(): one
+     * adjustment of the variant's changed locations, reservations untouched), so a figure posted back as it was drawn
+     * moves nothing and nothing else of a variant is touched. Under the product's stock-record lock, in one transaction:
+     * a refusal rolls every variant back and is thrown with its sentence. A variant that does not track stock, or went,
+     * is passed over and said.
+     *
+     * @param int $itemId The product.
+     * @param array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> $cells locationStockCells().
+     *
+     * @throws RuntimeException When a figure is refused; nothing is written.
+     *
+     * @since  2.3.0
+     */
+    public static function saveLocationStockCells(int $itemId, array $cells): void
+    {
+        if ($itemId <= 0 || $cells === []) {
+            return;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $warnings = [];
+
+        $db->transactionStart(true);
+
+        try {
+            (new InventoryService())->lockItemStock(itemId: $itemId);
+
+            foreach ($cells as $combinationId => $cell) {
+                array_push($warnings, ...self::applyCombinationLocationStock(
+                    itemId: $itemId,
+                    combinationId: $combinationId,
+                    posted: $cell['stock'],
+                    baseline: $cell['stock_baseline'],
+                ));
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        foreach ($warnings as $warning) {
+            Factory::getApplication()->enqueueMessage($warning, 'warning');
+        }
+    }
+
+    /**
      * The inventory half of a grid deletion, inside the caller's transaction
      * and after its stock-record lock. The product's own stock must be clear,
      * its figures must agree with its stock records and every deleted
@@ -3388,25 +3532,30 @@ class ItemFieldsAdminHelper
      * grid: physical and reserved quantity per combination and location.
      *
      * @param int $itemId The item.
+     * @param int[]|null $combinationIds The combinations read; null for every one (the grid's).
      *
      * @return array<int, array<int, array{physical: float, reserved: float}>> [combination_id => [location_id => figures]]
      *
      * @since  2.0.0
      */
-    public static function combinationStockByLocation(int $itemId): array
+    public static function combinationStockByLocation(int $itemId, ?array $combinationIds = null): array
     {
-        if ($itemId <= 0) {
+        if ($itemId <= 0 || $combinationIds === []) {
             return [];
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->qn(['combination_id', 'location_id', 'quantity', 'reserved_quantity']))
-                ->from($db->qn('#__alfa_inventory_stock'))
-                ->where($db->qn('item_id') . ' = ' . $itemId)
-                ->where($db->qn('combination_id') . ' > 0'),
-        );
+        $query = $db->getQuery(true)
+            ->select($db->qn(['combination_id', 'location_id', 'quantity', 'reserved_quantity']))
+            ->from($db->qn('#__alfa_inventory_stock'))
+            ->where($db->qn('item_id') . ' = ' . $itemId)
+            ->where($db->qn('combination_id') . ' > 0');
+
+        if ($combinationIds !== null) {
+            $query->whereIn($db->qn('combination_id'), array_map('intval', $combinationIds));
+        }
+
+        $db->setQuery($query);
 
         $byCombination = [];
 

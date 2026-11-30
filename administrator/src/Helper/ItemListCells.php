@@ -29,8 +29,8 @@ use Joomla\Database\ParameterType;
 final class ItemListCells
 {
     /**
-     * The Stock cell of a product with variants (layout inventory.stock): the total of its variants' stock, how many
-     * variants hold it, and the way into its stock window for a user who may change it.
+     * The Stock cell that opens a product's stock window (layout inventory.stock): the total of its stock, with how many
+     * variants hold it when it has variants, and the way into the window for a user who may change it.
      *
      * @param int $itemId The product.
      * @param bool $canEdit Whether the user may change the product.

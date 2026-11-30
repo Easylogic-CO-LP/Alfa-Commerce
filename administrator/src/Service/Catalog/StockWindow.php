@@ -22,28 +22,31 @@ use Joomla\Database\ParameterType;
 
 /**
  * What the items list's stock window shows for one product (view item, layout stock): its own stock in the product
- * form's stock field and, below it, its variants.
+ * form's stock field (one figure for each location on a shop with several) and, below it, its variants.
  *
- *   up to GRID_VARIANTS variants   the variants grid's stock cells, as the product form draws them
- *   more                           the first LISTED_VARIANTS variants, each with its stock on hand, read only, and how
- *                                  many more there are; they are changed in the product
+ *   one enabled location        each variant's cell as the product form's variants grid draws it
+ *   several ($perLocation)      each variant's figure at each location ($locations), as its Edit window edits them
+ *   past CELLS                  the first LISTED_VARIANTS variants, each with its stock on hand, read only, and how many
+ *                               more there are; they are changed in the product
  *
- * The bounds are the price window's ({@see PriceWindow}). Every change is a stock instruction the item save hands to
- * the stock ledger, as the product form's are, never a write of a stock column. The window takes no check-out of its
- * own, as the list's other quick edits: a product another user holds checked out opens read only ($heldBy), and its
- * save is refused while the other user holds it. The stock is read with its state ({@see StockState}): a save made on
- * stock that moved since is refused whole.
+ * CELLS bounds the cells the window edits, a variant's at each location: up to $editableVariants variants. Every change
+ * is a stock instruction the item save hands to the stock ledger, as the product form's and the variant's Edit window's
+ * are, never a write of a stock column. The window takes no check-out of its own, as the list's other quick edits: a
+ * product another user holds checked out opens read only ($heldBy), and its save is refused while the other user holds
+ * it. The stock is read with its state ({@see StockState}): a save made on stock that moved since, at any location, is
+ * refused whole.
  *
  * @since  2.3.0
  */
 final class StockWindow
 {
     /**
-     * Display bound: the most variants the window edits in the variants grid; past it the window lists them.
+     * Display bound: the most stock cells the window edits, a variant's at each location (variants times locations);
+     * past it the window lists the variants. Work bound of its save too: a post with more figures is refused.
      *
      * @since  2.3.0
      */
-    public const GRID_VARIANTS = PriceWindow::GRID_VARIANTS;
+    public const CELLS = 100;
 
     /**
      * Display bound: the most variants the window lists, with their stock, past the grid's bound.
@@ -82,7 +85,12 @@ final class StockWindow
      * @param string $heldSince Since when, as stored (UTC).
      * @param string $stockState The state of its stock ({@see StockState}).
      * @param mixed $tracking Its own tracking setting (manage_stock), a variant's when it has none of its own.
+     * @param bool $perLocation Whether the shop has several enabled locations: a variant's stock is edited at each.
+     * @param list<array{id: int, title: string, enabled: bool}> $locations The locations a variant's stock is edited at
+     *                                                                       on such a shop: every enabled one, then each
+     *                                                                       disabled one a variant still holds stock at.
      * @param string $variants VARIANTS_NONE, VARIANTS_GRID or VARIANTS_LIST.
+     * @param int $editableVariants The most variants the window edits: CELLS over the locations they are edited at.
      * @param int $variantCount Its current variants.
      * @param array $combinations The variants shown: every one for the grid, the first LISTED_VARIANTS for the list.
      * @param array<int, array<int, array{physical: float, reserved: float}>> $stockByCombination The shown variants'
@@ -101,7 +109,10 @@ final class StockWindow
         public readonly string $heldSince,
         public readonly string $stockState,
         public readonly mixed $tracking,
+        public readonly bool $perLocation,
+        public readonly array $locations,
         public readonly string $variants,
+        public readonly int $editableVariants,
         public readonly int $variantCount,
         public readonly array $combinations,
         public readonly array $stockByCombination,
@@ -141,7 +152,10 @@ final class StockWindow
                 heldSince: '',
                 stockState: '',
                 tracking: null,
+                perLocation: false,
+                locations: [],
                 variants: self::VARIANTS_NONE,
+                editableVariants: 0,
                 variantCount: 0,
                 combinations: [],
                 stockByCombination: [],
@@ -156,9 +170,14 @@ final class StockWindow
         // The state first: what the window then shows is never older than the state its save is judged on.
         $state = StockState::of(itemId: $itemId);
 
-        // One more than the grid holds tells the grid from the list without counting them all.
-        $first = ItemFieldsAdminHelper::getCombinations(itemId: $itemId, limit: self::GRID_VARIANTS + 1);
-        $variants = $first === [] ? self::VARIANTS_NONE : (\count($first) > self::GRID_VARIANTS ? self::VARIANTS_LIST : self::VARIANTS_GRID);
+        $enabledLocationIds = LocationPolicy::enabledIds(db: $db);
+        $perLocation = \count($enabledLocationIds) > 1;
+        $locations = $perLocation ? self::locationsOf(db: $db, itemId: $itemId, enabledLocationIds: $enabledLocationIds) : [];
+        $editableVariants = intdiv(self::CELLS, max(1, \count($locations)));
+
+        // One more than the window edits tells the cells from the list without counting them all.
+        $first = ItemFieldsAdminHelper::getCombinations(itemId: $itemId, limit: $editableVariants + 1);
+        $variants = $first === [] ? self::VARIANTS_NONE : (\count($first) > $editableVariants ? self::VARIANTS_LIST : self::VARIANTS_GRID);
         $combinations = $first;
         $count = \count($first);
 
@@ -175,8 +194,10 @@ final class StockWindow
         }
 
         // The shown variants' stock records, read once, as the grid reads them.
-        $shown = array_flip(array_map(static fn (object $combination): int => (int) $combination->id, $combinations));
-        $stockByCombination = array_intersect_key(ItemFieldsAdminHelper::combinationStockByLocation(itemId: $itemId), $shown);
+        $stockByCombination = ItemFieldsAdminHelper::combinationStockByLocation(
+            itemId: $itemId,
+            combinationIds: array_map(static fn (object $combination): int => (int) $combination->id, $combinations),
+        );
 
         return new self(
             itemId: $itemId,
@@ -187,17 +208,63 @@ final class StockWindow
             heldSince: $heldBy > 0 ? (string) ($product->checked_out_time ?? '') : '',
             stockState: $state,
             tracking: $product->manage_stock,
+            perLocation: $perLocation,
+            locations: $locations,
             variants: $variants,
+            editableVariants: $editableVariants,
             variantCount: $count,
             combinations: array_values($combinations),
             stockByCombination: $stockByCombination,
-            enabledLocationIds: LocationPolicy::enabledIds(db: $db),
+            enabledLocationIds: $enabledLocationIds,
             locationTitles: $db->setQuery(
                 $db->getQuery(true)
                     ->select($db->quoteName(['id', 'title']))
                     ->from($db->quoteName('#__alfa_inventory_locations')),
             )->loadAssocList('id', 'title') ?: [],
         );
+    }
+
+    /**
+     * The locations a variant's stock is edited at on a shop with several: every enabled location, then each disabled
+     * one a variant of the product still holds stock at (it can be drained there, never filled), in the order the
+     * variant's Edit window lists them (the default first, then by title).
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param int $itemId The product.
+     * @param int[] $enabledLocationIds The enabled locations.
+     *
+     * @return list<array{id: int, title: string, enabled: bool}>
+     *
+     * @since  2.3.0
+     */
+    private static function locationsOf(DatabaseInterface $db, int $itemId, array $enabledLocationIds): array
+    {
+        $holding = array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select('DISTINCT ' . $db->quoteName('location_id'))
+                ->from($db->quoteName('#__alfa_inventory_stock'))
+                ->where($db->quoteName('item_id') . ' = :id')
+                ->where($db->quoteName('combination_id') . ' > 0')
+                ->where('ABS(' . $db->quoteName('quantity') . ') > ' . sprintf('%.8F', InventoryAvailabilityService::QUANTITY_TOLERANCE))
+                ->bind(':id', $itemId, ParameterType::INTEGER),
+        )->loadColumn() ?: []);
+        $locations = [];
+
+        foreach ($db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'title']))
+                ->from($db->quoteName('#__alfa_inventory_locations'))
+                ->order($db->quoteName('is_default') . ' DESC, ' . $db->quoteName('title') . ' ASC'),
+        )->loadObjectList() ?: [] as $location) {
+            $id = (int) $location->id;
+            $enabled = \in_array($id, $enabledLocationIds, true);
+
+            if ($enabled || \in_array($id, $holding, true)) {
+                $locations[] = ['id' => $id, 'title' => (string) $location->title, 'enabled' => $enabled];
+            }
+        }
+
+        return $locations;
     }
 
     /**
