@@ -230,6 +230,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_discount_items',
         '#__alfa_discount_excluded_items',
         '#__alfa_discount_excluded_categories',
+        '#__alfa_tax_items',
         '#__alfa_labels',
         '#__alfa_item_labels',
         '#__alfa_item_sections',

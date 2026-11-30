@@ -3174,6 +3174,21 @@ CREATE TABLE IF NOT EXISTS `#__alfa_tax_users` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- Table structure for table `#__alfa_tax_items`
+--
+-- The products a tax rule names: the rule reaches these alone, within its other scope parts. No row = every product
+-- the other parts take in. Written by the tax's save; a product's delete removes its rows, refused while a rule names
+-- no other product (RuleScopeGuard).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_tax_items` (
+  `tax_id` int(11) NOT NULL,
+  `item_id` int(11) NOT NULL,
+  PRIMARY KEY (`tax_id`, `item_id`),
+  KEY `idx_item_id` (`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
 -- Table structure for table `#__alfa_usergroups`
 --
 

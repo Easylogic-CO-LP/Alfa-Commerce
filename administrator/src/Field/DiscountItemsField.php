@@ -16,11 +16,12 @@ use Joomla\Registry\Registry;
 use SimpleXMLElement;
 
 /**
- * A list of products on a discount rule (its product scope, its excluded products): Joomla's repeatable subform of
- * discount_item.xml rows, one product picker a row, added and removed as any subform's rows and drawn by Joomla's own
- * table layout. Its value, read and saved, is a list of product ids, the shape every other scope part has (categories,
- * manufacturers): the form posts rows {item_id}, a REST body or a write built in code gives ids, and this field reads
- * both ({@see self::ids()}); the form is shown the ids as rows. A row left empty names nothing and is dropped.
+ * A list of products on a discount rule (its product scope, its excluded products) or on a tax rule (its product
+ * scope): Joomla's repeatable subform of discount_item.xml rows, one product picker a row, added and removed as any
+ * subform's rows and drawn by Joomla's own table layout. Its value, read and saved, is a list of product ids, the shape
+ * every other scope part has (categories, manufacturers): the form posts rows {item_id}, a REST body or a write built
+ * in code gives ids, and this field reads both ({@see self::ids()}); the form is shown the ids as rows. A row left
+ * empty names nothing and is dropped.
  *
  * @since  2.3.0
  */
