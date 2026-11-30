@@ -36,6 +36,10 @@
  *         result's line hold none and a search for "alfafield" finds no product by them; the search module's
  *         result lines, the catalogue module's category cards and the manufacturers list use the helper; the
  *         translated read the REST API answers with still returns the text as stored.
+ *   [AF9] ★ a category's page and a manufacturer's page run their description through the content plugins, in the
+ *         contexts com_alfa.category and com_alfa.manufacturer, once in a request, after their meta description was
+ *         made from the text as written: a token naming a product with item= shows its values there, and one naming
+ *         no product shows nothing.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: one published category, four products of this run's own (two published, one priced for its page, one
@@ -72,6 +76,7 @@ use Alfa\Component\Alfa\Administrator\Service\Search\PlainText;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchDocumentBuilder;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEntity;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\SpecificationValues;
 use Alfa\Plugin\Content\Alfafields\Extension\Alfafields;
@@ -490,6 +495,40 @@ try {
         MultilingualHelper::getTranslatedValue(id: $own, tableName: '#__alfa_items', primaryColumnName: 'id_item', field: 'full_desc', langTag: $default),
         $html,
     );
+
+    // [AF9] A category's page and a manufacturer's page.
+    $onPage('com_alfa', 'items', 0);
+    SpecificationValues::forget();
+    $described = '<p>In {alfafield ' . $colourKey . ' item=' . $other . '}{alfafield ' . $colourKey . '}.</p>';
+    $prepared = [
+        ContentPrepare::CATEGORY_CONTEXT => ContentPrepare::text(text: $described, context: ContentPrepare::CATEGORY_CONTEXT),
+        ContentPrepare::MANUFACTURER_CONTEXT => ContentPrepare::text(text: $described, context: ContentPrepare::MANUFACTURER_CONTEXT),
+    ];
+    check(
+        '[AF9] ★ on a category\'s or a manufacturer\'s page a token naming a product shows its values, one naming no product nothing',
+        $prepared,
+        array_fill_keys([ContentPrepare::CATEGORY_CONTEXT, ContentPrepare::MANUFACTURER_CONTEXT], '<p>In ' . $span('Blue') . '.</p>'),
+    );
+    $memo = (new ReflectionProperty(ContentPrepare::class, 'prepared'))->getValue();
+    check(
+        '[AF9] each text is prepared once in a request, per context',
+        [isset($memo[ContentPrepare::CATEGORY_CONTEXT][$described]), isset($memo[ContentPrepare::MANUFACTURER_CONTEXT][$described])],
+        [true, true],
+    );
+
+    $pages = [
+        'the category\'s page' => [$sources['Items'], 'ContentPrepare::text(text: (string) ($this->category->desc ?? \'\'), context: ContentPrepare::CATEGORY_CONTEXT)'],
+        'the manufacturer\'s page' => [$sources['Manufacturer'], 'ContentPrepare::text(text: (string) ($this->item->desc ?? \'\'), context: ContentPrepare::MANUFACTURER_CONTEXT)'],
+    ];
+    $order = [];
+
+    foreach ($pages as $page => [$code, $call]) {
+        $document = strpos($code, '$this->_prepareDocument();');
+        $runs = strpos($code, $call);
+        $order[$page] = $document !== false && $runs !== false && $document < $runs;
+    }
+
+    check('[AF9] ★ both pages run the plugins on the description after their meta description was made from it as written', $order, array_fill_keys(array_keys($pages), true));
 } finally {
     $fx->rollback();
 }

@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Service\Search\ResultAttribution;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
+use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ResultAttributes;
@@ -344,6 +345,12 @@ class HtmlView extends BaseHtmlView
         }
 
         $this->_prepareDocument();
+
+        // The category's description runs the site's content plugins on its page, once in the request, as a product's
+        // texts do on theirs; the page's meta description was made from it as written, above.
+        if ($this->showCategoryDescription && \is_object($this->category)) {
+            $this->category->desc = ContentPrepare::text(text: (string) ($this->category->desc ?? ''), context: ContentPrepare::CATEGORY_CONTEXT);
+        }
 
         // Every rendered result set is announced, from the view and never from a template, so no override can lose it.
         $this->announceResultSet(kind: \in_array(RequestScalar::cmd($input, 'tmpl', ''), ['', 'index', 'offline'], true) ? ResultSetRenderEvent::KIND_PAGE : ResultSetRenderEvent::KIND_FRAGMENT);
