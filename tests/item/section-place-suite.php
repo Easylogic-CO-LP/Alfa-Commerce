@@ -172,7 +172,9 @@ $app->set('cachetime', 15);
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'SP' . $run);
-$default = MultilingualHelper::getDefaultLanguageTag();
+// Every content language gets the texts, so the page shows them in whichever the request reads, whatever the shop's
+// choice for a text that is not translated.
+$tags = MultilingualHelper::getLanguageTags();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $view = (string) file_get_contents(JPATH_SITE . '/components/com_alfa/src/View/Item/HtmlView.php');
 
@@ -210,12 +212,17 @@ try {
         return ['saved' => (bool) $saved, 'id' => $saved ? (int) $model->getState('pagesection.id') : 0, 'error' => $saved ? '' : (string) $model->getError()];
     };
 
-    /** A text section of this run, its key and title made from the name. */
-    $text = static fn (string $name, array $more = []): array => $more + [
-        'title_' . $default => 'SP ' . $name . ' ' . $run,
-        'body_' . $default => '<p>Body ' . $name . ' ' . $run . '</p>',
-        'section_key' => 'sp-' . $name . '-' . $run,
-    ];
+    /** A text section of this run, Public unless said, its key and its title and body in every content language made from the name. */
+    $text = static function (string $name, array $more = []) use ($tags, $run): array {
+        $data = $more + ['section_key' => 'sp-' . $name . '-' . $run, 'access' => 1];
+
+        foreach ($tags as $tag) {
+            $data['title_' . $tag] = 'SP ' . $name . ' ' . $run;
+            $data['body_' . $tag] = '<p>Body ' . $name . ' ' . $run . '</p>';
+        }
+
+        return $data;
+    };
 
     /** A stored column of a section. */
     $column = static fn (int $id, string $name): mixed => $db->setQuery(
@@ -264,15 +271,19 @@ try {
     }
 
     $unplaced = $save($text('unplaced'));
-    check('[SP1] fixture: a section of each placement was saved', array_map(static fn (array $saved): string => $saved['error'], $placed + ['unplaced' => $unplaced]), array_fill_keys([...array_keys($placed), 'unplaced'], ''));
+    $unleveled = $save(array_diff_key($text('unleveled'), ['access' => true]));
+    check('[SP1] fixture: a section of each placement was saved, and two with none and with no access level given', array_map(
+        static fn (array $saved): string => $saved['error'],
+        $placed + ['unplaced' => $unplaced, 'unleveled' => $unleveled],
+    ), array_fill_keys([...array_keys($placed), 'unplaced', 'unleveled'], ''));
     check('[SP1] ★ each keeps its placement; one saved with none is with the sections under the product', [
         array_map(static fn (array $saved): string => (string) $column($saved['id'], 'placement'), $placed),
         (string) $column($unplaced['id'], 'placement'),
     ], [array_combine(array_keys($placed), array_keys($placed)), 'sections']);
-    check('[SP1] ★ a new section takes the Global Configuration\'s default access level, and has no dates', [
-        (int) $column($unplaced['id'], 'access'),
-        $column($unplaced['id'], 'publish_up'),
-        $column($unplaced['id'], 'publish_down'),
+    check('[SP1] ★ a new section saved with no access level takes the Global Configuration\'s default level, and has no dates', [
+        (int) $column($unleveled['id'], 'access'),
+        $column($unleveled['id'], 'publish_up'),
+        $column($unleveled['id'], 'publish_down'),
     ], [(int) $app->get('access'), null, null]);
     check('[SP1] ★ a save leaves the drop of the stored pages waiting for its commit', PostCommit::waiting(db: $db, label: PageSectionRecords::STORED_PAGES_DROPPED), true);
 
@@ -316,9 +327,9 @@ try {
 
     // [SP3] the product's own sections.
     ItemSections::replace(db: $db, itemId: $itemId, rows: ItemSections::posted([
-        ['id' => 0, 'page_section_id' => $placed['price']['id'], 'title' => [$default => 'SP our note ' . $run], 'body' => [$default => '<p>SP our body ' . $run . '</p>']],
+        ['id' => 0, 'page_section_id' => $placed['price']['id'], 'title' => array_fill_keys($tags, 'SP our note ' . $run), 'body' => array_fill_keys($tags, '<p>SP our body ' . $run . '</p>')],
         ['id' => 0, 'page_section_id' => $placed['title']['id'], 'hidden' => 1],
-        ['id' => 0, 'page_section_id' => 0, 'title' => [$default => 'SP story ' . $run], 'body' => [$default => '<p>SP made here ' . $run . '</p>']],
+        ['id' => 0, 'page_section_id' => 0, 'title' => array_fill_keys($tags, 'SP story ' . $run), 'body' => array_fill_keys($tags, '<p>SP made here ' . $run . '</p>')],
     ]));
     $item = $page($guest);
     $price = Surface::render($item, ItemSurface::Price);
