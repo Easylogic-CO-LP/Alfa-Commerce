@@ -78,7 +78,7 @@ class OutboundModel extends AlfaListModel
 
     /**
      * The rows of the page, each told for staff: who is told and how, what the change is about, its state of work,
-     * its topic's label and when it ended.
+     * its topic's label, when it ended and the change as it was told on its last hand-over.
      *
      * @return list<object>
      *
@@ -103,6 +103,25 @@ class OutboundModel extends AlfaListModel
                     : Text::sprintf('COM_ALFA_OUTBOUND_ABOUT_PRODUCT', (int) $row->subject_id))
                 : Text::sprintf('COM_ALFA_TASKS_SUBJECT_ORDER', (int) $row->subject_id);
             $row->finished = $row->sent_at ?? $row->dead_at;
+            $row->sent_json = '';
+        }
+
+        // The change as it was told, read for the page's rows by their keys: never carried through the list's sort.
+        $ids = array_map(static fn (object $row): int => (int) $row->id, $rows);
+
+        if ($ids !== []) {
+            $db = $this->getDatabase();
+            $told = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['id', 'sent_json']))
+                    ->from($db->quoteName(OutboundFeed::DELIVERIES))
+                    ->whereIn($db->quoteName('id'), $ids)
+                    ->where($db->quoteName('sent_json') . ' IS NOT NULL'),
+            )->loadAssocList('id', 'sent_json') ?: [];
+
+            foreach ($rows as $row) {
+                $row->sent_json = (string) ($told[(int) $row->id] ?? '');
+            }
         }
 
         return $rows;
@@ -119,7 +138,7 @@ class OutboundModel extends AlfaListModel
         $query = $db->getQuery(true)
             ->select($db->quoteName([
                 'd.id', 'd.consumer_id', 'd.topic', 'd.subject_id', 'd.unit_id', 'd.payload', 'd.state', 'd.attempts', 'd.next_attempt_at',
-                'd.last_error', 'd.last_attempt_at', 'd.last_duration_ms', 'd.sent_json', 'd.created', 'd.sent_at', 'd.dead_at',
+                'd.last_error', 'd.last_attempt_at', 'd.last_duration_ms', 'd.created', 'd.sent_at', 'd.dead_at',
             ]))
             // A change that waits out a backoff or a hold, which staff may try again now.
             ->select('(' . $db->quoteName('d.next_attempt_at') . ' > UTC_TIMESTAMP(6)) AS ' . $db->quoteName('waits'))
