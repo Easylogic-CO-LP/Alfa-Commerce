@@ -220,6 +220,8 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_labels',
         '#__alfa_item_labels',
         '#__alfa_item_sections',
+        '#__alfa_page_sections',
+        '#__alfa_page_section_categories',
     ];
 
     /**

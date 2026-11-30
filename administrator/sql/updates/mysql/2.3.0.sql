@@ -535,6 +535,40 @@ ALTER TABLE `#__alfa_outbound_deliveries` ADD KEY `idx_rank_id` (`rank`, `id`) /
 
 ALTER TABLE `#__alfa_item_fields` ADD COLUMN `placement` varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field: specifications (the buy box), specifications-section, section (one of its own), title, price, near-add-to-cart, manual (a template override prints it)' AFTER `show_on_listing` /** CAN FAIL **/;
 
+-- Page sections
+
+-- The shop's page sections are records (the Page sections screen), in the order the product page shows them, each
+-- applying to the categories it names (none = every product); a product's own section replaces one by its id, or is a
+-- section of its own. The install SQL has the same tables; each statement runs again harmlessly.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  -- Translatable fields (title, body) live ONLY in the per-language tables #__alfa_page_sections_<langtag>. No main-table copy.
+  `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: lower-case letters, digits and hyphens; the product page''s element id is section-<key>',
+  `type` varchar(20) NOT NULL DEFAULT 'text' COMMENT 'What the section shows: text (its title and body), payment-methods or shipment-methods (that block, out of the buy form), field (the values of an informational item field)',
+  `field_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The informational item field (#__alfa_item_fields) a field section shows; 0 for the other types',
+  `state` tinyint(1) DEFAULT 1,
+  `checked_out` int(11) UNSIGNED DEFAULT NULL,
+  `checked_out_time` datetime DEFAULT NULL,
+  `created_by` int(11) DEFAULT 0,
+  `modified` datetime NOT NULL,
+  `modified_by` int(11) DEFAULT 0,
+  `ordering` int(11) DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_section_key` (`section_key`),
+  KEY `idx_state_ordering` (`state`, `ordering`),
+  KEY `idx_checked_out` (`checked_out`),
+  KEY `idx_created_by` (`created_by`),
+  KEY `idx_modified_by` (`modified_by`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The shop''s page sections, in the order the product page shows them; title and body in #__alfa_page_sections_<langtag>';
+
+CREATE TABLE IF NOT EXISTS `#__alfa_page_section_categories` (
+  `page_section_id` int(11) UNSIGNED NOT NULL COMMENT 'The page section (#__alfa_page_sections)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products show it',
+  PRIMARY KEY (`page_section_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a page section applies to; none = every product';
+
 CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'FK #__alfa_items.id',
