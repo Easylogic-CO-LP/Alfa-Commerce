@@ -162,7 +162,6 @@ class PlaceModel extends AlfaAdminModel
             $table->created_by = $user->id;
         }
 
-        $table->modified = Factory::getDate()->toSql();
         $table->modified_by = $user->id;
     }
 
