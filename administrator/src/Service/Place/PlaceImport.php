@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceNamesJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceRegionsJob;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\ParameterType;
@@ -29,30 +30,37 @@ use Throwable;
  * list does not have (one staff made) is never read by an import. A name or a code the shop changed is never
  * overwritten.
  *
- * HOW A PLACE IS KNOWN. A place of the list carries its key (source_key: GR, GR-I), which never changes. A row without
- * a key is linked once, by its codes and never by its name: a country by its two letters when no other country of the
- * shop has them (or, for a row an earlier installation wrote with codes since changed, by that exact row,
- * {@see EarlierSeed}); a region by its ISO 3166-2 code inside its country.
+ * HOW A PLACE IS KNOWN. A place of the list carries its key (source_key: a country's two letters, a region's ISO
+ * 3166-2 code), which never changes. A row without a key is linked once, by its codes and never by its name: a country
+ * by its two letters when no other country of the shop has them (or, for a row an earlier installation wrote with codes
+ * since changed, by that exact row, {@see EarlierSeed}); a region by its ISO 3166-2 code inside its country, when its
+ * country is loaded, or with no file needed for a region an earlier installation wrote, still exactly so.
  *
- * WHAT THE SHOP CHANGED. Each place keeps what the list last gave it (source_record, JSON): the list's English and
- * Greek names, its codes, and the name written in each content language. A name or a code still equal to what the list
- * gave is the list's, and follows the list; any other is the shop's and stays. When a row is first linked, its name is
- * the list's when it is one of the list's names (English or Greek) or one an earlier installation wrote; any other text
- * is the shop's.
+ * WHAT THE SHOP CHANGED. Each place keeps what the list last gave it (source_record, JSON): the list's English name,
+ * its codes, and the name written in each content language. A name or a code still equal to what the list gave is the
+ * list's, and follows the list; any other is the shop's and stays. When a row is first linked, its name is the list's
+ * when it is the list's English name or one an earlier installation wrote; any other text is the shop's.
  *
- * WHAT IS ADDED. A country, or a region the package carries, that the shop does not have is added unpublished: on a new
- * shop, on the first import of a shop, and later only when the list's version brings it (since), so a place staff
- * deleted is not brought back. Another country's regions are added when staff load them (loadRegions()). A new shop
- * starts with Greece published, as its installation always did.
+ * WHAT IS ADDED. A country the shop does not have is added unpublished: on a new shop, on the first import of a shop,
+ * and later only when the list's version brings it (since), so a place staff deleted is not brought back. The package
+ * carries no region: every country's regions are added when staff load them (loadRegions()), every country alike. A
+ * new shop starts with one country published, as its installation always did (NEW_SHOP_PUBLISHED).
  *
  * WHAT IS RETIRED. A place the list no longer has keeps its row, its names and its state, and is marked with the day
  * the shop learned it (source_retired); one the list has again is no longer marked. A row an earlier installation wrote
  * for a place that is no country of the list (EarlierSeed::DROPPED), still exactly as it was written, is such a place:
  * it takes its own two letters as its key and is marked retired, never counted as the shop's own.
  *
- * NAMES ARE PER LANGUAGE, in the places' language tables. The package carries English and Greek; another content
- * language's names arrive from the CDN in the background ({@see PlaceNamesJob}), and until they do its places carry
- * the English name.
+ * NAMES ARE PER LANGUAGE, in the places' language tables. Every content language starts with the English names (the
+ * package's for the countries, a region file's for its regions). Every content language other than English then gets
+ * its names from its file on the CDN in the background, one job a language ({@see PlaceNamesJob}): on installation, on
+ * an update that brings another version of the list, when the shop adds the language, and after staff load a
+ * country's regions. Until its job ends, a language shows the English names.
+ *
+ * A NEW VERSION OF THE LIST reaches what the shop has, once and in the background: the update applies the countries,
+ * the names jobs bring each language's names again, and the regions of every country whose regions staff loaded are
+ * loaded again ({@see PlaceRegionsJob}): the regions the version brings are added unpublished, the shop's own names and
+ * codes stay, nothing is deleted.
  *
  * @since  2.3.0
  */
@@ -88,6 +96,14 @@ final class PlaceImport
     public const META_NAMES = 'places.names';
 
     /**
+     * The #__alfa_meta row of the countries whose regions staff loaded: {"<key>": {"version": ..., "at": UTC}}, the
+     * version of the list they were loaded from.
+     *
+     * @since  2.3.0
+     */
+    public const META_REGIONS = 'places.regions';
+
+    /**
      * The country a new shop starts with published, as its installation always did.
      *
      * @since  2.3.0
@@ -116,6 +132,8 @@ final class PlaceImport
      * @param array<int, array{0: string, 1: string, 2: string}> $earlierDropped The rows an earlier installation wrote
      *                                                                           that the list dropped, by id
      *                                                                           ({@see EarlierSeed::DROPPED}).
+     * @param array<int, array{0: string, 1: string, 2: int}> $earlierPlaces The regions an earlier installation wrote,
+     *                                                                       by id ({@see EarlierSeed::PLACES}).
      *
      * @since  2.3.0
      */
@@ -123,18 +141,20 @@ final class PlaceImport
         private readonly DatabaseDriver $db,
         private readonly PlaceDataset $dataset = new PlaceDataset(),
         private readonly array $earlierDropped = EarlierSeed::DROPPED,
+        private readonly array $earlierPlaces = EarlierSeed::PLACES,
     ) {
     }
 
     /**
-     * Apply the package's list: the installation, every update and Clear everything run it. The countries and the
-     * places the package carries below a country are linked, named, added and retired as the class description says,
-     * in one transaction; a failure leaves every place as it was. A shop whose names are still in the places table
-     * (an update from a version before the list) has them moved into the language tables first, in the same
-     * transaction, and the column dropped after it. The content languages whose names come from the CDN are owed
-     * their background job.
+     * Apply the package's list: the installation, every update and Clear everything run it. The countries are linked,
+     * named, added and retired as the class description says, and the regions an earlier installation wrote keyed, in
+     * one transaction; a failure leaves every place as it was. No region is added. A shop whose names are still in the
+     * places table (an update from a version before the list) has them moved into the language tables first, in the
+     * same transaction, and the column dropped after it. Every content language other than English not yet given this
+     * version's names is owed its background job, and a new version owes the countries whose regions staff loaded
+     * theirs.
      *
-     * @return array{version: string, converted: bool, linked: int, named: int, added: array<string, string>, kept: array<int, string>, retired: array<int, string>, own: int, ambiguous: array<string, int[]>, languages: string[]}
+     * @return array{version: string, converted: bool, linked: int, named: int, added: array<string, string>, kept: array<int, string>, retired: array<int, string>, own: int, ambiguous: array<string, int[]>, languages: string[], regions: string[]}
      *
      * @throws Throwable What ended the transaction; nothing was changed.
      *
@@ -145,10 +165,7 @@ final class PlaceImport
         $db = $this->db;
         $version = $this->dataset->version();
         $countries = $this->dataset->countries();
-        $places = $this->dataset->places();
         $retiredKeys = $this->dataset->retired();
-        $whole = $this->dataset->whole();
-        $list = ['en' => $this->dataset->packageNames('en'), 'el' => $this->dataset->packageNames('el')];
         $languages = $this->languages();
 
         // DDL before the transaction: MySQL would commit it.
@@ -156,12 +173,12 @@ final class PlaceImport
         $columns = array_map('strval', array_keys($db->getTableColumns(self::TABLE)));
 
         if (!\in_array('source_key', $columns, true) || !\in_array('source_record', $columns, true) || !\in_array('source_retired', $columns, true)) {
-            throw new RuntimeException('The places table lacks the columns of the countries and regions list: install the package again.');
+            throw new RuntimeException('The places table lacks the columns of the countries and regions list: install Alfa Commerce again.');
         }
 
         $hasName = \in_array('name', $columns, true);
         $previous = $this->appliedVersion();
-        $report = ['version' => $version, 'converted' => $hasName, 'linked' => 0, 'named' => 0, 'added' => [], 'kept' => [], 'retired' => [], 'own' => 0, 'ambiguous' => [], 'languages' => []];
+        $report = ['version' => $version, 'converted' => $hasName, 'linked' => 0, 'named' => 0, 'added' => [], 'kept' => [], 'retired' => [], 'own' => 0, 'ambiguous' => [], 'languages' => [], 'regions' => []];
 
         $db->transactionStart(true);
 
@@ -191,7 +208,7 @@ final class PlaceImport
 
             foreach ($countries as $key => $country) {
                 $row = $byKey[$key] ?? null;
-                $names = ['en' => $list['en'][$key] ?? $key, 'el' => $list['el'][$key] ?? ($list['en'][$key] ?? $key)];
+                $names = ['en' => (string) ($country['name'] ?? '') !== '' ? (string) $country['name'] : $key];
 
                 if ($row === null) {
                     // A code more than one country of the shop holds is left to staff, never added a third time.
@@ -207,52 +224,26 @@ final class PlaceImport
                 $this->settle(row: $row, key: $key, data: $country, names: $names, languages: $languages, current: $current, firstLink: isset($linkedCountries[$row->id]), report: $report);
             }
 
-            // The places the package carries below a country, inside the countries of the shop that are the list's.
-            $parents = array_values(array_unique(array_map(static fn (array $place): string => (string) $place['parent'], $places)));
-            $parentIds = array_values(array_filter(array_map(static fn (string $key): int => (int) ($byKey[$key]->id ?? 0), $parents)));
-            $inside = $parentIds === [] ? [] : $this->rows(
-                where: '(' . $db->quoteName('parent_id') . ' IN (' . implode(',', $parentIds) . ') OR ' . $db->quoteName('source_key') . ' IN (' . implode(',', array_map([$db, 'quote'], array_keys($places))) . '))',
-                withName: $hasName,
-            );
-            $current = $this->currentNames(ids: array_keys($inside), languages: $languages);
+            // The regions an earlier installation wrote, still exactly so: keyed by their code, no file needed.
+            $report['linked'] += $this->linkSeededRegions(version: $version, languages: $languages, hasName: $hasName);
 
-            foreach ($places as $key => $place) {
-                $parent = $byKey[(string) $place['parent']] ?? null;
-                $names = ['en' => $list['en'][$key] ?? $key, 'el' => $list['el'][$key] ?? ($list['en'][$key] ?? $key)];
-                $row = $this->linkPlace(rows: $inside, key: $key, code: (string) $place['code'], parentId: (int) ($parent->id ?? 0), report: $report);
-
-                if ($row !== null) {
-                    $this->settle(row: $row, key: $key, data: $place, names: $names, languages: $languages, current: $current, firstLink: !empty($row->linkedNow), report: $report);
-
-                    continue;
-                }
-
-                if ($parent !== null && !isset($report['ambiguous'][$key]) && $add((string) ($place['since'] ?? $version))) {
-                    $id = $this->addPlace(key: $key, data: $place, parentId: (int) $parent->id, names: $names, languages: $languages, state: 0, hasName: $hasName);
-                    $inside[$id] = (object) ['id' => $id, 'source_key' => $key, 'parent_id' => (int) $parent->id];
-                    $report['added'][$key] = $names['en'];
-                }
-            }
-
-            // Retired: a country the list no longer has, a place of a country the package carries whole that it no
-            // longer has, and every key the list names retired; marked again when it comes back.
-            $keep = $countries + $places;
+            // Retired: a country the list no longer has, and every key the list names retired; marked again when it
+            // comes back. A region is retired only when its country is loaded.
             $retire = [];
             $back = [];
 
-            foreach ([...$tops, ...$inside] as $row) {
+            foreach ($tops as $row) {
                 $key = $row->source_key ?? null;
 
                 if ($key === null) {
                     continue;
                 }
 
-                $wholeCountryPlace = str_contains($key, '-') && \in_array(substr($key, 0, 2), $whole, true);
-                $gone = isset($retiredKeys[$key]) || (!isset($keep[$key]) && (!str_contains($key, '-') || $wholeCountryPlace));
+                $gone = isset($retiredKeys[$key]) || !isset($countries[$key]);
 
                 if ($gone && ($row->source_retired ?? null) === null) {
                     $retire[] = (int) $row->id;
-                } elseif (isset($keep[$key]) && ($row->source_retired ?? null) !== null) {
+                } elseif (!$gone && ($row->source_retired ?? null) !== null) {
                     $back[] = (int) $row->id;
                 }
             }
@@ -265,10 +256,10 @@ final class PlaceImport
 
             $report['own'] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName(self::TABLE) . ' WHERE ' . $db->quoteName('source_key') . ' IS NULL')->loadResult();
 
-            // The names of the content languages the package names in full: written above.
+            // The content languages that read English: written above.
             foreach ($languages as $suffix => $source) {
                 if ($source['kind'] !== 'cdn') {
-                    $this->recordLanguage(suffix: $suffix, entry: ['version' => $version, 'source' => $source['kind'] === 'package' ? $source['id'] : 'en']);
+                    $this->recordLanguage(suffix: $suffix, entry: ['version' => $version, 'source' => 'en']);
                 }
             }
 
@@ -288,20 +279,36 @@ final class PlaceImport
         }
 
         $report['languages'] = $this->oweNames(onlyOwed: true);
+        $owed = $this->oweRegions();
+
+        if ($owed !== []) {
+            $ids = array_map('intval', $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName('id'))
+                    ->from($db->quoteName(self::TABLE))
+                    ->where($db->quoteName('parent_id') . ' = 0')
+                    ->whereIn($db->quoteName('source_key'), $owed, ParameterType::STRING),
+            )->loadColumn() ?: []);
+            $report['regions'] = array_values(PlaceTree::names(placeIds: $ids));
+        }
 
         return $report;
     }
 
     /**
      * Load a country's regions: every place of the list inside it that the shop lacks is added, unpublished, under its
-     * parent; the ones it has are linked, named and retired as the class description says. Nothing is published:
-     * staff publish the regions they sell to. A country the package carries whole (Greece, Cyprus) needs no download;
-     * another's file is downloaded first, outside the transaction, and a download that fails changes nothing. The
-     * content languages whose names come from the CDN are owed their background job, for the new places.
+     * parent, named in English in every content language; the ones it has are linked, named and retired as the class
+     * description says. Nothing is published: staff publish the regions they sell to. The country's file is downloaded
+     * first, outside the transaction, and a download that fails changes nothing. The country is noted as loaded from
+     * this version, and every content language other than English is owed its names job, for the new places.
+     *
+     * A renewal ({@see PlaceRegionsJob}) adds only the places the list brought after the version the country was
+     * loaded from, so a region staff deleted since is not brought back.
      *
      * @param int $countryId The country (a place with no parent, of the list).
+     * @param bool $renewal Whether a new version of the list loads it again, in the background.
      *
-     * @return array{country: string, total: int, added: int, linked: int, named: int, kept: int, retired: int, skipped: int, downloaded: bool, languages: string[]}
+     * @return array{country: string, key: string, total: int, added: int, linked: int, named: int, kept: int, retired: int, skipped: int, languages: string[]}
      *
      * @throws PlaceDataUnavailable When the regions could not be downloaded or are not the list's file.
      * @throws RuntimeException When the place is not a country of the list.
@@ -309,7 +316,7 @@ final class PlaceImport
      *
      * @since  2.3.0
      */
-    public function loadRegions(int $countryId): array
+    public function loadRegions(int $countryId, bool $renewal = false): array
     {
         $db = $this->db;
         $rows = $this->rows(where: $db->quoteName('id') . ' = ' . $countryId, withName: false);
@@ -321,10 +328,11 @@ final class PlaceImport
         }
 
         $key = (string) $country->source_key;
-        $downloaded = $this->dataset->regionsNeedDownload(country: $key);
-        $data = $this->dataset->regions(country: $key);
+        $places = $this->dataset->regions(country: $key);
+        $version = $this->dataset->version();
+        $loadedFrom = $renewal ? (string) ($this->readMeta(name: self::META_REGIONS)[$key]['version'] ?? '') : '';
         $languages = $this->languages();
-        $report = ['country' => $label, 'total' => \count($data['places']), 'added' => 0, 'linked' => 0, 'named' => 0, 'kept' => [], 'retired' => [], 'ambiguous' => [], 'skipped' => 0, 'downloaded' => $downloaded, 'languages' => []];
+        $report = ['country' => $label, 'key' => $key, 'total' => \count($places), 'added' => 0, 'linked' => 0, 'named' => 0, 'kept' => [], 'retired' => [], 'ambiguous' => [], 'skipped' => 0, 'languages' => []];
 
         // DDL before the transaction: MySQL would commit it.
         MultilingualHelper::ensureLangSchema(tableName: self::TABLE, primaryColumnName: self::LANG_PK, fields: ['name']);
@@ -341,9 +349,9 @@ final class PlaceImport
                 }
             }
 
-            foreach ($data['places'] as $placeKey => $place) {
-                $names = ['en' => $data['names']['en'][$placeKey] ?? $placeKey, 'el' => $data['names']['el'][$placeKey] ?? ($data['names']['en'][$placeKey] ?? $placeKey)];
-                $row = $this->linkPlace(rows: $inside, key: $placeKey, code: (string) $place['code'], parentId: null, report: $report);
+            foreach ($places as $placeKey => $place) {
+                $names = ['en' => $place['name'] !== '' ? $place['name'] : $placeKey];
+                $row = $this->linkPlace(rows: $inside, key: $placeKey, code: $place['code'], parentId: null, report: $report);
 
                 if ($row !== null) {
                     $ids[$placeKey] = (int) $row->id;
@@ -352,7 +360,12 @@ final class PlaceImport
                     continue;
                 }
 
-                $parentId = $ids[(string) $place['parent']] ?? 0;
+                // A renewal adds what the list brought since the country was loaded: a place deleted since stays deleted.
+                if ($loadedFrom !== '' && version_compare($place['since'], $loadedFrom, '<=')) {
+                    continue;
+                }
+
+                $parentId = $ids[$place['parent']] ?? 0;
 
                 // No parent in the shop, or a code more than one of its places holds: left to staff.
                 if ($parentId <= 0 || isset($report['ambiguous'][$placeKey])) {
@@ -373,15 +386,19 @@ final class PlaceImport
                     continue;
                 }
 
-                if (!isset($data['places'][$row->source_key]) && $row->source_retired === null) {
+                if (!isset($places[$row->source_key]) && $row->source_retired === null) {
                     $retire[] = (int) $row->id;
-                } elseif (isset($data['places'][$row->source_key]) && $row->source_retired !== null) {
+                } elseif (isset($places[$row->source_key]) && $row->source_retired !== null) {
                     $back[] = (int) $row->id;
                 }
             }
 
             $this->markRetired(retire: $retire, back: $back);
             $report['retired'] = \count($retire);
+            $loaded = $this->readMeta(name: self::META_REGIONS);
+            $loaded[$key] = ['version' => $version, 'at' => gmdate('Y-m-d H:i:s')];
+            ksort($loaded);
+            $this->writeMeta(name: self::META_REGIONS, value: $loaded);
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
@@ -400,9 +417,9 @@ final class PlaceImport
      * Write one content language's names into up to $limit places of the list after $after, in the order of their
      * ids: the background job's step ({@see PlaceNamesJob}). A name the shop changed stays.
      *
-     * @param string $suffix The language's table suffix (el_gr).
+     * @param string $suffix The language's table suffix (de_de).
      * @param array{kind: string, id: string} $source Where its names come from ({@see PlaceDataset::languageSource()}).
-     * @param array<string, string> $names The downloaded names, by key, for a source of the CDN; empty otherwise.
+     * @param array<string, string> $names The downloaded names, by key, for a file of the CDN; empty for English.
      * @param int $after The last place done.
      * @param int $limit The most places of this step.
      *
@@ -436,11 +453,9 @@ final class PlaceImport
             foreach ($rows as $id => $row) {
                 $record = self::record(row: $row);
                 $list = (array) ($record['list'] ?? []);
-                $target = match ($source['kind']) {
-                    'package' => (string) ($list[$source['id']] ?? $list['en'] ?? ''),
-                    'cdn' => (string) ($names[$row->source_key] ?? $list['en'] ?? ''),
-                    default => (string) ($list['en'] ?? ''),
-                };
+                $target = $source['kind'] === 'cdn'
+                    ? (string) ($names[$row->source_key] ?? $list['en'] ?? '')
+                    : (string) ($list['en'] ?? '');
 
                 if ($target === '') {
                     continue;
@@ -471,8 +486,8 @@ final class PlaceImport
     }
 
     /**
-     * Ask the background job of the names for the content languages that need them: every language whose names come
-     * from the CDN, or only those not yet given this version's names (or whose last download failed).
+     * Ask the background job of the names for the content languages that need them: every language other than English,
+     * or only those not yet given this version's names (or whose last download failed).
      *
      * @param bool $onlyOwed Only the languages not yet given this version's names.
      *
@@ -506,7 +521,7 @@ final class PlaceImport
 
     /**
      * Ask the background job of the names for content languages the shop just added: their places get their names in
-     * them (from the package, from the CDN, or English where the list has none).
+     * them, from the language's file on the CDN, or English for English and a language the list has no file for.
      *
      * @param string[] $suffixes The languages' table suffixes.
      *
@@ -548,6 +563,62 @@ final class PlaceImport
     }
 
     /**
+     * Ask the background job that loads again the regions of each country staff loaded from another version of the
+     * list ({@see PlaceRegionsJob}): one job a country.
+     *
+     * @return string[] The keys of those countries.
+     *
+     * @since  2.3.0
+     */
+    public function oweRegions(): array
+    {
+        $owed = $this->regionsOwed();
+
+        foreach ($owed as $key) {
+            PlaceRegionsJob::enqueueFor(country: $key);
+        }
+
+        return $owed;
+    }
+
+    /**
+     * Forget a country staff loaded the regions of: it is no longer in the shop, so no version brings it any.
+     *
+     * @param string $country The country's key.
+     *
+     * @since  2.3.0
+     */
+    public function forgetLoaded(string $country): void
+    {
+        $loaded = $this->readMeta(name: self::META_REGIONS);
+        unset($loaded[$country]);
+        $this->writeMeta(name: self::META_REGIONS, value: $loaded);
+    }
+
+    /**
+     * The countries whose regions staff loaded from another version of the list than this one, by key, in key order.
+     *
+     * @return string[]
+     *
+     * @since  2.3.0
+     */
+    public function regionsOwed(): array
+    {
+        $version = $this->dataset->version();
+        $owed = [];
+
+        foreach ($this->readMeta(name: self::META_REGIONS) as $key => $entry) {
+            if ((string) ($entry['version'] ?? '') !== $version) {
+                $owed[] = (string) $key;
+            }
+        }
+
+        sort($owed, SORT_STRING);
+
+        return $owed;
+    }
+
+    /**
      * The version of the list the shop applied, or null when it applied none.
      *
      * @since  2.3.0
@@ -565,7 +636,7 @@ final class PlaceImport
      *
      * @param string $current The name stored now.
      * @param string|null $sent What the list last wrote in that language; null when it never did.
-     * @param array<string, string> $list The list's English and Greek names.
+     * @param array<string, string> $list The list's names (its English name).
      *
      * @since  2.3.0
      */
@@ -742,7 +813,7 @@ final class PlaceImport
 
             $record = [
                 'v' => $version,
-                'list' => ['en' => $name, 'el' => $name],
+                'list' => ['en' => $name],
                 'codes' => ['code2' => $code2, 'code3' => $code3],
                 'names' => array_map(static fn (): string => $name, $named),
             ];
@@ -750,6 +821,69 @@ final class PlaceImport
             $row->source_key = $code2;
             $taken[$code2] = true;
         }
+    }
+
+    /**
+     * Give the regions an earlier installation wrote ({@see EarlierSeed::PLACES}) their code as their key, with no file
+     * needed, when a row is still exactly so: the same id, code, name (in the places table while that column is there,
+     * else in every content language that names it) and country, its key taken by no other row. Its names, state and
+     * parent stay; each language's names job names it as it names a country, and loading its country gives it the
+     * list's English name, where the name is still this one. A row the shop renamed or moved stays the shop's own
+     * until its country is loaded.
+     *
+     * @param string $version The list's version.
+     * @param array<string, array{kind: string, id: string}> $languages The content languages.
+     * @param bool $hasName Whether the places table still holds a name column.
+     *
+     * @return int The rows keyed.
+     *
+     * @since  2.3.0
+     */
+    private function linkSeededRegions(string $version, array $languages, bool $hasName): int
+    {
+        if ($this->earlierPlaces === []) {
+            return 0;
+        }
+
+        $db = $this->db;
+        $rows = $this->rows(where: $db->quoteName('id') . ' IN (' . implode(',', array_map('intval', array_keys($this->earlierPlaces))) . ')', withName: $hasName);
+        $current = $this->currentNames(ids: array_keys($rows), languages: $languages);
+        $codes = array_map(static fn (array $place): string => $place[1], $this->earlierPlaces);
+        $taken = array_flip(array_map('strval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('source_key'))
+                ->from($db->quoteName(self::TABLE))
+                ->whereIn($db->quoteName('source_key'), array_values($codes), ParameterType::STRING),
+        )->loadColumn() ?: []));
+        $keyed = 0;
+
+        foreach ($this->earlierPlaces as $id => [$name, $code, $parentId]) {
+            $row = $rows[$id] ?? null;
+
+            if ($row === null || $row->source_key !== null || isset($taken[$code]) || (int) $row->parent_id !== $parentId
+                || strtoupper(trim((string) ($row->subdivision_code ?? ''))) !== $code) {
+                continue;
+            }
+
+            $named = array_filter(array_map(static fn (array $byId): string => $byId[$id] ?? '', $current), static fn (string $text): bool => $text !== '');
+            $held = isset($row->name) ? [(string) $row->name] : array_values($named);
+
+            if ($held === [] || array_filter($held, static fn (string $text): bool => $text !== $name) !== []) {
+                continue;
+            }
+
+            $record = [
+                'v' => $version,
+                'list' => ['en' => $name],
+                'codes' => ['code' => $code],
+                'names' => array_map(static fn (): string => $name, $named),
+            ];
+            $this->update(id: (int) $id, set: ['source_key' => $code, 'source_record' => json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            $taken[$code] = true;
+            $keyed++;
+        }
+
+        return $keyed;
     }
 
     /**
@@ -814,7 +948,7 @@ final class PlaceImport
      * @param object $row The row.
      * @param string $key Its key.
      * @param array $data The list's record of it: code2 and code3 for a country, code for a place below one.
-     * @param array{en: string, el: string} $names The list's English and Greek names.
+     * @param array{en: string} $names The list's English name.
      * @param array<string, array{kind: string, id: string}> $languages The content languages.
      * @param array<string, array<int, string>> $current The names stored now, by language and id.
      * @param bool $firstLink Whether the row was linked by this run.
@@ -855,19 +989,19 @@ final class PlaceImport
             $record['codes'] = ['code' => $want];
         }
 
-        // The names: on the first link, the text the row held is the list's when it is one of the list's names or one
+        // The names: on the first link, the text the row held is the list's when it is the list's English name or one
         // an earlier installation wrote; after it, each language by what the list last wrote there.
         $held = $firstLink ? self::heldText(row: $row, current: $current) : null;
-        $listText = $held === null || \in_array($held, [$names['en'], $names['el'], ...EarlierSeed::names($key)], true);
+        $listText = $held === null || \in_array($held, [$names['en'], ...EarlierSeed::names($key)], true);
         $kept = false;
 
         foreach ($languages as $suffix => $source) {
-            $target = $source['kind'] === 'package' ? $names[$source['id']] : $names['en'];
+            $target = $names['en'];
             $now = $current[$suffix][$id] ?? '';
             $sent = $record['names'][$suffix] ?? null;
 
-            // A language the CDN names is its download's ({@see PlaceNamesJob}): here it is only given English while
-            // the place has no name in it.
+            // A language other than English is its names job's ({@see PlaceNamesJob}): here it is only given English
+            // while the place has no name in it.
             if ($source['kind'] === 'cdn' && $now !== '' && !($firstLink && $listText)) {
                 continue;
             }
@@ -919,12 +1053,12 @@ final class PlaceImport
     }
 
     /**
-     * Add a place of the list, with its names in every content language and what the list gave it.
+     * Add a place of the list, with its English name in every content language and what the list gave it.
      *
      * @param string $key Its key.
      * @param array $data The list's record of it.
      * @param int $parentId Its parent; 0 for a country.
-     * @param array{en: string, el: string} $names The list's English and Greek names.
+     * @param array{en: string} $names The list's English name.
      * @param array<string, array{kind: string, id: string}> $languages The content languages.
      * @param int $state 0, or 1 for the country a new shop starts with published.
      * @param bool $hasName Whether the places table still holds a name column.
@@ -939,8 +1073,8 @@ final class PlaceImport
         $record = ['v' => $this->dataset->version(), 'list' => $names, 'codes' => $country ? ['code2' => (string) $data['code2'], 'code3' => (string) $data['code3']] : ['code' => (string) $data['code']], 'names' => []];
         $written = [];
 
-        foreach ($languages as $suffix => $source) {
-            $written[$suffix] = $source['kind'] === 'package' ? $names[$source['id']] : $names['en'];
+        foreach (array_keys($languages) as $suffix) {
+            $written[$suffix] = $names['en'];
             $record['names'][$suffix] = $written[$suffix];
         }
 

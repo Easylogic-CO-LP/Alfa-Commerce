@@ -46,7 +46,7 @@ if ($saveOrder && !empty($this->items)) {
 			<div id="j-main-container" class="j-main-container">
 			<?php echo LayoutHelper::render('joomla.searchtools.default', array('view' => $this)); ?>
 
-			<?php echo LayoutHelper::render('places.note', $this->placesNote, null, ['component' => 'com_alfa', 'client' => 1]); ?>
+			<?php echo LayoutHelper::render('places.tip', $this->placesTip, null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 				<div class="clearfix"></div>
 				<?php if (empty($this->items)) : ?>
@@ -103,6 +103,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 						$canEdit    = AlfaHelper::can(section: 'places', action: 'edit', user: $user);
 						$canCheckin = $canEdit; // check-in is part of editing
 						$canChange  = AlfaHelper::can(section: 'places', action: 'edit.state', user: $user);
+						$canCreate  = AlfaHelper::can(section: 'places', action: 'create', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
 							<td class="text-center">
@@ -147,6 +148,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 									<span class="badge bg-warning text-dark" title="<?php echo $this->escape(Text::sprintf('COM_ALFA_PLACES_RETIRED_SINCE', $item->source_retired)); ?>"><?php echo Text::_('COM_ALFA_PLACES_RETIRED'); ?></span>
 								<?php elseif (empty($item->source_key)) : ?>
 									<span class="badge bg-secondary"><?php echo Text::_('COM_ALFA_PLACES_OWN'); ?></span>
+								<?php endif; ?>
+								<?php if (isset($this->countryRows[(int) $item->id])) : ?>
+									<?php echo LayoutHelper::render('places.country', ['i' => $i, 'canLoad' => $canCreate] + $this->countryRows[(int) $item->id], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 								<?php endif; ?>
 
 							</td>

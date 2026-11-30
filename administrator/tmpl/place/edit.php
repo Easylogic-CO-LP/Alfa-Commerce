@@ -41,7 +41,9 @@ $input = Factory::getApplication()->getInput();
 
     <?php echo HTMLHelper::_('uitab.startTabSet', 'myTab', ['active' => 'general', 'recall' => true, 'breakpoint' => 768]); ?>
 
-	<?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'general', Text::_('COM_ALFA_TAB_COUNTRY', true)); ?>
+	<?php // The first tab is named for what is open: a country, a region, or a new place before its parent is chosen. ?>
+	<?php $tabKey = (int) ($this->item->parent_id ?? 0) > 0 ? 'COM_ALFA_TAB_REGION' : ((int) $this->item->id === 0 ? 'COM_ALFA_TAB_PLACE' : 'COM_ALFA_TAB_COUNTRY'); ?>
+	<?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'general', Text::_($tabKey, true)); ?>
 	<div class="row">
 		<div class="col-lg-9">
             <?php echo $this->form->renderField('parent_id'); ?>

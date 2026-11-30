@@ -12,14 +12,13 @@ namespace Alfa\Component\Alfa\Administrator\Service\Place;
 \defined('_JEXEC') or die;
 
 /**
- * The countries as earlier Alfa Commerce installations wrote them, where that is not the list's name and codes.
+ * The places as earlier Alfa Commerce installations wrote them, where that is not the list's name and codes.
  *
- * Before the list, the install wrote each country with ISO's English short name ("Korea, Republic of"), and the
- * first releases with older names and a few older codes ("Czech Republic"; East Timor as TP). A shop that updates
- * holds those rows. The first import recognises a row still exactly as an installation wrote it, name and codes
- * compared byte for byte, and gives it the list's names in every language and the list's codes; any other text is
- * the shop's own and stays ({@see PlaceImport}). A row whose codes changed since (East Timor, TP) is found by that
- * exact row only.
+ * The list's English names of the countries are the ones the installation of 2.2.1 wrote; the first releases wrote a
+ * few countries with older names and codes ("Czech Republic"; East Timor as TP). A shop that updates holds those rows.
+ * The first import recognises a row still exactly as an installation wrote it, name and codes compared byte for byte,
+ * and gives it the list's names in every language and the list's codes; any other text is the shop's own and stays
+ * ({@see PlaceImport}). A row whose codes changed since (East Timor, TP) is found by that exact row only.
  *
  * @since  2.3.0
  */
@@ -34,58 +33,28 @@ final class EarlierSeed
      * @since  2.3.0
      */
     public const COUNTRIES = [
-        'AG' => [['Antigua and Barbuda', 'AG', 'ATG']],
-        'BA' => [['Bosnia and Herzegovina', 'BA', 'BIH'], ['Bosnia and Herzegowina', 'BA', 'BIH']],
-        'BL' => [['Saint Barthélemy', 'BL', 'BLM'], ['St. Barthelemy', 'XB', 'XSB']],
-        'BN' => [['Brunei Darussalam', 'BN', 'BRN']],
-        'BQ' => [['Bonaire, Sint Eustatius and Saba', 'BQ', 'BES']],
-        'CD' => [['Congo, Democratic Republic of the', 'CD', 'COD'], ['The Democratic Republic of Congo', 'DC', 'DRC']],
-        'CG' => [['Congo', 'CG', 'COG']],
-        'CI' => [['Côte d\'Ivoire', 'CI', 'CIV'], ['Cote D\'Ivoire', 'CI', 'CIV']],
-        'CV' => [['Cabo Verde', 'CV', 'CPV']],
+        'BA' => [['Bosnia and Herzegowina', 'BA', 'BIH']],
+        'BL' => [['St. Barthelemy', 'XB', 'XSB']],
+        'CD' => [['The Democratic Republic of Congo', 'DC', 'DRC']],
+        'CI' => [['Cote D\'Ivoire', 'CI', 'CIV']],
         'CZ' => [['Czech Republic', 'CZ', 'CZE']],
-        'FK' => [['Falkland Islands (Malvinas)', 'FK', 'FLK']],
-        'FM' => [['Micronesia, Federated States of', 'FM', 'FSM']],
-        'GS' => [['South Georgia and the South Sandwich Islands', 'GS', 'SGS']],
         'GW' => [['Guinea-bissau', 'GW', 'GNB']],
-        'HK' => [['Hong Kong', 'HK', 'HKG']],
-        'HM' => [['Heard Island and McDonald Islands', 'HM', 'HMD'], ['Heard and Mc Donald Islands', 'HM', 'HMD']],
-        'IR' => [['Iran (Islamic Republic of)', 'IR', 'IRN']],
-        'KN' => [['Saint Kitts and Nevis', 'KN', 'KNA']],
-        'KP' => [['Korea, Democratic People\'s Republic of', 'KP', 'PRK']],
-        'KR' => [['Korea, Republic of', 'KR', 'KOR']],
-        'LA' => [['Lao People\'s Democratic Republic', 'LA', 'LAO']],
-        'LC' => [['Saint Lucia', 'LC', 'LCA']],
-        'MD' => [['Moldova, Republic of', 'MD', 'MDA']],
-        'MF' => [['Saint Martin (French part)', 'MF', 'MAF'], ['Sint Maarten (French Antilles)', 'MF', 'MAF']],
+        'HM' => [['Heard and Mc Donald Islands', 'HM', 'HMD']],
+        'MF' => [['Sint Maarten (French Antilles)', 'MF', 'MAF']],
         'MK' => [['Macedonia, The Former Yugoslav Republic of', 'MK', 'MKD']],
-        'MM' => [['Myanmar', 'MM', 'MMR']],
-        'MO' => [['Macao', 'MO', 'MAC'], ['Macau', 'MO', 'MAC']],
-        'PM' => [['Saint Pierre and Miquelon', 'PM', 'SPM'], ['St. Pierre and Miquelon', 'PM', 'SPM']],
-        'PN' => [['Pitcairn', 'PN', 'PCN']],
-        'PS' => [['Palestine, State of', 'PS', 'PSE'], ['Palestinian Territory, occupied', 'PS', 'PSE']],
+        'MO' => [['Macau', 'MO', 'MAC']],
+        'PM' => [['St. Pierre and Miquelon', 'PM', 'SPM']],
+        'PS' => [['Palestinian Territory, occupied', 'PS', 'PSE']],
         'RE' => [['Reunion', 'RE', 'REU']],
         'RO' => [['Romania', 'RO', 'ROM']],
-        'RU' => [['Russian Federation', 'RU', 'RUS']],
-        'SH' => [['Saint Helena, Ascension and Tristan da Cunha', 'SH', 'SHN'], ['St. Helena', 'SH', 'SHN']],
-        'SJ' => [['Svalbard and Jan Mayen', 'SJ', 'SJM'], ['Svalbard and Jan Mayen Islands', 'SJ', 'SJM']],
-        'ST' => [['Sao Tome and Principe', 'ST', 'STP']],
-        'SX' => [['Sint Maarten (Dutch part)', 'SX', 'SXM'], ['Sint Maarten (Netherlands Antilles)', 'SX', 'SXM']],
-        'SY' => [['Syrian Arab Republic', 'SY', 'SYR']],
+        'SH' => [['St. Helena', 'SH', 'SHN']],
+        'SJ' => [['Svalbard and Jan Mayen Islands', 'SJ', 'SJM']],
+        'SX' => [['Sint Maarten (Netherlands Antilles)', 'SX', 'SXM']],
         'SZ' => [['Swaziland', 'SZ', 'SWZ']],
-        'TC' => [['Turks and Caicos Islands', 'TC', 'TCA']],
-        'TF' => [['French Southern Territories', 'TF', 'ATF']],
         'TL' => [['East Timor', 'TP', 'TMP']],
         'TR' => [['Turkey', 'TR', 'TUR']],
-        'TT' => [['Trinidad and Tobago', 'TT', 'TTO']],
-        'TZ' => [['Tanzania, United Republic of', 'TZ', 'TZA']],
-        'UM' => [['United States Minor Outlying Islands', 'UM', 'UMI']],
-        'VA' => [['Holy See', 'VA', 'VAT'], ['Vatican City State (Holy See)', 'VA', 'VAT']],
-        'VC' => [['Saint Vincent and the Grenadines', 'VC', 'VCT']],
-        'VG' => [['Virgin Islands (British)', 'VG', 'VGB']],
-        'VI' => [['Virgin Islands (U.S.)', 'VI', 'VIR']],
-        'VN' => [['Viet Nam', 'VN', 'VNM']],
-        'WF' => [['Wallis and Futuna', 'WF', 'WLF'], ['Wallis and Futuna Islands', 'WF', 'WLF']],
+        'VA' => [['Vatican City State (Holy See)', 'VA', 'VAT']],
+        'WF' => [['Wallis and Futuna Islands', 'WF', 'WLF']],
     ];
 
     /**
@@ -104,6 +73,38 @@ final class EarlierSeed
         240 => ['East Timor', 'XE', 'XET'],
         243 => ['St. Eustatius', 'XU', 'XSE'],
         244 => ['Canary Islands', 'XC', 'XCA'],
+    ];
+
+    /**
+     * The regions the earlier seed wrote, by id: [name, ISO 3166-2 code, the id of the country it sat in], as that seed
+     * wrote them. A row still exactly so (its id, code, name and country) is that region of the list: it takes its code
+     * as its key with no file needed and keeps its names, state and parent; each content language's names job names it
+     * as it names the countries, and loading its country gives it the list's English name, where the name is still the
+     * one the seed wrote. A row the shop renamed or moved is the shop's own until its country is loaded, which links it
+     * by its code.
+     *
+     * @var array<int, array{0: string, 1: string, 2: int}>
+     *
+     * @since  2.3.0
+     */
+    public const PLACES = [
+        257 => ['East Macedonia and Thrace', 'GR-A', 84],
+        258 => ['Central Macedonia', 'GR-B', 84],
+        259 => ['West Macedonia', 'GR-C', 84],
+        260 => ['Epirus', 'GR-D', 84],
+        261 => ['Thessaly', 'GR-E', 84],
+        262 => ['Ionian Islands', 'GR-F', 84],
+        263 => ['West Greece', 'GR-G', 84],
+        264 => ['Central Greece', 'GR-H', 84],
+        265 => ['Attica', 'GR-I', 84],
+        266 => ['Peloponnese', 'GR-J', 84],
+        267 => ['North Aegean', 'GR-K', 84],
+        268 => ['South Aegean', 'GR-L', 84],
+        269 => ['Crete', 'GR-M', 84],
+        270 => ['Mount Athos', 'GR-69', 84],
+        271 => ['Canary Islands', 'ES-CN', 195],
+        272 => ['Ceuta', 'ES-CE', 195],
+        273 => ['Melilla', 'ES-ML', 195],
     ];
 
     /**

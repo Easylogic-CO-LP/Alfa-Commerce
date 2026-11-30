@@ -13,8 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
-use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
-use Joomla\CMS\Factory;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\AdminController;
 use Joomla\CMS\Router\Route;
@@ -45,8 +44,9 @@ class PlacesController extends AdminController
 
     /**
      * Load regions: the regions of the selected countries, from the countries and regions list, added
-     * unpublished (PlaceModel::loadRegions()). One message per selected place says what was added, or why nothing was:
-     * a download that failed changed nothing and says to press the button again later.
+     * unpublished (PlaceModel::loadRegions()); a country row's own button sends the same task for that country. One
+     * message per selected place says what was added, or why nothing was: a download that failed changed nothing and
+     * says to press the button again later or to add the regions by hand with New.
      *
      * @since  2.3.0
      */
@@ -104,7 +104,7 @@ class PlacesController extends AdminController
 
                 $languages = [...$languages, ...$report['languages']];
             } elseif ($country['outcome'] === 'failed') {
-                $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_REGIONS_FAILED', $country['name'], (string) $country['reason']), 'error');
+                $this->app->enqueueMessage(Text::sprintf(PlaceDataUnavailable::regionsTextKey((string) $country['kind']), $country['name']), 'error');
             } elseif ($country['outcome'] === 'none') {
                 $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_REGIONS_NONE', $country['name']), 'warning');
             } else {
@@ -115,35 +115,5 @@ class PlacesController extends AdminController
         if ($languages !== []) {
             $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_NAMES_PENDING', implode(', ', array_unique($languages))));
         }
-    }
-
-    /**
-     * Download names: the names of the countries and regions in every content language the package does not name,
-     * downloaded again in the background from cdn.alfacommerce.gr. Their places keep the English names until they
-     * are in; a name the shop changed stays.
-     *
-     * @since  2.3.0
-     */
-    public function loadNames(): void
-    {
-        $this->checkToken();
-
-        $this->setRedirect(Route::_('index.php?option=com_alfa&view=places', false));
-
-        if (!AlfaHelper::can(section: 'places', action: 'edit', user: $this->app->getIdentity())) {
-            $this->setMessage(Text::_('JLIB_APPLICATION_ERROR_EDIT_NOT_PERMITTED'), 'error');
-
-            return;
-        }
-
-        try {
-            $asked = (new PlaceImport(db: Factory::getContainer()->get('DatabaseDriver')))->oweNames(onlyOwed: false);
-        } catch (Throwable $e) {
-            $this->setMessage(ErrorText::of($e), 'error');
-
-            return;
-        }
-
-        $this->setMessage($asked === [] ? Text::_('COM_ALFA_PLACES_NAMES_NONE_NEEDED') : Text::sprintf('COM_ALFA_PLACES_NAMES_ASKED', implode(', ', $asked)));
     }
 }

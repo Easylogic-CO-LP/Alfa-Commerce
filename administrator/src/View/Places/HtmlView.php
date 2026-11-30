@@ -26,7 +26,6 @@ use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
-use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
@@ -52,13 +51,22 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
-     * What the note above the list shows: the list's version and source, the countries whose regions need no
-     * download, and the state of the names of each content language ({@see self::placesNote()}).
+     * What the tip above the list shows besides its one line: the content languages whose names could not be
+     * downloaded, each with the reason ({@see self::placesTip()}).
      *
-     * @var array<string, mixed>
+     * @var array{failed: list<array{language: string, reason: string}>}
      * @since  2.3.0
      */
-    public array $placesNote = [];
+    public array $placesTip = ['failed' => []];
+
+    /**
+     * Per country row of the page: how many places of the list its regions are (a country of the list with regions
+     * gets the row's Load regions), and how many places the shop has inside it ({@see self::countryRows()}).
+     *
+     * @var array<int, array{listed: int, held: int}>
+     * @since  2.3.0
+     */
+    public array $countryRows = [];
 
     /**
      * Display the view
@@ -77,7 +85,8 @@ class HtmlView extends BaseHtmlView
         $this->state = $model->getState();
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
-        $this->placesNote = $this->placesNote();
+        $this->placesTip = $this->placesTip();
+        $this->countryRows = $this->countryRows();
 
         $this->addToolbar();
 
@@ -110,16 +119,11 @@ class HtmlView extends BaseHtmlView
         if ($canCreate) {
             $toolbar->addNew('place.add');
 
-            // The regions of the selected countries, from the countries and regions list, added unpublished.
+            // The regions of the selected countries, from the countries and regions list, added unpublished; each
+            // country row has the same action for itself.
             $toolbar->standardButton('load-regions', 'COM_ALFA_PLACES_LOAD_REGIONS', 'places.loadRegions')
                 ->icon('icon-tree-2')
                 ->listCheck(true);
-        }
-
-        if ($canEdit) {
-            // The names in the content languages the package does not name, downloaded again in the background.
-            $toolbar->standardButton('load-names', 'COM_ALFA_PLACES_LOAD_NAMES', 'places.loadNames')
-                ->icon('icon-language');
         }
 
         // Check-in is part of editing, so the status menu opens for either permission.
@@ -166,58 +170,77 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * What the note above the list shows: the version of the countries and regions list the shop applied and its
-     * source, the countries whose regions need no download, and per content language where its names come from and
-     * whether they are in, waiting in the background, or failed to download (with the reason). Read from what the
-     * import recorded and the names jobs' state; nothing is computed or downloaded here.
+     * The content languages whose names could not be downloaded, with the reason: what the names jobs recorded
+     * ({@see PlaceImport::languagesApplied()}), shown while the runner waits to try again; a language whose job runs
+     * now is left out. Nothing is downloaded here.
      *
-     * @return array{version: string, source: string, whole: string[], languages: list<array{language: string, state: string, reason: string}>}
+     * @return array{failed: list<array{language: string, reason: string}>}
      *
      * @since  2.3.0
      */
-    private function placesNote(): array
+    private function placesTip(): array
     {
-        $note = ['version' => '', 'source' => '', 'whole' => [], 'languages' => []];
+        $tip = ['failed' => []];
 
         try {
-            $dataset = new PlaceDataset();
-            $import = new PlaceImport(db: Factory::getContainer()->get('DatabaseDriver'), dataset: $dataset);
-            $manifest = $dataset->manifest();
-            $cldr = (array) ($manifest['sources'][0] ?? []);
-            $note['version'] = (string) ($import->appliedVersion() ?? $dataset->version());
-            $note['source'] = trim((string) ($cldr['name'] ?? '') . ' ' . (string) ($cldr['release'] ?? '') . ', ' . (string) ($cldr['licence'] ?? ''), ' ,');
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $whole = $dataset->whole() === [] ? [] : ($db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName('id'))
-                    ->from($db->quoteName('#__alfa_places'))
-                    ->where($db->quoteName('parent_id') . ' = 0')
-                    ->whereIn($db->quoteName('source_key'), $dataset->whole(), ParameterType::STRING),
-            )->loadColumn() ?: []);
-            $note['whole'] = array_values(PlaceTree::names(placeIds: array_map('intval', $whole)));
-            $applied = $import->languagesApplied();
+            $applied = (new PlaceImport(db: Factory::getContainer()->get('DatabaseDriver')))->languagesApplied();
 
             foreach (MultilingualHelper::publishedLanguages() as $tag => $suffix) {
-                $source = $dataset->languageSource(tag: $tag);
                 $entry = (array) ($applied[$suffix] ?? []);
                 $job = Runner::latestJob(scopeKey: PlaceNamesJob::scopeFor(suffix: $suffix));
-                $state = match (true) {
-                    $job !== null && \in_array($job['state'], ['pending', 'running'], true) => 'pending',
-                    isset($entry['failed']) => 'failed',
-                    $source['kind'] === 'none' => 'english',
-                    ($entry['version'] ?? '') !== '' => 'in',
-                    default => 'pending',
-                };
-                $note['languages'][] = [
+
+                if (!isset($entry['failed']) || ($job !== null && $job['state'] === 'running')) {
+                    continue;
+                }
+
+                $tip['failed'][] = [
                     'language' => html_entity_decode(MultilingualHelper::languageLabel($tag), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
-                    'state' => $state,
-                    'reason' => isset($entry['failed']) ? Text::_(PlaceDataUnavailable::textKey((string) $entry['failed'])) : '',
+                    'reason' => Text::_(PlaceDataUnavailable::textKey((string) $entry['failed'])),
                 ];
             }
         } catch (Throwable) {
-            // The note is help, never a stop: the list shows without it.
+            // The tip is help, never a stop: the list shows without it.
         }
 
-        return $note;
+        return $tip;
+    }
+
+    /**
+     * The country rows of the page: for each country of the list, how many places its regions are in the list, and for
+     * each country, how many places the shop has inside it ({@see PlaceTree::countInside()}, one read per level).
+     *
+     * @return array<int, array{listed: int, held: int}>
+     *
+     * @since  2.3.0
+     */
+    private function countryRows(): array
+    {
+        $rows = [];
+
+        foreach ((array) $this->items as $item) {
+            if ((int) ($item->parent_id ?? 0) === 0) {
+                $rows[(int) $item->id] = ['listed' => 0, 'held' => 0, 'key' => (string) ($item->source_key ?? '')];
+            }
+        }
+
+        if ($rows === []) {
+            return [];
+        }
+
+        try {
+            $dataset = new PlaceDataset();
+
+            foreach ($rows as $id => $row) {
+                $rows[$id]['listed'] = $row['key'] === '' ? 0 : $dataset->regionCount(country: $row['key']);
+            }
+        } catch (Throwable) {
+            // Without the list, no row offers Load regions; the counts below still show.
+        }
+
+        foreach (PlaceTree::countInside(placeIds: array_keys($rows)) as $id => $held) {
+            $rows[$id]['held'] = $held;
+        }
+
+        return array_map(static fn (array $row): array => ['listed' => $row['listed'], 'held' => $row['held']], $rows);
     }
 }
