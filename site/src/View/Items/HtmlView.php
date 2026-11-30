@@ -103,6 +103,12 @@ class HtmlView extends BaseHtmlView
      */
     protected string $resultsCounter = '';
 
+    /**
+     * @var bool Whether the list could not narrow or sort by a price for this visitor, whose own prices are not in the
+     *           price index yet (ItemsModel::pricesPending()): the template says so above the results.
+     */
+    protected bool $pricesPending = false;
+
     /** @var string Resolved default card sub-template (the "item" slot) for rows without their own */
     protected $cardTpl = 'item';
 
@@ -276,6 +282,14 @@ class HtmlView extends BaseHtmlView
 
         // Get items data
         $this->items = $itemsModel->getItems();
+
+        // A sort or a filter by a price the index cannot give this visitor yet: said on the page. A passing state of
+        // one visitor, so the response stays out of the page cache.
+        $this->pricesPending = $itemsModel->pricesPending();
+
+        if ($this->pricesPending) {
+            PageCache::excludeResponse();
+        }
 
         // THE ATTRIBUTION, read AFTER getItems() because that is what runs the search: the
         // provider's handle (or none) and the shown order. With no handle the templates render

@@ -1613,11 +1613,16 @@ class PriceIndexSyncService
      * no place; then the same in currency class 0. A logged-in customer whose own context of that class and set is
      * prepared reads it first, the set's row where it has none.
      *
+     * ready says whether what is read is the visitor's own prices: their own context (their currency class, place class
+     * and set, the first the search tries) is live, and so is their customer context when one of theirs exists. A
+     * context new to the data (a customer group whose set is new, or whose context waits for its preparation) is not:
+     * meanwhile the visitor reads another context's prices, and a reader that sorts or filters by them says so.
+     *
      * Two small statements a process for each visitor (the contexts, the sets' ids), kept for the process.
      *
      * @param PriceContext $context The visitor's pricing context.
      *
-     * @return array{context: int, customer: int}|null Null when no context is prepared for the visitor: nothing is priced.
+     * @return array{context: int, customer: int, ready: bool}|null Null when no context is prepared for the visitor: nothing is priced.
      *
      * @since  2.3.0
      */
@@ -1645,11 +1650,13 @@ class PriceIndexSyncService
         $rulePlaces = [];
         $pricePlaces = [];
         $prepared = [];
+        $known = [];
 
         foreach ($rows as $row) {
             $currencies[(int) $row->currency_id] = true;
             $rulePlaces[(int) $row->rule_place_id] = true;
             $pricePlaces[(int) $row->price_place_id] = true;
+            $known[(int) $row->currency_id . '|' . (int) $row->rule_place_id . '|' . (int) $row->price_place_id . '|' . (int) $row->group_set_id . '|' . (int) $row->user_id] = true;
 
             // The live generation of each context is read; one being prepared beside it is not.
             if ((int) $row->is_live === 1) {
@@ -1687,6 +1694,10 @@ class PriceIndexSyncService
                 ->whereIn($db->quoteName('digest'), $digests, ParameterType::STRING),
         )->loadAssocList('digest', 'id') ?: [];
 
+        // The visitor's own context: the first currency class, place class and set the search below tries.
+        $ownSet = (int) ($sets[$digests[0] ?? ''] ?? 0);
+        $own = $currencyClasses !== [] && $ownSet > 0 ? $currencyClasses[0] . '|' . $classes[0][0] . '|' . $classes[0][1] . '|' . $ownSet : null;
+
         foreach ($currencyClasses as $c) {
             foreach ($classes as [$rule, $price]) {
                 foreach ($digests as $digest) {
@@ -1695,8 +1706,10 @@ class PriceIndexSyncService
 
                     if ($found !== null) {
                         $customer = $userId > 0 ? ($prepared[$c . '|' . $rule . '|' . $price . '|' . $setId . '|' . $userId] ?? 0) : 0;
+                        $ready = $own !== null && $c . '|' . $rule . '|' . $price . '|' . $setId === $own
+                            && ($userId === 0 || $customer > 0 || !isset($known[$own . '|' . $userId]));
 
-                        return self::$resolved[$key] = ['context' => $found, 'customer' => $customer];
+                        return self::$resolved[$key] = ['context' => $found, 'customer' => $customer, 'ready' => $ready];
                     }
                 }
             }
