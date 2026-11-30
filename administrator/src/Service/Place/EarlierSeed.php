@@ -78,9 +78,10 @@ final class EarlierSeed
     /**
      * The regions the earlier seed wrote, by id: [name, ISO 3166-2 code, the id of the country it sat in], as that seed
      * wrote them. A row still exactly so (its id, code, name and country) is that region of the list: it takes its code
-     * as its key with no file needed, keeps its names, state and parent, and gets the list's names in each language
-     * when staff load its country. A row the shop renamed or moved is the shop's own until its country is loaded, which
-     * links it by its code.
+     * as its key with no file needed and keeps its names, state and parent; each content language's names job names it
+     * as it names the countries, and loading its country gives it the list's English name, where the name is still the
+     * one the seed wrote. A row the shop renamed or moved is the shop's own until its country is loaded, which links it
+     * by its code.
      *
      * @var array<int, array{0: string, 1: string, 2: int}>
      *
