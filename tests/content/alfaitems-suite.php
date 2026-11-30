@@ -201,6 +201,8 @@ $cardOf = static function (int $itemId) use ($app): string {
     $model->setState('list.fullordering', 'a.id ASC');
     $model->setState('card.context', 'related');
     $rows = array_values(array_filter((array) $model->getItems(), 'is_object'));
+    // The component's assets are known to the page, as the listing's own page knows them.
+    $app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');
     $view = $factory->createView('Items', 'Site', 'Html', ['base_path' => JPATH_SITE . '/components/com_alfa', 'option' => 'com_alfa']);
     $view->setDocument($app->getDocument());
 
