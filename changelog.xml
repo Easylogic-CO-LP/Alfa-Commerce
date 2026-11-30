@@ -223,6 +223,7 @@
             <item>For extension developers: AlfaInstallerGate::refusal(), the gate on an extension's own minimum Alfa Commerce version, is removed. An extension declares the lines it is built for in its manifest (&lt;alfacore min="2.3" max="2.3"/&gt;) and its preflight asks AlfaInstallerGate::rangeRefusal().</item>
             <item>For template authors: a form field's display layout is read as the layout picker stores it (_:&lt;layout&gt; or &lt;template&gt;:&lt;layout&gt;); a bare layout name is not read. The items and articles modules read a card's look from their card setting only.</item>
             <item>The filters module counts its panel once for a filter state and visitor and keeps the counts: a later page with the same filters shows them without counting the products again, until the catalogue, a price or the stock changes, and for five minutes at most. Within a page the panel is counted once, where it was counted three times. The stored counts follow the shop's caching switch (Options, Enable Cache).</item>
+            <item>For search engine developers: a later page of a product search with an installed engine asks the engine once, its query carrying the page's context (order and offset), for both the count that checks the page and the cards. Only a page past the last one is asked a second time, with the last page's offset, and only that answer's handle is rendered.</item>
         </change>
     </changelog>
     <changelog>

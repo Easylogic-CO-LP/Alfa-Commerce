@@ -280,8 +280,8 @@ class ItemsModel extends UrlListModel
     protected ?ResultSetContext $resultSetContext = null;
 
     /**
-     * True while this read counts its own result set to clamp the start (renderedOffset()): that count is a read no
-     * one sees, so it carries no context.
+     * True while this read counts its own result set to clamp the start (renderedOffset()): that count reads the
+     * result set at the start asked for, and carries no attribution of its own.
      *
      * @since  2.2.0
      */
@@ -480,7 +480,9 @@ class ItemsModel extends UrlListModel
      * The offset a rendered read's cards are numbered from: pagination's own start (getStart()), which clamps
      * a start past the last page to that page, not the raw list.start. A start above 0 is clamped against the result
      * set's total, which the count of this same read gives (the count pagination runs anyway, cached by the list model
-     * for it): the count is built with no context, so a provider is told the offset only once the cards' is known.
+     * for it). The count reads the result set at the start asked for: on a page of the result that is the cards' own
+     * offset, and a provider answers both with one call; past the last page the cards' read asks it again, with the
+     * offset clamped here.
      *
      * @since  2.2.0
      */
@@ -1277,13 +1279,24 @@ class ItemsModel extends UrlListModel
         $this->searchPartial = false;
 
         // THE RESULT SET THIS READ BACKS, decided BEFORE the provider runs: what core knows (the
-        // shown order, the offset) travels on the query. Null for a read nobody sees.
-        $context = $this->countingForStart ? null : ($this->resultSetContext ?? ($this->getState('search.rendered')
-            ? new ResultSetContext(order: $this->shownOrder(), offset: $this->renderedOffset())
-            : null));
+        // shown order, the offset) travels on the query. Null for a read nobody sees. The count a later
+        // page makes first to clamp its start (renderedOffset()) reads the same result set at the start
+        // asked for, so a provider answers that count and the cards with one call when the start is on a
+        // page of the result (the memo serves the cards' read); a start past the last page is asked again
+        // for the cards, with the last page's offset.
+        if ($this->countingForStart) {
+            $context = new ResultSetContext(order: $this->shownOrder(), offset: max(0, (int) $this->getState('list.start', 0)));
+        } else {
+            $context = $this->resultSetContext ?? ($this->getState('search.rendered')
+                ? new ResultSetContext(order: $this->shownOrder(), offset: $this->renderedOffset())
+                : null);
+        }
+
         // The configured engine's key from its one reader: '' for the database search.
         $engine = SearchEngineRegistry::shared()->configuredKey();
-        $this->resultAttribution = $context === null ? null : new ResultAttribution(order: $context->order, engine: $engine);
+        // The count backs no result set of its own: the cards' read after it carries the attribution.
+        $attributed = $context !== null && !$this->countingForStart;
+        $this->resultAttribution = $attributed ? new ResultAttribution(order: $context->order, engine: $engine) : null;
 
         // Make the ShowOn-pruned selection effective before anything reads
         // filter.fields: a facet hidden by a rule must not filter the results.
@@ -1428,7 +1441,7 @@ class ItemsModel extends UrlListModel
                             Log::ERROR,
                             'com_alfa',
                         );
-                    } elseif ($context !== null) {
+                    } elseif ($attributed) {
                         $this->resultAttribution = new ResultAttribution(
                             handle: $result->eventId,
                             order: $context->order,
