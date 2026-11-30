@@ -906,6 +906,15 @@ final class CoreToolProvider
         $percent = (int) ($status['job']['percent'] ?? 0);
         $failure = PriceAuditStore::attention(status: $status)['failure'];
 
+        // A run that waits for its start is said with when it starts, never as running.
+        $startsAt = PriceAuditStore::startsAt(status: $status);
+
+        if ($startsAt !== null) {
+            return $last === ''
+                ? Text::sprintf('COM_ALFA_TOOLS_PRICE_AUDIT_WAITING_FIRST', StoredMoment::date(utc: $startsAt))
+                : Text::sprintf('COM_ALFA_TOOLS_PRICE_AUDIT_WAITING', $last, StoredMoment::date(utc: $startsAt));
+        }
+
         return match ($status['state']) {
             PriceAuditStore::STATE_NEVER => Text::_('COM_ALFA_TOOLS_PRICE_AUDIT_NEVER'),
             PriceAuditStore::STATE_RUNNING => $last === ''

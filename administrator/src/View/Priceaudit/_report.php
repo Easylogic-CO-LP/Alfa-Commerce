@@ -13,9 +13,10 @@
  * Rendered by {@see HtmlView::display()} through a fixed-path include, not through the overridable template system,
  * so a template override cannot hide or fake a finding. The page template only echoes the string this produces.
  *
- * First where the check stands: never run, running (the job followed on the page), complete at a moment, failed with
- * its reason, or out of date since prices or rules changed; the next scheduled run; and "Check again", which queues
- * the same job. Then what the stored result was read for: the moment, the shopper and the price index context, and
+ * First where the check stands: never run, running (the job followed on the page), waiting for its start (said with
+ * when, followed from then), complete at a moment, failed with its reason, or out of date since prices or rules
+ * changed; the next scheduled run; and "Check again", which queues the same job ("Check now" while it waits: the same
+ * job, due now). Then what the stored result was read for: the moment, the shopper and the price index context, and
  * how many sale rows the pricing engine priced. Then one folded block per kind of finding, every kind shown so that
  * what was checked is on the page: its title with the count, its description, and a page of its rows, each a link to
  * the product (its name and sku, the combination named when one is), the price row and the discount or tax they are
@@ -31,6 +32,7 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -90,6 +92,8 @@ $withShare = [PriceAudit::SECTION_SALE_LARGE, PriceAudit::SECTION_STACKED];
 $words = static fn (string $key, string $section): string => \in_array($section, $withShare, true) ? Text::sprintf($key, $share) : Text::_($key);
 
 $page = Route::_('index.php?option=com_alfa&view=priceaudit', false);
+// A job that waits is never said to run: one waiting for its start says when, one waiting to be picked up says so.
+$startsAt = PriceAuditStore::startsAt(status: $status);
 $stateClass = match ($state) {
     PriceAuditStore::STATE_FAILED => 'alert-danger',
     PriceAuditStore::STATE_STALE, PriceAuditStore::STATE_NEVER => 'alert-warning',
@@ -102,7 +106,11 @@ $stateClass = match ($state) {
         <div class="flex-grow-1">
             <?php echo match ($state) {
                 PriceAuditStore::STATE_NEVER => Text::_('COM_ALFA_PRICE_AUDIT_STATE_NEVER'),
-                PriceAuditStore::STATE_RUNNING => Text::_('COM_ALFA_PRICE_AUDIT_STATE_RUNNING'),
+                PriceAuditStore::STATE_RUNNING => match (true) {
+                    $startsAt !== null => Text::sprintf('COM_ALFA_STORED_STATE_QUEUED_AT', StoredMoment::date(utc: $startsAt)),
+                    (string) ($status['job']['state'] ?? '') === Tasks::STATE_PENDING => Text::_('COM_ALFA_STORED_STATE_QUEUED'),
+                    default => Text::_('COM_ALFA_PRICE_AUDIT_STATE_RUNNING'),
+                },
                 PriceAuditStore::STATE_FAILED => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_FAILED', (string) $status['failure']),
                 PriceAuditStore::STATE_STALE => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_STALE', StoredMoment::when(utc: (string) $status['stale_since'])),
                 default => Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_COMPLETE', StoredMoment::when(utc: (string) ($summary['finished_at'] ?? ''))),
@@ -116,13 +124,15 @@ $stateClass = match ($state) {
         </div>
         <form method="post" action="<?php echo Route::_('index.php?option=com_alfa&task=priceaudit.recheck'); ?>" class="mb-0">
             <input type="hidden" name="<?php echo Session::getFormToken(); ?>" value="1">
-            <button type="submit" class="btn btn-sm btn-secondary"><?php echo Text::_('COM_ALFA_PRICE_AUDIT_RECHECK'); ?></button>
+            <?php // A check waiting for a start ahead is started now by the same action: its job, joined, becomes due now. ?>
+            <button type="submit" class="btn btn-sm btn-secondary"><?php echo Text::_($startsAt !== null ? 'COM_ALFA_STORED_CHECK_NOW' : 'COM_ALFA_PRICE_AUDIT_RECHECK'); ?></button>
         </form>
     </div>
 
     <?php if ($status['job'] !== null) : ?>
-        <?php // The job running, followed while the page is open; it loads the page again when the job ends. ?>
-        <?php echo LayoutHelper::render('tasks.progress', ['job' => $status['job'], 'missing' => false, 'id' => (int) $status['job']['id']], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+        <?php // The job, followed while the page is open (one waiting for a start ahead, from that start); it loads the
+              // page again when the job ends. ?>
+        <?php echo LayoutHelper::render('tasks.progress', ['job' => $status['job'], 'missing' => false, 'id' => (int) $status['job']['id'], 'startsAt' => (string) $startsAt], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
     <?php endif; ?>
 
     <?php if ($summary === null) : ?>

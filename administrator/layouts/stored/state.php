@@ -88,11 +88,13 @@ $class = match ($state) {
         <form method="post" action="<?php echo $e($recheck); ?>" class="mb-0">
             <input type="hidden" name="<?php echo Session::getFormToken(); ?>" value="1">
             <input type="hidden" name="return" value="<?php echo $e(AlfaHelper::returnPage()); ?>">
-            <button type="submit" class="btn btn-sm btn-secondary"><?php echo Text::_((string) $words['recheck']); ?></button>
+            <?php // A check waiting for a start ahead is started now by the same action: its job, joined, becomes due now. ?>
+            <button type="submit" class="btn btn-sm btn-secondary"><?php echo Text::_($startsAt !== null ? 'COM_ALFA_STORED_CHECK_NOW' : (string) $words['recheck']); ?></button>
         </form>
     <?php endif; ?>
 </div>
 <?php if (($displayData['follow'] ?? true) && \is_array($status['job'] ?? null) && (bool) Factory::getApplication()->getIdentity()?->authorise('alfa.tools', 'com_alfa')) : ?>
-    <?php // The job running, followed while the page is open; it loads the page again when the job ends. ?>
-    <?php echo LayoutHelper::render('tasks.progress', ['job' => $status['job'], 'missing' => false, 'id' => (int) $status['job']['id']], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+    <?php // The job, followed while the page is open (one waiting for a start ahead, from that start); it loads the page
+          // again when the job ends. ?>
+    <?php echo LayoutHelper::render('tasks.progress', ['job' => $status['job'], 'missing' => false, 'id' => (int) $status['job']['id'], 'startsAt' => (string) $startsAt], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
 <?php endif; ?>

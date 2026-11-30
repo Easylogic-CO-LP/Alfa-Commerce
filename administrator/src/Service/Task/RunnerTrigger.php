@@ -41,6 +41,14 @@ final class RunnerTrigger
     public const REMAINS_HEADER = 'X-Alfa-Work-Remains';
 
     /**
+     * The staff tick's answer header that says, when nothing remains, in how many milliseconds a waiting job starts
+     * within the page's stretch (Runner::kickDelayMs()), so the page asks again at that moment; absent when none does.
+     *
+     * @since  2.3.0
+     */
+    public const STARTS_HEADER = 'X-Alfa-Work-Starts-In';
+
+    /**
      * Close the request's session, so a tick never holds the session lock a member of staff's next page waits on.
      *
      * @since  2.2.0

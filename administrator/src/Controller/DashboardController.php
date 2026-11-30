@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -80,7 +81,8 @@ class DashboardController extends BaseController
 
     /**
      * Check again on one tile (&tile=owner:id): the job of the stored result it reads, due now, joining one of its kind
-     * already waiting or running, and go back to the page it was pressed on, where the tile shows its check running.
+     * already waiting or running (one waiting for a start ahead is so started now), and go back to the page it was
+     * pressed on, where the tile shows its check running.
      *
      * @since  2.3.0
      */
@@ -103,6 +105,8 @@ class DashboardController extends BaseController
         $result = $tile->result();
 
         try {
+            // A check waiting for a start ahead is started now: the ask joins its job, which becomes due now.
+            $waited = StoredResult::startsAt(status: $result->status()) !== null;
             $queued = $result::owe();
             TaskStaff::dueNow(id: $queued->id);
         } catch (Throwable $e) {
@@ -112,7 +116,7 @@ class DashboardController extends BaseController
             return;
         }
 
-        $this->setMessage(text: Text::sprintf($queued->joined ? 'COM_ALFA_DASHBOARD_RECHECK_JOINED' : 'COM_ALFA_DASHBOARD_RECHECK_STARTED', DashboardChecks::label(source: $result)), type: 'info');
+        $this->setMessage(text: Text::sprintf($queued->joined && !$waited ? 'COM_ALFA_DASHBOARD_RECHECK_JOINED' : 'COM_ALFA_DASHBOARD_RECHECK_STARTED', DashboardChecks::label(source: $result)), type: 'info');
     }
 
     /**

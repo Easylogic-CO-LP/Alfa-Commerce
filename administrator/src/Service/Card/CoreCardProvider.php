@@ -344,7 +344,8 @@ final class CoreCardProvider
             }
 
             $jobs[] = [
-                'text' => Text::sprintf('COM_ALFA_DASHCARD_RUNNER_JOB', $row['labelText'], $row['progressText']),
+                // A job its extension cannot run says why it waits, in place of a start it will not keep.
+                'text' => Text::sprintf('COM_ALFA_DASHCARD_RUNNER_JOB', $row['labelText'], (string) ($row['waits'] ?? '') !== '' ? $row['waits'] : $row['progressText']),
                 'url' => Route::_('index.php?option=com_alfa&view=tasks&job=' . (int) $row['id'], false),
             ];
         }

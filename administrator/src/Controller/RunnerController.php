@@ -30,8 +30,9 @@ class RunnerController extends BaseController
     /**
      * One staff tick of 1,000 ms; 204 with no body, its RunnerTrigger::REMAINS_HEADER saying whether work remains
      * (Runner::remains(); "0" when the tick was refused, the runner paused for an update or the site in maintenance,
-     * so the page stops asking). A request that is not a POST carrying the session token in its body, or not of a
-     * member of staff who manages Alfa Commerce, is answered 403.
+     * so the page stops asking), and when nothing remains its RunnerTrigger::STARTS_HEADER saying in how many
+     * milliseconds a waiting job starts within the page's stretch. A request that is not a POST carrying the session
+     * token in its body, or not of a member of staff who manages Alfa Commerce, is answered 403.
      *
      * @since  2.2.0
      */
@@ -50,6 +51,14 @@ class RunnerController extends BaseController
 
         $remains = $tick->refused === '' && Runner::remains();
         $this->app->setHeader(RunnerTrigger::REMAINS_HEADER, $remains ? '1' : '0', true);
+
+        // Nothing due, but a job that waits for a start within the page's stretch: the page asks again at that moment.
+        $delay = $tick->refused === '' && !$remains ? Runner::kickDelayMs(remains: false, startsIn: Runner::startsIn()) : null;
+
+        if ($delay !== null) {
+            $this->app->setHeader(RunnerTrigger::STARTS_HEADER, (string) $delay, true);
+        }
+
         $this->answer(status: '204 No Content');
     }
 

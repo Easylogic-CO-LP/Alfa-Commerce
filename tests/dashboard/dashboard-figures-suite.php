@@ -43,7 +43,17 @@
  *        the open page's follow says when one of them has ended;
  *   DF17 ★ a plugin's tile goes through the same API: drawn in its place in core's shape, counted in the strip's balance,
  *        run by Update all; a tile that fails and a contributor that fails are left out, the strip drawn without them;
- *   DF18 ★ the Example plugin's tile, when the plugin is installed: its own result, its job run as the plugin.
+ *   DF18 ★ the Example plugin's tile, when the plugin is installed: its own result, its job run as the plugin;
+ *   DF19 ★ a check whose job waits for a start ahead is said with when it starts, on its tile and on its page (which
+ *        follows it from that start and offers Check now), one due is said to wait to start, one running how far;
+ *   DF20 ★ the top line does not count a waiting check as updating, names its run and waits for its start
+ *        (data-starts-in) when that comes within the page's stretch, a later one left to the next page load;
+ *   DF21 ★ the next start an open page waits for (Runner::startsIn()): a core check owed ahead within the stretch,
+ *        none past it, none of a job its extension cannot run; the kick asks at once, at a start, or never;
+ *   DF22 ★ the background-work words: a job waiting ahead says when it starts, a due one that it waits, and one its
+ *        extension cannot run says why, promising no start;
+ *   DF23 ★ a tile whose check waits offers Check now, which joins the waiting job and makes it due now, with no second
+ *        job, and the tile then says its check waits to be picked up.
  *
  * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
  * and after on a second connection: the figures' kept rows and marks (the last Update all among them) and their jobs,
@@ -84,6 +94,7 @@ use Alfa\Component\Alfa\Administrator\Service\Card\AttentionColumns;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFigures;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
@@ -180,6 +191,7 @@ $reached = [
     'their jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(DashboardFiguresJob::NAME),
     'the stock command the suite journals' => "SELECT COUNT(*) FROM `#__alfa_inventory_operations` WHERE operation_id LIKE 'suite-%' AND command = 'suite'",
     'the suite tile\'s kept rows' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'suite\\_tile.%'",
+    'the suite\'s waiting result\'s kept rows' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'suite\\_wait.%'",
 ];
 $census = static function () use ($oracle, $reached): array {
     $counts = [];
@@ -225,6 +237,34 @@ final class SuiteTileResult extends StoredResult
     public static function handler(): string
     {
         return TasksPruneJob::NAME;
+    }
+
+    public static function sections(): array
+    {
+        return ['found'];
+    }
+
+    public static function counts(array $summary): array
+    {
+        $found = (int) ($summary['sections']['found']['count'] ?? 0);
+
+        return $found > 0 ? ['found' => $found] : [];
+    }
+}
+
+/**
+ * A stored result whose job is the orders' reconciliation check: a tile reading it waits for that job's start.
+ */
+final class SuiteWaitResult extends StoredResult
+{
+    public static function key(): string
+    {
+        return 'suite_wait';
+    }
+
+    public static function handler(): string
+    {
+        return ReconciliationJob::NAME;
     }
 
     public static function sections(): array
@@ -770,6 +810,161 @@ try {
             ['alfa.example', 0, 1],
         );
     }
+
+    // ── DF19 ──────────────────────────────────────────────────────────────────
+    echo "DF19 a check that waits for its start\n";
+    // A check's status with its job: waiting for a start two minutes ahead, waiting while due, or running.
+    $ahead = gmdate('Y-m-d H:i:s', time() + 120) . '.000';
+    $due = gmdate('Y-m-d H:i:s', time() - 5) . '.000';
+    $withJob = static fn (string $jobState, string $runAfter, int $percent = 0): array => [
+        'state' => StoredResult::STATE_RUNNING,
+        'summary' => ['finished_at' => $ago(600)],
+        'stale_since' => $ago(300),
+        'job' => ['id' => 9, 'label' => 'COM_ALFA_TASKS_HANDLER_ORDER_RECONCILIATION', 'heavy' => false, 'state' => $jobState, 'done' => 0, 'total' => 0,
+            'percent' => $percent, 'error' => '', 'run_after' => $runAfter, 'started_at' => null, 'finished_at' => null, 'reportLines' => []],
+        'failure' => '',
+        'error' => '',
+        'next_run_at' => null,
+        'scheduled' => false,
+    ];
+    $waitingAhead = $withJob('pending', $ahead);
+    $waitingDue = $withJob('pending', $due);
+    $runningNow = $withJob('running', $due, 40);
+    $check(
+        'DF19 ★ a tile says when a waiting check starts, that a due one starts shortly, how far a running one is',
+        [AttentionStrip::when(status: $waitingAhead), AttentionStrip::when(status: $waitingDue), AttentionStrip::when(status: $runningNow), StoredResult::startsAt(status: $waitingAhead), StoredResult::startsAt(status: $waitingDue)],
+        [Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: $ahead)), Text::_('COM_ALFA_STORED_STATE_WAITING'), Text::sprintf('COM_ALFA_STORED_STATE_RUNNING_PERCENT', 40), $ahead, null],
+    );
+    // The page's block, as the stock check page draws it for this Tools user: its words, its button and its follow.
+    $block = static function (array $status): array {
+        $html = LayoutHelper::render('stored.state', ['status' => $status, 'recheck' => 'index.php?option=com_alfa&task=inventoryaudit.recheck'], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
+        preg_match('/data-starts-in="(\d+)"/', $html, $startsIn);
+
+        return [
+            'words' => trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'))),
+            'startsIn' => (int) ($startsIn[1] ?? -1),
+        ];
+    };
+    $pageAhead = $block($waitingAhead);
+    $pageDue = $block($waitingDue);
+    $check(
+        'DF19 ★ the page says when a waiting check starts and follows it from then; a due one is said to wait to start and is followed at once',
+        [
+            str_contains($pageAhead['words'], Text::sprintf('COM_ALFA_STORED_STATE_QUEUED_AT', StoredMoment::date(utc: $ahead))),
+            str_contains($pageAhead['words'], Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: $ahead))),
+            $pageAhead['startsIn'] > 110000 && $pageAhead['startsIn'] <= 122000,
+            str_contains($pageDue['words'], Text::_('COM_ALFA_STORED_STATE_QUEUED')),
+            $pageDue['startsIn'],
+        ],
+        [true, true, true, true, 0],
+    );
+    $check(
+        'DF19 ★ the page offers a waiting check to start now (Check now), a due one Check again',
+        [str_contains($pageAhead['words'], Text::_('COM_ALFA_STORED_CHECK_NOW')), str_contains($pageDue['words'], Text::_('COM_ALFA_STORED_CHECK_NOW')), str_contains($pageDue['words'], Text::_('COM_ALFA_STORED_RECHECK'))],
+        [true, false, true],
+    );
+
+    // ── DF20 ──────────────────────────────────────────────────────────────────
+    echo "DF20 the top line and a waiting check\n";
+    $waitingLine = static function (array $waiting) use ($checkOf): array {
+        $html = LayoutHelper::render('dashboard.checks', ['checks' => [$checkOf('Figures', StoredResult::STATE_COMPLETE, 120), ['label' => 'Reconciliation', 'status' => $waiting]]], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
+        preg_match('/data-starts-in="(\d+)"/', $html, $startsIn);
+        preg_match('/data-running="([^"]*)"/', $html, $running);
+
+        return [trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), $running[1] ?? null, (int) ($startsIn[1] ?? -1)];
+    };
+    [$lineWords, $lineRuns, $lineStartsIn] = $waitingLine($waitingAhead);
+    $check(
+        'DF20 ★ a check waiting for its start is not counted as updating: the line keeps its moment, the changes since and Update all',
+        $lineWords,
+        Text::sprintf('COM_ALFA_DASHBOARD_CHECKS_AS_OF', StoredMoment::when(utc: $ago(600))) . ' ' . Text::_('COM_ALFA_DASHBOARD_CHECKS_CHANGED') . ' · ' . Text::_('COM_ALFA_DASHBOARD_UPDATE_ALL'),
+    );
+    $check('DF20 ★ the page follows the waiting check from its start: its run named, data-starts-in a second after it', [$lineRuns, $lineStartsIn > 110000 && $lineStartsIn <= 122000], ['9', true]);
+    $beyond = $withJob('pending', gmdate('Y-m-d H:i:s', time() + Runner::STAFF_REPEAT_CAP_SECONDS + 600) . '.000');
+    [, $beyondRuns, $beyondStartsIn] = $waitingLine($beyond);
+    $check('DF20 ★ one starting beyond the page\'s stretch is left to the next page load: no run named, no start to wait for', [$beyondRuns, $beyondStartsIn], ['', -1]);
+    [$dueWords] = $waitingLine($waitingDue);
+    $check('DF20 ★ a due one is counted as updating', $dueWords, Text::sprintf('COM_ALFA_DASHBOARD_CHECKS_RUNNING', 1, 2));
+
+    // ── DF21 ──────────────────────────────────────────────────────────────────
+    echo "DF21 the next start an open page waits for\n";
+    // The queue's waiting starts, from none, and no reconciliation check waiting or running for a new ask to join:
+    // only the suite's own, within its transaction.
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND state = 'pending' AND run_after > UTC_TIMESTAMP(3)")->execute();
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND state IN ('pending', 'running') AND handler = " . $db->quote(ReconciliationJob::NAME))->execute();
+    $check('DF21 ★ nothing waits: no start', Runner::startsIn(), null);
+    $owedLater = ReconciliationStore::owe(minutes: 2);
+    $inside = Runner::startsIn();
+    $check('DF21 ★ a core check owed two minutes ahead starts within the stretch, in about 120 seconds', [$inside !== null && $inside >= 110 && $inside <= 120], [true]);
+    $db->setQuery("UPDATE `{$p}alfa_tasks` SET run_after = UTC_TIMESTAMP(3) + INTERVAL " . (Runner::STAFF_REPEAT_CAP_SECONDS + 60) . ' SECOND WHERE id = ' . (int) $owedLater->id)->execute();
+    $check('DF21 ★ past the stretch: no start a page waits for', Runner::startsIn(), null);
+    $db->setQuery(
+        "INSERT INTO `{$p}alfa_tasks` (type, owner, handler, scope_key, weight, priority, payload, run_after, max_failures, origin, created_by, created_at, updated_at)"
+        . " VALUES ('job', 'alfa.suitenoplugin', 'suite.count', 'suite.count', " . $db->quote(JobPolicy::LIGHT) . ", 5, '{}', UTC_TIMESTAMP(3) + INTERVAL 60 SECOND, 3, 'cli', 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(3))",
+    )->execute();
+    $strayId = (int) $db->insertid();
+    $check('DF21 ★ a job its extension cannot run (not installed, or disabled) is no start a page waits for', Runner::startsIn(), null);
+    $check(
+        'DF21 ★ the kick asks at once while work is due, a second after a start within the stretch, never when none',
+        [Runner::kickDelayMs(remains: true, startsIn: 30), Runner::kickDelayMs(remains: false, startsIn: 120), Runner::kickDelayMs(remains: false, startsIn: 0), Runner::kickDelayMs(remains: false, startsIn: null)],
+        [0, 121000, 1000, null],
+    );
+    $alfasync = (string) file_get_contents(JPATH_ROOT . '/plugins/system/alfasync/src/Extension/Alfasync.php');
+    $runnerController = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Controller/RunnerController.php');
+    $kickScript = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/js/admin/runner-kick.js');
+    $check(
+        'DF21 ★ a page loaded when nothing is due but a start comes asks at it; a tick that leaves nothing due says when the next start comes, and the page asks again then',
+        [
+            str_contains($alfasync, 'Runner::kickDelayMs(remains: $remains, startsIn: $remains ? null : Runner::startsIn())'),
+            str_contains($alfasync, "'startInMs' => \$delay"),
+            str_contains($alfasync, "'startsHeader' => RunnerTrigger::STARTS_HEADER"),
+            str_contains($runnerController, 'RunnerTrigger::STARTS_HEADER'),
+            str_contains($kickScript, 'options.startsHeader') && str_contains($kickScript, 'nextAt = Date.now() + startsIn'),
+        ],
+        [true, true, true, true, true],
+    );
+
+    // ── DF22 ──────────────────────────────────────────────────────────────────
+    echo "DF22 the background-work words of a waiting job\n";
+    $db->setQuery("UPDATE `{$p}alfa_tasks` SET run_after = UTC_TIMESTAMP(3) + INTERVAL 120 SECOND WHERE id = " . (int) $owedLater->id)->execute();
+    $described = static function (int $id) use ($db, $p): array {
+        $rows = TaskStaff::describe(rows: $db->setQuery("SELECT * FROM `{$p}alfa_tasks` WHERE id = " . $id)->loadAssocList() ?: [])['rows'];
+
+        return [(string) ($rows[0]['progressText'] ?? ''), (string) ($rows[0]['waits'] ?? '')];
+    };
+    $laterRunAfter = (string) $db->setQuery("SELECT run_after FROM `{$p}alfa_tasks` WHERE id = " . (int) $owedLater->id)->loadResult();
+    $check('DF22 ★ a job waiting for a start ahead says when it starts', $described((int) $owedLater->id), [Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: $laterRunAfter)), '']);
+    $db->setQuery("UPDATE `{$p}alfa_tasks` SET run_after = UTC_TIMESTAMP(3) - INTERVAL 5 SECOND WHERE id = " . (int) $owedLater->id)->execute();
+    $check('DF22 ★ a due one says it waits, the progress shown once it starts', $described((int) $owedLater->id), [Text::_('COM_ALFA_TASKS_PROGRESS_WAITING'), '']);
+    [$strayProgress, $strayWaits] = $described($strayId);
+    $check('DF22 ★ one its extension cannot run promises no start, and says why it waits', [$strayProgress, $strayWaits !== ''], [Text::_('COM_ALFA_TASKS_PROGRESS_WAITING'), true]);
+    $provider = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Service/Card/CoreCardProvider.php');
+    $check('DF22 ★ the background-work card says why such a job waits, in place of its progress', str_contains($provider, "(string) (\$row['waits'] ?? '') !== '' ? \$row['waits'] : \$row['progressText']"), true);
+
+    // ── DF23 ──────────────────────────────────────────────────────────────────
+    echo "DF23 Check now on a waiting tile\n";
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id IN (" . (int) $owedLater->id . ', ' . $strayId . ')')->execute();
+    $waitResult = new SuiteWaitResult(db: $db);
+    $waitResult->store(summary: ['run' => 'suite', 'now' => $ago(600), 'finished_at' => $ago(600), 'sections' => ['found' => ['count' => 2]]], rowsBySection: []);
+    $waitTile = (new AttentionTile(owner: 'alfa.suitetile', id: 'waits'))->reads($waitResult)->shows($suiteShows);
+    $owed = SuiteWaitResult::owe(minutes: 10);
+    $waitRow = (array) (AttentionStrip::rows(tiles: [$waitTile])['rows'][0] ?? []);
+    $check(
+        'DF23 ★ a tile whose check waits for its start offers Check now, the same action as Check again',
+        [$waitRow['action']['label'] ?? null, str_contains((string) ($waitRow['action']['url'] ?? ''), 'task=dashboard.recheck&tile=' . rawurlencode('alfa.suitetile:waits'))],
+        [Text::_('COM_ALFA_STORED_CHECK_NOW'), true],
+    );
+    // What the action does: the tile's result owed again (DashboardController::recheck()), joining the waiting job.
+    $now = SuiteWaitResult::owe();
+    TaskStaff::dueNow(id: $now->id);
+    $dueAt = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE id = " . (int) $owed->id . " AND state = 'pending' AND run_after <= UTC_TIMESTAMP(3)")->loadResult();
+    $check(
+        'DF23 ★ Check now joins the waiting job and makes it due now: the same job, no second one',
+        [$now->id, $now->joined, $dueAt, $jobsOf(SuiteWaitResult::handler())],
+        [$owed->id, true, 1, 1],
+    );
+    $dueRow = (array) (AttentionStrip::rows(tiles: [$waitTile])['rows'][0] ?? []);
+    $check('DF23 ★ the tile then says its check waits to be picked up, and offers nothing more', [$dueRow['when'] ?? null, $dueRow['action'] ?? null], [Text::_('COM_ALFA_STORED_STATE_WAITING'), []]);
 } catch (\Throwable $e) {
     $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {

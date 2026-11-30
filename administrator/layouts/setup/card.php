@@ -19,8 +19,9 @@
  * Styling: setup-dashboard.css.
  *
  * Above the steps, where the kept checklist stands: checked when (and how long ago), checking
- * now, out of date since a change, or failed with its reason. While a run is on the card carries
- * data-checking, and the script asks for the card again until the run ends; the refresh button
+ * now, waiting for a start ahead (said with when), out of date since a change, or failed with its
+ * reason. While a run is on the card carries data-checking, and the script asks for the card again
+ * until the run ends, from the start of one that waits for it (data-starts-in); the refresh button
  * owes a run due now ("Check again").
  *
  * @var array $displayData  ['status'       => array (SetupHelper::status() shape),
@@ -108,17 +109,21 @@ $ignoredCount = \count($ignored['rows']);
 $stored = (array) ($displayData['stored'] ?? []);
 $storedState = (string) ($stored['state'] ?? StoredResult::STATE_NEVER);
 $checking = $storedState === StoredResult::STATE_RUNNING;
+// A run waiting for a start ahead (a burst of saves gathered into one) is never said to check: it says when it starts,
+// and the card is asked for again from that start, a second after it.
+$startsAt = StoredResult::startsAt(status: $stored);
+$startsIn = $startsAt === null ? 0 : (StoredMoment::secondsUntil(utc: $startsAt) + 1) * 1000;
 $keptAt = (string) ($stored['summary']['finished_at'] ?? '');
 // Its moments as every stored line says them: how long ago, then when (StoredMoment).
 $storedLine = match ($storedState) {
-    StoredResult::STATE_RUNNING => Text::_('COM_ALFA_SETUP_CARD_CHECKING'),
+    StoredResult::STATE_RUNNING => $startsAt !== null ? Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: $startsAt)) : Text::_('COM_ALFA_SETUP_CARD_CHECKING'),
     StoredResult::STATE_FAILED => Text::sprintf('COM_ALFA_STORED_STATE_FAILED', htmlspecialchars((string) ($stored['failure'] ?? ''), ENT_QUOTES, 'UTF-8')),
     StoredResult::STATE_STALE => Text::sprintf('COM_ALFA_STORED_STATE_STALE', StoredMoment::when(utc: (string) ($stored['stale_since'] ?? ''))),
     StoredResult::STATE_NEVER => Text::_('COM_ALFA_STORED_STATE_NEVER'),
     default => Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $keptAt)),
 };
 ?>
-<section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>" data-checking="<?php echo $checking ? '1' : '0'; ?>">
+<section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>" data-checking="<?php echo $checking ? '1' : '0'; ?>" data-starts-in="<?php echo $startsIn; ?>">
 
     <header class="setup-head">
         <div class="setup-headline">
