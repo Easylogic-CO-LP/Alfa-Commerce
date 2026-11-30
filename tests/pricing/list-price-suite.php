@@ -414,7 +414,7 @@ try {
         'combination' => $windowVar->combinations[0],
         'itemId' => $pVar,
         'base' => 'jform[combination_price_cells][' . $vS . ']',
-        'hasDiscounts' => false,
+        'priceCoef' => [],
         'openEdit' => false,
     ]);
     $result['window_grid'] = [

@@ -346,6 +346,16 @@
     overflow-wrap: anywhere;
 }
 
+/* A product's name with, under it, what a card shows by its title (its labels). */
+:where(.mod-alfa-catalog) .entry-text {
+    flex: 1;
+    min-width: 0;
+}
+
+:where(.mod-alfa-catalog) .entry-text .item-field-surface {
+    margin-top: 0.25rem;
+}
+
 :where(.mod-alfa-catalog) .entry-count {
     flex: none;
     color: var(--mod-alfa-catalog-muted);

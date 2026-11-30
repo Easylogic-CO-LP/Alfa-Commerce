@@ -41,10 +41,9 @@ $unpublished = static fn (object $combination): bool => (int) ($combination->sta
         ->useStyle('com_alfa.combinations')
         ->useScript('com_alfa.combinations');
 
-    // The cells' live Final and "after discounts" figures: the product's any-context coefficients and base, once for
-    // the whole grid, as the product form's grid has them.
-    $priceCoef = AlfapricesField::rowPreview($window->itemId, []);
-    $priceCoef['baseNet'] = AlfapricesField::baseNet($window->itemId);
+    // The cells' live Final and "after discounts" figures: the product's any-context coefficients and base, and one
+    // set for each discount rules switch these variants hold, once for the whole grid, as the product form's grid has them.
+    $priceCoef = AlfapricesField::gridCoefficients(itemId: $window->itemId, combinations: $window->combinations);
     $this->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
 
     $quickPriceLayout = new FileLayout('combinations.quickprice', $layouts);
@@ -84,7 +83,7 @@ $unpublished = static fn (object $combination): bool => (int) ($combination->sta
                             'combination'  => $combination,
                             'itemId'       => $window->itemId,
                             'base'         => 'jform[combination_price_cells][' . $combinationId . ']',
-                            'hasDiscounts' => !empty($priceCoef['discounts']),
+                            'priceCoef'    => $priceCoef,
                             'openEdit'     => false,
                         ]); ?>
                     </td>

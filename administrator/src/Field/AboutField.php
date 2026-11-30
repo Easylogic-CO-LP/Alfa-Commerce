@@ -20,6 +20,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Multilanguage;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\Version;
@@ -31,16 +32,19 @@ use Joomla\Database\DatabaseInterface;
  * how Joomla is configured and which Alfa extensions are present: a
  * read-only page the shop can hand to support as-is.
  *
- * Every string is a literal, on purpose. The card is the product's own
- * statement of origin (company, author, licence), and that is not
- * translatable text, so nothing here goes through the language layer and no
- * language override can reword it. Only the release (installed manifest,
- * extension registry, update tables) and the environment (runtime, Joomla
- * configuration) are read live, because those are the facts that differ from
- * shop to shop.
+ * The interface words (headings, labels, statuses, badges, buttons, hints)
+ * come from the language files. What reads the same in every language stays
+ * literal: the product, company and author names, the licence's name, the
+ * addresses, the version numbers and the technical names (PHP, the database
+ * engines, extension elements, template and language codes). The plain-text
+ * support report stays English whatever the administrator's language,
+ * because support reads it.
  *
- * Markup is the administrator template's own vocabulary (cards, tables,
- * badges); the field ships no stylesheet.
+ * Release is open; the environment, the PHP requirements, the Joomla
+ * configuration and the installed extensions fold in native details elements,
+ * closed until opened, so the tab stays short. The markup is the
+ * administrator template's own vocabulary (cards, details, tables, badges);
+ * the field ships no stylesheet.
  *
  * The field stores nothing: it renders no input, so the form never receives
  * a value for it.
@@ -65,7 +69,6 @@ class AboutField extends FormField
     protected $hiddenDescription = true;
 
     private const PRODUCT = 'Alfa Commerce';
-    private const TAGLINE = 'The smartest, fastest and easiest e-commerce solution for companies, developed with love by Easylogic.';
     private const COMPANY = 'Easylogic CO LP';
     private const COMPANY_URL = 'https://easylogic.gr';
     private const AUTHOR = 'Agamemnon Fakas';
@@ -108,7 +111,7 @@ class AboutField extends FormField
         $requirements = $this->requirements();
         $joomla = $this->joomlaState();
         $updateUrl = Route::_('index.php?option=com_installer&view=update', false);
-        $copyright = '© ' . self::FIRST_YEAR . '-' . date('Y') . ' ' . self::COMPANY . ' / ' . self::AUTHOR . '. All rights reserved.';
+        $years = self::FIRST_YEAR . '-' . date('Y');
 
         $html = '<div class="about">';
 
@@ -121,83 +124,81 @@ class AboutField extends FormField
             . '<h3 class="h4 mb-1">' . self::e(self::PRODUCT)
             . ($installed !== '' ? ' <span class="badge bg-secondary font-monospace fw-normal align-middle">' . self::e($installed) . '</span>' : '')
             . '</h3>'
-            . '<p class="text-muted mb-1">' . self::e(self::TAGLINE) . '</p>'
-            . '<p class="mb-0">Developed by ' . self::link(self::COMPANY_URL, self::COMPANY)
-            . ' <span class="text-muted">-</span> ' . self::link('mailto:' . self::EMAIL, self::EMAIL, false)
+            . '<p class="text-muted mb-1">' . self::e(Text::_('COM_ALFA_ABOUT_TAGLINE')) . '</p>'
+            . '<p class="mb-0">' . self::say('COM_ALFA_ABOUT_DEVELOPED_BY', self::link(self::COMPANY_URL, self::COMPANY))
+            . ', ' . self::link('mailto:' . self::EMAIL, self::EMAIL, false)
             . '</p>'
             . '</div>'
             . '</div></div>';
 
-        $html .= '<div class="row g-3">';
+        $html .= '<div class="d-flex flex-column gap-3">';
 
-        // Release
-        $facts = self::fact('Installed version', $installed !== '' ? self::e($installed) : 'unknown');
+        // Release: open, it carries the update status.
+        $facts = self::fact(Text::_('COM_ALFA_ABOUT_INSTALLED_VERSION'), $installed !== '' ? self::e($installed) : self::e(Text::_('COM_ALFA_ABOUT_UNKNOWN')));
 
         if ($registered !== '' && $registered !== $installed) {
             $facts .= self::fact(
-                'Registered version',
-                self::e($registered) . ' <span class="text-muted">(the extension registry lags the files on disk; reinstalling the package refreshes it)</span>',
+                Text::_('COM_ALFA_ABOUT_REGISTERED_VERSION'),
+                self::e($registered) . ' <span class="text-muted">' . self::e(Text::_('COM_ALFA_ABOUT_REGISTERED_VERSION_NOTE')) . '</span>',
             );
         }
 
-        $checked = $lastCheck !== '' ? 'last checked ' . self::e($lastCheck) : 'not checked yet';
-        $facts .= self::fact(
-            'Update',
-            $update !== ''
-                ? '<span class="badge bg-warning text-dark">' . self::e($update) . ' available</span> '
-                    . self::link($updateUrl, 'Install from Extensions > Update', false)
-                : 'No newer release recorded <span class="text-muted">(' . $checked . ')</span> - '
-                    . self::link($updateUrl, 'check for updates', false),
-        );
+        if ($update !== '') {
+            $status = '<span class="badge bg-warning text-dark">' . self::e(Text::sprintf('COM_ALFA_ABOUT_UPDATE_AVAILABLE', $update)) . '</span> '
+                . self::link($updateUrl, Text::_('COM_ALFA_ABOUT_UPDATE_INSTALL'), false);
+        } else {
+            $checked = $lastCheck !== ''
+                ? Text::sprintf('COM_ALFA_ABOUT_UPDATE_LAST_CHECKED', $lastCheck)
+                : Text::_('COM_ALFA_ABOUT_UPDATE_NOT_CHECKED');
+            $status = '<div>' . self::e(Text::_('COM_ALFA_ABOUT_UPDATE_NONE'))
+                . ' <span class="text-muted">(' . self::e($checked) . ')</span></div>'
+                . self::link($updateUrl, Text::_('COM_ALFA_ABOUT_UPDATE_CHECK'), false);
+        }
+
+        $facts .= self::fact(Text::_('COM_ALFA_ABOUT_UPDATE'), $status);
 
         if ($manifest['server'] !== '') {
-            $facts .= self::fact('Update server', '<code>' . self::e($manifest['server']) . '</code>');
+            $facts .= self::fact(Text::_('COM_ALFA_ABOUT_UPDATE_SERVER'), '<code>' . self::e($manifest['server']) . '</code>');
         }
 
-        $facts .= self::fact('License', self::link(self::LICENSE_URL, self::LICENSE));
-        $facts .= self::fact('Copyright', self::e($copyright));
-        $html .= '<div class="col-lg-6">' . self::panel('Release', '<dl class="row mb-0">' . $facts . '</dl>') . '</div>';
+        $facts .= self::fact(Text::_('COM_ALFA_ABOUT_LICENCE'), self::link(self::LICENSE_URL, self::LICENSE));
+        $facts .= self::fact(
+            Text::_('COM_ALFA_ABOUT_COPYRIGHT'),
+            self::e(Text::sprintf('COM_ALFA_ABOUT_COPYRIGHT_TEXT', $years, self::COMPANY . ' / ' . self::AUTHOR)),
+        );
+        $html .= self::section(self::e(Text::_('COM_ALFA_ABOUT_RELEASE')), '<dl class="row mb-0">' . $facts . '</dl>', true);
 
         // Environment
-        $facts = '';
-
-        foreach ($env as $label => $value) {
-            $facts .= self::fact($label, $label === 'Site' ? self::link($value, $value) : self::e($value));
-        }
-
-        $html .= '<div class="col-lg-6">' . self::panel('Environment', '<dl class="row mb-0">' . $facts . '</dl>') . '</div>';
+        $html .= self::section(self::e(Text::_('COM_ALFA_ABOUT_ENVIRONMENT')), '<dl class="row mb-0">' . self::facts($env) . '</dl>');
 
         // Requirements
         $rows = '';
 
         foreach ($requirements as $req) {
             if ($req['loaded']) {
-                $status = '<span class="badge bg-success">Loaded</span>';
+                $status = '<span class="badge bg-success">' . self::e(Text::_('COM_ALFA_ABOUT_LOADED')) . '</span>';
             } elseif ($req['required']) {
-                $status = '<span class="badge bg-danger">Missing (required)</span>';
+                $status = '<span class="badge bg-danger">' . self::e(Text::_('COM_ALFA_ABOUT_MISSING_REQUIRED')) . '</span>';
             } else {
-                $status = '<span class="badge bg-warning text-dark">Missing (optional)</span>';
+                $status = '<span class="badge bg-warning text-dark">' . self::e(Text::_('COM_ALFA_ABOUT_MISSING_OPTIONAL')) . '</span>';
             }
 
             $rows .= '<tr><td><code>' . self::e($req['name']) . '</code></td><td>' . self::e($req['used']) . '</td><td>' . $status . '</td></tr>';
         }
 
-        $html .= '<div class="col-lg-6">' . self::panel(
-            'PHP requirements',
+        $html .= self::section(
+            self::e(Text::_('COM_ALFA_ABOUT_PHP_REQUIREMENTS')),
             '<div class="table-responsive"><table class="table table-sm mb-0">'
-                . '<thead><tr><th scope="col">Extension</th><th scope="col">Used for</th><th scope="col">Status</th></tr></thead>'
+                . '<thead><tr>'
+                . '<th scope="col">' . self::e(Text::_('COM_ALFA_EXTENSIONS_COL_EXTENSION')) . '</th>'
+                . '<th scope="col">' . self::e(Text::_('COM_ALFA_ABOUT_USED_FOR')) . '</th>'
+                . '<th scope="col">' . self::e(Text::_('COM_ALFA_ABOUT_STATUS')) . '</th>'
+                . '</tr></thead>'
                 . '<tbody>' . $rows . '</tbody></table></div>',
-            false,
-        ) . '</div>';
+        );
 
         // Joomla configuration
-        $facts = '';
-
-        foreach ($joomla as $label => $value) {
-            $facts .= self::fact($label, self::e($value));
-        }
-
-        $html .= '<div class="col-lg-6">' . self::panel('Joomla', '<dl class="row mb-0">' . $facts . '</dl>') . '</div>';
+        $html .= self::section('Joomla', '<dl class="row mb-0">' . self::facts($joomla) . '</dl>');
 
         // Installed Alfa extensions
         $rows = '';
@@ -208,37 +209,41 @@ class AboutField extends FormField
                 . '<td>' . self::e($row->kind) . '</td>'
                 . '<td>' . ($row->version !== '' ? self::e($row->version) : '-') . '</td>'
                 . '<td>' . ($row->enabled
-                    ? '<span class="badge bg-success">Enabled</span>'
-                    : '<span class="badge bg-secondary">Disabled</span>') . '</td>'
+                    ? '<span class="badge bg-success">' . self::e(Text::_('COM_ALFA_EXTENSIONS_STATE_ENABLED')) . '</span>'
+                    : '<span class="badge bg-secondary">' . self::e(Text::_('COM_ALFA_EXTENSIONS_STATE_DISABLED')) . '</span>') . '</td>'
                 . '</tr>';
         }
 
         if ($extensions === []) {
-            $rows = '<tr><td colspan="4">No Alfa extension is registered.</td></tr>';
+            $rows = '<tr><td colspan="4">' . self::e(Text::_('COM_ALFA_ABOUT_NO_EXTENSIONS')) . '</td></tr>';
         }
 
-        $html .= '<div class="col-12">' . self::panel(
-            'Installed Alfa extensions <span class="badge bg-secondary fw-normal ms-1">' . \count($extensions) . '</span>',
+        $html .= self::section(
+            self::e(Text::_('COM_ALFA_ABOUT_INSTALLED_EXTENSIONS')) . ' <span class="badge bg-secondary fw-normal ms-1">' . \count($extensions) . '</span>',
             '<div class="table-responsive"><table class="table table-sm table-hover mb-0">'
-                . '<thead><tr><th scope="col">Extension</th><th scope="col">Type</th><th scope="col">Version</th><th scope="col">State</th></tr></thead>'
+                . '<thead><tr>'
+                . '<th scope="col">' . self::e(Text::_('COM_ALFA_EXTENSIONS_COL_EXTENSION')) . '</th>'
+                . '<th scope="col">' . self::e(Text::_('COM_ALFA_EXTENSIONS_COL_TYPE')) . '</th>'
+                . '<th scope="col">' . self::e(Text::_('COM_ALFA_EXTENSIONS_COL_VERSION')) . '</th>'
+                . '<th scope="col">' . self::e(Text::_('COM_ALFA_EXTENSIONS_COL_STATE')) . '</th>'
+                . '</tr></thead>'
                 . '<tbody>' . $rows . '</tbody></table></div>',
-            false,
-        ) . '</div>';
+        );
 
         // Links
-        $html .= '<div class="col-12"><div class="d-flex flex-wrap gap-2">'
-            . self::button(self::PRODUCT_URL, 'Product site')
-            . self::button(self::MANUAL_URL, 'Manual')
-            . self::button(self::REPOSITORY_URL, 'Source code')
-            . self::button(self::ISSUES_URL, 'Report an issue')
-            . '</div></div>';
+        $html .= '<div class="d-flex flex-wrap gap-2">'
+            . self::button(self::PRODUCT_URL, Text::_('COM_ALFA_ABOUT_LINK_PRODUCT_SITE'))
+            . self::button(self::MANUAL_URL, Text::_('COM_ALFA_ABOUT_LINK_MANUAL'))
+            . self::button(self::REPOSITORY_URL, Text::_('COM_ALFA_ABOUT_LINK_SOURCE'))
+            . self::button(self::ISSUES_URL, Text::_('COM_ALFA_ABOUT_LINK_ISSUES'))
+            . '</div>';
 
-        // Plain-text report for support requests
-        $html .= '<div class="col-12"><details>'
-            . '<summary class="text-muted">Support report (plain text; click the box to select it)</summary>'
+        // Plain-text report for support requests, in English.
+        $html .= '<details class="mb-0">'
+            . '<summary class="text-muted">' . self::e(Text::_('COM_ALFA_ABOUT_SUPPORT_REPORT')) . '</summary>'
             . '<pre class="bg-body-tertiary border rounded p-3 mb-0 small user-select-all">'
             . self::e($this->report($installed, $registered, $update, $lastCheck, $env, $requirements, $joomla, $extensions))
-            . '</pre></details></div>';
+            . '</pre></details>';
 
         $html .= '</div></div>';
 
@@ -266,7 +271,8 @@ class AboutField extends FormField
     /**
      * Every installed Alfa extension, as {@see ClearDataExtensions::installed()} lists them for Tools >
      * Extensions too (one listing): the component, the packages, the plugins of the `alfa*` groups or
-     * an `Alfa\` namespace, the modules, with the version each registered on install.
+     * an `Alfa\` namespace, the modules, with the version each registered on install. The kind is
+     * worded as Tools > Extensions words it.
      *
      * @return object[] Rows with extension_id, id, kind, type, version, enabled; component first
      * @since  2.0.0
@@ -283,10 +289,10 @@ class AboutField extends FormField
             'enabled' => $row['enabled'],
             'id' => $row['type'] === 'plugin' ? $row['folder'] . '/' . $row['element'] : $row['element'],
             'kind' => match ($row['type']) {
-                'component' => 'Component',
-                'package' => 'Package',
-                'plugin' => 'Plugin',
-                'module' => $row['client_id'] === 1 ? 'Module (administrator)' : 'Module (site)',
+                'component' => Text::_('COM_ALFA_EXTENSIONS_TYPE_COMPONENT'),
+                'package' => Text::_('COM_ALFA_EXTENSIONS_TYPE_PACKAGE'),
+                'plugin' => Text::sprintf('COM_ALFA_EXTENSIONS_TYPE_PLUGIN', $row['folder']),
+                'module' => Text::_((int) $row['client_id'] === 1 ? 'COM_ALFA_EXTENSIONS_TYPE_MODULE_ADMIN' : 'COM_ALFA_EXTENSIONS_TYPE_MODULE_SITE'),
                 default => ucfirst($row['type']),
             },
         ], ClearDataExtensions::installed());
@@ -381,7 +387,7 @@ class AboutField extends FormField
     /**
      * The runtime the shop is on: the first thing a support request needs.
      *
-     * @return array<string, string> Label => value, in display order
+     * @return array<int, array{label: string, value: string, report: string, link: string}> In display order
      * @since  2.0.0
      */
     private function environment(): array
@@ -397,18 +403,39 @@ class AboutField extends FormField
             default => ucfirst($engine),
         };
 
+        $joomla = (new Version())->getShortVersion();
+        $php = PHP_VERSION . ' (' . PHP_SAPI . ')';
+        $database = $engine . ' ' . $db->getVersion();
+        $server = (string) $app->getInput()->server->getString('SERVER_SOFTWARE', '');
+        $memory = (string) ini_get('memory_limit');
+        $upload = (string) ini_get('upload_max_filesize');
+        $post = (string) ini_get('post_max_size');
         $execution = (int) ini_get('max_execution_time');
+        $timezone = AlfaHelper::shopTimezone()->getName();
+        $site = Uri::root();
 
         return [
-            'Joomla' => (new Version())->getShortVersion(),
-            'PHP' => PHP_VERSION . ' (' . PHP_SAPI . ')',
-            'Database' => $engine . ' ' . $db->getVersion(),
-            'Web server' => $app->getInput()->server->getString('SERVER_SOFTWARE', '') ?: 'unknown',
-            'Memory limit' => (string) ini_get('memory_limit'),
-            'Upload limit' => ini_get('upload_max_filesize') . ' (post ' . ini_get('post_max_size') . ')',
-            'Execution time' => $execution > 0 ? $execution . ' s' : 'unlimited',
-            'Timezone' => AlfaHelper::shopTimezone()->getName(),
-            'Site' => Uri::root(),
+            self::row('Joomla', $joomla, 'Joomla: ' . $joomla),
+            self::row('PHP', $php, 'PHP: ' . $php),
+            self::row(Text::_('COM_ALFA_ABOUT_DATABASE'), $database, 'Database: ' . $database),
+            self::row(
+                Text::_('COM_ALFA_ABOUT_WEB_SERVER'),
+                $server !== '' ? $server : Text::_('COM_ALFA_ABOUT_UNKNOWN'),
+                'Web server: ' . ($server !== '' ? $server : 'unknown'),
+            ),
+            self::row(Text::_('COM_ALFA_ABOUT_MEMORY_LIMIT'), $memory, 'Memory limit: ' . $memory),
+            self::row(
+                Text::_('COM_ALFA_ABOUT_UPLOAD_LIMIT'),
+                Text::sprintf('COM_ALFA_ABOUT_UPLOAD_LIMIT_VALUE', $upload, $post),
+                'Upload limit: ' . $upload . ' (post ' . $post . ')',
+            ),
+            self::row(
+                Text::_('COM_ALFA_ABOUT_EXECUTION_TIME'),
+                $execution > 0 ? $execution . ' s' : Text::_('COM_ALFA_ABOUT_UNLIMITED'),
+                'Execution time: ' . ($execution > 0 ? $execution . ' s' : 'unlimited'),
+            ),
+            self::row(Text::_('COM_ALFA_ABOUT_TIMEZONE'), $timezone, 'Timezone: ' . $timezone),
+            self::row(Text::_('COM_ALFA_ABOUT_SITE'), $site, 'Site: ' . $site, $site),
         ];
     }
 
@@ -422,20 +449,20 @@ class AboutField extends FormField
     private function requirements(): array
     {
         $needs = [
-            ['bcmath',   'Exact decimal arithmetic of stock quantities',                      true],
-            ['intl',     'Text normalisation, currency and date formatting',                  true],
-            ['mbstring', 'Multibyte text - search, aliases, names',                           true],
-            ['gd',       'Image thumbnails and upload validation',                            true],
-            ['openssl',  'HTTPS calls to payment gateways and the update server',             true],
-            ['curl',     'Gateway and webhook HTTP calls (PHP streams are the fallback)',     false],
-            ['zip',      'Package export',                                                    false],
-            ['fileinfo', 'MIME detection for uploads and downloads',                          false],
+            ['bcmath',   'COM_ALFA_ABOUT_PHP_BCMATH',   true],
+            ['intl',     'COM_ALFA_ABOUT_PHP_INTL',     true],
+            ['mbstring', 'COM_ALFA_ABOUT_PHP_MBSTRING', true],
+            ['gd',       'COM_ALFA_ABOUT_PHP_GD',       true],
+            ['openssl',  'COM_ALFA_ABOUT_PHP_OPENSSL',  true],
+            ['curl',     'COM_ALFA_ABOUT_PHP_CURL',     false],
+            ['zip',      'COM_ALFA_ABOUT_PHP_ZIP',      false],
+            ['fileinfo', 'COM_ALFA_ABOUT_PHP_FILEINFO', false],
         ];
 
         return array_map(
             static fn (array $need) => [
                 'name' => $need[0],
-                'used' => $need[1],
+                'used' => Text::_($need[1]),
                 'required' => $need[2],
                 'loaded' => \extension_loaded($need[0]),
             ],
@@ -447,42 +474,84 @@ class AboutField extends FormField
      * The Joomla settings that decide how a support ticket is read: debugging,
      * caching, routing, templates, languages and the table prefix.
      *
-     * @return array<string, string> Label => value, in display order
+     * @return array<int, array{label: string, value: string, report: string, link: string}> In display order
      * @since  2.0.0
      */
     private function joomlaState(): array
     {
         $app = Factory::getApplication();
+        $debug = (bool) (int) $app->get('debug', 0);
+        $reporting = (string) $app->get('error_reporting', 'default');
         $caching = (int) $app->get('caching', 0);
+        $handler = (string) $app->get('cache_handler', 'file');
+        $sef = (bool) (int) $app->get('sef', 1);
+        $rewrite = (bool) (int) $app->get('sef_rewrite', 0);
+        $multilingual = Multilanguage::isEnabled();
+        $prefix = (string) $app->get('dbprefix', '');
+        $siteTemplate = $this->homeTemplate(0);
+        $adminTemplate = $this->homeTemplate(1);
+
         // The default is the one every untranslated text falls back to. When the configured
         // site language is not a published content language, another one is used, and the
         // line says so.
         $configured = (string) ComponentHelper::getParams('com_languages')->get('site', 'en-GB');
         $default = MultilingualHelper::getDefaultLanguageCode();
         $codes = [];
+        $shownCodes = [];
 
         foreach (LanguageHelper::getContentLanguages([1]) as $language) {
-            $codes[] = $language->lang_code . ($language->lang_code === $default ? ' (default)' : '');
+            $isDefault = $language->lang_code === $default;
+            $codes[] = $language->lang_code . ($isDefault ? ' (default)' : '');
+            $shownCodes[] = $isDefault ? Text::sprintf('COM_ALFA_ABOUT_LANGUAGE_DEFAULT', $language->lang_code) : $language->lang_code;
         }
 
-        $mismatch = $configured !== $default
-            ? ', site language ' . $configured . ' is not a published content language'
-            : '';
+        $languages = ($codes !== [] ? implode(', ', $codes) : $default)
+            . ($configured !== $default ? ', site language ' . $configured . ' is not a published content language' : '')
+            . ($multilingual ? ', multilingual on' : ', multilingual off');
+        $shownLanguages = implode(', ', array_filter([
+            $shownCodes !== [] ? implode(', ', $shownCodes) : $default,
+            $configured !== $default ? Text::sprintf('COM_ALFA_ABOUT_LANGUAGE_NOT_CONTENT', $configured) : '',
+            Text::_($multilingual ? 'COM_ALFA_ABOUT_MULTILINGUAL_ON' : 'COM_ALFA_ABOUT_MULTILINGUAL_OFF'),
+        ]));
+
+        $cache = $caching === 0 ? 'Off' : ($caching === 1 ? 'Conservative' : 'Progressive') . ' (' . $handler . ')';
+        $shownCache = match ($caching) {
+            0 => Text::_('JOFF'),
+            1 => Text::sprintf('COM_ALFA_ABOUT_CACHE_CONSERVATIVE', $handler),
+            default => Text::sprintf('COM_ALFA_ABOUT_CACHE_PROGRESSIVE', $handler),
+        };
+
+        // Joomla's own error reporting levels are worded; a value Joomla does not offer is shown as stored.
+        $shownReporting = match ($reporting) {
+            'default' => Text::_('COM_ALFA_ABOUT_ERROR_REPORTING_DEFAULT'),
+            'none' => Text::_('COM_ALFA_ABOUT_ERROR_REPORTING_NONE'),
+            'simple' => Text::_('COM_ALFA_ABOUT_ERROR_REPORTING_SIMPLE'),
+            'maximum' => Text::_('COM_ALFA_ABOUT_ERROR_REPORTING_MAXIMUM'),
+            'development' => Text::_('COM_ALFA_ABOUT_ERROR_REPORTING_DEVELOPMENT'),
+            default => $reporting,
+        };
 
         return [
-            'Debug' => (int) $app->get('debug', 0) ? 'On' : 'Off',
-            'Error reporting' => (string) $app->get('error_reporting', 'default'),
-            'System cache' => $caching === 0
-                ? 'Off'
-                : ($caching === 1 ? 'Conservative' : 'Progressive') . ' (' . $app->get('cache_handler', 'file') . ')',
-            'SEF URLs' => ((int) $app->get('sef', 1) ? 'On' : 'Off')
-                . ((int) $app->get('sef_rewrite', 0) ? ', URL rewriting on' : ', URL rewriting off'),
-            'Site template' => $this->homeTemplate(0),
-            'Admin template' => $this->homeTemplate(1),
-            'Languages' => ($codes !== [] ? implode(', ', $codes) : $default)
-                . $mismatch
-                . (Multilanguage::isEnabled() ? ', multilingual on' : ', multilingual off'),
-            'Database prefix' => (string) $app->get('dbprefix', ''),
+            self::row(Text::_('COM_ALFA_ABOUT_DEBUG'), Text::_($debug ? 'JON' : 'JOFF'), 'Debug: ' . ($debug ? 'On' : 'Off')),
+            self::row(Text::_('COM_ALFA_ABOUT_ERROR_REPORTING'), $shownReporting, 'Error reporting: ' . $reporting),
+            self::row(Text::_('COM_ALFA_ABOUT_SYSTEM_CACHE'), $shownCache, 'System cache: ' . $cache),
+            self::row(
+                Text::_('COM_ALFA_ABOUT_SEF_URLS'),
+                Text::_($sef ? 'JON' : 'JOFF') . ', ' . Text::_($rewrite ? 'COM_ALFA_ABOUT_URL_REWRITING_ON' : 'COM_ALFA_ABOUT_URL_REWRITING_OFF'),
+                'SEF URLs: ' . ($sef ? 'On' : 'Off') . ($rewrite ? ', URL rewriting on' : ', URL rewriting off'),
+            ),
+            self::row(
+                Text::_('COM_ALFA_ABOUT_SITE_TEMPLATE'),
+                $siteTemplate !== '' ? $siteTemplate : Text::_('COM_ALFA_ABOUT_UNKNOWN'),
+                'Site template: ' . ($siteTemplate !== '' ? $siteTemplate : 'unknown'),
+            ),
+            self::row(
+                Text::_('COM_ALFA_ABOUT_ADMIN_TEMPLATE'),
+                $adminTemplate !== '' ? $adminTemplate : Text::_('COM_ALFA_ABOUT_UNKNOWN'),
+                'Admin template: ' . ($adminTemplate !== '' ? $adminTemplate : 'unknown'),
+            ),
+            self::row(Text::_('COM_ALFA_ABOUT_LANGUAGES'), $shownLanguages, 'Languages: ' . $languages),
+            self::row(Text::_('COM_ALFA_ABOUT_DATABASE_PREFIX'), $prefix, 'Database prefix: ' . $prefix),
         ];
     }
 
@@ -491,7 +560,7 @@ class AboutField extends FormField
      *
      * @param int $clientId 0 for the site, 1 for the administrator
      *
-     * @return string 'unknown' when no default style is set
+     * @return string '' when no default style is set
      * @since  2.0.0
      */
     private function homeTemplate(int $clientId): string
@@ -505,19 +574,20 @@ class AboutField extends FormField
 
         $style = $db->setQuery($query, 0, 1)->loadObject();
 
-        return $style ? $style->template . ' (' . $style->title . ')' : 'unknown';
+        return $style ? $style->template . ' (' . $style->title . ')' : '';
     }
 
     /**
-     * The same facts as plain text, ready to paste into a support request.
+     * The same facts as plain text, ready to paste into a support request. English whatever the administrator's
+     * language: support reads it.
      *
      * @param string $installed Installed version
      * @param string $registered Version in the extension registry
      * @param string $update Newer release recorded, '' for none
      * @param string $lastCheck When the update server was last queried, '' for never
-     * @param array<string, string> $env Environment facts
+     * @param array<int, array{report: string}> $env Environment facts
      * @param array<int, array> $requirements PHP extension checks
-     * @param array<string, string> $joomla Joomla configuration facts
+     * @param array<int, array{report: string}> $joomla Joomla configuration facts
      * @param object[] $extensions Installed Alfa extensions
      *
      * @since  2.0.0
@@ -541,8 +611,8 @@ class AboutField extends FormField
         $lines[] = $update !== '' ? 'Update available: ' . $update : 'Update: none recorded';
         $lines[] = 'Last update check: ' . ($lastCheck !== '' ? $lastCheck : 'never');
 
-        foreach ($env as $label => $value) {
-            $lines[] = $label . ': ' . $value;
+        foreach ($env as $fact) {
+            $lines[] = $fact['report'];
         }
 
         $missing = [];
@@ -555,8 +625,8 @@ class AboutField extends FormField
 
         $lines[] = 'Missing PHP extensions: ' . ($missing !== [] ? implode(', ', $missing) : 'none');
 
-        foreach ($joomla as $label => $value) {
-            $lines[] = $label . ': ' . $value;
+        foreach ($joomla as $fact) {
+            $lines[] = $fact['report'];
         }
 
         $lines[] = 'Extensions (' . \count($extensions) . '):';
@@ -569,19 +639,54 @@ class AboutField extends FormField
     }
 
     /**
-     * One card of the grid.
+     * One fact of a panel and of the support report.
      *
-     * @param string $title The header, already HTML
-     * @param string $body The content, already HTML
-     * @param bool $padded Whether the content sits in a card body (false for a flush table)
+     * @param string $label The label on the screen, in the administrator's language
+     * @param string $value The value on the screen, in the administrator's language
+     * @param string $report The same fact as one English line of the support report
+     * @param string $link An address the value opens, '' for none
      *
-     * @since  2.0.0
+     * @return array{label: string, value: string, report: string, link: string}
+     * @since  2.3.0
      */
-    private static function panel(string $title, string $body, bool $padded = true): string
+    private static function row(string $label, string $value, string $report, string $link = ''): array
     {
-        return '<div class="card h-100"><div class="card-header fw-semibold">' . $title . '</div>'
-            . ($padded ? '<div class="card-body">' . $body . '</div>' : $body)
-            . '</div>';
+        return ['label' => $label, 'value' => $value, 'report' => $report, 'link' => $link];
+    }
+
+    /**
+     * The facts of a panel as term/value pairs.
+     *
+     * @param array<int, array{label: string, value: string, link: string}> $facts The rows from {@see row()}
+     *
+     * @since  2.3.0
+     */
+    private static function facts(array $facts): string
+    {
+        $html = '';
+
+        foreach ($facts as $fact) {
+            $html .= self::fact($fact['label'], $fact['link'] !== '' ? self::link($fact['link'], $fact['value']) : self::e($fact['value']));
+        }
+
+        return $html;
+    }
+
+    /**
+     * One section of the tab, as a native details element: the summary is its heading, the body opens under it.
+     *
+     * @param string $title The heading, already HTML
+     * @param string $body The content, already HTML
+     * @param bool $open Whether it shows open on load
+     *
+     * @since  2.3.0
+     */
+    private static function section(string $title, string $body, bool $open = false): string
+    {
+        return '<details class="mb-0"' . ($open ? ' open' : '') . '>'
+            . '<summary class="fw-semibold">' . $title . '</summary>'
+            . $body
+            . '</details>';
     }
 
     /**
@@ -594,7 +699,20 @@ class AboutField extends FormField
      */
     private static function fact(string $term, string $html): string
     {
-        return '<dt class="col-sm-4 fw-normal text-muted">' . self::e($term) . '</dt><dd class="col-sm-8 text-break">' . $html . '</dd>';
+        return '<dt class="col-sm-4 col-lg-3 fw-normal text-muted">' . self::e($term) . '</dt><dd class="col-sm-8 col-lg-9 text-break">' . $html . '</dd>';
+    }
+
+    /**
+     * A language string with HTML placed into its placeholders: the string is escaped, the pieces are not.
+     *
+     * @param string $key The language key
+     * @param string ...$html The pieces, already HTML, in placeholder order
+     *
+     * @since  2.3.0
+     */
+    private static function say(string $key, string ...$html): string
+    {
+        return vsprintf(self::e(Text::_($key)), $html);
     }
 
     /**

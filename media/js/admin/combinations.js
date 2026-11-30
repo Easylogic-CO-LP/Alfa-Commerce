@@ -988,10 +988,11 @@
     });
 
     // Quick edit final price (TWO-WAY): final = a*net + b for a set price, or the
-    // item base +/- adjust for an adjust. One coefficient set (the item's
-    // any-context) for the whole grid, derived client-side (no per-row server
-    // cost). Typing the net value computes the final; typing the final back-
-    // computes the net value / adjust amount (which is what gets posted).
+    // item base +/- adjust for an adjust. The item's any-context coefficient set,
+    // plus one for each discount rules switch the variants hold (sets: apply,
+    // excluded), derived client-side (no per-row server cost). Typing the net
+    // value computes the final; typing the final back-computes the net value /
+    // adjust amount (which is what gets posted).
     const QUICK_COEF = Joomla.getOptions('com_alfa.combinations.priceCoef', { a: 1, b: 0, taxFactor: 1, decimals: 2, baseNet: 0, baseSale: false, discounts: [] });
     const TAX = QUICK_COEF.taxFactor || 1;
 
@@ -1032,6 +1033,10 @@
             : applyOp(QUICK_COEF.baseNet * TAX, op, value) / TAX;
     };
 
+    // The coefficient set of the discount rules a row's variant takes: its own switch's set (apply, excluded), else
+    // the product's.
+    const coefOf = (quick) => QUICK_COEF.sets?.[quick.dataset.quickRules] ?? QUICK_COEF;
+
     // The engine's result for the row ("after discounts"): the row's own sale in
     // price mode, or the item's sale base in adjust mode, takes no regular
     // discount; otherwise final = a*net + b, and never below zero: a fixed amount
@@ -1050,7 +1055,9 @@
             return variantNet * TAX;
         }
 
-        return Math.max(0, QUICK_COEF.a * variantNet + QUICK_COEF.b);
+        const coef = coefOf(quick);
+
+        return Math.max(0, coef.a * variantNet + coef.b);
     };
 
     // Read-only "after discounts" figure. The element only exists when a

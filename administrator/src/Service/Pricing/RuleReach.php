@@ -26,15 +26,16 @@ use Joomla\Database\DatabaseInterface;
  * The product side of a scope is its categories and manufacturers, and for a discount its products (a part with no
  * row, or the "every" row 0, matches every product; a product with no category is reached by nothing, as the loader
  * joins the rules through the product's categories). A discount then leaves out the products and the categories it
- * excludes, a product whose own switch takes it out of every rule, and a product that is new while the rule leaves new
- * products out. A tax has none of the four.
+ * excludes, a product whose own switch takes it out of every rule, and a product that counts as new (its own choice
+ * first, NewProducts) while the rule leaves new products out. A tax has none of the four.
  *
  * The shopper side is the place, the customer groups and the customer: here the shopper is the anonymous visitor with
  * no place, the one the price index's default context and the catalogue listing price for, so a rule naming a place or
  * a customer reaches nobody and a rule naming a group reaches the guest's groups only.
  *
  * The one builder of these conditions for everything that counts or lists what a rule reaches: the price check, the
- * discount form's Reach card with its stack counts and exclusion counts, and the product list's rule filter. The
+ * discount form's Reach list and its count, its reach check with the stack counts and exclusion counts, and the
+ * product list's rule filter. The
  * engine's loader matches the scope by joins of its own (it also returns the matched place and prices a product not
  * saved yet) and reads the exclusions and the new-products choice from the same builders, excludedSql() and
  * NewProducts::reachedByRuleSql().
@@ -108,6 +109,8 @@ final class RuleReach
      * @param string $itemId The product's id as SQL: a quoted column (a.id) or a literal.
      * @param int[]|null $groupIds The shopper's groups; the guest's when omitted.
      * @param string|null $now The moment a product is judged new at (UTC); the engine's clock when omitted.
+     * @param bool $productSwitch Whether the product's own discount rules switch counts: false for a variant set to
+     *                            take the rules on its own, which they reach whatever its product's switch.
      *
      * @return string A parenthesised condition.
      *
@@ -115,12 +118,12 @@ final class RuleReach
      *
      * @since  2.3.0
      */
-    public static function sql(string $kind, string $ruleId, string $itemId, ?array $groupIds = null, ?string $now = null): string
+    public static function sql(string $kind, string $ruleId, string $itemId, ?array $groupIds = null, ?string $now = null, bool $productSwitch = true): string
     {
         $scopes = self::scopes(kind: $kind);
         $groups = implode(',', array_map('intval', $groupIds ?? self::guestGroups())) ?: '0';
 
-        return '(' . self::productSide(kind: $kind, ruleId: $ruleId, itemId: $itemId, now: $now)
+        return '(' . self::productSide(kind: $kind, ruleId: $ruleId, itemId: $itemId, now: $now, productSwitch: $productSwitch)
             . ' AND ' . self::scope(scopes: $scopes, table: $scopes['places'], column: 'place_id', ruleId: $ruleId, in: null)
             . ' AND ' . self::scope(scopes: $scopes, table: $scopes['groups'], column: 'usergroup_id', ruleId: $ruleId, in: $groups)
             . ' AND ' . self::scope(scopes: $scopes, table: $scopes['users'], column: 'user_id', ruleId: $ruleId, in: null) . ')';
@@ -232,12 +235,13 @@ final class RuleReach
      * @param string $ruleId The rule's id as SQL.
      * @param string $itemId The product's id as SQL.
      * @param string|null $now The moment a product is judged new at (UTC); the engine's clock when omitted.
+     * @param bool $productSwitch Whether the product's own switch counts (see sql()).
      *
      * @throws InvalidArgumentException For a kind that is neither.
      *
      * @since  2.3.0
      */
-    private static function productSide(string $kind, string $ruleId, string $itemId, ?string $now): string
+    private static function productSide(string $kind, string $ruleId, string $itemId, ?string $now, bool $productSwitch = true): string
     {
         $side = self::scopeSide(scopes: self::scopes(kind: $kind), ruleId: $ruleId, itemId: $itemId);
 
@@ -255,7 +259,7 @@ final class RuleReach
 
         return $side
             . ' AND NOT ' . self::excludedSql(ruleId: $ruleId, itemId: $itemId)
-            . ' AND NOT ' . self::switchedOffSql(itemId: $itemId)
+            . ($productSwitch ? ' AND NOT ' . self::switchedOffSql(itemId: $itemId) : '')
             . ' AND ' . $notLeftOutAsNew;
     }
 

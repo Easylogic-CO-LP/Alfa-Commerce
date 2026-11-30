@@ -324,15 +324,12 @@ $adjustTargetDefault = \Joomla\CMS\Component\ComponentHelper::getParams('com_alf
 $adjustTargetDefault = in_array($adjustTargetDefault, ['start', 'final'], true) ? $adjustTargetDefault : 'final';
 
 // Live final-price preview for the quick edit: the item's any-context pricing
-// coefficients (final = a*net + b) + its base net price, computed ONCE here. The
-// grid derives each row's final CLIENT-SIDE (no per-row server cost).
-$priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::rowPreview((int) $this->item->id, []);
-$priceCoef['baseNet'] = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::baseNet((int) $this->item->id);
-\Joomla\CMS\Factory::getApplication()->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
+// coefficients (final = a*net + b) + its base net price, computed ONCE here, with one
+// more set for each discount rules switch the variants hold. The grid derives each
+// row's final CLIENT-SIDE (no per-row server cost).
+$priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::gridCoefficients(itemId: (int) $this->item->id, combinations: $combinations);
 
-// Whether any discount runs in the any-context preview: gates the read-only
-// "after discounts" figure beside each row's final (same idea as the Prices panel).
-$hasDiscounts = !empty($priceCoef['discounts']);
+\Joomla\CMS\Factory::getApplication()->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
 
 // Shared renderer for field-plugin action buttons (option/variation rows).
 $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
@@ -562,7 +559,7 @@ $quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice',
                                                 'combination'  => $combination,
                                                 'itemId'       => (int) $this->item->id,
                                                 'base'         => $base,
-                                                'hasDiscounts' => $hasDiscounts,
+                                                'priceCoef'    => $priceCoef,
                                                 'openEdit'     => true,
                                             ]); ?>
                                         </td>

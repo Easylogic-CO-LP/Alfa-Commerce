@@ -76,6 +76,17 @@ class HtmlView extends BaseHtmlView
     public string $statusName = '';
 
     /**
+     * The modals the Documents panel drew for each document, by document id: correct (its correction) and replace (its
+     * Void & Replace), each the modal's id; an action the viewer may not take, or the document cannot take, has no
+     * entry. The reconciliation panel, drawn after it, opens a document that differs from the order through these.
+     *
+     * @var array<int, array{correct?: string, replace?: string}>
+     *
+     * @since  2.3.0
+     */
+    public array $documentModals = [];
+
+    /**
      * Every layout of this view is a facet of the order EDIT screen (the popup layouts
      * included), so the contract sees one screen identity throughout.
      *

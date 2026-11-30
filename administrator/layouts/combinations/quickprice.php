@@ -29,14 +29,16 @@ use Joomla\CMS\Language\Text;
  *   - object $combination   The variant: its id and price_rows (ItemFieldsAdminHelper::getCombinations()).
  *   - int    $itemId        The product.
  *   - string $base          The row's POST base, e.g. 'jform[combinations][12]'.
- *   - bool   $hasDiscounts  Whether a discount runs in the any-context preview: then the "after discounts" figure shows.
+ *   - array  $priceCoef     The grid's coefficients (AlfapricesField::gridCoefficients()): the cell names the set of the
+ *                           discount rules its variant takes (data-quick-rules), and shows the "after discounts" figure
+ *                           while that set runs a discount.
  *   - bool   $openEdit      Whether a locked cell opens the variant's Edit window (the product form's grid); false
  *                           draws it as a plain note.
  */
 $combination = $displayData['combination'];
 $itemId = (int) ($displayData['itemId'] ?? 0);
 $base = (string) $displayData['base'];
-$hasDiscounts = !empty($displayData['hasDiscounts']);
+$priceCoef = (array) ($displayData['priceCoef'] ?? []);
 $openEdit = (bool) ($displayData['openEdit'] ?? true);
 $combinationId = (int) $combination->id;
 $esc = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -80,6 +82,10 @@ $quickTarget = in_array($quickRow['override_type'] ?? '', ['start', 'final'], tr
 // follows it.
 $quickSaleValue = ($quickMode === 'price' && $quickRow !== null) ? trim((string) ($quickRow['override_value'] ?? '')) : '';
 $quickSaleType = $quickSaleValue === '' ? '' : ((($quickRow['override_type'] ?? '') === 'final') ? 'final' : 'start');
+// The coefficient set of the rules this variant takes; while one of them runs, the read-only "after discounts" figure is
+// drawn beside the final (as on the Prices panel).
+$quickRules = AlfapricesField::rulesSet(combination: $combination);
+$quickDiscounts = !empty(($priceCoef['sets'][$quickRules] ?? $priceCoef)['discounts'] ?? []);
 ?>
 <?php if ($quickLocked && $openEdit) : ?>
     <!-- 2+ price rows: the grid must not clobber them; the chip opens
@@ -100,7 +106,8 @@ $quickSaleType = $quickSaleValue === '' ? '' : ((($quickRow['override_type'] ?? 
          OR a +/-/% adjust on the item price. The op-cycle and
          the net/final target show only in adjust mode. All three
          are the same cycle-button chrome. -->
-    <span class="quick-adjust" data-quick-sale-type="<?php echo $esc($quickSaleType); ?>" data-quick-sale-value="<?php echo $esc($quickSaleValue); ?>">
+    <span class="quick-adjust" data-quick-sale-type="<?php echo $esc($quickSaleType); ?>" data-quick-sale-value="<?php echo $esc($quickSaleValue); ?>"
+          data-quick-rules="<?php echo $esc($quickRules); ?>">
         <?php echo CycleButton::values($base . '[quick][mode]', $quickMode, [
             'adjust' => Text::_('COM_ALFA_PRICES_MODE_ADJUST'),
             'price' => Text::_('COM_ALFA_PRICES_MODE_PRICE'),
@@ -125,10 +132,10 @@ $quickSaleType = $quickSaleValue === '' ? '' : ((($quickRow['override_type'] ?? 
                id="combi-final-<?php echo $combinationId; ?>" data-quick-final
                title="<?php echo $esc(Text::_('COM_ALFA_PRICES_FINAL')); ?>"
                placeholder="<?php echo $esc(Text::_('COM_ALFA_PRICES_FINAL')); ?>">
-        <?php if ($hasDiscounts) : ?>
+        <?php if ($quickDiscounts) : ?>
             <!-- Read-only "after discounts" figure (JS-filled value),
                  label over price like the Prices panel. Shown only while
-                 discounts run. Informational, never posted. -->
+                 discounts run for the variant. Informational, never posted. -->
             <span class="quick-after" data-quick-after hidden>
                 <span class="quick-after-label"><?php echo $esc(Text::_('COM_ALFA_PRICES_DISCOUNTED')); ?></span>
                 <strong class="quick-after-value" data-quick-after-value></strong>

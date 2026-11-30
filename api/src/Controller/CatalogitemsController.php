@@ -85,7 +85,8 @@ class CatalogitemsController extends ApiController
             $this->modelState->set('filter.manufacturer', [RequestScalar::member($apiFilterInfo, 'manufacturer', 'INT', 'filter')]);
         }
 
-        // New arrivals: filter[new]=1 lists only the products the shop counts as new (NewProducts).
+        // New arrivals: filter[new]=1 lists only the products that count as new (NewProducts: each product's own
+        // choice, else the shop's days).
         if (\array_key_exists('new', $apiFilterInfo)) {
             $this->modelState->set('filter.new', (int) (bool) RequestScalar::member($apiFilterInfo, 'new', 'INT', 'filter'));
         }
@@ -93,6 +94,12 @@ class CatalogitemsController extends ApiController
         // The products that tick any of the labels: filter[label][]=3&filter[label][]=5, or one id.
         if (\array_key_exists('label', $apiFilterInfo)) {
             $this->modelState->set('filter.label', array_values(array_filter(array_map('intval', (array) $apiFilterInfo['label']))));
+        }
+
+        // The products whose price for the caller comes from any of the discount rules now, as the storefront's filter
+        // reads it: filter[discount][]=14&filter[discount][]=15, or one id.
+        if (\array_key_exists('discount', $apiFilterInfo)) {
+            $this->modelState->set('filter.discount', array_values(array_filter(array_map('intval', (array) $apiFilterInfo['discount']))));
         }
 
         // The storefront never shows anything but published products.

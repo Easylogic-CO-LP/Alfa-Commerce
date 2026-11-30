@@ -110,4 +110,42 @@ class PriceDataCollection
     {
         return !isset($this->excluded[$productId]);
     }
+
+    /**
+     * The discount rules one unit of a product takes by its own switch: 1 the rules as their scope matched them, even
+     * while the product is excluded; 0 none; null the product's, its own switch applied (the product itself, or a
+     * combination that follows it).
+     *
+     * @param int $productId The product.
+     * @param int|null $switch The unit's own switch.
+     *
+     * @return object[]
+     *
+     * @since  2.3.0
+     */
+    public function getUnitDiscountsFor(int $productId, ?int $switch): array
+    {
+        return match ($switch) {
+            0 => [],
+            1 => $this->getRuleDiscountsFor($productId),
+            default => $this->getDiscountsFor($productId),
+        };
+    }
+
+    /**
+     * Whether the discount rules apply to one unit of a product by its own switch, as getUnitDiscountsFor() reads it.
+     *
+     * @param int $productId The product.
+     * @param int|null $switch The unit's own switch.
+     *
+     * @since  2.3.0
+     */
+    public function rulesApplyForUnit(int $productId, ?int $switch): bool
+    {
+        return match ($switch) {
+            0 => false,
+            1 => true,
+            default => $this->rulesApplyFor($productId),
+        };
+    }
 }

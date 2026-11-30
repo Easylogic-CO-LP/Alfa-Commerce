@@ -95,6 +95,7 @@ final class FilterKeyWhitelist
             'category',
             'manufacturer',
             'label',    // the shop's labels a product ticks (OR within)
+            'discount', // the discount rules a product's price comes from now (OR within)
             'price_min',
             'price_max',
             'on_sale',

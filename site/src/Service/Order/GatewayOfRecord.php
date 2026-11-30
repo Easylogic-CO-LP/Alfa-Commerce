@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use InvalidArgumentException;
 use Joomla\CMS\Log\Log;
 use Throwable;
@@ -67,9 +68,11 @@ final class GatewayOfRecord
 
         $plugins->importSingle($id);
 
+        // A gateway may record the payment while it draws the page (the customer back from its payment page); the
+        // e-mails the order's move owes are then the background's, so the page never waits for the mail server.
         if ($plugins->declares($gateway, $event->getName())) {
             try {
-                $plugins->dispatchTo($gateway, $event);
+                Tasks::mailInBackground(static fn () => $plugins->dispatchTo($gateway, $event));
             } catch (Throwable $e) {
                 Log::add('Order page: ' . $id . ' failed in ' . $event->getName() . ' (' . $e::class . ': ' . ErrorText::of($e) . '); the page renders without it.', Log::ERROR, 'com_alfa.payments');
 

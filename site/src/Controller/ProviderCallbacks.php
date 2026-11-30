@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -78,9 +79,10 @@ trait ProviderCallbacks
         }
 
         // Anything leaving the handler, a PluginUnavailable of a nested call included, is the handler's failure: 500, so
-        // the provider retries; never the plugin of record's unavailability.
+        // the provider retries; never the plugin of record's unavailability. The e-mails owed by what the handler
+        // records are the background's: the provider's request never waits for the mail server, nor times out on it.
         try {
-            $plugins->dispatchTo($plugin, $event);
+            Tasks::mailInBackground(static fn () => $plugins->dispatchTo($plugin, $event));
         } catch (Throwable $e) {
             Log::add('Webhook: ' . $id . ' failed while processing (' . $e::class . ': ' . ErrorText::of($e) . '); answered 500 so the provider retries.', Log::ERROR, 'com_alfa.plugins');
             $this->answerWebhook(500, '');

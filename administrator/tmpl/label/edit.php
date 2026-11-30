@@ -43,9 +43,7 @@ $wa->useScript('keepalive')
 
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_LABEL_FS_PLACES'); ?></legend>
-                <?php echo $this->form->renderField('list_show'); ?>
                 <?php echo $this->form->renderField('list_slot'); ?>
-                <?php echo $this->form->renderField('item_show'); ?>
                 <?php echo $this->form->renderField('item_slot'); ?>
                 <?php echo $this->form->renderField('corner'); ?>
             </fieldset>

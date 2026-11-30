@@ -150,10 +150,10 @@ class ItemModel extends BaseItemModel
 
             if ($data->stock_action == -1) {
                 $data->stock_action = $settings->get('stock_action');
-                $data->stock_low_message = $settings->get('stock_low_message');
-                $data->stock_zero_message = $settings->get('stock_zero_message');
             }
 
+            // The product's own stock messages, else the shop's: the stock action decides what the page does at no
+            // stock, not which text it shows.
             if (empty($data->stock_low_message)) {
                 $data->stock_low_message = $settings->get('stock_low_message');
             }

@@ -160,8 +160,9 @@ final class DueRead
     }
 
     /**
-     * When a pending single is due for recovery: a retry once its time has come; one that never ran once it is older
-     * than the grace, so its own request runs it first.
+     * When a pending single is due for recovery: a retry once its time has come; one its own request left to the
+     * background (an order's e-mail at its placement, {@see Tasks::mailInBackground()}) at once, its request having had
+     * its turn; one that never ran once it is older than the grace, so its own request runs it first.
      *
      * @param DatabaseDriver $db The connection.
      *
@@ -170,6 +171,7 @@ final class DueRead
     public static function singleDue(DatabaseDriver $db): string
     {
         return $db->quoteName('run_after') . ' <= UTC_TIMESTAMP(3) AND (' . $db->quoteName('failures') . ' > 0 OR '
+            . $db->quoteName('background') . ' = 1 OR '
             . $db->quoteName('run_after') . ' <= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL ' . self::GRACE_SECONDS . ' SECOND))';
     }
 

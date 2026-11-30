@@ -59,17 +59,28 @@ class HtmlView extends BaseHtmlView
     {
         $model = $this->getModel();
 
+        // The modal an editor's Product field button opens: the informational fields, to put one in a text
+        // (tmpl/itemfields/modal.php).
+        $isSelector = $this->getLayout() === 'modal';
+
         $this->items = $model->getItems();
 
-        // Per-field global ShowOn rule summaries for the list (server-side, no JS).
-        $this->showonSummaries = ItemFieldsAdminHelper::getGlobalShowonSummaries($this->items ?? []);
+        // Per-field global ShowOn rule summaries for the list (server-side, no JS); the modal shows no rules.
+        $this->showonSummaries = $isSelector ? [] : ItemFieldsAdminHelper::getGlobalShowonSummaries($this->items ?? []);
 
         $this->pagination = $model->getPagination();
         $this->state = $model->getState();
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
 
-        $this->addToolbar();
+        if ($isSelector) {
+            // The model keeps the modal to the informational fields: not a filter the user sets or clears, so it is
+            // neither offered nor counted as one (an active filter would open the filter panel).
+            $this->filterForm->removeField('informational', 'filter');
+            unset($this->activeFilters['informational']);
+        } else {
+            $this->addToolbar();
+        }
 
         // Add form control fields
         $this->filterForm

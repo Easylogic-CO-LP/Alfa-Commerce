@@ -19,25 +19,32 @@ use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 
 /**
- * What a saved discount rule reaches, for its form's Reach card: how many published products it reaches today, as
- * the prices apply it (its categories, manufacturers and products take the product in, and neither the rule's
- * exclusions, nor the product's own switch, nor the rule's new-products choice leaves it out: RuleReach), with the
- * product list narrowed to exactly them; how many products of its manufacturers its categories leave out, when it
- * names both; the other rules it combines with on a product, each with the count; and how many products of its scope
- * it never reaches, excluded by the rule or on their own (DiscountExclusions). Counted over the catalogue's links,
- * never by pricing a product: the places, customer groups and customers of a rule narrow the shoppers, not the
- * products, so they are not part of the counts.
+ * What a saved discount rule reaches, as the prices apply it (its categories, manufacturers and products take the
+ * product in, and neither the rule's exclusions, nor the product's own switch, nor the rule's new-products choice
+ * leaves it out: RuleReach), in two parts.
  *
- * Two rules stack on a product when both reach it and both combine or compound (behaviour 1 or 2): a rule set to
- * "only this" replaces the rules before it and ends the chain, so it stacks with none. Every other published rule in
- * its period that combines is compared, in one statement grouped by rule over the products this rule reaches.
+ * Live: the published products it reaches. The discount form's Reach button opens them as a list (listUrl(): the
+ * products list's Reach layout, which filters by the same condition and pages through all of them), headed by their
+ * count, read live and bounded (reached(): up to DISPLAY_BOUND, then shown as that many and more). Nothing about it
+ * is stored, so it cannot disagree with the list.
  *
- * Asked for on demand from the form (its own action), never while the form renders, and counted from the rule as
- * last saved: changes typed on the form and not saved are not counted. The card's action first estimates the work
- * (estimate(): the products reached read with LIMIT WORK_NOW + 1, times the rules compared); within WORK_NOW pairs the
- * reach is counted in the request (of()); above it, or when the products pass the limit, the rule's job counts it in
- * pieces (DiscountReachJob: base(), then stacksWith() a batch of rules at a time) and stores it (store()), and the card
- * shows the stored reach with its moment (stored()). A save or a delete of the rule forgets what was stored.
+ * Stored, the reach check: the other rules it combines with on a product, each with the count; how many products of
+ * its manufacturers its categories leave out, when it names both; and how many products of its scope it never
+ * reaches, excluded by the rule or on their own (DiscountExclusions). The comparison with every other rule is the
+ * work that grows with the catalogue and the rules, so it is done when asked (the Reach button's Check again) and kept
+ * with its moment. Two rules stack on a product when both reach it and both combine or compound (behaviour 1 or 2): a
+ * rule set to "only this" replaces the rules before it and ends the chain, so it stacks with none. Every other
+ * published rule in its period that combines is compared, in one statement grouped by rule over the products this rule
+ * reaches.
+ *
+ * Both are counted over the catalogue's links, never by pricing a product, and from the rule as last saved: changes
+ * typed on the form and not saved are not counted. The places, customer groups and customers of a rule narrow the
+ * shoppers, not the products, so they are not part of the counts. Check again first estimates the work (estimate():
+ * the products reached read with LIMIT WORK_NOW + 1, times the rules compared); within WORK_NOW pairs the check is done
+ * in the request (of()); above it, or when the products pass the limit, the rule's job does it in pieces
+ * (DiscountReachJob: base(), then stacksWith() a batch of rules at a time) and stores it (store()), and the form's
+ * card shows the stored check with its moment (stored()). A save, a state change or a delete of the rule forgets what
+ * was stored.
  *
  * @since  2.3.0
  */
@@ -67,11 +74,80 @@ final class DiscountReach
     public const WORK_NOW = 2000;
 
     /**
-     * The prefix of a rule's stored reach in #__alfa_meta: the rule's id completes it.
+     * The display bound of the live count of the products a rule reaches: the Reach list's heading counts them up to
+     * this many and, above it, says this many and more. A display limit: it bounds the counting statement only, never
+     * the list, which pages through every product the rule reaches.
+     *
+     * @since  2.3.0
+     */
+    public const DISPLAY_BOUND = 2000;
+
+    /**
+     * The prefix of a rule's stored reach check in #__alfa_meta: the rule's id completes it.
      *
      * @since  2.3.0
      */
     public const META_PREFIX = 'discount_reach.';
+
+    /**
+     * How many published products a saved rule reaches now, counted live and only up to DISPLAY_BOUND: the statement
+     * reads at most DISPLAY_BOUND + 1 of them.
+     *
+     * @param int $discountId The rule.
+     *
+     * @return array{count: int, more: bool} The count, at most the bound, and whether more products than the bound are
+     *                                       reached.
+     *
+     * @since  2.3.0
+     */
+    public function reached(int $discountId): array
+    {
+        $db = $this->db;
+        $own = RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $discountId, itemId: $db->quoteName('a.id'));
+        $read = (int) $db->setQuery(
+            'SELECT COUNT(*) FROM (SELECT 1 AS ' . $db->quoteName('one') . ' FROM ' . $db->quoteName('#__alfa_items', 'a')
+            . ' WHERE ' . $db->quoteName('a.state') . ' = 1 AND ' . $own
+            . ' LIMIT ' . (self::DISPLAY_BOUND + 1) . ') AS ' . $db->quoteName('reached'),
+        )->loadResult();
+
+        return ['count' => min($read, self::DISPLAY_BOUND), 'more' => $read > self::DISPLAY_BOUND];
+    }
+
+    /**
+     * The address of a saved rule's Reach list: the products list's Reach layout, alone in its document so the
+     * shared modal frames it, filtered to the published products the rule reaches.
+     *
+     * @param int $discountId The rule.
+     *
+     * @since  2.3.0
+     */
+    public static function listUrl(int $discountId): string
+    {
+        return Route::_('index.php?option=com_alfa&view=items&layout=reach&tmpl=component&discount=' . $discountId, false);
+    }
+
+    /**
+     * The rule's state as the Reach list's heading words it: whether it is published, and where its period stands.
+     *
+     * @param int $discountId The rule.
+     *
+     * @return array{published: bool, period: string}|null Null when the rule does not exist.
+     *
+     * @since  2.3.0
+     */
+    public function standing(int $discountId): ?array
+    {
+        $rule = $this->rule(discountId: $discountId);
+
+        if ($rule === null) {
+            return null;
+        }
+
+        return [
+            'published' => (int) $rule->state === 1,
+            'period' => RulePeriod::status(publishUp: $rule->publish_up, publishDown: $rule->publish_down),
+        ];
+    }
 
     /**
      * The cheap estimate of the card's work for a saved rule: the products it reaches, read with LIMIT WORK_NOW + 1 and
@@ -104,11 +180,11 @@ final class DiscountReach
     }
 
     /**
-     * The reach of one saved rule, counted now and whole: its base counts and its comparison with every other rule.
+     * The reach check of one saved rule, done now and whole: its base counts and its comparison with every other rule.
      *
      * @param int $discountId The rule.
      *
-     * @return array|null See base(), with stacks and compared; null when the rule does not exist.
+     * @return array|null See base(), with stacks, compared and computed_at; null when the rule does not exist.
      *
      * @since  2.3.0
      */
@@ -130,14 +206,13 @@ final class DiscountReach
     }
 
     /**
-     * The base of a saved rule's reach: how many published products it reaches, with the product list narrowed to them;
-     * how many products of its manufacturers its categories leave out; and the products of its scope it never reaches
-     * (excluded by the rule, or on their own).
+     * The base of a saved rule's reach check: how many products of its manufacturers its categories leave out, and the
+     * products of its scope it never reaches (excluded by the rule, or on their own).
      *
      * @param int $discountId The rule.
      *
-     * @return array{id: int, published: bool, period: string, behavior: int, reaches: int, url: string, outside: int|null, outside_url: string, exclusions: array{by_rule: int, own: int}}|null
-     *                                                                                                                                                                      Null when the rule does not exist.
+     * @return array{id: int, behavior: int, outside: int|null, outside_url: string, exclusions: array{by_rule: int, own: int}}|null
+     *                                                                                                  Null when the rule does not exist.
      *
      * @since  2.3.0
      */
@@ -154,12 +229,6 @@ final class DiscountReach
         $manufacturers = $this->scopeIds(table: '#__alfa_discount_manufacturers', column: 'manufacturer_id', discountId: $discountId);
         $items = $db->quoteName('#__alfa_items', 'a');
         $published = $db->quoteName('a.state') . ' = 1';
-        $own = RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $discountId, itemId: $db->quoteName('a.id'));
-        $reaches = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $items . ' WHERE ' . $published . ' AND ' . $own)->loadResult();
-
-        // The product list narrowed to the published products the rule reaches: that list's rule filter reads the
-        // condition the count read.
-        $filter = ['state' => 1, 'discount' => $discountId];
         $list = static fn (array $filter): string => Route::_('index.php?option=com_alfa&view=items&' . http_build_query(['filter' => $filter]), false);
 
         // The products of its manufacturers that its categories leave out: only a rule naming both has them.
@@ -179,11 +248,7 @@ final class DiscountReach
 
         return [
             'id' => $discountId,
-            'published' => (int) $rule->state === 1,
-            'period' => RulePeriod::status(publishUp: $rule->publish_up, publishDown: $rule->publish_down),
             'behavior' => (int) $rule->behavior,
-            'reaches' => $reaches,
-            'url' => $list($filter),
             'outside' => $outside,
             'outside_url' => $outsideUrl,
             // The products the scope takes in and the rule never reaches: excluded by the rule, and on their own.
@@ -256,7 +321,7 @@ final class DiscountReach
     }
 
     /**
-     * The reach a rule's job stored, with the moment it was counted; null when none is stored.
+     * The reach check stored for a rule, with the moment it was done; null when none is stored.
      *
      * @param int $discountId The rule.
      *
@@ -273,11 +338,11 @@ final class DiscountReach
         )->loadResult();
         $reach = $json === null ? null : json_decode((string) $json, true);
 
-        return \is_array($reach) && isset($reach['reaches']) ? $reach : null;
+        return \is_array($reach) && isset($reach['computed_at'], $reach['stacks']) ? $reach : null;
     }
 
     /**
-     * Keep a rule's reach, as counted now, for the card to show with its moment.
+     * Keep a rule's reach check, as done now, for the card to show with its moment.
      *
      * @param int $discountId The rule.
      * @param array $reach What of() or the job assembled.
@@ -295,7 +360,8 @@ final class DiscountReach
     }
 
     /**
-     * Forget a rule's stored reach: the rule changed, or is gone, so what was counted is of a rule that no longer is.
+     * Forget a rule's stored reach check: the rule changed, or is gone, so what was checked is of a rule that no longer
+     * is.
      *
      * @param int[] $discountIds The rules.
      * @param DatabaseInterface|null $db The connection; the site's when omitted.

@@ -22,11 +22,11 @@ use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * Count a discount rule's reach when the card's estimate says it is too much work for the form's request: the base
- * counts first (the products reached, the products outside, the exclusions), then the comparison with the other
- * combining rules a batch of rules at a time, the runner sizing the batches by the time the last one took; the reach is
- * stored at the end (DiscountReach::store()) for the card to show with its moment. One job per rule, its scope the
- * rule's id; a second ask joins the one waiting or running. Light: it reads and writes the result only.
+ * Do a discount rule's reach check when the estimate says it is too much work for the form's request: the base counts
+ * first (the products outside, the exclusions), then the comparison with the other combining rules a batch of rules at
+ * a time, the runner sizing the batches by the time the last one took; the check is stored at the end
+ * (DiscountReach::store()) for the form's card to show with its moment. One job per rule, its scope the rule's id; a
+ * second ask joins the one waiting or running. Light: it reads and writes the result only.
  *
  * @since  2.3.0
  */
@@ -135,7 +135,7 @@ final class DiscountReachJob implements JobHandler
             units: \count($batch),
             checkpoint: null,
             finished: true,
-            result: json_encode(['reaches' => (int) $result['reaches'], 'stacks' => \count($result['stacks']), 'compared' => \count($others)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            result: json_encode(['stacks' => \count($result['stacks']), 'compared' => \count($others)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         );
     }
 }
