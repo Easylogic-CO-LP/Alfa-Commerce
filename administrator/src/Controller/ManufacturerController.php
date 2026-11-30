@@ -18,13 +18,13 @@ use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\ManufacturerModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\FormController;
-use Joomla\Database\ParameterType;
 use RuntimeException;
 use Throwable;
 
@@ -134,13 +134,13 @@ class ManufacturerController extends FormController
                 aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE] ?? [],
             );
 
-            $this->resyncLinkedItems(manufacturerId: $id);
+            $done = $this->resyncLinkedItems(manufacturerId: $id);
 
             // The inline rename bypasses ManufacturerModel::save(), so the entity
             // signal must be emitted here too, after the aux rows were written.
             EntityChangeNotifier::changed(entity: 'manufacturer', ids: [$id]);
 
-            $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $display]);
+            $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED') . ($done ? '' : ' ' . Text::_('COM_ALFA_CATALOGUE_SYNC_FOLLOWS')), ['display' => $display]);
         } catch (Throwable $e) {
             $this->sendInlineJson(false, ErrorText::of($e));
         }
@@ -150,37 +150,30 @@ class ManufacturerController extends FormController
      * Re-sync the search documents of every item carrying this manufacturer.
      *
      * Mirrors ManufacturerModel::resyncLinkedItems(), which is private and so
-     * unreachable from here; see the hand-off note for the visibility change that
-     * collapses the two.
+     * unreachable from here; the items are named by the model's linkedCondition().
      *
      * Never fatal: a search index is downstream of the catalogue and must not be
      * able to fail a rename.
      *
      * @param int $manufacturerId The renamed manufacturer id.
      *
+     * @return bool False when the work policy left the items to the background work.
      *
      * @since  2.0.0
      */
-    private function resyncLinkedItems(int $manufacturerId): void
+    private function resyncLinkedItems(int $manufacturerId): bool
     {
         if ($manufacturerId <= 0) {
-            return;
+            return true;
         }
 
         try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-
-            $affectedItems = array_map('intval', (array) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('DISTINCT ' . $db->quoteName('item_id'))
-                    ->from($db->quoteName('#__alfa_items_manufacturers'))
-                    ->where($db->quoteName('manufacturer_id') . ' = :manufacturerId')
-                    ->bind(':manufacturerId', $manufacturerId, ParameterType::INTEGER),
-            )->loadColumn());
-
-            if ($affectedItems !== []) {
-                (new ProjectionManager())->syncItems($affectedItems, cause: PricesChangedEvent::CAUSE_MANUFACTURER, causeId: $manufacturerId);
-            }
+            // By the work policy: few enough items are rebuilt now, more are marked and left to the background work.
+            return (new ProjectionManager())->syncWhere(
+                condition: ManufacturerModel::linkedCondition(db: Factory::getContainer()->get('DatabaseDriver'), manufacturerIds: [$manufacturerId]),
+                cause:     PricesChangedEvent::CAUSE_MANUFACTURER,
+                causeId:   $manufacturerId,
+            );
         } catch (Throwable $e) {
             Log::add(
                 '[ManufacturerController::inlineSave] Search re-sync failed for manufacturer '
@@ -188,6 +181,8 @@ class ManufacturerController extends FormController
                 Log::WARNING,
                 'com_alfa',
             );
+
+            return true;
         }
     }
 }
