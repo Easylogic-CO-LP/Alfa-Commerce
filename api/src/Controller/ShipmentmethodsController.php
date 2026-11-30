@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 
 /**
@@ -26,7 +28,17 @@ use Joomla\CMS\MVC\Controller\ApiController;
  */
 class ShipmentmethodsController extends ApiController
 {
-    use HasApiGuards;
+    use HasApiGuards {
+        displayItem as private guardedDisplayItem;
+    }
+
+    /**
+     * The shipping method models this request made, for the answer's warnings.
+     *
+     * @var ShipmentModel[]
+     * @since 2.3.0
+     */
+    private array $methodModels = [];
 
     /**
      * The content type of the item.
@@ -112,7 +124,8 @@ class ShipmentmethodsController extends ApiController
     /**
      * The model, told whether the request confirms a delete that products' shipping lists still name beside other
      * methods: force=1 on the DELETE, as a forced order transition is asked. Without it such a delete answers 409
-     * with the count; a delete that would leave a product limited to nothing answers 409 whatever is sent.
+     * with the count; a delete that would leave a product limited to nothing answers 409 whatever is sent. Each model
+     * is kept for the answer's warnings ({@see self::stateWarnings()}).
      *
      * @param string $name The model name.
      * @param string $prefix The class prefix.
@@ -126,11 +139,59 @@ class ShipmentmethodsController extends ApiController
     {
         $model = parent::getModel($name, $prefix, $config);
 
-        if ($model instanceof \Alfa\Component\Alfa\Administrator\Model\ShipmentModel) {
+        if ($model instanceof ShipmentModel) {
             $model->setState('delete.confirmed', RequestScalar::bool($this->input, 'force'));
+            $this->methodModels[] = $model;
         }
 
         return $model;
+    }
+
+    /**
+     * Answer one shipping method. After a write that took it out of the published state while products' shipping
+     * lists keep no other published method, the change is made and meta.warnings says how many products cannot be
+     * shipped until one of their methods is published again or they are given another, {code: no_published_method,
+     * title}: the warning the back office shows before such a change.
+     *
+     * @param int|null $id The shipping method.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function displayItem($id = null)
+    {
+        $answer = $this->guardedDisplayItem($id);
+        $warnings = $this->stateWarnings();
+
+        if ($warnings !== []) {
+            $this->app->getDocument()->addMeta('warnings', $warnings);
+        }
+
+        return $answer;
+    }
+
+    /**
+     * The warnings of the writes this request made: one for each that took a shipping method out of the published
+     * state while products' shipping lists keep no other published method, with how many products.
+     *
+     * @return list<array{code: string, title: string}>
+     *
+     * @since  2.3.0
+     */
+    protected function stateWarnings(): array
+    {
+        $warnings = [];
+
+        foreach ($this->methodModels as $model) {
+            $left = $model->leftWithoutPublished();
+
+            if ($left > 0) {
+                $warnings[] = ['code' => 'no_published_method', 'title' => Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', $left)];
+            }
+        }
+
+        return $warnings;
     }
 
     /**

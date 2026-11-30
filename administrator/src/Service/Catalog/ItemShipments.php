@@ -53,9 +53,11 @@ final class ItemShipments
 
     /**
      * The kinds of list the product list filters by, and the counts are made of: a list that names some of the
-     * methods asked about; one that names some of them and no other; one that holds no published method.
+     * methods asked about; one that names some of them and no other; one that holds no published method; one that
+     * names some of them and holds no published method besides them, so it would hold none once they are unpublished
+     * (what a change of their state is warned of before it is made).
      *
-     * The last is not the absence of a list. A product with no row has no restriction and ships with every method;
+     * The third is not the absence of a list. A product with no row has no restriction and ships with every method;
      * a product whose rows name nothing usable has a restriction and ships with none until one of its methods is
      * published or it is given another. Nothing here, and no reader, reads the second as the first.
      *
@@ -64,6 +66,7 @@ final class ItemShipments
     public const LIST_ANY = '';
     public const LIST_ONLY = 'only';
     public const LIST_NONE = 'none';
+    public const LIST_LEAVING = 'leaving';
 
     /**
      * The lists of a set of products, read in one query, by product id: the product's own method ids ([] for every
@@ -473,8 +476,8 @@ final class ItemShipments
 
     /**
      * The products with a list that names some of these shipping methods and would hold no published method once
-     * they are gone or unpublished: a restriction that stands with nothing usable on it, so the product cannot be
-     * shipped until one of its methods is published or it is given another. Judged on the whole set at once.
+     * they are gone or unpublished (LIST_LEAVING): a restriction that stands with nothing usable on it, so the product
+     * cannot be shipped until one of its methods is published or it is given another. Judged on the whole set at once.
      *
      * One statement: the method index finds the rows, the primary keys of the list and of the methods answer the rest.
      *
@@ -500,22 +503,25 @@ final class ItemShipments
     /**
      * The condition that a product has a list, its own or a variant's, of one of the kinds the product list filters
      * by: one that names some of the methods given (LIST_ANY), one that names some of them and no other (LIST_ONLY),
-     * or one that holds no published method (LIST_NONE, among the lists naming the methods when some are given).
-     * The words the counts above are made of, so a count and the list it links to are the same products.
+     * one that holds no published method (LIST_NONE, among the lists naming the methods when some are given), or one
+     * that names some of them and holds no published method besides them (LIST_LEAVING; with no method given, as
+     * LIST_NONE). The words the counts above are made of, so a count and the list it links to are the same products.
      *
      * @param DatabaseInterface $db The database.
      * @param string $itemId The product's id as SQL: a quoted column (a.id).
      * @param int[] $shipmentIds The shipping methods; none for LIST_NONE alone.
-     * @param string $list LIST_ANY, LIST_ONLY or LIST_NONE.
+     * @param string $list LIST_ANY, LIST_ONLY, LIST_NONE or LIST_LEAVING.
      *
-     * @return string|null A condition, or null when the choice narrows nothing (no method given, and not LIST_NONE).
+     * @return string|null A condition, or null when the choice narrows nothing (no method given, and not LIST_NONE
+     *                     or LIST_LEAVING).
      *
      * @since  2.3.0
      */
     public static function productSql(DatabaseInterface $db, string $itemId, array $shipmentIds, string $list): ?string
     {
         $ids = self::methodIds($shipmentIds);
-        $list = \in_array($list, [self::LIST_ONLY, self::LIST_NONE], true) ? $list : self::LIST_ANY;
+        $leaving = $list === self::LIST_LEAVING ? $ids : [];
+        $list = \in_array($list, [self::LIST_ONLY, self::LIST_NONE], true) ? $list : ($list === self::LIST_LEAVING ? self::LIST_NONE : self::LIST_ANY);
 
         if ($ids === [] && $list !== self::LIST_NONE) {
             return null;
@@ -523,7 +529,7 @@ final class ItemShipments
 
         return 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_items_shipments', 'd')
             . ' WHERE ' . $db->quoteName('d.item_id') . ' = ' . $itemId
-            . ' AND ' . self::unitSql(db: $db, shipmentIds: $ids, list: $list) . ')';
+            . ' AND ' . self::unitSql(db: $db, shipmentIds: $ids, list: $list, leaving: $leaving) . ')';
     }
 
     /**

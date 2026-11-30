@@ -73,6 +73,14 @@ class ShipmentModel extends AlfaAdminModel
     protected $item = null;
 
     /**
+     * The products the last save left with no published method on their lists ({@see self::leftWithoutPublished()}).
+     *
+     * @var int
+     * @since 2.3.0
+     */
+    private int $leftWithout = 0;
+
+    /**
      * Method to get the record form.
      *
      * @param array $data An optional array of data for the form to interogate.
@@ -110,6 +118,9 @@ class ShipmentModel extends AlfaAdminModel
 
         // An order uses this method: its plugin is fixed.
         $this->lockMethodTypeField(form: $form, id: $id);
+
+        // What taking it out of the published state would leave, said on its form before the save.
+        $this->placeUnpublishWarning(form: $form, id: $id, loadData: (bool) $loadData);
 
         $item = ($this->item === null ? $this->getItem() : $this->item);
 
@@ -235,11 +246,23 @@ class ShipmentModel extends AlfaAdminModel
         $rawData = $input->post->get('jform', [], 'array');
         $data = MultilingualHelper::mergeValidatedFormData($data, $rawData, $this->getForm($data, false));
 
-        // A save that takes a published method out of the published state: the products it leaves with no published
-        // method on their list are counted before it, and said after it.
+        // A save that takes a published method out of the published state while products' shipping lists would keep
+        // no published method is warned of before it is made: the method's form shows the warning as soon as another
+        // status is chosen, and posts back that it did (unpublish_warned). A save from a form that did not show it
+        // (the products came to name the method since the form was drawn) is not made: the form comes back and shows
+        // it. Over REST the change is made and its answer says it (leftWithoutPublished()).
         $leaving = \array_key_exists('state', $data) && (int) ($data['id'] ?? 0) > 0
             ? $this->leavingPublished(ids: [(int) $data['id']], state: (int) $data['state'])
             : ['ids' => [], 'count' => 0];
+        $warned = (int) ($data['unpublish_warned'] ?? 0) > 0;
+        unset($data['unpublish_warned']);
+        $this->leftWithout = 0;
+
+        if ($leaving['count'] > 0 && !$warned && $app->isClient('administrator')) {
+            $this->setError(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_SAVE_FIRST', $leaving['count']));
+
+            return false;
+        }
 
         // A new method that leaves a colour or its Shipping tax out takes the one its form offers: the edit form
         // always posts them, a REST create need not, and the colours have no default of their own. A method that
@@ -387,34 +410,98 @@ class ShipmentModel extends AlfaAdminModel
             );
         }
 
-        $this->warnLeftWithout(leaving: $leaving);
+        $this->leftWithout = $leaving['count'];
 
         return true;
     }
 
     /**
      * Method to change the published state of one or more records. Unpublishing, archiving and trashing a shipping
-     * method are allowed whatever the products' shipping lists say, and change no list: a product limited to methods
-     * that are all unpublished keeps its restriction, ships with none meanwhile, and ships again when one is
-     * published. The operator is told how many products the change leaves so, judged on the whole selection.
+     * method change no product's shipping list: a product limited to methods that are all unpublished keeps its
+     * restriction, ships with none meanwhile, and ships again when one is published. Such a change is warned of before
+     * it is made: when it would leave products with no published method on their lists, judged on the whole selection,
+     * nothing is changed until the request confirms it (the state unpublish.confirmed, set by the list's controller
+     * from the request). The back office is told how many products, with the link to them and the button that sends
+     * the same change again, confirmed; the confirmed change is judged again.
      *
-     * @param array &$pks A list of the primary keys to change.
+     * @param array &$pks A list of the primary keys to change; emptied when the change waits for its confirmation.
      * @param int $value The value of the published state.
      *
-     * @return bool True on success.
+     * @return bool True on success; false when the change waits for its confirmation (the model's error says why).
      *
      * @since  2.3.0
      */
     public function publish(&$pks, $value = 1)
     {
-        $leaving = $this->leavingPublished(ids: array_map('intval', (array) $pks), state: (int) $value);
-        $result = parent::publish($pks, $value);
+        $ids = array_values(array_filter(array_map('intval', (array) $pks), static fn (int $id): bool => $id > 0));
+        $leaving = $this->leavingPublished(ids: $ids, state: (int) $value);
 
-        if ($result) {
-            $this->warnLeftWithout(leaving: $leaving);
+        if ($leaving['count'] > 0 && !$this->getState('unpublish.confirmed', false)) {
+            $sentence = Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', $leaving['count']);
+            $this->setError($sentence);
+            $app = Factory::getApplication();
+
+            // The button sends the back office's own list task again: printed there alone.
+            if ($app->isClient('administrator')) {
+                $app->enqueueMessage(
+                    trim(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8') . ' ' . $this->productsLink(ids: $leaving['ids'], list: ItemShipments::LIST_LEAVING))
+                    . LayoutHelper::render('shipments.unpublish_confirm', ['ids' => $ids, 'state' => (int) $value], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'),
+                    'warning',
+                );
+            }
+
+            $pks = [];
+
+            return false;
         }
 
-        return $result;
+        return parent::publish($pks, $value);
+    }
+
+    /**
+     * How many products the last save of this model left with no published shipping method on their lists, by taking
+     * the method out of the published state; 0 when it left none, or did not change the state. The REST answer says
+     * it (meta.warnings).
+     *
+     * @since  2.3.0
+     */
+    public function leftWithoutPublished(): int
+    {
+        return $this->leftWithout;
+    }
+
+    /**
+     * The warning of the method's form, before the save: when taking this published method out of the published state
+     * would leave products with no published method on their shipping lists, the note under its status says how many,
+     * with the link to them, shown while another status is chosen, and the form posts back that it was shown
+     * (unpublish_warned). Otherwise the note is taken off the form. Read for the form drawn in the back office only:
+     * the form a save validates with keeps the field the warning posts back.
+     *
+     * @param Form $form The method's form.
+     * @param int $id The method; 0 for a new one.
+     * @param bool $loadData Whether the form is drawn with the method's data.
+     *
+     * @since  2.3.0
+     */
+    private function placeUnpublishWarning(Form $form, int $id, bool $loadData): void
+    {
+        $leaving = $loadData && $id > 0 && Factory::getApplication()->isClient('administrator')
+            ? $this->leavingPublished(ids: [$id], state: 0)
+            : ['ids' => [], 'count' => 0];
+
+        if ($leaving['count'] <= 0) {
+            $form->removeField(name: 'unpublish_warning');
+
+            return;
+        }
+
+        $form->setFieldAttribute(
+            name: 'unpublish_warning',
+            attribute: 'description',
+            value: trim(htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_WARNING', $leaving['count']), ENT_QUOTES, 'UTF-8')
+                . ' ' . $this->productsLink(ids: $leaving['ids'], list: ItemShipments::LIST_LEAVING)),
+        );
+        $form->setValue(name: 'unpublish_warned', value: $leaving['count']);
     }
 
     /**
@@ -446,26 +533,6 @@ class ShipmentModel extends AlfaAdminModel
         )->loadColumn() ?: []);
 
         return ['ids' => $published, 'count' => ItemShipments::countLeftWithoutPublished(db: $db, shipmentIds: $published)];
-    }
-
-    /**
-     * Tell the operator how many products a change of state left with no published method on their shipping list,
-     * with the link to them.
-     *
-     * @param array{ids: int[], count: int} $leaving What {@see self::leavingPublished()} read before the change.
-     *
-     * @since  2.3.0
-     */
-    private function warnLeftWithout(array $leaving): void
-    {
-        if ($leaving['count'] <= 0) {
-            return;
-        }
-
-        Factory::getApplication()->enqueueMessage(
-            trim(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', $leaving['count']) . ' ' . $this->productsLink(ids: $leaving['ids'], list: ItemShipments::LIST_NONE)),
-            'warning',
-        );
     }
 
     /**
