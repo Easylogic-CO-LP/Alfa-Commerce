@@ -1768,6 +1768,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders` (
   `modified_by` int(11) DEFAULT NULL,
   `created` datetime NOT NULL,
   `created_by` int(11) DEFAULT NULL,
+  `customer_name_rest` varchar(400) GENERATED ALWAYS AS (TRIM(SUBSTRING(TRIM(`customer_name`), LOCATE(' ', TRIM(`customer_name`)) + 1))) STORED COMMENT 'The customer''s name from its second word on, kept by the database: the orders list finds an order by the beginning of a later word of the name too (a surname written second)',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_reference` (`reference`),
   KEY `checked_out` (`checked_out`),
@@ -1776,6 +1777,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders` (
   KEY `idx_id_user` (`id_user`),
   -- The orders of one customer by the e-mail on the order (the REST API's filter[email]), a guest's included.
   KEY `idx_customer_email` (`customer_email`),
+  -- The orders list's search by the beginning of the customer's name, or of a later word of it.
+  KEY `idx_customer_name` (`customer_name`(100)),
+  KEY `idx_customer_name_rest` (`customer_name_rest`(100)),
   KEY `idx_date_add` (`created`),
   -- "Waiting for you" counts every order still in the initial status, with no date
   -- bound; it is a queue, not a period. Without this it read the whole table on
@@ -3594,7 +3598,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_documents` (
   KEY `idx_corrects` (`id_corrects`),
   KEY `idx_replaces` (`id_replaces`),
   KEY `idx_issue_local` (`issue_date_local`),
-  KEY `idx_shipment` (`id_shipment`)
+  KEY `idx_shipment` (`id_shipment`),
+  -- The documents list's search: the number as counted and as printed, the buyer's VAT number and the beginning of the
+  -- buyer's name.
+  KEY `idx_number` (`number`),
+  KEY `idx_number_formatted` (`number_formatted`),
+  KEY `idx_buyer_vat` (`buyer_vat_number`),
+  KEY `idx_buyer_name` (`buyer_name`(100))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Sales documents: unified fiscal + delivery family; issued rows immutable';
 
 -- Document lines: typed frozen snapshots. Totals are FROZEN at issue and

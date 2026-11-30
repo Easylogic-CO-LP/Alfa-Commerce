@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
@@ -98,6 +99,13 @@ class HtmlView extends BaseHtmlView
         $model = $this->getModel();
 
         $this->items = $model->getItems();
+
+        // The search could not read every product (the shop's search index holds some not yet) or read a word to its
+        // bound: said above the list.
+        if (method_exists($model, 'searchNotice') && $model->searchNotice() !== null) {
+            Factory::getApplication()->enqueueMessage(Text::sprintf($model->searchNotice(), WordIndex::LIVE_ITEMS, WordIndex::WORD_ROWS), 'warning');
+        }
+
         $this->pagination = $model->getPagination();
         $this->state = $model->getState();
         $this->filterForm = $model->getFilterForm();

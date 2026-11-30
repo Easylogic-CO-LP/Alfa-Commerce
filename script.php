@@ -282,6 +282,7 @@ class com_alfaInstallerScript extends InstallerScript
             'placement' => ["varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). A field the customer chooses is in the buy form while the shop sells online and there in catalogue-only mode'", 'show_on_listing'],
         ],
         '#__alfa_orders' => [
+            'customer_name_rest' => ["varchar(400) GENERATED ALWAYS AS (TRIM(SUBSTRING(TRIM(`customer_name`), LOCATE(' ', TRIM(`customer_name`)) + 1))) STORED COMMENT 'The customer''s name from its second word on, kept by the database: the orders list finds an order by the beginning of a later word of the name too (a surname written second)'", 'created_by'],
             'external_source' => ["varchar(32) DEFAULT NULL COMMENT 'The other system the order came from: lower-case letters, digits, _ and -; NULL = none. Written with external_reference, once'", 'source'],
             'external_reference' => ["varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT 'The order id in the system external_source names, compared exactly; NULL = none. Unique with external_source'", 'external_source'],
         ],
@@ -357,6 +358,16 @@ class com_alfaInstallerScript extends InstallerScript
     private const NEW_KEYS = [
         '#__alfa_items' => [
             'idx_search_build' => 'KEY `idx_search_build` (`search_build`)',
+        ],
+        '#__alfa_orders' => [
+            'idx_customer_name' => 'KEY `idx_customer_name` (`customer_name`(100))',
+            'idx_customer_name_rest' => 'KEY `idx_customer_name_rest` (`customer_name_rest`(100))',
+        ],
+        '#__alfa_documents' => [
+            'idx_number' => 'KEY `idx_number` (`number`)',
+            'idx_number_formatted' => 'KEY `idx_number_formatted` (`number_formatted`)',
+            'idx_buyer_vat' => 'KEY `idx_buyer_vat` (`buyer_vat_number`)',
+            'idx_buyer_name' => 'KEY `idx_buyer_name` (`buyer_name`(100))',
         ],
         '#__alfa_item_field_values' => [
             'uq_field_code' => 'UNIQUE KEY `uq_field_code` (`item_field_id`, `code`)',

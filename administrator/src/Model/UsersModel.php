@@ -151,14 +151,18 @@ class UsersModel extends AlfaListModel
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $search = $db->quote('%' . $db->escape($search, true) . '%');
-                $query->where(
-                    '(' .
-                        'u.username LIKE ' . $search .
-                        ' OR u.email LIKE ' . $search .
-                        ' OR a.note LIKE ' . $search .
-                    ')',
-                );
+                // By Joomla's keys on the accounts, never a scan of every customer: the beginning of the account's name,
+                // username or e-mail, each read on its own key, their union naming the customers.
+                $begins = $db->quote($db->escape(trim((string) $search), true) . '%');
+                $parts = [];
+
+                foreach (['name', 'username', 'email'] as $column) {
+                    $parts[] = 'SELECT ' . $db->quoteName('c.id') . ' FROM ' . $db->quoteName('#__users', 'su')
+                        . ' INNER JOIN ' . $db->quoteName('#__alfa_users', 'c') . ' ON ' . $db->quoteName('c.id_user') . ' = ' . $db->quoteName('su.id')
+                        . ' WHERE ' . $db->quoteName('su.' . $column) . ' LIKE ' . $begins;
+                }
+
+                $query->where($db->quoteName('a.id') . ' IN (SELECT ' . $db->quoteName('found.id') . ' FROM (' . implode(' UNION ', $parts) . ') AS ' . $db->quoteName('found') . ')');
             }
         }
 
