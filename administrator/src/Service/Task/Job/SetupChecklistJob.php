@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResultJob;
@@ -21,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseDriver;
+use Throwable;
 
 /**
  * Judge the store-setup checklist: every step of core and of the plugins run one after another, its answer kept
@@ -31,8 +33,14 @@ use Joomla\Database\DatabaseDriver;
  * The steps are listed when the run begins (SetupHelper::checks(), core's and every plugin's) and run in that order, the
  * runner sizing how many a step of the job runs by the time the last took: one step of the checklist can read the whole
  * catalogue (the SKUs held twice), so none waits for another inside one long piece. A step whose plugin is gone when its
- * turn comes is left out. The last step of the job keeps the checklist whole and brings the notification in line.
- * Light: it reads, and writes the result only.
+ * turn comes is left out; a step that throws, core's or a plugin's, is kept as not checked with why and logged
+ * (SetupHelper::failedRow()), and the others run. The last step of the job keeps the checklist whole and brings the
+ * notification in line. Light: it reads, and writes the result only.
+ *
+ * It runs under whatever ticks the runner: an administrator page, a storefront page, the REST API or the console. No
+ * core step reads the request or the administrator application: each reads the database, the component's and
+ * Joomla's configuration, or the media folder (whose rights are those of the process that runs it), and the
+ * component's administrator language is loaded for the words a row keeps (StoredResultJob).
  *
  * @since  2.3.0
  */
@@ -83,7 +91,19 @@ final class SetupChecklistJob extends StoredResultJob
                 continue;
             }
 
-            $row = SetupHelper::checkRow(check: $check);
+            // A step that throws fails alone (a plugin's among them): kept as not checked, with why, and the steps after
+            // it run. A failure that ended the run's transaction ends this step of the job instead, which must not keep
+            // what the server discarded.
+            try {
+                $row = SetupHelper::checkRow(check: $check);
+            } catch (Throwable $e) {
+                if (TransactionState::endedBy(db: $db, failure: $e)) {
+                    throw $e;
+                }
+
+                $row = SetupHelper::failedRow(check: $check, failure: $e);
+            }
+
             $rows[] = $row;
 
             if ($row['tier'] === SetupCheck::TIER_REQUIRED && $row['state'] !== SetupCheck::STATE_PASS) {

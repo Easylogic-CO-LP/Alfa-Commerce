@@ -18,9 +18,16 @@
  *   SU7  ★ out of date after a change marked; the card says where the kept checklist stands, and says it is checking
  *        (data-checking) while a run is owed;
  *   SU8  ★ the notification follows the kept checklist: raised with required steps missing, cleared without;
- *   SU9  no page judges a step: the helper runs a step only to keep it, the dispatcher reads the kept summary only.
+ *   SU9  no page judges a step: the helper runs a step only to keep it, the dispatcher reads the kept summary only;
+ *   SU10 ★ a step that throws fails alone: a plugin step whose probe throws and one whose choices throw are kept as not
+ *        checked, with why, offering no fix, a required one counted as not done; every other step is kept as usual
+ *        and the run finishes;
+ *   SU11 ★ no core step needs the administrator application: the HTTPS step reads Joomla's configuration, never the
+ *        request (open on this https request while Force HTTPS is off, done with it on or an https site address);
+ *        nothing of core reads the request, the user, the session or the administrator's router; a run under an
+ *        application language without the component's administrator file says its words, not its keys.
  *
- * SU3 to SU9 run inside one transaction that is rolled back; a census of the touched tables is taken before and after
+ * SU3 to SU11 run inside one transaction that is rolled back; a census of the touched tables is taken before and after
  * on a second connection.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/setup-checklist-suite.php
@@ -47,9 +54,11 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Service\Setup\CoreSetupProvider;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\SetupChecklistJob;
@@ -60,6 +69,7 @@ use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
@@ -296,6 +306,111 @@ try {
     $dispatcher = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Dispatcher/Dispatcher.php');
     $check('SU9 the helper runs a step only where the job keeps it', substr_count($helper, '->run()'), 1);
     $check('SU9 the dispatcher calls the one read of the kept summary', str_contains($dispatcher, 'SetupHelper::sync()') && str_contains($helper, '$summary = (new SetupChecklistStore())->summary();'), true);
+
+    // ── SU10, SU11: one run with two broken plugin steps, under a language without the component's file ───────────
+    echo "SU10 a step that throws fails alone, SU11 no core step needs the administrator application
+";
+    $broken = static function (CollectSetupChecksEvent $event): void {
+        $event->add('alfa.suite', 'suite.probe_throws', 'COM_ALFA_SETUP_CHECK_ITEM_LABEL')
+            ->tier(SetupCheck::TIER_REQUIRED)
+            ->reason('COM_ALFA_SETUP_CHECK_ITEM_REASON')
+            ->probe(static function (): bool {
+                throw new \RuntimeException('the suite probe failed');
+            });
+        $event->add('alfa.suite', 'suite.choices_throw', 'COM_ALFA_SETUP_CHECK_MENU_LABEL')
+            ->tier(SetupCheck::TIER_RECOMMENDED)
+            ->reason('COM_ALFA_SETUP_CHECK_MENU_REASON')
+            ->probe(static fn (): bool => false)
+            ->choice('menutype', 'COM_ALFA_SETUP_MENU_TARGET_LABEL', static function (): array {
+                throw new \RuntimeException('the suite choices failed');
+            })
+            ->provision(static fn (array $answers = []): array => []);
+    };
+    $appLanguage = $app->getLanguage();
+    $bare = new Language($appLanguage->getTag(), false);
+    $hadKeyBefore = $bare->hasKey('COM_ALFA_SETUP_CHECK_FAILED');
+    $app->getDispatcher()->addListener(CollectSetupChecksEvent::NAME, $broken);
+    $app->loadLanguage($bare);
+    Factory::$language = $bare;
+
+    try {
+        $listed = SetupHelper::checks();
+        $run = new JobRun(id: 0, handler: SetupChecklistJob::NAME, scopeKey: SetupChecklistJob::NAME, payload: [], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite');
+        $chunks = 0;
+
+        do {
+            $chunk = $job->chunk($run, 3);
+            $chunks++;
+            $run = $run->at(checkpoint: $chunk->checkpoint, doneUnits: $run->doneUnits + $chunk->units, totalUnits: $run->totalUnits);
+        } while (!$chunk->finished && $chunks < 1000);
+    } finally {
+        $app->getDispatcher()->removeListener(CollectSetupChecksEvent::NAME, $broken);
+        $app->loadLanguage($appLanguage);
+        Factory::$language = $appLanguage;
+    }
+
+    $kept = $store->rows(section: SetupChecklistStore::SECTION)['rows'];
+    $byIdentity = [];
+
+    foreach ($kept as $row) {
+        $byIdentity[$row['owner_group'] . '/' . $row['owner_name'] . ':' . $row['id']] = $row;
+    }
+
+    $failedRow = static fn (?array $row): array => [
+        $row['state'] ?? null,
+        $row['reason'] ?? null,
+        $row['provisionable'] ?? null,
+        $row['choices'] ?? null,
+    ];
+    $probeRow = $byIdentity['alfa/suite:suite.probe_throws'] ?? null;
+    $choicesRow = $byIdentity['alfa/suite:suite.choices_throw'] ?? null;
+    $result = json_decode((string) $chunk->result, true);
+    $check('SU10 ★ the run finished with every listed step kept, the two broken ones among them', [$chunk->finished, array_keys($byIdentity) === array_keys($listed), isset($probeRow, $choicesRow)], [true, true, true]);
+    $check('SU10 ★ the step whose probe threw: not checked, with why, no fix', [...$failedRow($probeRow), str_contains((string) ($probeRow['reason_args'][0] ?? ''), 'the suite probe failed')], [SetupCheck::STATE_WARN, 'COM_ALFA_SETUP_CHECK_FAILED', false, [], true]);
+    $check('SU10 ★ the step whose choices threw: not checked, with why, no fix', [...$failedRow($choicesRow), str_contains((string) ($choicesRow['reason_args'][0] ?? ''), 'the suite choices failed')], [SetupCheck::STATE_WARN, 'COM_ALFA_SETUP_CHECK_FAILED', false, [], true]);
+    $requiredOpen = \count(array_filter($kept, static fn (array $row): bool => $row['tier'] === SetupCheck::TIER_REQUIRED && $row['state'] !== SetupCheck::STATE_PASS));
+    $check('SU10 ★ the required one is counted as not done', [(int) ($store->summary()['required_missing'] ?? -1), $requiredOpen >= 1], [$requiredOpen, true]);
+
+    $sentence = (string) ($result['sentence'] ?? '');
+    $check('SU11 ★ a run under a language without the component\'s file loads it and keeps words, not keys', [$hadKeyBefore, $bare->hasKey('COM_ALFA_SETUP_CHECK_FAILED'), $sentence !== '' && !str_contains($sentence, 'COM_ALFA_')], [false, true, true]);
+
+    // The HTTPS step under each setting, on this request, which is https.
+    $https = null;
+
+    foreach ((new CoreSetupProvider())->checks() as $coreCheck) {
+        if ($coreCheck->id === 'https.enforced') {
+            $https = $coreCheck;
+        }
+    }
+
+    $forceSsl = $app->get('force_ssl');
+    $liveSite = $app->get('live_site');
+    $httpsUnder = static function (int $force, string $site) use ($app, $https): ?string {
+        $app->set('force_ssl', $force);
+        $app->set('live_site', $site);
+
+        return $https?->run();
+    };
+
+    try {
+        $answers = [$httpsUnder(0, ''), $httpsUnder(2, ''), $httpsUnder(0, 'https://shop.example')];
+    } finally {
+        $app->set('force_ssl', $forceSsl);
+        $app->set('live_site', $liveSite);
+    }
+
+    $check('SU11 ★ the HTTPS step reads the configuration, never the request: open on this https request with Force HTTPS off, done with it on, done with an https site address', $answers, [SetupCheck::STATE_FAIL, SetupCheck::STATE_PASS, SetupCheck::STATE_PASS]);
+    $provider = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Service/Setup/CoreSetupProvider.php');
+    $read = [];
+
+    foreach (['Uri::', 'Route::', 'isClient(', 'getIdentity(', 'getSession(', 'getInput(', 'getMenu(', 'getUser('] as $call) {
+        if (str_contains($provider, $call)) {
+            $read[] = $call;
+        }
+    }
+
+    $check('SU11 ★ no core step reads the request, the user, the session or the router', $read, []);
+    $check('SU11 ★ the notification gives the administrator\'s address as it is, never routed', [str_contains($helper, 'Route::'), str_contains($helper, "'url' => 'index.php?option=com_alfa&view=dashboard'")], [false, true]);
 } finally {
     $db->transactionRollback();
 }

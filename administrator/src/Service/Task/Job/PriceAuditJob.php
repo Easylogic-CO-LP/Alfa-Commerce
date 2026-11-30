@@ -201,6 +201,7 @@ final class PriceAuditJob extends StoredResultJob implements TaskSettleListener
      */
     public function settled(TaskSettlement $settlement): void
     {
+        self::loadLanguage();
         PriceAuditNotice::follow(status: (new PriceAuditStore())->status());
     }
 }

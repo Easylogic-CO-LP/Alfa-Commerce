@@ -121,8 +121,21 @@ abstract class StoredResultJob implements JobHandler
         return \is_array($state) && isset($run->checkpoint['run']) ? $state : null;
     }
 
+    /**
+     * Load the component's administrator language, in which a stored result's words are said (the job's sentence, a
+     * row's values, its notice's figures): a run that a storefront page, the REST API or the console ticks has only its
+     * own application's files, and would keep the keys. Said in that application's language, as the shop's e-mails are.
+     *
+     * @since  2.3.0
+     */
+    protected static function loadLanguage(): void
+    {
+        Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+    }
+
     public function chunk(JobRun $run, int $units): JobChunk
     {
+        self::loadLanguage();
         $db = Factory::getContainer()->get('DatabaseDriver');
         $store = $this->store(db: $db);
         $checkpoint = $run->checkpoint;

@@ -172,6 +172,7 @@ final class ReconciliationJob extends StoredResultJob implements TaskSettleListe
      */
     public function settled(TaskSettlement $settlement): void
     {
+        self::loadLanguage();
         ReconciliationNotice::follow(status: (new ReconciliationStore())->status());
     }
 

@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Setup\CoreSetupProvider;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Component\ComponentHelper;
@@ -24,7 +25,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -210,7 +210,8 @@ final class SetupHelper
 
     /**
      * One step judged now, as the job keeps it: its answer, the words of its reason with their values, its note and
-     * the facts the card needs; never whether it is ignored, which is read with the checklist.
+     * the facts the card needs; never whether it is ignored, which is read with the checklist. A step whose probe threw
+     * is kept as not checked ({@see self::failedRow()}).
      *
      * @param SetupCheck $check The step.
      *
@@ -221,6 +222,11 @@ final class SetupHelper
     public static function checkRow(SetupCheck $check): array
     {
         $state = $check->run();
+
+        if ($check->failure() !== null) {
+            return self::failedRow(check: $check, failure: $check->failure());
+        }
+
         $reasonArgs = $state === SetupCheck::STATE_PASS ? [] : $check->reasonArgumentsNow();
 
         return [
@@ -237,6 +243,43 @@ final class SetupHelper
             'provisionable' => $check->canProvision(),
             // What the auto-fix must be told before it runs (e.g. which menu).
             'choices' => $check->canProvision() ? $check->choices() : [],
+            'owner_group' => (string) ($check->metadata['owner_group'] ?? ''),
+            'owner_name' => (string) ($check->metadata['owner_name'] ?? ''),
+            'ignorable' => $check->ignorable(),
+        ];
+    }
+
+    /**
+     * A step that could not be judged, as the job keeps it: its probe threw, or reading its row did (a plugin's step
+     * among them). It answers warn, never pass, so a required one counts as not done; its reason says it could not be
+     * checked and why, in short; it offers no fix; and the failure is logged with the step's owner. The other steps are
+     * judged as usual.
+     *
+     * @param SetupCheck $check The step.
+     * @param Throwable $failure What failed.
+     *
+     * @return array<string, mixed> The row, as checkRow() answers it.
+     *
+     * @since  2.3.0
+     */
+    public static function failedRow(SetupCheck $check, Throwable $failure): array
+    {
+        $owner = (string) ($check->metadata['owner_group'] ?? '') . '/' . (string) ($check->metadata['owner_name'] ?? '');
+        Log::add('SetupHelper: the setup step ' . $owner . ':' . $check->id . ' could not be checked: ' . $failure::class . ': ' . ErrorText::of($failure), Log::WARNING, 'com_alfa.setup');
+
+        return [
+            'id' => $check->id,
+            'tier' => $check->tier,
+            'label' => $check->label,
+            'reason' => 'COM_ALFA_SETUP_CHECK_FAILED',
+            'reason_args' => [TaskDocument::shortError(error: ErrorText::of($failure))],
+            'note' => '',
+            'cta' => $check->cta,
+            'tour' => $check->tour,
+            'priority' => $check->priority,
+            'state' => SetupCheck::STATE_WARN,
+            'provisionable' => false,
+            'choices' => [],
             'owner_group' => (string) ($check->metadata['owner_group'] ?? ''),
             'owner_name' => (string) ($check->metadata['owner_name'] ?? ''),
             'ignorable' => $check->ignorable(),
@@ -742,12 +785,6 @@ final class SetupHelper
 
             $title = NotificationText::of('COM_ALFA_NOTIFY_SETUP_TITLE', $missing);
 
-            try {
-                $url = Route::_('index.php?option=com_alfa&view=dashboard', false);
-            } catch (Throwable) {
-                $url = 'index.php?option=com_alfa&view=dashboard';
-            }
-
             NotificationHelper::push(
                 dedupKey: self::NOTIFICATION_KEY,
                 title: $title,
@@ -755,7 +792,10 @@ final class SetupHelper
                     'group' => NotificationHelper::GROUP_SETUP,
                     'severity' => 'warning',
                     'message' => NotificationText::of('COM_ALFA_NOTIFY_SETUP_MESSAGE'),
-                    'url' => $url,
+                    // The administrator's address as it is, as every notice gives it: the job that raises this runs
+                    // under whatever ticked it, a storefront page or the console among them, whose router is not the
+                    // administrator's.
+                    'url' => 'index.php?option=com_alfa&view=dashboard',
                     'dismissible' => false,
                     // Re-alert only on a real transition; an unchanged verdict keeps
                     // its read state and stays quiet.
