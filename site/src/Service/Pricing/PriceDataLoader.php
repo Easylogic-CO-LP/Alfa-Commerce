@@ -855,8 +855,9 @@ class PriceDataLoader
 
     /**
      * The condition that a discount rule (alias d) does not leave the product (items alias it) out as new at the
-     * context's moment: the rule reaches new products, or the product is not new within the days the rule names (the
-     * shop's, or its own). A product with no items row (one not saved yet) is reached.
+     * context's moment: the rule reaches new products, or the product does not count as new, by its own choice (always
+     * or never) or else by the days the rule names (the shop's, or its own). A product with no items row (one not saved
+     * yet) is reached.
      *
      * @param PriceContext $context The context, for its moment.
      *

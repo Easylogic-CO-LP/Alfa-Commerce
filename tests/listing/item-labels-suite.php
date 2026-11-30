@@ -36,7 +36,9 @@
  *         corner and the own labels, a write in that shape keeps them, and a write of null sets the New label as the
  *         shop, its corner as the label and no own label.
  *   [LB8] ★ the catalogue list filtered by a label holds the product that ticks it and not the one that does not; the
- *         labels facet counts the result's products per label; the new-arrivals filter keeps the product made today.
+ *         labels facet counts the result's products per label; the new-arrivals filter keeps the product made today,
+ *         and counts a product as its New choice says: always new kept though made sixty days ago, never new dropped
+ *         though made today, and with no days the product always new alone.
  *   [LB9] ★ the Products list's batch gives labels at a chosen place, also to a product that already shows one, and a
  *         later batch that chooses a corner and a card place keeps the page place.
  *   [LB10] ★ the Products list's chips: each product's labels in one query for the page, the shop's in their order then
@@ -571,6 +573,13 @@ try {
         $facet = $listed([])->getAvailableLabels(withCounts: true);
         $filtered['facet'] = array_map(static fn (array $row): array => [$row['name'], $row['count'] ?? null], array_intersect_key($facet, array_flip($mine)));
         $filtered['new'] = $ids($listed(['filter.new' => 1])->getItems() ?: []);
+        // The New choices: the product as the shop made today, always new, and never new (two of them), at thirty days
+        // and at none.
+        $chose = ['filter.new' => 1, 'filter.id' => [$pTicked, $pAlways, $pNever, $pOver]];
+        $filtered['chose'] = $ids($listed($chose)->getItems() ?: []);
+        $params->set(NewProducts::PARAM_DAYS, 0);
+        $filtered['choseNoDays'] = $ids($listed($chose)->getItems() ?: []);
+        $params->set(NewProducts::PARAM_DAYS, 30);
     } catch (\Throwable $e) {
         // A failure to build or run the storefront model is a failure of the arm, read below as one.
         $filtered['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
@@ -580,7 +589,7 @@ try {
         'noDaysChoices' => $noDaysChoices, 'later' => $later, 'image' => $image, 'page' => $pageSlots, 'placedSlots' => $placedSlots, 'three' => $three,
         'queries' => $labelQueries, 'batched' => $batched, 'chips' => $chips, 'chipQueries' => $chipQueries, 'filtered' => $filtered,
         'ids' => ['bf' => $lBf, 'hot' => $lHot, 'soon' => $lSoon, 'ticked' => $pTicked, 'over' => $pOver, 'later' => $pLater, 'phot' => $pHot,
-            'many' => $pMany, 'batchA' => $pBatchA, 'batchB' => $pBatchB]];
+            'many' => $pMany, 'batchA' => $pBatchA, 'batchB' => $pBatchB, 'always' => $pAlways]];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -687,6 +696,12 @@ if (isset($result['error'])) {
         check('[LB8] ★ filtered by Bestseller, the product that ticks it; by either, both', [$result['filtered']['hot'], $either], [[$pHot], [$pTicked, $pHot]]);
         check('[LB8] ★ the labels facet offers Black Friday with one product and not the label that filters nothing', $result['filtered']['facet'], [$lBf => ['LB disposable bf ' . $run, 1]]);
         check('[LB8] ★ the new-arrivals filter keeps the products made today and drops the one made sixty days ago', [\in_array($pTicked, $result['filtered']['new'], true), \in_array($pHot, $result['filtered']['new'], true), \in_array($pLater, $result['filtered']['new'], true)], [true, true, false]);
+        $chose = $result['filtered']['chose'];
+        sort($chose);
+        $keptNew = [$pTicked, $result['ids']['always']];
+        sort($keptNew);
+        check('[LB8] ★ it counts a product as its New choice says: the one always new is kept though made sixty days ago, the two never new are dropped though made today', $chose, $keptNew);
+        check('[LB8] ★ with no days it keeps the product always new alone', $result['filtered']['choseNoDays'], [$result['ids']['always']]);
     }
 }
 

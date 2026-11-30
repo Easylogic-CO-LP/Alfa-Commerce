@@ -11,20 +11,24 @@
  * the product's switch, the calculator the variant's; the REST shape of every list is ids.
  *
  * Every arm runs on disposable fixtures of this run's own, written through the real models inside one transaction that
- * is rolled back: products as the item screen saves them, rules through the discount model, variant rows and two
- * creation dates by SQL.
+ * is rolled back: products as the item screen saves them (two with their own New choice), rules through the discount
+ * model, variant rows and three creation dates by SQL.
  *
  *   [SC1] ★ a rule naming products reaches the named product and not another of its category.
  *   [SC2] ★ a product the rule excludes, and a product in a category it excludes, are not reached; the others are.
  *   [SC3] ★ a product whose switch excludes it is reached by no rule; the rules matched to it are still kept for a
  *         variant that takes them on its own, and a variant set to excluded takes none.
  *   [SC4] ★ a rule that leaves new products out for its own days does not reach a product made today and reaches one
- *         made thirty days ago; one that uses the shop's days follows the shop's setting, and 0 days leaves nothing out.
- *   [SC5] NewProducts judges the date, the days and the counted-from setting; the table refuses a rule with its own
- *         days and none given.
+ *         made thirty days ago; one that uses the shop's days follows the shop's setting, and 0 days leaves out only a
+ *         product always new. A product's own New choice stands for both: always new (made thirty days ago) is left out,
+ *         never new (made today) is reached.
+ *   [SC5] NewProducts judges the product's own choice first, then the date, the days and the counted-from setting;
+ *         the table refuses a rule with its own days and none given.
  *   [SC6] the product list field reads ids, rows and JSON alike; the saved rule answers ids for every list.
  *   [SC7] ★ deleting the only product a rule names is refused, naming the rule.
- *   [SC8] (needs a prepared price index context) the product's index periods end where the rule's days end.
+ *   [SC8] (needs a prepared price index context) the product's index periods end where the rule's days end; a
+ *         product never new, made today, has no period ending there and its price takes both rules now; a product
+ *         always new takes neither.
  *   [SC10] (needs a prepared price index context) ★ the index records beside each price the rules that gave it, period
  *         by period (none for a product excluded, none for a product whose own sale stands in for the rules), and the
  *         storefront list narrowed to a rule holds exactly the products whose price comes from it now, its count the
@@ -45,7 +49,8 @@
  *         count says one, and the product list filtered to the rule lists it alone.
  *   [RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes.
  *   [RR3] ★ the reach leaves out the product whose own switch takes it out of every rule.
- *   [RR4] ★ the reach follows the rule's new-products choice: its own days, and the shop's days at none and at ten.
+ *   [RR4] ★ the reach follows the rule's new-products choice: its own days, and the shop's days at none and at ten;
+ *         and the product's own New choice: always new left out, never new reached.
  *   [RR5] ★ for every rule and product of the run the reach says what the engine applied, on the product side alone
  *         and for the anonymous visitor.
  *   [RR6] the reach check's stack counts name only rules that reach the same product (read when every rule is
@@ -187,6 +192,11 @@ check('[SC5] it stops being new at its date plus the days', NewProducts::until('
 check('[SC5] counted from publishing, the publish-up date rules; without one the day it was made', [NewProducts::isNew('2026-11-01 00:00:00', '2026-12-14 00:00:00', 7, $clock, NewProducts::FROM_PUBLISHED), NewProducts::isNew('2026-12-10 00:00:00', null, 7, $clock, NewProducts::FROM_PUBLISHED)], [true, true]);
 check('[SC5] no date, or no days, is never new', [NewProducts::isNew(null, null, 30, $clock), NewProducts::isNew('2026-12-14 00:00:00', null, 0, $clock)], [false, false]);
 check('[SC5] a product whose date has not come is not new yet', NewProducts::isNew('2026-12-20 00:00:00', null, 7, $clock, NewProducts::FROM_CREATED), false);
+check('[SC5] ★ a product that chose always is new however old, with no date and at no days; one that chose never is not new the day it was made',
+    [NewProducts::isNew('2026-01-01 00:00:00', null, 7, $clock, NewProducts::FROM_CREATED, '1'), NewProducts::isNew(null, null, 0, $clock, null, 1), NewProducts::isNew('2026-12-15 11:00:00', null, 30, $clock, NewProducts::FROM_CREATED, '0')],
+    [true, true, false]);
+check('[SC5] an empty or unknown choice is as the shop', [NewProducts::isNew('2026-12-05 12:00:00', null, 30, $clock, NewProducts::FROM_CREATED, ''), NewProducts::isNew('2026-12-05 12:00:00', null, 7, $clock, NewProducts::FROM_CREATED, '2')], [true, false]);
+check('[SC5] a product that chose never stops being new, nor starts', [NewProducts::until('2026-12-05 12:00:00', null, 7, NewProducts::FROM_CREATED, 1), NewProducts::until('2026-12-05 12:00:00', null, 7, NewProducts::FROM_CREATED, 0)], [null, null]);
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $table = $factory->createTable('Discount', 'Administrator');
@@ -273,8 +283,8 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
     return (int) $itemModel->getState('item.id');
 };
 
-$product = static function (string $tag, int $category, int $rules = 1, string $sale = '') use ($saveItem, $named, $run): int {
-    return $saveItem([
+$product = static function (string $tag, int $category, int $rules = 1, string $sale = '', array $more = []) use ($saveItem, $named, $run): int {
+    return $saveItem($more + [
         'id' => 0, 'state' => 1, 'sku' => 'DS-' . strtoupper($run) . '-' . $tag,
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
         'discount_rules' => $rules,
@@ -319,10 +329,14 @@ try {
     $pOld = $product('old', $catA);
     // A product of category A with its own sale: the sale stands in for every rule.
     $pSale = $product('sale', $catA, 1, '80.00000000');
+    // Two products with their own New choice, saved as the Labels tab saves it: always new (made thirty days ago,
+    // below), and never new (made today).
+    $pAlways = $product('always', $catA, 1, '', ['new_label' => '1']);
+    $pNever = $product('never', $catA, 1, '', ['new_label' => '0']);
 
     // A product made thirty days ago, and a variant of the excluded product that takes the rules on its own and one
     // that takes none.
-    $db->setQuery("UPDATE `{$p}alfa_items` SET created = " . $db->quote(gmdate('Y-m-d H:i:s', strtotime($now . ' UTC') - 30 * 86400)) . " WHERE id = {$pOld}")->execute();
+    $db->setQuery("UPDATE `{$p}alfa_items` SET created = " . $db->quote(gmdate('Y-m-d H:i:s', strtotime($now . ' UTC') - 30 * 86400)) . " WHERE id IN ({$pOld}, {$pAlways})")->execute();
     $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state, discount_rules) VALUES ({$pSwitch}, 'ds-{$run}-a', 'DS-{$run}-VA', 1, 1), ({$pSwitch}, 'ds-{$run}-b', 'DS-{$run}-VB', 1, 0)")->execute();
     [$vApply, $vExcluded] = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$pSwitch} ORDER BY id")->loadColumn());
 
@@ -341,10 +355,10 @@ try {
         'product' => $db->setQuery("SELECT name, alias FROM `{$p}alfa_items_{$defaultKey}` WHERE id_item = {$pIn}")->loadAssoc(),
     ];
 
-    echo "fixture ids: items={$pIn},{$pOut},{$pExcl},{$pCatExcl},{$pSwitch},{$pNew},{$pOld} variants={$vApply},{$vExcluded} discounts={$d1},{$d2},{$d3},{$d4},{$gStray} (inside the rolled-back transaction)\n";
+    echo "fixture ids: items={$pIn},{$pOut},{$pExcl},{$pCatExcl},{$pSwitch},{$pNew},{$pOld},{$pAlways},{$pNever} variants={$vApply},{$vExcluded} discounts={$d1},{$d2},{$d3},{$d4},{$gStray} (inside the rolled-back transaction)\n";
 
     $context = PriceContext::forIndex(currencyId: Currency::getDefault()->getId(), placeId: 0, usergroupId: 0)->withCustomer(customer: new User());
-    $items = [$pIn, $pOut, $pExcl, $pCatExcl, $pSwitch, $pNew, $pOld];
+    $items = [$pIn, $pOut, $pExcl, $pCatExcl, $pSwitch, $pNew, $pOld, $pAlways, $pNever];
 
     /** The rules of this run matched to a product by their scope and exclusions, and after the product's switch. */
     $matched = static function (int $itemId, array $mine) use ($context, $items): array {
@@ -358,7 +372,7 @@ try {
 
     $reach = [];
 
-    foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'new' => $pNew, 'old' => $pOld] as $name => $id) {
+    foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
         $reach[$name] = $matched($id, $mine);
     }
 
@@ -373,7 +387,7 @@ try {
     $counted = [];
 
     foreach (['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4] as $ruleName => $ruleId) {
-        foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'new' => $pNew, 'old' => $pOld] as $name => $id) {
+        foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
             $counted[$ruleName][$name] = [
                 'product' => $reaches($ruleId, $id),
                 'visitor' => $reaches($ruleId, $id, true),
@@ -437,7 +451,8 @@ try {
 
     // The shop's days: ten, then none.
     $params->set(NewProducts::PARAM_DAYS, 10);
-    $shopTen = ['new' => $matched($pNew, [$d4]), 'old' => $matched($pOld, [$d4]), 'counted' => [$reaches($d4, $pNew), $reaches($d4, $pOld)]];
+    $shopTen = ['new' => $matched($pNew, [$d4]), 'old' => $matched($pOld, [$d4]), 'counted' => [$reaches($d4, $pNew), $reaches($d4, $pOld)],
+        'always' => $matched($pAlways, [$d4]), 'never' => $matched($pNever, [$d4]), 'chose' => [$reaches($d4, $pAlways), $reaches($d4, $pNever)]];
     $params->set(NewProducts::PARAM_DAYS, 0);
 
     // The variants: one takes the rules on its own, one takes none, while the product takes none.
@@ -460,17 +475,32 @@ try {
     $deleteError = (string) $deleteModel->getError();
     $stillThere = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE id = {$pIn}")->loadResult();
 
-    // [SC8] the index periods of the product made today end where D3's seven days end.
+    // [SC8] the index periods of the product made today end where D3's seven days end; the two products with their own
+    // New choice: whether a period of theirs ends there, and the run's new-products rules beside their price now.
     $read = PriceIndexSyncService::readContext(context: $context);
     $edge = null;
 
     if ($read !== null) {
-        (new PriceIndexSyncService())->syncItem($pNew);
+        (new PriceIndexSyncService())->syncItems([$pNew, $pAlways, $pNever]);
+        $indexContext = (int) $read['context'];
         $created = (string) $db->setQuery("SELECT created FROM `{$p}alfa_items` WHERE id = {$pNew}")->loadResult();
         $edge = [
-            'until' => $db->setQuery("SELECT valid_until FROM `{$p}alfa_items_price_index` WHERE context_id = " . (int) $read['context'] . " AND item_id = {$pNew} AND combination_id = 0 ORDER BY valid_from", 0, 1)->loadResult(),
+            'until' => $db->setQuery("SELECT valid_until FROM `{$p}alfa_items_price_index` WHERE context_id = {$indexContext} AND item_id = {$pNew} AND combination_id = 0 ORDER BY valid_from", 0, 1)->loadResult(),
             'expected' => NewProducts::until($created, null, 7, NewProducts::FROM_CREATED),
         ];
+        $at = $db->quote(ActiveDateCondition::now());
+
+        foreach (['always' => $pAlways, 'never' => $pNever] as $name => $id) {
+            $sevenDays = NewProducts::until((string) $db->setQuery("SELECT created FROM `{$p}alfa_items` WHERE id = {$id}")->loadResult(), null, 7, NewProducts::FROM_CREATED);
+            $ends = $db->setQuery("SELECT valid_until FROM `{$p}alfa_items_price_index` WHERE context_id = {$indexContext} AND item_id = {$id} AND combination_id = 0 AND valid_until IS NOT NULL")->loadColumn() ?: [];
+            $rulesNow = $db->setQuery(
+                "SELECT d.discount_id FROM `{$p}alfa_items_price_index_discounts` d"
+                . " INNER JOIN `{$p}alfa_items_price_index` i ON i.context_id = d.context_id AND i.item_id = d.item_id AND i.combination_id = d.combination_id AND i.valid_from = d.valid_from"
+                . " WHERE d.context_id = {$indexContext} AND d.item_id = {$id} AND d.combination_id = 0"
+                . " AND i.valid_from <= {$at} AND (i.valid_until IS NULL OR i.valid_until > {$at}) ORDER BY d.discount_id",
+            )->loadColumn() ?: [];
+            $edge[$name] = ['endsAtSeven' => \in_array($sevenDays, $ends, true), 'rules' => array_values(array_intersect(array_map('intval', $rulesNow), [$d3, $d4]))];
+        }
     }
 
     // [SC10] The rules beside each price, and the storefront list narrowed to a rule: this run's products of category A
@@ -687,6 +717,10 @@ if (isset($result['error'])) {
     check('[SC4] ★ a rule leaving new products out for seven days of its own skips the product made today and reaches the one made thirty days ago', [$has($r['new']['rules'], $d3), $has($r['old']['rules'], $d3)], [false, true]);
     check('[SC4] ★ a rule on the shop\'s days reaches both while the shop counts no product as new', [$has($r['new']['rules'], $d4), $has($r['old']['rules'], $d4)], [true, true]);
     check('[SC4] ★ and skips the product made today once the shop counts ten days', [$has($result['shopTen']['new']['rules'], $d4), $has($result['shopTen']['old']['rules'], $d4)], [false, true]);
+    check('[SC4] ★ the product always new, made thirty days ago, is left out by the rule on its own days and by the rule on the shop\'s days, even while the shop counts no days',
+        [$has($r['always']['rules'], $d3), $has($r['always']['rules'], $d4)], [false, false]);
+    check('[SC4] ★ the product never new, made today, is reached by both', [$has($r['never']['rules'], $d3), $has($r['never']['rules'], $d4)], [true, true]);
+    check('[SC4] ★ at ten days the choices stand: the one always new left out, the one never new reached', [$has($result['shopTen']['always']['rules'], $d4), $has($result['shopTen']['never']['rules'], $d4)], [false, true]);
 
     echo "\nthe reach the card, the price check and the product list count by\n";
     $c = $result['counted'];
@@ -700,6 +734,9 @@ if (isset($result['error'])) {
     check('[RR4] ★ a rule leaving new products out for seven days of its own does not reach the product made today and reaches the one made thirty days ago', [$c['d3']['new']['product'], $c['d3']['old']['product']], [false, true]);
     check('[RR4] ★ a rule on the shop\'s days reaches both while the shop counts no product as new', [$c['d4']['new']['product'], $c['d4']['old']['product']], [true, true]);
     check('[RR4] ★ and leaves the product made today out once the shop counts ten days', $result['shopTen']['counted'], [false, true]);
+    check('[RR4] ★ the reach leaves out the product always new and keeps the product never new, for the rule on its own days and the rule on the shop\'s days',
+        [$c['d3']['always']['product'], $c['d4']['always']['product'], $c['d3']['never']['product'], $c['d4']['never']['product']], [false, false, true, true]);
+    check('[RR4] ★ and the same at ten days', $result['shopTen']['chose'], [false, true]);
 
     foreach (['d1', 'd2', 'd3', 'd4'] as $rule) {
         check('[RR5] ★ the reach of rule ' . strtoupper($rule) . ' is what the engine applied, product by product', $side($rule, 'product'), $side($rule, 'engine'));
@@ -740,6 +777,9 @@ if (isset($result['error'])) {
         echo "  skip [SC8] the price index holds no prepared context for the anonymous visitor on this shop\n";
     } else {
         check('[SC8] the index period of the product made today ends where the rule\'s seven days end', $result['edge']['until'], $result['edge']['expected']);
+        check('[SC8] ★ the product never new, made today, has no period ending there, and its price now takes both rules that leave new products out',
+            $result['edge']['never'], ['endsAtSeven' => false, 'rules' => [$d3, $d4]]);
+        check('[SC8] ★ the product always new, made thirty days ago, takes neither, even while the shop counts no days', $result['edge']['always']['rules'], []);
     }
 
     if ($result['byRule'] === null) {

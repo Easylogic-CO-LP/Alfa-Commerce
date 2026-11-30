@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\OpeningCombination;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\NamedLock;
@@ -3093,21 +3094,23 @@ class PriceIndexSyncService
         }
 
         // The moment a product stops being new, while a published rule leaves new products out: within the shop's days,
-        // or within a rule's own days (one edge a rule).
+        // or within a rule's own days (one edge a rule). Only a product new as the shop has one: one that chose always
+        // or never to be new stays so at every moment.
         $date = NewProducts::dateSql(itemAlias: 'i');
         $format = $db->quote('%Y-%m-%d %H:%i:%s');
         $items = $db->quoteName('#__alfa_items') . ' AS i';
         $discounts = $db->quoteName('#__alfa_discounts') . ' AS d';
+        $asShop = ' AND ' . $db->quoteName('i.' . ItemLabels::NEW_COLUMN) . ' IS NULL';
         $newEdges = [
             'SELECT i.id AS item_id, DATE_FORMAT(DATE_ADD(' . $date . ', INTERVAL d.new_days DAY), ' . $format . ') AS edge FROM ' . $items
             . ' INNER JOIN ' . $discounts . ' ON d.state = 1 AND d.new_products = 2 AND d.new_days > 0'
-            . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL',
+            . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL' . $asShop,
         ];
         $shopDays = NewProducts::days();
 
         if ($shopDays > 0) {
             $newEdges[] = 'SELECT i.id AS item_id, DATE_FORMAT(DATE_ADD(' . $date . ', INTERVAL ' . $shopDays . ' DAY), ' . $format . ') AS edge FROM ' . $items
-                . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL'
+                . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL' . $asShop
                 . ' AND EXISTS (SELECT 1 FROM ' . $discounts . ' WHERE d.state = 1 AND d.new_products = 1)';
         }
 
