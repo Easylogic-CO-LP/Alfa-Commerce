@@ -129,13 +129,14 @@
 
         <?php // Payment methods, then shipping methods: two framed blocks (the layout item.methods), each drawn while at
               // least one of its methods is set to show on the product, one method per row (the part its plugin draws,
-              // else its image and name). Each method's own switch is the one switch. A page section of that type that
-              // applies to the product draws the block in its place instead. ?>
-        <?php if (!PageSections::holds($this->item, PageSectionType::PaymentMethods)): ?>
+              // else its image and name). Each method's own switch is the one switch; the menu item (else the Options)
+              // may show neither block here. A page section of that type that applies to the product draws the block
+              // in its place instead. ?>
+        <?php if ($this->methodsShown && !PageSections::holds($this->item, PageSectionType::PaymentMethods)): ?>
         <?php echo Layout::render('item.methods', ['item' => $this->item, 'kind' => 'payment', 'heading' => true]); ?>
         <?php endif; ?>
 
-        <?php if (!PageSections::holds($this->item, PageSectionType::ShipmentMethods)): ?>
+        <?php if ($this->methodsShown && !PageSections::holds($this->item, PageSectionType::ShipmentMethods)): ?>
         <?php echo Layout::render('item.methods', ['item' => $this->item, 'kind' => 'shipment', 'heading' => true]); ?>
         <?php endif; ?>
 
