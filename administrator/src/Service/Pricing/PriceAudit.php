@@ -492,7 +492,7 @@ final class PriceAudit
 
             if ($combinationIds !== []) {
                 foreach ($db->setQuery(
-                    'SELECT ' . $db->quoteName(['id', 'discount_rules']) . ' FROM ' . $db->quoteName('#__alfa_item_combinations')
+                    'SELECT ' . implode(', ', $db->quoteName(['id', 'discount_rules'])) . ' FROM ' . $db->quoteName('#__alfa_item_combinations')
                     . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', $combinationIds) . ') AND ' . $db->quoteName('discount_rules') . ' IS NOT NULL',
                 )->loadObjectList() ?: [] as $combination) {
                     $switches[(int) $combination->id] = (int) $combination->discount_rules === 1 ? 1 : 0;
