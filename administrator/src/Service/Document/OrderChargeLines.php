@@ -72,7 +72,8 @@ use RuntimeException;
  * item lines). A claim never goes past the draft's goods, so shipping and
  * fees are never reduced by a goods discount. A balance larger than the goods
  * still to invoice (an invoice issued without its share) keeps the rest
- * unclaimed: unclaimableDiscounts() names it for the document screen.
+ * unclaimed, as do the shares a rule holds of lines invoiced before it was
+ * on the order: unclaimableDiscounts() names it for the document screen.
  *
  * VAT of an order-level discount sized by value is attributed PRO-RATA across
  * the draft's item lines' VAT rates (one negative line per rate; rounding
@@ -1157,7 +1158,7 @@ final class OrderChargeLines
         // draft's goods after the rules before it, so the goods' VAT rates
         // carry it all and no rate falls below nothing.
         $goodsToInvoice = self::goodsToInvoice(orderId: $orderId, docType: $docType, currency: $currency);
-        $claimable = self::claimableDiscounts(charges: $charges, goodsToInvoice: $goodsToInvoice, currency: $currency);
+        $claimable = self::claimableDiscounts(orderId: $orderId, docType: $docType, charges: $charges, goodsToInvoice: $goodsToInvoice, currency: $currency);
         $goodsLeft = $itemsIncl->nonNegative();
         $wholeShare = $finalForItems || !$itemsIncl->lessThan($goodsToInvoice);
         // What the rules before took at each of the goods' rates, gross and net.
@@ -2406,11 +2407,18 @@ final class OrderChargeLines
      * far as the goods still to invoice carry it.
      *
      * The goods still to invoice are shared out over the order's discounts in
-     * the order's own order, each taking at most what is left of them. A
-     * balance larger than that keeps the rest, which no sales document can
-     * claim: a partial invoice issued without its share of the
-     * discount leaves one (unclaimableDiscounts()).
+     * the order's own order, each taking at most what is left of them. A rule
+     * sized by value can claim its balance; a rule held as its shares of the
+     * order lines can claim only what its shares of the quantities still to
+     * invoice carry (shareClaimable()), since a sales document claims such a
+     * rule by its lines' shares. A balance larger than what a rule can claim
+     * keeps the rest, which no sales document can claim: a partial invoice
+     * issued without its share of the discount leaves one, and so does a
+     * coupon added to the order after some of its lines were invoiced
+     * (unclaimableDiscounts()).
      *
+     * @param int $orderId The order.
+     * @param string $docType The sales document type, for the quantities its pool has invoiced.
      * @param object $charges The order's charges (remaining()).
      * @param Money $goodsToInvoice The goods still to invoice (goodsToInvoice()).
      * @param Currency $currency The order's currency.
@@ -2420,17 +2428,26 @@ final class OrderChargeLines
      *
      * @since  2.2.1
      */
-    private static function claimableDiscounts(object $charges, Money $goodsToInvoice, Currency $currency): array
+    private static function claimableDiscounts(int $orderId, string $docType, object $charges, Money $goodsToInvoice, Currency $currency): array
     {
         $left = $goodsToInvoice->nonNegative();
         $claimable = [];
+        $held = array_values(array_filter(array_map(
+            static fn (object $rule): int => $rule->line_shares && $rule->discount_class !== 'shipping' ? (int) $rule->id : 0,
+            $charges->rules,
+        )));
+        $shares = $held === [] ? [] : self::sharesOf(ruleIds: $held);
+        $remaining = $held === [] ? [] : DocumentHelper::remainingQuantities(orderId: $orderId, docType: $docType);
 
         foreach ($charges->rules as $rule) {
             if ($rule->discount_class === 'shipping' || !self::isPositive($rule->remaining_incl, $currency)) {
                 continue;
             }
 
-            $take = Money::min(Money::of($rule->remaining_incl, $currency), $left);
+            $own = $rule->line_shares
+                ? self::shareClaimable(rule: $rule, shares: $shares[(int) $rule->id] ?? [], remaining: $remaining, currency: $currency)
+                : Money::of($rule->remaining_incl, $currency);
+            $take = Money::min($own, $left);
             $claimable[(int) $rule->id] = $take;
             $left = $left->subtract($take);
         }
@@ -2444,9 +2461,13 @@ final class OrderChargeLines
      *
      * A discount follows the goods, so a balance larger than the goods still
      * to invoice can carry stays unclaimed: an invoice issued
-     * without its share of the discount leaves one. The order's invoices then
-     * total more than the order by that amount; issued documents are never
-     * rewritten, and staff give it back with a credit note.
+     * without its share of the discount leaves one. A rule held as its shares
+     * of the order lines is claimed by those shares alone, so the shares of
+     * lines invoiced before it was on the order (a coupon added to a placed
+     * order after a partial invoice) stay unclaimed from the moment it is
+     * added. The order's invoices then total more than the order by that
+     * amount; issued documents are never rewritten, and staff give it back
+     * with a credit note.
      *
      * @param int $orderId The order id.
      *
@@ -2461,6 +2482,8 @@ final class OrderChargeLines
         $charges = self::remaining(orderId: $orderId);
         // Every sales type reads the one sales pool; core's invoice names it.
         $claimable = self::claimableDiscounts(
+            orderId:        $orderId,
+            docType:        DocumentHelper::TYPE_INVOICE,
             charges:        $charges,
             goodsToInvoice: self::goodsToInvoice(orderId: $orderId, docType: DocumentHelper::TYPE_INVOICE, currency: $currency),
             currency:       $currency,
@@ -2764,40 +2787,13 @@ final class OrderChargeLines
      */
     private static function shareClaims(int $orderId, object $rule, array $itemLines, string $docType, bool $final, Currency $currency): array
     {
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $shares = $db->setQuery(
-            $db->getQuery(true)
-                ->select([
-                    $db->quoteName('s.id_order_item'), $db->quoteName('s.value_tax_incl'), $db->quoteName('s.value_tax_excl'),
-                    $db->quoteName('i.quantity'), $db->quoteName('i.tax_rate'),
-                ])
-                ->from($db->quoteName('#__alfa_order_item_cart_rule', 's'))
-                ->join('INNER', $db->quoteName('#__alfa_order_items', 'i'), $db->quoteName('i.id') . ' = ' . $db->quoteName('s.id_order_item'))
-                ->where($db->quoteName('s.id_order_cart_rule') . ' = ' . (int) $rule->id),
-        )->loadObjectList('id_order_item') ?: [];
+        $shares = self::sharesOf(ruleIds: [(int) $rule->id])[(int) $rule->id] ?? [];
 
         if ($shares === []) {
             return [];
         }
 
         $remaining = DocumentHelper::remainingQuantities(orderId: $orderId, docType: $docType);
-        // What a line's share comes to at an invoiced quantity, gross and net, in minor units.
-        $at = static function (object $share, float $quantity) use ($currency): array {
-            $ordered = (float) $share->quantity;
-            $gross = Money::of((string) $share->value_tax_incl, $currency)->getMinorUnits();
-
-            if ($quantity >= $ordered - self::QUANTITY_EPSILON) {
-                return [$gross, Money::of((string) $share->value_tax_excl, $currency)->getMinorUnits()];
-            }
-
-            if ($quantity <= self::QUANTITY_EPSILON) {
-                return [0, 0];
-            }
-
-            $part = (int) round($gross * $quantity / $ordered, 0, PHP_ROUND_HALF_UP);
-
-            return [$part, OrderLineMoney::netAtStoredRate(gross: Money::ofMinor($part, $currency), taxRate: (float) $share->tax_rate)->getMinorUnits()];
-        };
         $parts = [];
 
         foreach ($itemLines as $line) {
@@ -2808,10 +2804,10 @@ final class OrderChargeLines
                 continue;
             }
 
-            $before = max(0.0, (float) $share->quantity - (float) ($remaining[$lineId]['remaining'] ?? $share->quantity));
+            $before = self::invoicedOf(share: $share, remaining: $remaining[$lineId]['remaining'] ?? null);
             $after = min((float) $share->quantity, $before + (float) ($line['quantity'] ?? 0));
-            [$grossBefore, $netBefore] = $at($share, $before);
-            [$grossAfter, $netAfter] = $at($share, $after);
+            [$grossBefore, $netBefore] = self::shareAt(share: $share, quantity: $before, currency: $currency);
+            [$grossAfter, $netAfter] = self::shareAt(share: $share, quantity: $after, currency: $currency);
             $key = self::rateKey((float) $share->tax_rate);
             $parts[$key] = [
                 (float) $share->tax_rate,
@@ -2832,6 +2828,132 @@ final class OrderChargeLines
         }
 
         return array_values(array_filter($parts, static fn (array $part): bool => $part[1] > 0));
+    }
+
+    /**
+     * What a rule held as its shares of the order lines can still claim over every sales document to come: each of
+     * its lines' share for the quantity still to invoice (the share at the line's whole quantity less the share at the
+     * quantity invoiced, as shareClaims() claims it draft by draft), and the rule's exact rest when it differs from
+     * those parts by their roundings alone (at most one minor unit a line, both figures), which the document that takes
+     * the last goods claims. A rest beyond that is a share of lines invoiced before the rule was on the order: no sales
+     * document claims it.
+     *
+     * @param object $rule The rule's charge entry (remaining()), held as shares, with a balance.
+     * @param array<int, object> $shares Its shares, by order line ({@see self::sharesOf()}).
+     * @param array<int, array{ordered: float, remaining: float}> $remaining The lines' quantities still to invoice.
+     * @param Currency $currency The order's currency.
+     *
+     * @since  2.3.0
+     */
+    private static function shareClaimable(object $rule, array $shares, array $remaining, Currency $currency): Money
+    {
+        $gross = 0;
+        $net = 0;
+        $open = false;
+
+        foreach ($shares as $lineId => $share) {
+            if ((float) $share->quantity <= 0.0) {
+                continue;
+            }
+
+            $left = $remaining[$lineId]['remaining'] ?? null;
+            [$grossWhole, $netWhole] = self::shareAt(share: $share, quantity: (float) $share->quantity, currency: $currency);
+            [$grossBefore, $netBefore] = self::shareAt(share: $share, quantity: self::invoicedOf(share: $share, remaining: $left), currency: $currency);
+            $gross += $grossWhole - $grossBefore;
+            $net += $netWhole - $netBefore;
+            $open = $open || ($left === null ? true : (float) $left > self::QUANTITY_EPSILON);
+        }
+
+        $balance = Money::of($rule->remaining_incl, $currency)->getMinorUnits();
+        $netBalance = Money::of($rule->remaining_excl, $currency)->getMinorUnits();
+
+        if ($open && abs($balance - $gross) <= \count($shares) && abs($netBalance - $net) <= \count($shares)) {
+            return Money::ofMinor($balance, $currency);
+        }
+
+        return Money::ofMinor(max(0, min($gross, $balance)), $currency);
+    }
+
+    /**
+     * The shares of the order lines some rules hold (#__alfa_order_item_cart_rule), each with its line's quantity and
+     * stored tax rate. One statement for the rules given.
+     *
+     * @param int[] $ruleIds The order's rule rows (#__alfa_order_cart_rule).
+     *
+     * @return array<int, array<int, object>> By the rule, then by the order line.
+     *
+     * @since  2.3.0
+     */
+    private static function sharesOf(array $ruleIds): array
+    {
+        $ruleIds = array_values(array_filter(array_map('intval', $ruleIds), static fn (int $id): bool => $id > 0));
+
+        if ($ruleIds === []) {
+            return [];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $byRule = [];
+
+        foreach ($db->setQuery(
+            $db->getQuery(true)
+                ->select([
+                    $db->quoteName('s.id_order_cart_rule'), $db->quoteName('s.id_order_item'), $db->quoteName('s.value_tax_incl'),
+                    $db->quoteName('s.value_tax_excl'), $db->quoteName('i.quantity'), $db->quoteName('i.tax_rate'),
+                ])
+                ->from($db->quoteName('#__alfa_order_item_cart_rule', 's'))
+                ->join('INNER', $db->quoteName('#__alfa_order_items', 'i'), $db->quoteName('i.id') . ' = ' . $db->quoteName('s.id_order_item'))
+                ->whereIn($db->quoteName('s.id_order_cart_rule'), $ruleIds),
+        )->loadObjectList() ?: [] as $row) {
+            $byRule[(int) $row->id_order_cart_rule][(int) $row->id_order_item] = $row;
+        }
+
+        return $byRule;
+    }
+
+    /**
+     * The quantity of a share's line the sales documents have invoiced: its whole quantity less what is still to
+     * invoice; nothing when the line is not among the quantities read.
+     *
+     * @param object $share The share, with its line's quantity ({@see self::sharesOf()}).
+     * @param float|null $remaining The line's quantity still to invoice; null when not read.
+     *
+     * @since  2.3.0
+     */
+    private static function invoicedOf(object $share, ?float $remaining): float
+    {
+        return max(0.0, (float) $share->quantity - ($remaining ?? (float) $share->quantity));
+    }
+
+    /**
+     * What a line's share of a rule comes to at a quantity of the line, gross and net, in minor units: the whole share
+     * at the line's whole quantity, nothing at none, otherwise the share's gross times that quantity over the line's,
+     * rounded once, half away from zero, and its net that gross split at the line's stored tax rate.
+     *
+     * @param object $share The share, with its line's quantity and stored tax rate ({@see self::sharesOf()}).
+     * @param float $quantity A quantity of the line.
+     * @param Currency $currency The order's currency.
+     *
+     * @return array{0: int, 1: int} The gross and the net.
+     *
+     * @since  2.3.0
+     */
+    private static function shareAt(object $share, float $quantity, Currency $currency): array
+    {
+        $ordered = (float) $share->quantity;
+        $gross = Money::of((string) $share->value_tax_incl, $currency)->getMinorUnits();
+
+        if ($quantity >= $ordered - self::QUANTITY_EPSILON) {
+            return [$gross, Money::of((string) $share->value_tax_excl, $currency)->getMinorUnits()];
+        }
+
+        if ($quantity <= self::QUANTITY_EPSILON) {
+            return [0, 0];
+        }
+
+        $part = (int) round($gross * $quantity / $ordered, 0, PHP_ROUND_HALF_UP);
+
+        return [$part, OrderLineMoney::netAtStoredRate(gross: Money::ofMinor($part, $currency), taxRate: (float) $share->tax_rate)->getMinorUnits()];
     }
 
     /**
