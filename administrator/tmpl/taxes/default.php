@@ -53,6 +53,8 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 
                 <div class="clearfix"></div><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
 
+                <p class="text-muted"><?php echo \Joomla\CMS\Language\Text::_('COM_ALFA_TAXES_ORDER_HELP'); ?></p>
+
                 <?php if (empty($this->items)) : ?>
                 	<div class="alert alert-info">
                 		<span class="icon-info-circle" aria-hidden="true"></span><span class="visually-hidden"><?php echo \Joomla\CMS\Language\Text::_("INFO"); ?></span>

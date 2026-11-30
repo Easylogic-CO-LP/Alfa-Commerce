@@ -78,7 +78,7 @@ class TaxesModel extends AlfaListModel
      * @throws Exception
      * @since  1.0.0
      */
-    protected function populateState($ordering = 'a.id', $direction = 'DESC')
+    protected function populateState($ordering = 'a.ordering', $direction = 'ASC')
     {
         parent::populateState($ordering, $direction);
     }

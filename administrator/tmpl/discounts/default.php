@@ -69,6 +69,8 @@ $periodClass = static fn (object $item): string => match (RulePeriod::status(pub
 
 				<div class="clearfix"></div><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
 
+				<p class="text-muted"><?php echo Text::_('COM_ALFA_DISCOUNTS_ORDER_HELP'); ?></p>
+
 				<?php if (empty($this->items)) : ?>
 					<div class="alert alert-info">
 						<span class="icon-info-circle" aria-hidden="true"></span><span class="visually-hidden"><?php echo Text::_('INFO'); ?></span>
