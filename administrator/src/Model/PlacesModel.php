@@ -55,6 +55,7 @@ class PlacesModel extends AlfaListModel
                 'code2', 'a.code2',
                 'code3', 'a.code3',
                 'source',
+                'country',
             ];
         }
 
@@ -169,19 +170,31 @@ class PlacesModel extends AlfaListModel
             $query->where($db->quoteName('a.source_retired') . ' IS NOT NULL');
         }
 
-        // Search: id:<number>, a code (GR, GRC, GR-I), or a part of the name in the language of the request, at any
-        // depth.
+        // The places inside one country, at every level: what a country row's count of regions opens.
+        $country = (int) $this->getState('filter.country');
+
+        if ($country > 0) {
+            $query->whereIn($db->quoteName('a.id'), PlaceTree::inside(placeId: $country) ?: [0]);
+        }
+
+        // Search: id:<number>, a country's two or three letters, a region's ISO 3166-2 code or its beginning (its
+        // country's two letters and the hyphen, and more), or a part of the name in the language of the request, at
+        // any depth.
         $search = trim((string) $this->getState('filter.search'));
 
         if ($search !== '') {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $code = $db->quote(strtoupper($search));
+                $upper = strtoupper($search);
+                $code = $db->quote($upper);
                 $like = $db->quote('%' . $db->escape($search, true) . '%');
+                $prefix = preg_match('/^[A-Z]{2}-[A-Z0-9]{0,3}$/', $upper) === 1
+                    ? ' OR ' . $db->quoteName('subdivision_code') . ' LIKE ' . $db->quote($db->escape($upper, true) . '%')
+                    : '';
                 // HAVING: `name` is the COALESCE alias from the language join, not a column at WHERE time.
                 $query->having('(' . $db->quoteName('name') . ' LIKE ' . $like . ' OR ' . $db->quoteName('code2') . ' = ' . $code
-                    . ' OR ' . $db->quoteName('code3') . ' = ' . $code . ' OR ' . $db->quoteName('subdivision_code') . ' = ' . $code . ')');
+                    . ' OR ' . $db->quoteName('code3') . ' = ' . $code . ' OR ' . $db->quoteName('subdivision_code') . ' = ' . $code . $prefix . ')');
             }
         }
 

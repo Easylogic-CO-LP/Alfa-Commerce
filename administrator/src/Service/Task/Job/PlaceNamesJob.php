@@ -28,6 +28,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
 use DateTimeImmutable;
 use DateTimeZone;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 
 /**
@@ -80,6 +81,19 @@ final class PlaceNamesJob implements JobHandler, TaskSettleListener
     public static function scopeFor(string $suffix): string
     {
         return self::NAME . ':' . MultilingualHelper::normaliseTag(tag: $suffix);
+    }
+
+    /**
+     * What a language's job covers, as the Background screen says it: the names in that language, the language named
+     * as Joomla shows it.
+     *
+     * @param string $scopeKey The job's scope key ({@see self::scopeFor()}).
+     *
+     * @since  2.3.0
+     */
+    public static function covers(string $scopeKey): string
+    {
+        return Text::sprintf('COM_ALFA_TASKS_COVERS_PLACES_NAMES', MultilingualHelper::languageTitle(langCode: substr($scopeKey, \strlen(self::NAME) + 1)));
     }
 
     /**

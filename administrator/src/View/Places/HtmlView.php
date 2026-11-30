@@ -194,7 +194,7 @@ class HtmlView extends BaseHtmlView
                 }
 
                 $tip['failed'][] = [
-                    'language' => html_entity_decode(MultilingualHelper::languageLabel($tag), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    'language' => MultilingualHelper::languageTitle(langCode: $tag),
                     'reason' => Text::_(PlaceDataUnavailable::textKey((string) $entry['failed'])),
                 ];
             }

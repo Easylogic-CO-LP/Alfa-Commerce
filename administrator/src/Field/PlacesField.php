@@ -26,6 +26,9 @@ use Joomla\CMS\Form\Field\ListField;
  * THE PARENT PICKER (allStates="true", a place's own parent): every country of the shop, whatever its state, then the
  * offered places, and the parent the place has; never the place itself or a place inside it.
  *
+ * THE COUNTRY PICKER (countries="true", the list's filter by country): every country of the shop, whatever its state,
+ * by name.
+ *
  * A shop that holds every region of many countries publishes the ones it sells to, so either list stays the size of
  * what the shop offers.
  *
@@ -55,7 +58,7 @@ class PlacesField extends ListField
         $held = array_values(array_filter(array_map('intval', (array) $this->value), static fn (int $id): bool => $id > 0));
         $parentPicker = (string) ($this->element['allStates'] ?? '') === 'true';
         $listed = [];
-        $places = PlaceTree::offered();
+        $places = (string) ($this->element['countries'] ?? '') === 'true' ? PlaceTree::countries() : PlaceTree::offered();
 
         if ($parentPicker) {
             $self = (int) ($this->form?->getValue((string) ($this->element['currentIdField'] ?? 'id')) ?? 0);

@@ -455,6 +455,42 @@ final class PlaceTree
     }
 
     /**
+     * The places inside a place, at every level, by id: the list a filter on that place shows. One read per level, on
+     * the parent key, in pieces; a level deeper than DEPTH is not read.
+     *
+     * @param int $placeId The place (a country of the list's page).
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    public static function inside(int $placeId): array
+    {
+        $inside = [];
+        $parents = $placeId > 0 ? [$placeId] : [];
+        $db = self::db();
+
+        for ($level = 0; $parents !== [] && $level < self::DEPTH; $level++) {
+            $next = [];
+
+            foreach (array_chunk($parents, self::IDS_PER_READ) as $chunk) {
+                $children = array_map('intval', $db->setQuery(
+                    $db->getQuery(true)
+                        ->select($db->quoteName('id'))
+                        ->from($db->quoteName('#__alfa_places'))
+                        ->whereIn($db->quoteName('parent_id'), $chunk),
+                )->loadColumn() ?: []);
+                $next = [...$next, ...$children];
+            }
+
+            $inside = [...$inside, ...$next];
+            $parents = $next;
+        }
+
+        return $inside;
+    }
+
+    /**
      * How many places sit inside each given place, at every level: id => count, 0 for none. One read per level, on the
      * parent key, in pieces; a level deeper than DEPTH is not counted.
      *
