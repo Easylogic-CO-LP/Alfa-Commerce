@@ -583,7 +583,7 @@ ALTER TABLE `#__alfa_tasks` ADD KEY `idx_rank_id` (`rank`, `id`) /** CAN FAIL **
 ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `rank` tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'pending' THEN 0 WHEN 'dead' THEN 1 ELSE 2 END) STORED COMMENT 'The Background screen''s order: waiting (running while its job runs), given up, finished; indexed with id' /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_deliveries` ADD KEY `idx_rank_id` (`rank`, `id`) /** CAN FAIL **/;
 
-ALTER TABLE `#__alfa_item_fields` ADD COLUMN `placement` varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). A field the customer chooses is in the buy form while the shop sells online and there in catalogue-only mode' AFTER `show_on_listing` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_item_fields` ADD COLUMN `placement` varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows an informational field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). Not read for a field the customer chooses, which is in the buy box while the shop sells online and in the Specifications section in catalogue-only mode' AFTER `show_on_listing` /** CAN FAIL **/;
 
 -- Page sections
 

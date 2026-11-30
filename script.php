@@ -294,7 +294,7 @@ class com_alfaInstallerScript extends InstallerScript
             'code' => ["varchar(64) DEFAULT NULL COMMENT 'The value''s machine key, unique in its field (a to z, 0 to 9, - and _); NULL = none'", 'item_field_id'],
         ],
         '#__alfa_item_fields' => [
-            'placement' => ["varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). A field the customer chooses is in the buy form while the shop sells online and there in catalogue-only mode'", 'show_on_listing'],
+            'placement' => ["varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows an informational field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). Not read for a field the customer chooses, which is in the buy box while the shop sells online and in the Specifications section in catalogue-only mode'", 'show_on_listing'],
         ],
         '#__alfa_orders' => [
             'customer_name_rest' => ["varchar(400) GENERATED ALWAYS AS (TRIM(SUBSTRING(TRIM(`customer_name`), LOCATE(' ', TRIM(`customer_name`)) + 1))) STORED COMMENT 'The customer''s name from its second word on, kept by the database: the orders list finds an order by the beginning of a later word of the name too (a surname written second)'", 'created_by'],

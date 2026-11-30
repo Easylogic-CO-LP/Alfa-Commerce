@@ -12,15 +12,16 @@ namespace Alfa\Component\Alfa\Administrator\Event\ItemFields;
 defined('_JEXEC') or die;
 
 /**
- * Where the product page shows an item field, as the back office stores it on the field definition
+ * Where the product page shows an informational item field, as the back office stores it on the field definition
  * (#__alfa_item_fields.placement): each case is a product page slot of {@see ItemSurface} where a field's values read
  * well, and its value is that slot's ({@see self::surface()}), so a field plugin asks {@see ItemViewEvent::placement()}
  * for the builder of the slot the shop chose and never maps the stored value itself. The cases are listed in the order
  * the item field form offers them.
  *
- * An informational field is drawn where its placement says. A field the customer chooses (a variation or an option)
- * is drawn in the buy form while the shop sells online; its placement applies in catalogue-only mode, where its
- * read-only list of values is drawn at that place (ReadOnlyFields).
+ * Only an informational field has a placement, and the item field form offers the setting for such a field only. A
+ * field the customer chooses (a variation or an option) has none, whatever its definition stores: it is drawn in the
+ * buy form while the shop sells online, and in catalogue-only mode, where there is no buy form, its values are listed
+ * read only in the Specifications section (ReadOnlyFields). {@see self::of()} is where that is decided.
  *
  * @since  2.3.0
  */
@@ -51,14 +52,20 @@ enum FieldPlacement: string
     case Manual = 'manual';
 
     /**
-     * The placement a field definition stores; the default when it stores none or an unknown value.
+     * The placement of an informational field: the one its definition stores, the default when it stores none or an
+     * unknown value. Null for a field the customer chooses, which has no placement: what its definition stores is not
+     * read.
      *
-     * @param object $field The field definition (->placement).
+     * @param object $field The field definition (->informational, ->placement).
      *
      * @since  2.3.0
      */
-    public static function of(object $field): self
+    public static function of(object $field): ?self
     {
+        if (empty($field->informational)) {
+            return null;
+        }
+
         return self::tryFrom((string) ($field->placement ?? '')) ?? self::Specifications;
     }
 
@@ -70,17 +77,6 @@ enum FieldPlacement: string
     public function surface(): ItemSurface
     {
         return ItemSurface::from($this->value);
-    }
-
-    /**
-     * Whether the place is in the buy form, where a field the customer chooses is drawn while the shop sells online:
-     * the specifications of the buy box and beside the add to cart button.
-     *
-     * @since  2.3.0
-     */
-    public function inBuyForm(): bool
-    {
-        return $this === self::Specifications || $this === self::NearAddToCart;
     }
 
     /**

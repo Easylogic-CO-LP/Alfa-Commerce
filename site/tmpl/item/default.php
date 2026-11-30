@@ -11,13 +11,15 @@
      *                                  ->label        the field's name in the page's language
      *                                  ->value        the pool values the item carries for it (objects with
      *                                                 display_name), [] when none
-     *                                  ->placement    where the shop placed it (a FieldPlacement value)
-     *                                  ->render()     the field as its placement draws it, with its visibility
-     *                                                 rules and any template override of the field
+     *                                  ->placement    where the shop placed an informational field (a
+     *                                                 FieldPlacement value), null for a field the customer chooses
+     *                                  ->render()     the field as the page draws it, with its visibility rules and
+     *                                                 any template override of the field
      *                                  ...            every property of the definition (id, type, values, ...)
-     *                                A field the customer chooses is drawn in the buy form while the shop sells
-     *                                online, and at its placement as a read-only list in catalogue-only mode. A
-     *                                field placed as Not shown automatically is drawn nowhere by this file then:
+     *                                A field the customer chooses has no placement: it is drawn in the buy form
+     *                                while the shop sells online, and in catalogue-only mode its values are a
+     *                                read-only row of the Specifications section. An informational field placed as
+     *                                Not shown automatically is drawn nowhere by this file then:
      *                                  echo $this->item->fields['colour']->render();
      *                                prints it where the override wants. Any field prints the same way.
      *   Surface::render($this->item, ItemSurface::Title, only: ['colour'])
@@ -109,7 +111,8 @@
             <input type="hidden" name="edit_line" value="<?php echo (int) $this->item->editLine; ?>">
             <?php endif; ?>
         <?php else: ?>
-        <?php // Catalogue only: a plain block, no form; the fields arrive as read-only lists. ?>
+        <?php // Catalogue only: a plain block, no form; the values of the fields the customer chooses are read-only
+              // rows of the Specifications section. ?>
         <div class="item-catalogue">
         <?php endif; ?>
 

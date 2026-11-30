@@ -86,15 +86,19 @@
             <option value="1">JYES</option>
         </field>
 
-        <!-- Where the product page shows the field: one of the product page places of FieldPlacement, in its order;
-             any other value is refused (validate options here, ItemfieldTable::check() for every writer). An
-             informational field is shown there; a field the customer chooses is in the buy form while the shop sells
-             online and shown there in catalogue-only mode. A field is shown as a page section of its own through a
-             Field page section (the Page sections screen). -->
+        <!-- Where the product page shows an informational field: one of the product page places of FieldPlacement, in
+             its order; any other value is refused (validate options here, ItemfieldTable::check() for every writer).
+             Offered only while the field is informational: a field the customer chooses has no placement, whatever
+             its row stores. Its form shows the note below instead, saying where such a field is drawn and how values
+             are shown anywhere else. Both follow the Informational only switch at once. -->
         <field name="placement" type="fieldplacement" default="specifications"
                label="COM_ALFA_FORM_LBL_ITEMFIELD_PLACEMENT"
                description="COM_ALFA_FORM_DESC_ITEMFIELD_PLACEMENT"
+               showon="informational:1"
                validate="options"/>
+
+        <field name="placement_note" type="note" showon="informational:0" class="alert alert-info"
+               description="COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE"/>
 
         <!-- Alfa CategoriesField (model-backed, language-resolved names).
              Empty selection = the field is available in ALL categories. -->
