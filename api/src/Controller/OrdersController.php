@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
@@ -147,8 +148,10 @@ class OrdersController extends ApiController
      * model applies it as it does for the screen (payment, fulfilment, waiting, reconciliation, overpaid, the
      * order date window and item_id; and the customer, by account or by the order's e-mail). The date window's bounds
      * are UTC, as every date the API publishes: a bound without a zone is a UTC time and a day is the UTC day;
-     * a bound with Z or an offset is read in its own zone. The screen's date presets are not read here. A page holds
-     * at most {@see HasApiGuards::LIST_PAGE_MOST} orders ({@see HasApiGuards::boundListPage()}).
+     * a bound with Z or an offset is read in its own zone. The screen's date presets are not read here.
+     * filter[changed_since] is the API's own: the orders with an entry in their history at or after the bound (every
+     * change of an order writes one), a bound that is not a date and time answered 400. A page holds at most
+     * {@see HasApiGuards::LIST_PAGE_MOST} orders ({@see HasApiGuards::boundListPage()}).
      *
      * @return static A BaseController object to support chaining.
      *
@@ -237,6 +240,18 @@ class OrdersController extends ApiController
             if (\array_key_exists($name, $apiFilterInfo)) {
                 $this->modelState->set('filter.' . $name, RequestScalar::member($apiFilterInfo, $name, 'STRING', 'filter'));
             }
+        }
+
+        // The orders that changed at or after a time, for a system that keeps its copy in step: UTC, as every date the
+        // API publishes, a bound with Z or an offset in its own zone.
+        if (\array_key_exists('changed_since', $apiFilterInfo)) {
+            $bound = CommerceChange::bound(bound: (string) RequestScalar::member($apiFilterInfo, 'changed_since', 'STRING', 'filter'));
+
+            if ($bound === null) {
+                throw new Save('filter[changed_since] must be a date and time, 2026-11-20T10:00:00Z (UTC when it states no zone).', 400);
+            }
+
+            $this->modelState->set('filter.changed_since', $bound);
         }
 
         // Every date bound of the API is UTC: a bound without a zone is a UTC time, a day the UTC day; a bound
