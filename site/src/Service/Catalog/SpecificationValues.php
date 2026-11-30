@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Site\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
@@ -27,12 +26,12 @@ use Joomla\Database\ParameterType;
  * lists its specification values.
  *
  * The product whose page is drawn answers from what its page already read (ItemFieldsHelper's request cache), so its
- * values cost nothing and read exactly as its specifications do. Every other product is read with the others a text
- * names: one statement for all the products and field names this request has not answered yet, never one per product
- * or per field. It answers only for a product the visitor may open: published, inside its publish window and allowed
- * by {@see CatalogAccessPolicy}, as the product page decides it. A value's name is its name in the page's language,
- * else in the shop's default language, as every name is read ({@see MultilingualHelper::addMultilingualJoinToQuery()}),
- * else its number.
+ * values cost nothing. Every other product is read with the others a text names: one statement for all the products
+ * and field names this request has not answered yet, never one per product or per field. It answers only for a
+ * product the visitor may open: published, inside its publish window and allowed by {@see CatalogAccessPolicy}, as
+ * the product page decides it. Every value is named by the reader the Specifications table names its values with
+ * ({@see ItemFieldsHelper::getValues()}, which remembers each value for the request), so a value reads the same in a
+ * text and in the table, whichever language has its name.
  *
  * The caller bounds how many products it asks for at once: the content plugin asks for the products of one text.
  *
@@ -156,8 +155,10 @@ final class SpecificationValues
 
     /**
      * Read the pairs not answered yet, in one statement: every product and every field name asked, for the products
-     * the visitor may open. Every pair asked is answered afterwards, [] where nothing came back, so it is never read
-     * again in this request.
+     * the visitor may open; then the names of the values found, through the Specifications table's own reader
+     * (ItemFieldsHelper::getValues(): the values it has not named in this request, in one read, and their names in one
+     * read per content language). Every pair asked is answered afterwards, [] where nothing came back, so it is never
+     * read again in this request.
      *
      * @param array<int, array<string, true>> $pending Product id => field name (lower case) => true.
      *
@@ -193,22 +194,15 @@ final class SpecificationValues
 
         (new CatalogAccessPolicy())->applyToItems(query: $query, alias: 'a');
 
-        // The value's name in the page's language, else in the default language, in the same statement.
-        MultilingualHelper::addMultilingualJoinToQuery(
-            query:             $query,
-            mainAlias:         'v',
-            mainPrimaryColumn: 'id',
-            langTableBase:     '#__alfa_item_field_values',
-            langPrimaryColumn: 'id_item_field_value',
-            fields:            ['name'],
-        );
+        $rows = $db->setQuery($query)->loadObjectList() ?: [];
 
+        // The values' names as the Specifications table reads them.
+        $values = ItemFieldsHelper::getValues(valueIds: array_map(static fn (object $row): int => (int) $row->value_id, $rows));
         $found = [];
 
-        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
-            $name = mb_strtolower((string) $row->field_name);
-            $text = trim((string) ($row->name ?? ''));
-            $found[(int) $row->item_id][$name][] = $text !== '' ? $text : '#' . (int) $row->value_id;
+        foreach ($rows as $row) {
+            $valueId = (int) $row->value_id;
+            $found[(int) $row->item_id][mb_strtolower((string) $row->field_name)][] = (string) ($values[$valueId]->display_name ?? '#' . $valueId);
         }
 
         foreach ($pending as $itemId => $byName) {

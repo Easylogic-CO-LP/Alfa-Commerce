@@ -32,7 +32,7 @@ use Throwable;
  * A token whose field is not a specification of the product, whose product the visitor may not open, or that names no
  * product (no item= outside a product's page) is removed: nothing is printed for it. The values come from Alfa
  * Commerce ({@see SpecificationValues}): the page's own product from what its page already read, the other products of
- * one text in one read, never one read per token.
+ * one text in one read, never one read per token, each value named as the product's Specifications table names it.
  *
  * @since  2.3.0
  */
