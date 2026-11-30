@@ -96,6 +96,11 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
     <?php if ($this->searchLimit !== null) : ?>
     <p class="search-limited" data-search-limited><?php echo Text::sprintf('COM_ALFA_ITEMS_SEARCH_LIMITED', (int) $this->searchLimit); ?></p>
     <?php endif; ?>
+    <?php // The shop is building its search index and this search could not read every product yet: said there too, so
+          // a short list is not taken for the shop's whole answer. ?>
+    <?php if ($this->searchPartial) : ?>
+    <p class="list-search-notice" data-search-partial><?php echo Text::_('COM_ALFA_ITEMS_SEARCH_PARTIAL'); ?></p>
+    <?php endif; ?>
     <?php echo $this->pagination->getListFooter(); ?>
     <?php
     // CLICK ATTRIBUTION IS DECLARED, NEVER INFERRED, and only through the view's two calls:

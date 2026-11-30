@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Api\View\Catalogitems;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
@@ -115,7 +116,9 @@ class JsonApiView extends BaseApiView
      *
      * A filter[search] that matched more products than one search reads lists the products of the first matches only
      * (ItemsModel::getSearchLimit()), and meta.warnings says so, {code: search_limit, detail, parameter: filter[search]},
-     * beside the answer's other warnings, so a caller narrows the search instead of taking the list for every match.
+     * beside the answer's other warnings, so a caller narrows the search instead of taking the list for every match. One
+     * that could not read every product while the shop builds its search index (ItemsModel::searchPartial()) says so
+     * the same way, code search_partial: the list may lack products that match.
      *
      * @param array|null $items The items, prepared; read from the model when null.
      *
@@ -145,6 +148,16 @@ class JsonApiView extends BaseApiView
             $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
                 'code' => 'search_limit',
                 'detail' => Text::sprintf('COM_ALFA_API_SEARCH_LIMIT', $searchLimit),
+                'parameter' => 'filter[search]',
+            ]]);
+        }
+
+        if ($this->getModel()->searchPartial()) {
+            // The same way: after the warnings already given.
+            $document = $this->getDocument();
+            $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
+                'code' => 'search_partial',
+                'detail' => Text::sprintf('COM_ALFA_ITEMS_LIST_SEARCH_PARTIAL', WordIndex::LIVE_ITEMS),
                 'parameter' => 'filter[search]',
             ]]);
         }

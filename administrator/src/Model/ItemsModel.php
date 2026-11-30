@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordMatcher;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Exception;
@@ -53,6 +54,22 @@ class ItemsModel extends AlfaListModel
      * @since  2.0.0
      */
     private ?array $alfaEnriched = null;
+
+    /**
+     * The products each keyword of this request found ({@see self::searchedIds()}).
+     *
+     * @var array<string, int[]>
+     *
+     * @since  2.3.0
+     */
+    private array $searched = [];
+
+    /**
+     * What the list says of its search, a language key, or null ({@see self::searchNotice()}).
+     *
+     * @since  2.3.0
+     */
+    private ?string $searchNotice = null;
 
     /**
     * Constructor.
@@ -567,23 +584,16 @@ class ItemsModel extends AlfaListModel
             ));
         }
 
-        // Filter by search in title
+        // Filter by search: the id, or the words of the name, alias and codes through the shop's search index, by their
+        // beginning (WordMatcher::adminIds()), never a scan of every product's texts.
         $search = $this->getState('filter.search');
 
         if (!empty($search)) {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $search = $db->Quote('%' . $db->escape($search, true) . '%');
-                // HAVING: `name` is the COALESCE alias from the lang join; sku/gtin/mpn
-                // are real columns (selected via a.*). Match any of them.
-                $query->having(
-                    '(' . $db->quoteName('name') . ' LIKE ' . $search
-                    . ' OR ' . $db->quoteName('a.sku') . ' LIKE ' . $search
-                    . ' OR ' . $db->quoteName('a.gtin') . ' LIKE ' . $search
-                    . ' OR ' . $db->quoteName('a.mpn') . ' LIKE ' . $search
-                    . ')',
-                );
+                $found = $this->searchedIds(keyword: (string) $search);
+                $query->where($found === [] ? '0 = 1' : $db->quoteName('a.id') . ' IN (' . implode(',', $found) . ')');
             }
         }
 
@@ -597,6 +607,39 @@ class ItemsModel extends AlfaListModel
         }
 
         return $query;
+    }
+
+    /**
+     * The products a search finds, read once per keyword in a request (the list and its count build the query twice),
+     * and what the list says of it: that more products wait for their search words than one search reads directly, or
+     * that a word was read to its bound.
+     *
+     * @param string $keyword The search as typed.
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    private function searchedIds(string $keyword): array
+    {
+        if (!isset($this->searched[$keyword])) {
+            $answer = (new WordMatcher())->adminIds(keyword: $keyword, tag: MultilingualHelper::getCurrentLanguageTag());
+            $this->searched[$keyword] = $answer['ids'];
+            $this->searchNotice = $answer['partial'] ? 'COM_ALFA_ITEMS_LIST_SEARCH_PARTIAL' : ($answer['cut'] ? 'COM_ALFA_ITEMS_LIST_SEARCH_CUT' : null);
+        }
+
+        return $this->searched[$keyword];
+    }
+
+    /**
+     * What the list says of its search, a language key: the search could not read every product, or read a word to its
+     * bound; null when it read them all.
+     *
+     * @since  2.3.0
+     */
+    public function searchNotice(): ?string
+    {
+        return $this->searchNotice;
     }
 
     /**

@@ -29,6 +29,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
@@ -431,6 +432,8 @@ class CategoryModel extends AlfaAdminModel
                 condition: $this->assignedCondition(categoryIds: $categoryIds),
                 cause:     PricesChangedEvent::CAUSE_CATEGORY,
                 causeId:   \count($categoryIds) === 1 ? (int) $categoryIds[0] : 0,
+                // A category's name is in its products' search words only when the shop's search covers category names.
+                words:     SearchScope::fromConfig()->categories,
             );
 
             if (!$done) {
@@ -1081,7 +1084,8 @@ class CategoryModel extends AlfaAdminModel
                 // category stop reaching it. Read by the work policy: few enough are
                 // rebuilt after the commit, more are marked here, in this transaction,
                 // and left to the background work.
-                $reached = $projections->reachBefore(condition: $this->assignedCondition(categoryIds: $pks));
+                // Their search words lose the category's name when the shop's search covers category names.
+                $reached = $projections->reachBefore(condition: $this->assignedCondition(categoryIds: $pks), words: SearchScope::fromConfig()->categories);
 
                 $this->alfaDeleteAsked = true;
 

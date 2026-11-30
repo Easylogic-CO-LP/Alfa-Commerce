@@ -32,6 +32,14 @@ class OrderTable extends Table
     protected $_supportNullValue = true;
 
     /**
+     * The columns the database computes from others (GENERATED ALWAYS): read with the row, never written.
+     *
+     * @var string[]
+     * @since  2.3.0
+     */
+    private const GENERATED_COLUMNS = ['customer_name_rest'];
+
+    /**
      * Constructor
      *
      * @param Database &$db A database connector object
@@ -60,7 +68,23 @@ class OrderTable extends Table
     {
         $this->guardMonetaryIdentity();
 
-        return parent::store($updateNulls);
+        // The columns the database keeps itself are never written: a value given to one is refused.
+        $kept = [];
+
+        foreach (self::GENERATED_COLUMNS as $column) {
+            if (property_exists($this, $column)) {
+                $kept[$column] = $this->$column;
+                unset($this->$column);
+            }
+        }
+
+        try {
+            return parent::store($updateNulls);
+        } finally {
+            foreach ($kept as $column => $value) {
+                $this->$column = $value;
+            }
+        }
     }
 
     /**

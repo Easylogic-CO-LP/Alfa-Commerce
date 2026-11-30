@@ -5,10 +5,12 @@
  * NEVER A SILENT TOTAL.
  *
  *   SN1  ★ the listing's cap (1000) and the suggestions' cap (200) are named bounds;
- *   SN2  ★ the provider says when it cut its candidates: asked for one product of a word several products carry, it
- *        answers one and says more matched; asked for all of them, it says nothing was cut;
- *   SN3  ★ the listing's model carries that to its reader: a search that found every match reports no cap; the cap
- *        it reports is the one it read with, set by the provider's own answer;
+ *   SN2  ★ the shop's own search (WordIndexProvider, the provider the listing reads through unless an installed engine
+ *        is ready) says when it cut its candidates: asked for one product of a word several products carry, it answers
+ *        one and says more matched; asked for all of them, it says nothing was cut;
+ *   SN3  ★ the listing's model carries that to its reader: the cap it reports is the one it read with, set by the answer
+ *        of the provider it reads through, asked as the listing asks (the same words, language, intent and cap), so
+ *        the two compare like with like; none when that answer found every match;
  *   SN4  ★ the listing says it where the results are (inside the region a filter swaps), and its region's name says it;
  *   SN5  ★ the REST catalogue says it in meta.warnings (code search_limit, the cap in its detail), after the answer's
  *        other warnings, and adds none when the search found every match;
@@ -43,11 +45,13 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Service\Search\CatalogJoinProvider;
 use Alfa\Component\Alfa\Administrator\Service\Search\MemoizedSearchProvider;
 use Alfa\Component\Alfa\Administrator\Service\Search\QueryNormalizer;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchIntent;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchProviderFactory;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchQuery;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndexProvider;
 use Alfa\Component\Alfa\Api\Controller\CatalogitemsController;
 use Alfa\Component\Alfa\Api\Model\CatalogitemsModel;
 use Alfa\Component\Alfa\Api\View\Catalogitems\JsonapiView as CatalogApiView;
@@ -123,7 +127,9 @@ $word = (string) array_key_first(array_filter($words, static fn (int $count): bo
 if ($word === '') {
     echo "  skip  SN2 SN3: no word of four letters is carried by two published products\n";
 } else {
-    $provider = new CatalogJoinProvider();
+    // The index's state as it stands now, not as an earlier read of this process kept it.
+    WordIndex::forget();
+    $provider = new WordIndexProvider($db);
     $cut = $provider->search(SearchQuery::forCurrentVisitor(keyword: $word, lang: $lang, limit: 1, intent: SearchIntent::SEARCH));
     $whole = $provider->search(SearchQuery::forCurrentVisitor(keyword: $word, lang: $lang, limit: 100000, intent: SearchIntent::SEARCH));
     $check('SN2 ★ asked for one, it answers one and says more matched', [\count($cut->ids()), $cut->limitApplied], [1, true]);
@@ -137,8 +143,12 @@ if ($word === '') {
     $items->setState('list.limit', 20);
     $items->setState('list.start', 0);
     $items->getItems();
-    $limited = \count($whole->ids()) > ItemsModel::SEARCH_CANDIDATE_LIMIT;
-    $check('SN3 ★ the cap the listing reports is the provider\'s own answer: ' . ($limited ? 'more than 1000 matched' : 'every match read'), $items->getSearchLimit(), $limited ? ItemsModel::SEARCH_CANDIDATE_LIMIT : null);
+    // The provider the listing reads through, asked as the listing asks: what it answers is what the listing reports.
+    $asListed = (new SearchProviderFactory())->getCatalogProvider()->search(
+        SearchQuery::forCurrentVisitor(keyword: (new QueryNormalizer())->normalize($word), lang: MultilingualHelper::getCurrentLanguageTag(), limit: ItemsModel::SEARCH_CANDIDATE_LIMIT, intent: SearchIntent::SEARCH),
+    );
+    $limited = $asListed->limitApplied;
+    $check('SN3 ★ the cap the listing reports is the answer of the provider it reads through: ' . ($limited ? 'more than 1000 matched' : 'every match read'), $items->getSearchLimit(), $limited ? ItemsModel::SEARCH_CANDIDATE_LIMIT : null);
 }
 
 $source = (string) file_get_contents(JPATH_ROOT . '/components/com_alfa/src/Model/ItemsModel.php');

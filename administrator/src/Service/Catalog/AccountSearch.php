@@ -152,8 +152,10 @@ final class AccountSearch
     }
 
     /**
-     * The accounts whose name, username or e-mail holds the term, by name, at most a page of them; none for a term
-     * shorter than MIN_TERM, none of a kind no form picks.
+     * The accounts whose name, username or e-mail begins with the term, by name, at most a page of them; none for a term
+     * shorter than MIN_TERM, none of a kind no form picks. Each column is read on Joomla's own key of it, never a scan of
+     * every account: the first page of each among the audience's accounts (the staff test inside each read, so a page of
+     * the staff search holds staff alone), their union by name.
      *
      * @param string $term What was typed.
      * @param string $audience self::ALL or self::STAFF.
@@ -171,25 +173,23 @@ final class AccountSearch
         }
 
         $db = Factory::getContainer()->get(DatabaseInterface::class);
-        $like = '%' . $db->escape($term, true) . '%';
-        $query = $db->getQuery(true)
-            ->select($db->quoteName(['u.id', 'u.name', 'u.username', 'u.email']))
-            ->from($db->quoteName('#__users', 'u'))
-            ->where('(' . $db->quoteName('u.name') . ' LIKE :name OR ' . $db->quoteName('u.username') . ' LIKE :username OR '
-                . $db->quoteName('u.email') . ' LIKE :email)')
-            ->bind(':name', $like)
-            ->bind(':username', $like)
-            ->bind(':email', $like)
-            ->order($db->quoteName('u.name') . ' ASC, ' . $db->quoteName('u.id') . ' ASC');
-
-        if ($audience === self::STAFF) {
-            $query->where($db->quoteName('u.block') . ' = 0')
-                ->where(self::staffCondition(db: $db, accountColumn: 'u.id'));
-        }
-
+        $begins = $db->quote($db->escape($term, true) . '%');
+        $among = $audience === self::STAFF
+            ? ' AND ' . $db->quoteName('u.block') . ' = 0 AND ' . self::staffCondition(db: $db, accountColumn: 'u.id')
+            : '';
+        $selected = implode(', ', $db->quoteName(['u.id', 'u.name', 'u.username', 'u.email']));
+        $page = ' ORDER BY ' . $db->quoteName('name') . ' ASC, ' . $db->quoteName('id') . ' ASC LIMIT ' . self::PAGE;
+        $reads = array_map(
+            static fn (string $column): string => '(SELECT ' . $selected . ' FROM ' . $db->quoteName('#__users', 'u')
+                . ' WHERE ' . $db->quoteName('u.' . $column) . ' LIKE ' . $begins . $among . $page . ')',
+            ['name', 'username', 'email'],
+        );
         $found = [];
 
-        foreach ($db->setQuery($query, 0, self::PAGE)->loadObjectList() ?: [] as $user) {
+        foreach ($db->setQuery(
+            'SELECT ' . implode(', ', $db->quoteName(['id', 'name', 'username', 'email'])) . ' FROM (' . implode(' UNION ', $reads) . ') AS '
+            . $db->quoteName('found') . $page,
+        )->loadObjectList() ?: [] as $user) {
             $found[] = ['value' => (string) (int) $user->id, 'text' => self::label(user: $user, audience: $audience)];
         }
 

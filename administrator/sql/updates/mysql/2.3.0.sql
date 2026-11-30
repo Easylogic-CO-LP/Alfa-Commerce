@@ -661,3 +661,39 @@ CREATE TABLE IF NOT EXISTS `#__alfa_tax_items` (
   PRIMARY KEY (`tax_id`, `item_id`),
   KEY `idx_item_id` (`item_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The shop's own search index
+
+-- One row per word of a product in a content language: a search reads it by language and by the beginning of a word,
+-- never scanning the product texts. Each product carries the build of the index its words were written in, 0 until
+-- written (every product of an updated shop, which the index's job then writes in the background) and again when the
+-- product changes and its words are owed. The install SQL has the same table, column and keys; each statement runs again
+-- harmlessly, and script.php adds what a site still lacks.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_search_words` (
+  `lang` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'The content language, storage form (el_gr)',
+  `word` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The word, folded; compared exactly and by its beginning',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `fields` smallint(5) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The parts of the product the word comes from, as bits',
+  `weight` tinyint(3) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The weight of the best of those parts: a search lists the best first',
+  PRIMARY KEY (`lang`, `word`, `item_id`),
+  KEY `idx_item` (`item_id`, `lang`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='The shop''s search index: the words of every product in every content language';
+
+ALTER TABLE `#__alfa_items` ADD COLUMN `search_build` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The build of the shop''s search index (#__alfa_search_words) this product''s search words were written in; 0 = none written yet, or the product changed and its words are owed' /** CAN FAIL **/;
+ALTER TABLE `#__alfa_items` ADD KEY `idx_search_build` (`search_build`) /** CAN FAIL **/;
+
+-- The admin lists' searches read keys
+
+-- The orders list finds an order by its number, by the beginning of its reference, of the customer's e-mail or name, or
+-- of a later word of the name (kept by the database in customer_name_rest); the documents list by the number, as
+-- counted and as printed, the buyer's VAT number and the beginning of the buyer's name. Additions only, each with the
+-- CAN FAIL marker; script.php adds what a site still lacks. The install SQL has the same column and keys.
+
+ALTER TABLE `#__alfa_orders` ADD COLUMN `customer_name_rest` varchar(400) GENERATED ALWAYS AS (TRIM(SUBSTRING(TRIM(`customer_name`), LOCATE(' ', TRIM(`customer_name`)) + 1))) STORED COMMENT 'The customer''s name from its second word on, kept by the database: the orders list finds an order by the beginning of a later word of the name too (a surname written second)' /** CAN FAIL **/;
+ALTER TABLE `#__alfa_orders` ADD KEY `idx_customer_name` (`customer_name`(100)) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_orders` ADD KEY `idx_customer_name_rest` (`customer_name_rest`(100)) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_documents` ADD KEY `idx_number` (`number`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_documents` ADD KEY `idx_number_formatted` (`number_formatted`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_documents` ADD KEY `idx_buyer_vat` (`buyer_vat_number`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_documents` ADD KEY `idx_buyer_name` (`buyer_name`(100)) /** CAN FAIL **/;

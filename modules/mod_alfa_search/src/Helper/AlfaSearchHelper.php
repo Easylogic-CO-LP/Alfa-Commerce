@@ -217,6 +217,8 @@ class AlfaSearchHelper
                 'categories' => $rowsFor(SearchEntity::CATEGORY),
                 'manufacturers' => $rowsFor(SearchEntity::MANUFACTURER),
                 'suggestions' => $suggestionTexts,
+                // The products' search could not read every product while the shop builds its search index.
+                'partial' => $results->partial,
             ]);
 
             $totalCount = $results->total();

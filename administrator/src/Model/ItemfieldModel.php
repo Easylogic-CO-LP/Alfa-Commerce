@@ -314,6 +314,10 @@ class ItemfieldModel extends AlfaAdminModel
             return false;
         }
 
+        // Whether the field was searchable before this save: its values leave the products' search words when it stops
+        // being so.
+        $wasSearchable = !$isNew && $this->searchableAmong(fieldIds: [(int) $data[$key]]);
+
         if (!parent::save($data)) {
             return false;
         }
@@ -348,7 +352,10 @@ class ItemfieldModel extends AlfaAdminModel
         // are rebuilt now, more are marked and left to the background work.
         // Non-fatal: never block the field save.
         try {
-            if (!(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: [$currentId]))) {
+            // The products' search words change only when the field's values are searchable, now or before.
+            $words = $wasSearchable || $this->searchableAmong(fieldIds: [$currentId]);
+
+            if (!(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: [$currentId]), words: $words)) {
                 $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $searchException) {
@@ -511,7 +518,7 @@ class ItemfieldModel extends AlfaAdminModel
             // which is precisely the divergence the seam exists to prevent. By the
             // work policy: few enough items are rebuilt now, more are left to the
             // background work.
-            if ($fieldIds !== [] && !(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: $fieldIds))) {
+            if ($fieldIds !== [] && !(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: $fieldIds), words: $this->searchableAmong(fieldIds: $fieldIds))) {
                 $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $e) {
@@ -542,6 +549,26 @@ class ItemfieldModel extends AlfaAdminModel
 
         return $fieldIds === [] ? '0 = 1' : $db->quoteName('id') . ' IN (SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_item_field_value_index')
             . ' WHERE ' . $db->quoteName('field_id') . ' IN (' . implode(',', $fieldIds) . '))';
+    }
+
+    /**
+     * Whether any of these fields is searchable: its values are then in the products' search words.
+     *
+     * @param int[] $fieldIds The fields.
+     *
+     * @since  2.3.0
+     */
+    private function searchableAmong(array $fieldIds): bool
+    {
+        $db = $this->getDatabase();
+        $fieldIds = array_values(array_filter(array_map('intval', $fieldIds), static fn (int $id): bool => $id > 0));
+
+        return $fieldIds !== [] && (bool) $db->setQuery(
+            'SELECT 1 FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('searchable') . ' = 1'
+            . ' AND ' . $db->quoteName('id') . ' IN (' . implode(',', $fieldIds) . ')',
+            0,
+            1,
+        )->loadResult();
     }
 
     /**
@@ -645,7 +672,10 @@ class ItemfieldModel extends AlfaAdminModel
             // the dead field's value names (and greeklish aliases) forever. Read by
             // the work policy: few enough are rebuilt after the commit, more are
             // marked here, in this transaction, and left to the background work.
-            $reached = $projections->reachBefore(condition: $this->usingCondition(fieldIds: array_map('intval', (array) $pks)));
+            $reached = $projections->reachBefore(
+                condition: $this->usingCondition(fieldIds: array_map('intval', (array) $pks)),
+                words:     $this->searchableAmong(fieldIds: array_map('intval', (array) $pks)),
+            );
             $this->alfaDeleteAsked = true;
 
             if (!parent::delete($pks)) {

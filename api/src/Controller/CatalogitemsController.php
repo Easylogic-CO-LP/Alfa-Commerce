@@ -66,7 +66,8 @@ class CatalogitemsController extends ApiController
      * {@see HasApiGuards::LIST_PAGE_MOST} products, each priced ({@see HasApiGuards::boundListPage()}). A filter[search]
      * is a listing's search, as the storefront's listing runs it ({@see SearchIntent::ofListingPage()}): it reads up to
      * {@see \Alfa\Component\Alfa\Site\Model\ItemsModel::SEARCH_CANDIDATE_LIMIT} matches, read a page at a time
-     * with page[offset]; one that matched more says so in meta.warnings, code search_limit
+     * with page[offset]; one that matched more says so in meta.warnings, code search_limit, and one that could not read
+     * every product while the shop builds its search index, code search_partial
      * ({@see \Alfa\Component\Alfa\Api\View\Catalogitems\JsonApiView::displayList()}).
      *
      * @return static A BaseController object to support chaining.

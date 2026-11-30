@@ -56,6 +56,7 @@ use Alfa\Component\Alfa\Administrator\Service\Maintenance\FactoryReset;
 use Alfa\Component\Alfa\Administrator\Service\Log\ErrorRecorder;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
@@ -98,6 +99,23 @@ use Throwable;
  */
 class Alfasync extends CMSPlugin implements SubscriberInterface
 {
+    /**
+     * The Options that decide what the shop's search covers (SearchScope): a save that changes one of them asks the
+     * shop's search index for a new build.
+     *
+     * @var string[]
+     *
+     * @since  2.3.0
+     */
+    private const SEARCH_SETTINGS = [
+        'search_index_aliases',
+        'search_index_manufacturers',
+        'search_index_categories',
+        'search_index_short_desc',
+        'search_index_full_desc',
+        'search_index_meta_text',
+    ];
+
     /** @var bool */
     protected $autoloadLanguage = true;
 
@@ -1018,6 +1036,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                     $result = SyncHelper::syncLanguageSchema();
                     $this->logDebug('handleContentSave', 'Language schema synced: ' . count($result['tables']) . ' table(s).');
                     ContentLanguageAddedNotice::languagesAdded(codes: $added);
+                    // The shop's search index holds the products' words per content language: a new build is asked
+                    // when the languages changed, which its job reads.
+                    WordIndex::requestBuild();
                 } catch (Throwable $e) {
                     $this->logError('handleContentSave', ErrorText::of($e), ['context' => $context]);
                 }
@@ -1053,6 +1074,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         if ($context === 'com_languages.language' && !$this->paused()) {
             ContentLanguageAddedNotice::languagesRemoved();
+            // A language no longer one leaves the shop's search index at its next build.
+            WordIndex::requestBuild();
         }
     }
 
@@ -1112,6 +1135,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                         after: $after,
                     );
                     $this->followStockSettings(before: $this->alfaOptionsBeforeSave, after: $after);
+                    $this->followSearchSettings(before: $this->alfaOptionsBeforeSave, after: $after);
                 }
 
                 $this->alfaOptionsBeforeSave = null;
@@ -1132,6 +1156,30 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         $this->invalidateForExtensions(ids: [(int) ($item->extension_id ?? 0)], how: 'saved');
         // An alfa plugin keeps its consumer row of the shop's changes and its declared background work as it is now.
         PluginFollower::follow(extensionIds: [(int) ($item->extension_id ?? 0)]);
+    }
+
+    /**
+     * The search settings saved with other values: what the shop's search covers changed, so the shop's search index
+     * is asked to write every product's words again in the background (its job begins a new build for the settings,
+     * WordIndex::advance()); meanwhile every product is found by the words it has. Never breaks the save: a job that
+     * cannot be queued is logged, and the job's own hourly span begins it.
+     *
+     * @param array $before The Options before the save.
+     * @param array $after The Options saved.
+     *
+     * @since  2.3.0
+     */
+    private function followSearchSettings(array $before, array $after): void
+    {
+        $changed = false;
+
+        foreach (self::SEARCH_SETTINGS as $key) {
+            $changed = $changed || (string) ($before[$key] ?? '') !== (string) ($after[$key] ?? '');
+        }
+
+        if ($changed) {
+            WordIndex::requestBuild();
+        }
     }
 
     /**

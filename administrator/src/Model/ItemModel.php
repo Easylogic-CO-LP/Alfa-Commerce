@@ -74,6 +74,8 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelSlots;
@@ -344,6 +346,10 @@ class ItemModel extends AlfaAdminModel
 
         try {
             ProjectionManager::mark(itemIds: $pks);
+            // The brand is in the products' search words when the shop's search covers brand names: owed with the change.
+            if (SearchScope::fromConfig()->manufacturers) {
+                WordIndex::owe(itemIds: $pks);
+            }
 
             foreach ($pks as $id) {
                 AlfaHelper::setAssocsToDb($id, $value, '#__alfa_items_manufacturers', 'item_id', 'manufacturer_id');
@@ -487,6 +493,10 @@ class ItemModel extends AlfaAdminModel
 
         try {
             ProjectionManager::mark(itemIds: $pks);
+            // The categories are in the products' search words when the shop's search covers category names.
+            if (SearchScope::fromConfig()->categories) {
+                WordIndex::owe(itemIds: $pks);
+            }
 
             foreach ($pks as $id) {
                 $oldCats = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
@@ -1370,6 +1380,9 @@ class ItemModel extends AlfaAdminModel
         try {
             if ($pk > 0) {
                 ProjectionManager::mark(itemIds: [$pk]);
+                // Its search words are owed with the save: a search reads it live until the rebuild of step 4 writes
+                // them (a new item has none yet).
+                WordIndex::owe(itemIds: [$pk]);
             }
 
             $db->transactionStart(true);

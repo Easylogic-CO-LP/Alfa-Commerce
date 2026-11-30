@@ -431,6 +431,18 @@ class ItemsModel extends UrlListModel
     }
 
     /**
+     * Whether the last read's search could not search every product: the shop's search index does not hold some of
+     * them yet and more of them were waiting than one search reads directly (SearchResult::$partial). The page, the
+     * type-ahead and the REST catalogue say so.
+     *
+     * @since  2.3.0
+     */
+    public function searchPartial(): bool
+    {
+        return $this->searchPartial;
+    }
+
+    /**
      * Whether the request chose a sort: searchtools submits list[fullordering] whenever one is chosen, so its presence
      * means "asked for", whatever the value. One of the two tests relevance needs (with {@see self::sortIsFallback()}).
      *
@@ -519,6 +531,13 @@ class ItemsModel extends UrlListModel
      * @since 2.3.0
      */
     private bool $pricesPending = false;
+
+    /**
+     * Whether the last read's search could not search every product ({@see self::searchPartial()}).
+     *
+     * @since 2.3.0
+     */
+    private bool $searchPartial = false;
 
     /**
      * Per-request memo of decoded #__alfa_categories.list_options, by category id.
@@ -1247,6 +1266,7 @@ class ItemsModel extends UrlListModel
         // that has no search at all: ordering rows by ids that are not even in its WHERE.
         $this->relevanceIds = [];
         $this->searchLimitReached = null;
+        $this->searchPartial = false;
 
         // THE RESULT SET THIS READ BACKS, decided BEFORE the provider runs: what core knows (the
         // shown order, the offset) travels on the query. Null for a read nobody sees.
@@ -1348,14 +1368,13 @@ class ItemsModel extends UrlListModel
             (new StockVisibilityPolicy())->applyToItems($query, 'a');
         }
 
-        // Search
         $search = $this->getState('filter.search');
         if (!empty($search)) {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                // Two-stage: a SearchProviderInterface implementation (indexed
-                // SqlLike, or the name-LIKE fallback while the index is cold)
+                // Two-stage: a SearchProviderInterface implementation (an installed
+                // engine's, or the shop's own word index, WordIndexProvider)
                 // resolves CANDIDATE ids from the search document; the catalog
                 // query then filters them by visibility / price / etc. The factory
                 // hides which provider is in use, so the model never branches on
@@ -1409,6 +1428,10 @@ class ItemsModel extends UrlListModel
                             engine: $engine,
                         );
                     }
+
+                    // Some products were not searched (the shop's search index holds them not yet, and more wait than
+                    // one search reads directly): the page says so beside the results.
+                    $this->searchPartial = $result->partial;
 
                     if (empty($ids)) {
                         $query->where('0 = 1');

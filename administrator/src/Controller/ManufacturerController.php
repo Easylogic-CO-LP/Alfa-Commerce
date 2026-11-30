@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\ManufacturerModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -173,6 +174,8 @@ class ManufacturerController extends FormController
                 condition: ManufacturerModel::linkedCondition(db: Factory::getContainer()->get('DatabaseDriver'), manufacturerIds: [$manufacturerId]),
                 cause:     PricesChangedEvent::CAUSE_MANUFACTURER,
                 causeId:   $manufacturerId,
+                // A brand's name is in its products' search words only when the shop's search covers brand names.
+                words:     SearchScope::fromConfig()->manufacturers,
             );
         } catch (Throwable $e) {
             Log::add(

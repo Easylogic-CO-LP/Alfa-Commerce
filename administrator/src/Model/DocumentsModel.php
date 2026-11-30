@@ -166,12 +166,23 @@ class DocumentsModel extends AlfaListModel
             } elseif (stripos($search, 'order:') === 0) {
                 $query->where('a.id_order = ' . (int) substr($search, 6));
             } else {
-                $like = $db->quote('%' . $db->escape($search, true) . '%');
-                $query->where(
-                    '(a.number_formatted LIKE ' . $like
-                    . ' OR a.buyer_name LIKE ' . $like
-                    . ' OR a.buyer_vat_number LIKE ' . $like . ')',
-                );
+                // By keys, never a scan of every document: the number as counted (a number typed alone), the printed
+                // number, the buyer's VAT number and the buyer's name, each by its beginning on its own key; their
+                // union names the documents.
+                $term = trim($search);
+                $begins = $db->quote($db->escape($term, true) . '%');
+                $documents = $db->quoteName('#__alfa_documents');
+                $parts = [];
+
+                foreach (['number_formatted', 'buyer_vat_number', 'buyer_name'] as $column) {
+                    $parts[] = 'SELECT ' . $db->quoteName('id') . ' FROM ' . $documents . ' WHERE ' . $db->quoteName($column) . ' LIKE ' . $begins;
+                }
+
+                if (preg_match('/^\d{1,10}$/', $term) === 1) {
+                    $parts[] = 'SELECT ' . $db->quoteName('id') . ' FROM ' . $documents . ' WHERE ' . $db->quoteName('number') . ' = ' . (int) $term;
+                }
+
+                $query->where($db->quoteName('a.id') . ' IN (SELECT ' . $db->quoteName('found.id') . ' FROM (' . implode(' UNION ', $parts) . ') AS ' . $db->quoteName('found') . ')');
             }
         }
 

@@ -17,6 +17,7 @@ $products = $displayData['products'] ?? [];
 $categories = $displayData['categories'] ?? [];
 $manufacturers = $displayData['manufacturers'] ?? [];
 $suggestions = $displayData['suggestions'] ?? [];
+$partial = (bool) ($displayData['partial'] ?? false);
 $params = $displayData['params'] ?? null;
 
 if (!$params) {
@@ -44,6 +45,14 @@ if (!empty($suggestions)):
             </button>
         <?php endforeach; ?>
     </div>
+	<?php
+endif;
+
+// The shop is building its search index and this search could not read every product yet: said above the results, and
+// above an empty answer too, which may be short for that reason alone.
+if ($partial):
+    ?>
+    <p class="search-partial" role="status"><?php echo Text::_('MOD_ALFA_SEARCH_PARTIAL'); ?></p>
 	<?php
 endif;
 

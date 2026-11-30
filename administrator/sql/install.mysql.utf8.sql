@@ -1202,6 +1202,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   `projection_dirty_at` datetime(6) NULL DEFAULT NULL COMMENT 'When a rebuild of this item projections was found owed and not yet done; NULL = current',
   `opening_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination the product''s listing card opens on (the card''s own rule over its published combinations and their stock verdicts); 0 = none. Kept by the inventory commands, the price index writer and the stock settings',
   `price_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination whose price the listing card shows: the opening combination when it is priced apart (price rows of its own, its own discount rules switch, or a discount rule naming it), else 0 (the product''s own price). Kept with opening_combination_id; the listing reads its price index row by it',
+  `search_build` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The build of the shop''s search index (#__alfa_search_words) this product''s search words were written in; 0 = none written yet, or the product changed and its words are owed',
   PRIMARY KEY (`id`),
   KEY `idx_available_quantity` (`available_quantity`),
   KEY `idx_state` (`state`),
@@ -1211,9 +1212,33 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   KEY `idx_projection_dirty` (`projection_dirty_at`),
   -- The products changed since a time (the REST API filter[changed_since]): a range read on this key.
   KEY `idx_commerce_changed` (`commerce_changed_at`),
+  -- The products the shop's search index owes their words (the oldest build first): its job's walk and a search's
+  -- bounded read of the products it reads directly meanwhile.
+  KEY `idx_search_build` (`search_build`),
   -- The featured products among the published (a menu item or a module set to featured products only).
   KEY `idx_featured_state` (`featured`, `state`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `#__alfa_search_words`
+--
+-- The shop's own search index: one row per word of a product in a content language, the word folded (lower case,
+-- marks removed, the final sigma a sigma), the parts of the product it comes from (bits: 1 name, 2 alias, 4 code,
+-- 8 variant code, 16 variant name, 32 field value, 64 brand, 128 category, 256 short description, 512 full
+-- description, 1024 meta text) and the weight of the best of them. A search reads it by language and by the beginning
+-- of a word on the primary key; a product's rows are read and written again on idx_item. Every product is held,
+-- whatever its state.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_search_words` (
+  `lang` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'The content language, storage form (el_gr)',
+  `word` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The word, folded; compared exactly and by its beginning',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `fields` smallint(5) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The parts of the product the word comes from, as bits',
+  `weight` tinyint(3) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The weight of the best of those parts: a search lists the best first',
+  PRIMARY KEY (`lang`, `word`, `item_id`),
+  KEY `idx_item` (`item_id`, `lang`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='The shop''s search index: the words of every product in every content language';
 
 --
 -- Table structure for table `#__alfa_items_categories`
@@ -1763,6 +1788,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders` (
   `modified_by` int(11) DEFAULT NULL,
   `created` datetime NOT NULL,
   `created_by` int(11) DEFAULT NULL,
+  `customer_name_rest` varchar(400) GENERATED ALWAYS AS (TRIM(SUBSTRING(TRIM(`customer_name`), LOCATE(' ', TRIM(`customer_name`)) + 1))) STORED COMMENT 'The customer''s name from its second word on, kept by the database: the orders list finds an order by the beginning of a later word of the name too (a surname written second)',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_reference` (`reference`),
   KEY `checked_out` (`checked_out`),
@@ -1771,6 +1797,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders` (
   KEY `idx_id_user` (`id_user`),
   -- The orders of one customer by the e-mail on the order (the REST API's filter[email]), a guest's included.
   KEY `idx_customer_email` (`customer_email`),
+  -- The orders list's search by the beginning of the customer's name, or of a later word of it.
+  KEY `idx_customer_name` (`customer_name`(100)),
+  KEY `idx_customer_name_rest` (`customer_name_rest`(100)),
   KEY `idx_date_add` (`created`),
   -- "Waiting for you" counts every order still in the initial status, with no date
   -- bound; it is a queue, not a period. Without this it read the whole table on
@@ -3604,7 +3633,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_documents` (
   KEY `idx_corrects` (`id_corrects`),
   KEY `idx_replaces` (`id_replaces`),
   KEY `idx_issue_local` (`issue_date_local`),
-  KEY `idx_shipment` (`id_shipment`)
+  KEY `idx_shipment` (`id_shipment`),
+  -- The documents list's search: the number as counted and as printed, the buyer's VAT number and the beginning of the
+  -- buyer's name.
+  KEY `idx_number` (`number`),
+  KEY `idx_number_formatted` (`number_formatted`),
+  KEY `idx_buyer_vat` (`buyer_vat_number`),
+  KEY `idx_buyer_name` (`buyer_name`(100))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Sales documents: unified fiscal + delivery family; issued rows immutable';
 
 -- Document lines: typed frozen snapshots. Totals are FROZEN at issue and

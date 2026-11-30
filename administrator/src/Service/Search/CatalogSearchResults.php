@@ -87,6 +87,14 @@ final class CatalogSearchResults
          * @since 2.2.0
          */
         public readonly string $order = ResultSetContext::RELEVANCE,
+        /**
+         * Whether the products' search could not read every product: the shop's search index does not hold some of
+         * them yet and more of them wait than one search reads directly ({@see SearchResult::$partial}). A surface says
+         * so beside the results.
+         *
+         * @since 2.3.0
+         */
+        public readonly bool $partial = false,
     ) {
         foreach ($this->sections as $section) {
             if (!$section instanceof CatalogSearchSection) {

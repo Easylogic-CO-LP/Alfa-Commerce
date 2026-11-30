@@ -246,7 +246,7 @@ final class CatalogSearchService
         // Products: the engine path. The model's passback carries the analytics handle
         // out of retrieval; this envelope is how it reaches the SURFACE, which is the
         // only party that can stamp it on a click beacon.
-        ['rows' => $rows, 'eventId' => $eventId, 'responseSpecific' => $responseSpecific, 'order' => $order] = $this->itemRows(
+        ['rows' => $rows, 'eventId' => $eventId, 'responseSpecific' => $responseSpecific, 'order' => $order, 'partial' => $partial] = $this->itemRows(
             keyword:     $keyword,
             limit:       $request->productLimit,
             withLayouts: $request->withLayouts,
@@ -293,6 +293,7 @@ final class CatalogSearchService
             eventId:     $eventId,
             responseSpecific: $responseSpecific,
             order:       $order,
+            partial:     $partial,
         );
     }
 
@@ -428,7 +429,7 @@ final class CatalogSearchService
      * @param bool $withLayouts Item-field display surfaces on the rows.
      * @param SearchIntent $intent Why this search runs; reaches the engine's recorder.
      *
-     * @return array{rows: object[], eventId: int|string|null, responseSpecific: bool, order: string}
+     * @return array{rows: object[], eventId: int|string|null, responseSpecific: bool, order: string, partial: bool}
      *
      * @since  2.0.0
      */
@@ -438,7 +439,7 @@ final class CatalogSearchService
             $model = $this->mvcFactory->createModel('Items', 'Site', ['ignore_request' => true]);
 
             if (!$model) {
-                return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE];
+                return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE, 'partial' => false];
             }
 
             // Under `ignore_request` the constructor marks state as already set, so
@@ -479,11 +480,12 @@ final class CatalogSearchService
                 'eventId' => $attribution?->handle,
                 'responseSpecific' => (bool) $attribution?->responseSpecific,
                 'order' => $order,
+                'partial' => method_exists($model, 'searchPartial') && $model->searchPartial(),
             ];
         } catch (Throwable $e) {
             $this->log('Items search failed', ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
 
-            return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE];
+            return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE, 'partial' => false];
         }
     }
 

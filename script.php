@@ -226,6 +226,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.3.0
      */
     private const NEW_TABLES = [
+        '#__alfa_search_words',
         '#__alfa_items_shipments',
         '#__alfa_discount_items',
         '#__alfa_discount_excluded_items',
@@ -261,6 +262,7 @@ class com_alfaInstallerScript extends InstallerScript
             'created' => ["datetime DEFAULT NULL COMMENT 'UTC: when the product was made; NULL on a product made before the date was kept, which is then never new'", 'created_by'],
             'label_settings' => ["text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner'", 'discount_rules'],
             'new_label' => ["tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new by the days in the Options), 1 = always, 0 = never'", 'label_settings'],
+            'search_build' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The build of the shop''s search index (#__alfa_search_words) this product''s search words were written in; 0 = none written yet, or the product changed and its words are owed'", 'price_combination_id'],
             'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Products list): shown where a menu item or a module asks for featured products only, and first under the Featured first order; 0 = not featured'", 'state'],
         ],
         '#__alfa_categories' => [
@@ -294,6 +296,7 @@ class com_alfaInstallerScript extends InstallerScript
             'placement' => ["varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows the field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). A field the customer chooses is in the buy form while the shop sells online and there in catalogue-only mode'", 'show_on_listing'],
         ],
         '#__alfa_orders' => [
+            'customer_name_rest' => ["varchar(400) GENERATED ALWAYS AS (TRIM(SUBSTRING(TRIM(`customer_name`), LOCATE(' ', TRIM(`customer_name`)) + 1))) STORED COMMENT 'The customer''s name from its second word on, kept by the database: the orders list finds an order by the beginning of a later word of the name too (a surname written second)'", 'created_by'],
             'external_source' => ["varchar(32) DEFAULT NULL COMMENT 'The other system the order came from: lower-case letters, digits, _ and -; NULL = none. Written with external_reference, once'", 'source'],
             'external_reference' => ["varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT 'The order id in the system external_source names, compared exactly; NULL = none. Unique with external_source'", 'external_source'],
         ],
@@ -368,6 +371,7 @@ class com_alfaInstallerScript extends InstallerScript
      */
     private const NEW_KEYS = [
         '#__alfa_items' => [
+            'idx_search_build' => 'KEY `idx_search_build` (`search_build`)',
             'idx_featured_state' => 'KEY `idx_featured_state` (`featured`, `state`)',
         ],
         '#__alfa_categories' => [
@@ -375,6 +379,16 @@ class com_alfaInstallerScript extends InstallerScript
         ],
         '#__alfa_manufacturers' => [
             'idx_featured_state' => 'KEY `idx_featured_state` (`featured`, `state`)',
+        ],
+        '#__alfa_orders' => [
+            'idx_customer_name' => 'KEY `idx_customer_name` (`customer_name`(100))',
+            'idx_customer_name_rest' => 'KEY `idx_customer_name_rest` (`customer_name_rest`(100))',
+        ],
+        '#__alfa_documents' => [
+            'idx_number' => 'KEY `idx_number` (`number`)',
+            'idx_number_formatted' => 'KEY `idx_number_formatted` (`number_formatted`)',
+            'idx_buyer_vat' => 'KEY `idx_buyer_vat` (`buyer_vat_number`)',
+            'idx_buyer_name' => 'KEY `idx_buyer_name` (`buyer_name`(100))',
         ],
         '#__alfa_item_field_values' => [
             'uq_field_code' => 'UNIQUE KEY `uq_field_code` (`item_field_id`, `code`)',
@@ -2194,6 +2208,9 @@ class com_alfaInstallerScript extends InstallerScript
             ), 'warning');
         }
 
+        // The shop's search index: begun for the shop's settings and its job queued.
+        $this->beginWordIndex(type: $type);
+
         // 1. The installed Options (ComponentOptions::DEFAULTS), missing keys only.
         $this->applyDefaultParams(type: $type);
 
@@ -3615,6 +3632,47 @@ class com_alfaInstallerScript extends InstallerScript
             Factory::getApplication()->enqueueMessage($this->installerText(
                 key:      'COM_ALFA_INSTALL_PRICE_VALUES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not store the product prices as exact decimals: %2$s Install the package again.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            ), 'warning');
+        }
+    }
+
+    /**
+     * The shop's search index (WordIndex), on every install and update: its state made for the shop's settings when it
+     * has none (the first build), or a new build when the settings it was built for changed with this package, and its
+     * job queued, which writes the words of every product the build owes in the background. After an update that finds
+     * products and an index not built yet, staff are told how many products it writes and how the storefront searches
+     * meanwhile. A failure is said, never a failed install: the job's own hourly span begins it.
+     *
+     * @param   string  $type  install or update.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function beginWordIndex(string $type): void
+    {
+        try {
+            $index = \Alfa\Component\Alfa\Administrator\Service\Search\WordIndex::class;
+            $state = $index::advance();
+            \Alfa\Component\Alfa\Administrator\Service\Task\Job\WordIndexJob::enqueue();
+
+            if ($type !== 'update' || $state['built_at'] !== null) {
+                return;
+            }
+
+            $owed = $index::progress()['owed'];
+
+            if ($owed > 0) {
+                Factory::getApplication()->enqueueMessage($this->installerText(
+                    key:      'COM_ALFA_INSTALL_SEARCH_WORDS_BUILD',
+                    fallback: 'Alfa Commerce %1$s builds the shop\'s search index in the background: the search words of %2$d products (Tools &gt; The shop\'s search index shows how far it is). Until it is complete, a storefront search reads the products not indexed yet directly, up to %3$d of them, and says so when more are waiting.',
+                    values:   [$this->packageVersion, $owed, $index::LIVE_ITEMS],
+                ));
+            }
+        } catch (\Throwable $e) {
+            Factory::getApplication()->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_SEARCH_WORDS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not begin the shop\'s search index: %2$s Its background job begins it within the hour; Tools &gt; The shop\'s search index begins it now.',
                 values:   [$this->packageVersion, $e->getMessage()],
             ), 'warning');
         }

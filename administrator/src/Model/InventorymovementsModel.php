@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasDateRangeFilterTrait;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Joomla\Database\DatabaseQuery;
 
 /**
@@ -123,18 +124,28 @@ class InventorymovementsModel extends AlfaListModel
             } elseif (str_starts_with($search, 'op:')) {
                 $query->where($db->quoteName('a.operation_id') . ' = ' . $db->quote(substr($search, 3)));
             } else {
-                $like = '%' . $db->escape($search, true) . '%';
-                // The SKU through EXISTS, not the display join: every filter stays on the
-                // ledger, which is what lets the count leave the joins out (_getListCount()).
-                // A plain where(): extendWhere() needs a WHERE already there and failed
-                // (HTTP 500) on a search with no date filter.
-                $query->where('(' . implode(' OR ', [
-                    'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_items', 'si')
-                        . ' WHERE ' . $db->quoteName('si.id') . ' = ' . $db->quoteName('a.item_id')
-                        . ' AND ' . $db->quoteName('si.sku') . ' LIKE ' . $db->quote($like) . ')',
-                    $db->quoteName('a.note') . ' LIKE ' . $db->quote($like),
-                    $db->quoteName('a.source_type') . ' LIKE ' . $db->quote($like),
-                ]) . ')');
+                // By keys, never a scan of the ledger: the movements of the products whose SKU, GTIN or MPN begins with
+                // it (the shop's search index, its code words), of the variants whose SKU does (their key), and of a
+                // source type beginning with it (its key); their union names the movements. Every filter stays on the
+                // ledger, which is what lets the count leave the joins out (_getListCount()). A plain where():
+                // extendWhere() needs a WHERE already there and failed (HTTP 500) on a search with no date filter.
+                $term = trim($search);
+                $begins = $db->quote($db->escape($term, true) . '%');
+                $movements = $db->quoteName('#__alfa_inventory_movements');
+                $parts = [
+                    'SELECT ' . $db->quoteName('id') . ' FROM ' . $movements . ' WHERE ' . $db->quoteName('source_type') . ' LIKE ' . $begins,
+                    'SELECT ' . $db->quoteName('m.id') . ' FROM ' . $db->quoteName('#__alfa_item_combinations', 'c')
+                        . ' INNER JOIN ' . $movements . ' AS ' . $db->quoteName('m') . ' ON ' . $db->quoteName('m.combination_id') . ' = ' . $db->quoteName('c.id')
+                        . ' WHERE ' . $db->quoteName('c.sku') . ' LIKE ' . $begins,
+                ];
+                $codes = WordIndex::codeWordsSql(db: $db, search: $term);
+
+                if ($codes !== null) {
+                    $parts[] = 'SELECT ' . $db->quoteName('m.id') . ' FROM (' . $codes . ') AS ' . $db->quoteName('coded')
+                        . ' INNER JOIN ' . $movements . ' AS ' . $db->quoteName('m') . ' ON ' . $db->quoteName('m.item_id') . ' = ' . $db->quoteName('coded.item_id');
+                }
+
+                $query->where($db->quoteName('a.id') . ' IN (SELECT ' . $db->quoteName('found.id') . ' FROM (' . implode(' UNION ', $parts) . ') AS ' . $db->quoteName('found') . ')');
             }
         }
 

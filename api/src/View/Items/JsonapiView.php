@@ -14,10 +14,12 @@ namespace Alfa\Component\Alfa\Api\View\Items;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
 use Alfa\Component\Alfa\Api\View\PublishesStoredFigures;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
@@ -28,7 +30,9 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 class JsonApiView extends BaseApiView
 {
     use ListsRequestTasks;
-    use ListsTranslations;
+    use ListsTranslations {
+        displayList as private listWithTranslations;
+    }
     use PublishesStoredFigures;
 
     /**
@@ -130,6 +134,42 @@ class JsonApiView extends BaseApiView
         'commerce_changed_at',
         'ordering',
     ];
+
+    /**
+     * The list, and, when its filter[search] could not read every product (the shop's search index holds some not yet,
+     * and more wait than one search reads directly) or read a word to its bound, a warning in meta.warnings beside the
+     * answer's other warnings: {code: search_partial or search_cut, detail, parameter: filter[search]}.
+     *
+     * @param array|null $items The items, prepared; read from the model when null (with their translations when the
+     *                         request asks for them).
+     *
+     * @return string The document.
+     *
+     * @since  2.3.0
+     */
+    public function displayList(?array $items = null)
+    {
+        $model = $this->getModel();
+
+        // The search runs with the list's read: read first, so what it says is known before the document is written.
+        if ($items === null) {
+            $model->getItems();
+        }
+
+        $notice = method_exists($model, 'searchNotice') ? $model->searchNotice() : null;
+
+        if ($notice !== null) {
+            // addMeta() replaces a key: the warnings already given are kept before this one.
+            $document = $this->getDocument();
+            $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
+                'code' => $notice === 'COM_ALFA_ITEMS_LIST_SEARCH_PARTIAL' ? 'search_partial' : 'search_cut',
+                'detail' => Text::sprintf($notice, WordIndex::LIVE_ITEMS, WordIndex::WORD_ROWS),
+                'parameter' => 'filter[search]',
+            ]]);
+        }
+
+        return $this->listWithTranslations($items);
+    }
 
     /**
      * An item's price rows and option deltas as exact decimal text.

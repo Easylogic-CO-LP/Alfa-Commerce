@@ -59,6 +59,7 @@ use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use Joomla\Database\QueryInterface;
 
@@ -712,29 +713,17 @@ class OrdersModel extends AlfaListModel
         // The contract for handlers is unchanged: EXISTS subqueries only, and
         // nothing added while the plugin's filter is inactive.
 
-        // Search
+        // Search: by keys only, never a scan of every order. The number (#123 or 123), the beginning of the reference,
+        // of the customer's e-mail or name on the order, or of a later word of that name (customer_name_rest, kept by the
+        // database: a surname written second), and the orders of the accounts whose name, username or e-mail begins
+        // with it, so an order placed before the snapshot existed is still found by the name the grid shows for it
+        // (OrderIdentity falls back the same way). Each part reads its own key; their union names the orders.
         $search = $this->getState('filter.search');
         if (!empty($search)) {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $search = $db->quote('%' . $db->escape($search, true) . '%');
-                // The snapshot first; the account as well, so an order placed
-                // before the snapshot existed is still found by the name the
-                // grid shows for it (OrderIdentity falls back the same way).
-                $query->where('(' .
-                    'a.customer_name LIKE ' . $search . ' OR ' .
-                    'a.customer_email LIKE ' . $search . ' OR ' .
-                    'a.reference LIKE ' . $search . ' OR ' .
-                    'a.payment_method_name LIKE ' . $search . ' OR ' .
-                    // Correlated on purpose: one primary-key lookup per scanned
-                    // order, instead of an IN-subquery the optimiser may turn
-                    // into a full scan of #__users per row.
-                    'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__users', 'su')
-                        . ' WHERE ' . $db->quoteName('su.id') . ' = ' . $db->quoteName('a.id_user')
-                        . ' AND (' . $db->quoteName('su.name') . ' LIKE ' . $search
-                        . ' OR ' . $db->quoteName('su.email') . ' LIKE ' . $search . '))' .
-                    ')');
+                $query->where($db->quoteName('a.id') . ' IN (' . self::searchedSql(db: $db, search: (string) $search) . ')');
             }
         }
 
@@ -747,6 +736,44 @@ class OrdersModel extends AlfaListModel
         }
 
         return $query;
+    }
+
+    /**
+     * The orders a search names, as a subquery of their ids: a union of reads each on its own key, so the list never
+     * scans every order. The number (#123 or 123, the primary key), the reference (equal or beginning with it), the
+     * beginning of the customer's e-mail, of the customer's name or of a later word of it (customer_name_rest), and the
+     * orders of the accounts whose name, username or e-mail begins with it (Joomla's keys on #__users, then the orders'
+     * key on id_user). Case and accents follow the columns' collation, as before.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $search The search as typed.
+     *
+     * @since  2.3.0
+     */
+    public static function searchedSql(DatabaseInterface $db, string $search): string
+    {
+        $search = trim($search);
+        $orders = $db->quoteName('#__alfa_orders');
+        $begins = $db->quote($db->escape($search, true) . '%');
+        $id = $db->quoteName('id');
+        $parts = [
+            'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $db->quoteName('reference') . ' LIKE ' . $begins,
+            'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $db->quoteName('customer_email') . ' LIKE ' . $begins,
+            'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $db->quoteName('customer_name') . ' LIKE ' . $begins,
+            'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $db->quoteName('customer_name_rest') . ' LIKE ' . $begins,
+        ];
+
+        if (preg_match('/^#?(\d{1,10})$/', $search, $number) === 1) {
+            $parts[] = 'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $id . ' = ' . (int) $number[1];
+        }
+
+        foreach (['name', 'username', 'email'] as $column) {
+            $parts[] = 'SELECT ' . $db->quoteName('o.id') . ' FROM ' . $db->quoteName('#__users', 'u')
+                . ' INNER JOIN ' . $orders . ' AS ' . $db->quoteName('o') . ' ON ' . $db->quoteName('o.id_user') . ' = ' . $db->quoteName('u.id')
+                . ' WHERE ' . $db->quoteName('u.' . $column) . ' LIKE ' . $begins;
+        }
+
+        return 'SELECT ' . $db->quoteName('found.id') . ' FROM (' . implode(' UNION ', $parts) . ') AS ' . $db->quoteName('found');
     }
 
     /**

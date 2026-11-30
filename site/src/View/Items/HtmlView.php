@@ -120,6 +120,13 @@ class HtmlView extends BaseHtmlView
      */
     protected bool $pricesPending = false;
 
+    /**
+     * @var bool Whether the search could not search every product: the shop's search index does not hold some of them
+     *           yet, and more of them wait than one search reads directly (ItemsModel::searchPartial()). The template
+     *           says so where the results are, and the results region's name says it too.
+     */
+    protected bool $searchPartial = false;
+
     /** @var string Resolved default card sub-template (the "item" slot) for rows without their own */
     protected $cardTpl = 'item';
 
@@ -309,6 +316,14 @@ class HtmlView extends BaseHtmlView
         $this->resultAttribution = $itemsModel->getResultAttribution() ?? new ResultAttribution(engine: self::engineKey());
         $this->keepOutOfPageCache();
 
+        // A search that could not read every product while the shop's search index is being built: said on the page, a
+        // passing state, so the response stays out of the page cache.
+        $this->searchPartial = $itemsModel->searchPartial();
+
+        if ($this->searchPartial) {
+            PageCache::excludeResponse();
+        }
+
         $this->pagination = $itemsModel->getPagination();
         $this->state = $itemsModel->getState();
         $this->filterForm = $itemsModel->getFilterForm();
@@ -358,6 +373,12 @@ class HtmlView extends BaseHtmlView
             }
         } else {
             $this->resultsCounter = Text::_('JGLOBAL_NO_MATCHING_RESULTS');
+        }
+
+        // A search that could not read every product while the shop builds its search index: the name says so too, with
+        // products or none.
+        if ($this->searchPartial) {
+            $this->resultsCounter .= ' ' . Text::_('COM_ALFA_ITEMS_SEARCH_PARTIAL');
         }
 
         $this->_prepareDocument();
