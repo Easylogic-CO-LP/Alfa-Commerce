@@ -7,8 +7,8 @@
  * background there: pending, due for the runner at once, sent by the next tick with everything a single has.
  *
  *   [E0] ★ the placement releases its hold inside Tasks::mailInBackground(), on its own path and on its last net; the
- *        REST API's creation commits inside it, and the payment provider's return, its webhook and the order pages'
- *        gateway hand their handler's work to it;
+ *        REST API's creation commits inside it, and the payment provider's return, the carrier's return, their
+ *        webhooks and the order pages' gateway hand their handler's work to it;
  *   [E1] the placement, status and dispute e-mails say they send mail; the download access does not;
  *   [E2] nothing runs at the commit while the hold keeps it, and within the grace the e-mail is its request's: the due
  *        rule recovery reserves by does not take it;
@@ -342,6 +342,10 @@ try {
     $check('[E0] the payment provider\'s return hands its handler\'s work to it', str_contains(
         SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Controller/PaymentController.php'),
         'Tasks::mailInBackground(static fn () => $plugins->dispatchTo($paymentPlugin, $paymentEvent));',
+    ), true);
+    $check('[E0] ★ the carrier\'s return hands its handler\'s work to it too: a status its handler moves the order to sends no e-mail in the shopper\'s request', str_contains(
+        SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Controller/ShipmentController.php'),
+        'Tasks::mailInBackground(static fn () => $plugins->dispatchTo($shipmentPlugin, $shipmentEvent));',
     ), true);
     $check('[E0] and so do the providers\' webhooks and the order pages\' gateway', [
         str_contains(SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Controller/ProviderCallbacks.php'), 'Tasks::mailInBackground(static fn () => $plugins->dispatchTo($plugin, $event));'),

@@ -660,7 +660,8 @@ class InventoryauditController extends BaseController
 
     /**
      * Queue the stock check, due now, and go back to the page, which follows the job while it is open. A second ask while
-     * one waits or runs joins it: there is one check at a time. A POST with the form token, by a Super User.
+     * one waits joins it, and one while it runs has it check once more from the start when it ends: there is one check
+     * at a time. A POST with the form token, by a Super User.
      *
      * @throws NotAllowed Without a POST, the form token or Super User rights.
      *

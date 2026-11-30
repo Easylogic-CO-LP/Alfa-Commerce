@@ -2171,7 +2171,7 @@ class com_alfaInstallerScript extends InstallerScript
             $app->enqueueMessage(
                 $this->installerText(
                     key:      'COM_ALFA_INSTALL_RESET_UNFINISHED',
-                    fallback: 'Alfa Commerce is in maintenance after an unfinished Clear everything: run it again in Tools > Reset and clear.'
+                    fallback: 'Alfa Commerce is in maintenance after an unfinished Clear everything: run it again in Tools > Maintenance.'
                         . ' The installation steps that write Alfa data were left to it.',
                     values:   [],
                 ),
@@ -2224,8 +2224,8 @@ class com_alfaInstallerScript extends InstallerScript
         // A webhook's secret kept as it was made is sealed with the site's own secret: no secret is kept readable.
         $this->sealWebhookSecrets();
 
-        // The web cron's key: made when none is kept; nobody sees it, staff make the one they copy in
-        // Tools > Tasks. A failure is said, never a failed install: the web cron refuses every call until a key exists.
+        // The web cron's key: made when none is kept; nobody sees it, staff make the one they copy on the Background
+        // tab of Tools. A failure is said, never a failed install: the web cron refuses every call until a key exists.
         try
         {
             \Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey::ensure();
@@ -2239,7 +2239,7 @@ class com_alfaInstallerScript extends InstallerScript
             ), 'warning');
         }
 
-        // Core's background work as its handler classes declare it, which the runner's schedules and Tools > Tasks read.
+        // Core's background work as its handler classes declare it, which the runner's schedules and Background read.
         // A failure is said, never a failed install: core's own work still runs; its schedules wait for the rows.
         try
         {
@@ -2524,7 +2524,7 @@ class com_alfaInstallerScript extends InstallerScript
      * A discount or a tax scoped to a place reaches every place inside it, and when several match, those of
      * the nearer place apply first among the rules scoped to a place (rules with no place keep their order). The price
      * index of the version before was written with the place alone, so every product is marked owed a rebuild and the
-     * catalogue job is enqueued (Tools > Tasks). Until it ends, the product list may sort and filter a buyer below a
+     * catalogue job is enqueued (Background). Until it ends, the product list may sort and filter a buyer below a
      * ruled place by the earlier price while the product page and the cart show the new one; the message says so, and
      * names the published rules (not ended, an empty end being open as pricing reads it) scoped to a published place
      * that has a published place inside it: the rules that now reach further, since a place under an unpublished one
@@ -2572,7 +2572,7 @@ class com_alfaInstallerScript extends InstallerScript
 
         $app->enqueueMessage($this->installerText(
             key:      'COM_ALFA_INSTALL_PLACE_RULES_REBUILD',
-            fallback: 'Alfa Commerce %1$s: a discount or a tax scoped to a place now reaches every place inside it, as the shipping taxes already did; the shipping taxes now follow the goods\' order. The product list\'s prices are being rebuilt in the background (Tools > Tasks). Until that ends, for a customer whose place is inside a place with its own discounts or taxes, the product list may sort and filter by the earlier prices, while the product pages and the cart already show the new ones.',
+            fallback: 'Alfa Commerce %1$s: a discount or a tax scoped to a place now reaches every place inside it, as the shipping taxes already did; the shipping taxes now follow the goods\' order. The product list\'s prices are being rebuilt in the background (Background). Until that ends, for a customer whose place is inside a place with its own discounts or taxes, the product list may sort and filter by the earlier prices, while the product pages and the cart already show the new ones.',
             values:   [$this->packageVersion],
         ));
 

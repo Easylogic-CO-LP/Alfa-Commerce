@@ -14,6 +14,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderLanguage;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use DateInterval;
 use Joomla\CMS\Date\Date;
@@ -889,7 +890,9 @@ class Entitlements
      * URLs need the raw token: rows granted in THIS request use the cached
      * raw token; older rows get a fresh token (rotation; see class
      * docblock). Rotation only happens here, i.e. only when someone is about
-     * to actually send/show links.
+     * to actually send/show links. Each link names the order's language
+     * (OrderLanguage), as the order's other links do, so the page it opens and
+     * what it says are in the language the order was placed in.
      *
      * @param int $orderId Order PK.
      * @param string|null $secureKey The order's secure_key to append for
@@ -903,11 +906,14 @@ class Entitlements
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $links = [];
+        $language = null;
 
         foreach (self::getForOrder(orderId: $orderId) as $row) {
             if (!self::isServable(status: (int) $row->status)) {
                 continue;
             }
+
+            $language ??= OrderLanguage::linkSuffixOf(orderId: $orderId);
 
             $rawToken = self::$rawTokens[(int) $row->id] ?? null;
 
@@ -929,6 +935,8 @@ class Entitlements
             if ($secureKey !== null && $secureKey !== '') {
                 $url .= '&sk=' . $secureKey;
             }
+
+            $url .= $language;
 
             $links[] = (object) [
                 'title' => $row->display_filename !== '' ? $row->display_filename : 'download',

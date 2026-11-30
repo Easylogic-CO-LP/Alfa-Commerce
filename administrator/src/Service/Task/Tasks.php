@@ -1076,8 +1076,8 @@ final class Tasks
     /**
      * Run work during which the e-mails a run of singles meets are left to the background instead of sent: what a
      * request somebody waits for does, so nobody waits for a mail server: an order's placement (the customer), an
-     * order created over the REST API (the other system), a payment provider's return or webhook (the customer or the
-     * provider).
+     * order created over the REST API (the other system), a payment provider's or a carrier's return or webhook (the
+     * customer, the provider or the carrier).
      *
      * A single whose handler sends mail ({@see TaskPolicy::$sendsMail}) is not run then: it stays pending, its
      * reservation released, marked as left to the background, which makes it due for recovery at once rather than after

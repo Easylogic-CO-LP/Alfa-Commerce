@@ -29,7 +29,8 @@ use Throwable;
  * Judge the store-setup checklist: every step of core and of the plugins run one after another, its answer kept
  * (SetupChecklistStore) for the setup card, the Dashboard and the `alfa.setup` notification, which read nothing else.
  * Owed every six hours (the span of its policy), by a save that can change a step's answer, by "Check again" on the
- * card, and after a step's one-click fix.
+ * card, and after a step's one-click fix; one job, a second ask joining the one waiting, and one made once it has
+ * started running it once more from the start when it ends.
  *
  * The steps are listed when the run begins (SetupHelper::checks(), core's and every plugin's) and run in that order, the
  * runner sizing how many a step of the job runs by the time the last took: one step of the checklist can read the whole
@@ -58,7 +59,7 @@ final class SetupChecklistJob extends StoredResultJob
 
     public function policy(): JobPolicy
     {
-        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST', weight: JobPolicy::LIGHT, priority: 6, initialUnits: 1, rerunOnMerge: false, everyMinutes: 360);
+        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST', weight: JobPolicy::LIGHT, priority: 6, initialUnits: 1, rerunOnMerge: true, everyMinutes: 360);
     }
 
     public function total(JobRun $run): int

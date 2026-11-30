@@ -53,7 +53,7 @@ class ClearDataEvent extends AbstractEvent
     public const REMOVE_WITH_DATA = 'remove_with_data';
 
     /**
-     * Tools > Reset and clear > Clear everything: core's data follows after every extension's.
+     * Tools > Maintenance > Clear everything: core's data follows after every extension's.
      *
      * @var string
      *

@@ -48,7 +48,7 @@ final class RunnerHealth
     public const THRESHOLD_HOURS = 24;
 
     /**
-     * Where the notice leads: Tools > Tasks, which shows the cron command and the web-cron address.
+     * Where the notice leads: the Background tab of Tools, which shows the cron command and the web-cron address.
      *
      * @since  2.2.0
      */

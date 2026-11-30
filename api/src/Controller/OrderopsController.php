@@ -882,7 +882,7 @@ class OrderopsController extends OrdersController
      * step, the e-mails, document issuance and the plugin reactions. They
      * run once that transaction has committed, before this answer, and
      * meta.tasks lists each with the state it ended in. One that failed or
-     * whose outcome is unknown waits for staff in Tools > Tasks; none is
+     * whose outcome is unknown waits for staff in Background; none is
      * lost when the request ends early, because a later tick recovers it.
      *
      * @return static

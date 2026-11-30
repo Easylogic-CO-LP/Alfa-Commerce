@@ -112,6 +112,53 @@ final class ItemShipments
     }
 
     /**
+     * The lists of an order's lines, by line id, for a parcel that names them: each line's unit's method ids (its
+     * variant's own list before its product's, [] for every method) and its name in this request's language, for the
+     * lines of products that are shipped (a virtual product's line is never in a parcel's judgement), so a parcel is
+     * judged as the cart was ({@see self::refused()}). Lines of another order are none.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param int $orderId The order.
+     * @param int[] $orderLineIds The order's lines (#__alfa_order_items.id).
+     *
+     * @return array<int, array{shipments: int[], name: string}>
+     *
+     * @since  2.3.0
+     */
+    public static function ofOrderLines(DatabaseInterface $db, int $orderId, array $orderLineIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $orderLineIds), static fn (int $id): bool => $id > 0)));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['oi.id', 'oi.id_item', 'oi.id_combination', 'oi.name']))
+                ->from($db->quoteName('#__alfa_order_items', 'oi'))
+                ->join('INNER', $db->quoteName('#__alfa_items', 'i') . ' ON i.id = oi.id_item AND i.is_virtual = 0')
+                ->whereIn($db->quoteName('oi.id'), $ids)
+                ->where($db->quoteName('oi.id_order') . ' = :orderId')
+                ->bind(':orderId', $orderId, ParameterType::INTEGER)
+                ->order($db->quoteName('oi.id')),
+        )->loadObjectList() ?: [];
+        $scopes = self::forItems($db, array_map(static fn (object $row): int => (int) $row->id_item, $rows));
+        $lines = [];
+
+        foreach ($rows as $row) {
+            $combinationId = $row->id_combination === null ? null : (int) $row->id_combination;
+            $lines[(int) $row->id] = [
+                'shipments' => self::allowed($scopes[(int) $row->id_item] ?? null, $combinationId),
+                // The order froze its line's name as a map of languages: read in this request's language.
+                'name' => MultilingualHelper::resolveLangMap((string) $row->name),
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
      * The methods a unit ships with: the combination's own list when it has one (its wildcard row means every
      * method), else the product's. [] means every method.
      *

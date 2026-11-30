@@ -31,7 +31,8 @@ use Joomla\Database\DatabaseDriver;
  * Check the stock: the inventory audit of the whole catalogue in bounded steps, its result kept (StockAuditStore) for
  * the stock check page, the dashboard tile and the bell, which read nothing else. Owed by the runner once a day (the
  * span of its policy), queued by "Check again" on the page and the tile and after a repair made on the page (one job:
- * a second ask joins the one waiting or running), and runnable from Tools > Tasks.
+ * a second ask joins the one waiting, and one made once it has started runs it once more from the start when it ends),
+ * and runnable from Background.
  *
  * Each step audits the next batch of item ids the audit covers (the catalogue's items and every item the stock records,
  * movements, open reservations, order lines and open holds name, InventoryIntegrityReader::idsAfter()), the runner
@@ -74,7 +75,7 @@ final class StockAuditJob extends StoredResultJob implements TaskSettleListener
 
     public function policy(): JobPolicy
     {
-        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_STOCK_AUDIT', weight: JobPolicy::LIGHT, priority: 5, initialUnits: self::FIRST_BATCH, rerunOnMerge: false, everyMinutes: 1440);
+        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_STOCK_AUDIT', weight: JobPolicy::LIGHT, priority: 5, initialUnits: self::FIRST_BATCH, rerunOnMerge: true, everyMinutes: 1440);
     }
 
     public function total(JobRun $run): int

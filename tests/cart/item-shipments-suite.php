@@ -43,6 +43,10 @@
  *         needs has no such note. Its save is refused when the form did not show the warning (the products came to
  *         name the method since), and done when it did, saying nothing after; the count it left is kept for the REST
  *         answer (tests/api/shipment-unpublish-rest-suite.php drives the REST side).
+ *   [IS16] ★ a parcel added to an order after its placement is judged by the lists as the cart was: each line's
+ *         list is its variant's own, else its product's (ItemShipments::ofOrderLines()); a parcel by a method a line's
+ *         list leaves out is refused, naming the method and the line, and nothing is written; a line whose list takes
+ *         the method, or that has no list, is not refused for it.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -80,6 +84,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
@@ -609,6 +614,71 @@ try {
         $missing = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_shipments`")->loadResult();
         check('[IS13] ★ a list is not written naming a method that does not exist, and the list stays as it was',
             [$threw(static fn () => ItemShipments::replace(db: $db, itemId: $both, combinationId: 0, shipmentIds: [$missing])), $listOf($both)], [true, [$e]]);
+
+        // [IS16] a parcel added after the placement: an order of this run with a line of each kind, written as rows.
+        $parcels = ['error' => null];
+
+        try {
+            $placed = OrderCreator::create(draft: [
+                'id_user' => 0, 'customer_name' => 'Item shipments suite', 'customer_email' => 'test@easylogic.gr', 'customer_is_guest' => 1,
+                'id_order_status' => (int) OrderStatusHelper::getInitialId(), 'id_address_delivery' => 0, 'id_address_invoice' => 0,
+                'source' => 'admin', 'created_by' => $operatorId, 'actor_name' => 'Item shipments suite', 'allow_empty' => true, 'lines' => [],
+            ], manageTransaction: false);
+            $parcelOrder = (int) $placed->orderId;
+            $line = static function (int $itemId, ?int $combinationId, string $name) use ($db, $parcelOrder): int {
+                $row = (object) ['id_item' => $itemId, 'id_order' => $parcelOrder, 'id_combination' => $combinationId, 'id_shipment_method' => 0, 'name' => $name, 'quantity' => 1];
+                $db->insertObject('#__alfa_order_items', $row, 'id');
+
+                return (int) $row->id;
+            };
+            $lineA = $line($onlyA, null, 'IS line A ' . $run);
+            $lineAny = $line($any, null, 'IS line any ' . $run);
+            $lineOwn = $line($variants, $own, 'IS line own ' . $run);
+            $lineAsProduct = $line($variants, $asProduct, 'IS line as product ' . $run);
+            $lineEvery = $line($variants, $every, 'IS line every ' . $run);
+            $parcels['lists'] = array_map(static fn (array $one): array => $one['shipments'], ItemShipments::ofOrderLines(db: $db, orderId: $parcelOrder, orderLineIds: [$lineA, $lineAny, $lineOwn, $lineAsProduct, $lineEvery]));
+            $parcels['other order'] = ItemShipments::ofOrderLines(db: $db, orderId: $parcelOrder + 1000000, orderLineIds: [$lineA]);
+
+            $methodName = static fn (int $id): string => (string) (new \ReflectionMethod(ShipmentLedger::class, 'resolveMethodName'))->invoke(null, 'Shipment', $id);
+            $refusal = static fn (int $method, string $names): string => htmlspecialchars(Text::sprintf('COM_ALFA_SHIPMENT_ITEM_REFUSED', $methodName($method), $names), ENT_QUOTES, 'UTF-8');
+            $listSentence = htmlspecialchars(explode('%2$s', Text::_('COM_ALFA_SHIPMENT_ITEM_REFUSED'))[1] ?? '', ENT_QUOTES, 'UTF-8');
+            /** A parcel of some lines by a method, as a carrier writes one: what came back, what the operator was told, whether a list refused it. */
+            $parcel = static function (int $method, array $lines) use ($app, $parcelOrder, $listSentence): array {
+                $app->getMessageQueue(true);
+                $written = ShipmentLedger::create(['id_order' => $parcelOrder, 'id_shipment_method' => $method, 'status' => ShipmentLedger::STATUS_PENDING, 'items' => array_fill_keys($lines, 1)]);
+                $told = array_column($app->getMessageQueue(true), 'message');
+
+                return [
+                    'written' => $written !== false,
+                    'told' => $told,
+                    'byList' => array_values(array_filter($told, static fn (string $message): bool => $listSentence !== '' && str_contains($message, $listSentence))) !== [],
+                ];
+            };
+            $parcels['refused'] = [$parcel($b, [$lineA]), $parcel($a, [$lineOwn]), $parcel($b, [$lineAsProduct, $lineAny])];
+            $parcels['sentences'] = [$refusal($b, 'IS line A ' . $run), $refusal($a, 'IS line own ' . $run), $refusal($b, 'IS line as product ' . $run)];
+            $parcels['rows'] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_shipments` WHERE id_order = {$parcelOrder}")->loadResult();
+            $parcels['taken'] = [$parcel($a, [$lineA, $lineAsProduct]), $parcel($b, [$lineOwn, $lineAny, $lineEvery])];
+        } catch (\Throwable $thrown) {
+            $parcels['error'] = \get_class($thrown) . ': ' . $thrown->getMessage() . ' @ ' . basename($thrown->getFile()) . ':' . $thrown->getLine();
+        }
+
+        if ($parcels['error'] !== null) {
+            check('[IS16] the parcels of an order after its placement are judged', $parcels['error'], null);
+        } else {
+            check('[IS16] ★ the lines\' lists: the product\'s own, the variant\'s own before its product\'s, the wildcard and none as every method',
+                $parcels['lists'], [$lineA => [$a], $lineAny => [], $lineOwn => [$b], $lineAsProduct => [$a], $lineEvery => []]);
+            check('[IS16] a line of another order is none', $parcels['other order'], []);
+            check('[IS16] ★ a parcel by a method a line\'s list leaves out is refused, naming the method and the line: the product\'s own list, the variant\'s own, the variant as its product',
+                [
+                    [$parcels['refused'][0]['written'], \in_array($parcels['sentences'][0], $parcels['refused'][0]['told'], true)],
+                    [$parcels['refused'][1]['written'], \in_array($parcels['sentences'][1], $parcels['refused'][1]['told'], true)],
+                    [$parcels['refused'][2]['written'], \in_array($parcels['sentences'][2], $parcels['refused'][2]['told'], true)],
+                ],
+                [[false, true], [false, true], [false, true]]);
+            check('[IS16] ★ nothing of a refused parcel is written', $parcels['rows'], 0);
+            check('[IS16] ★ a parcel whose lines\' lists take its method, or that have none, is not refused for them',
+                [$parcels['taken'][0]['byList'], $parcels['taken'][1]['byList']], [false, false]);
+        }
     } finally {
         $app->getMessageQueue(true);
         $app->loadIdentity(new User(0));

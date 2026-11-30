@@ -382,8 +382,10 @@ abstract class StoredResult
     }
 
     /**
-     * Owe a run of the job: the job, or the one already waiting or running (a second ask joins it). A plugin's job is
-     * asked for as the plugin, which must be installed and enabled.
+     * Owe a run of the job: the job, or the one already waiting or running. A second ask joins the one waiting; one
+     * made once it has started (running, or between its steps) has it run once more from the start when it ends, since
+     * a run judges the data as of its start (the job's policy reruns on merge). A plugin's job is asked for as the
+     * plugin, which must be installed and enabled.
      *
      * @param int $minutes Not before this many minutes from now, so a burst of changes is gathered into one run; 0 for
      *                     now.

@@ -35,6 +35,7 @@ use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeDeleteEvent;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Field\SubformField;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -237,6 +238,35 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
+     * The publish dates of a form as the REST API reads them: Joomla's Date parsing, never the date order of the
+     * operator's language (a calendar's translateformat), in the form and in every subform it holds, whose rows are
+     * filtered by a form of their own (a product's own labels and their periods).
+     *
+     * @param Form $form The form.
+     *
+     * @since  2.3.0
+     */
+    private static function apiPublishDates(Form $form): void
+    {
+        foreach (['publish_up', 'publish_down'] as $name) {
+            if ($form->getFieldAttribute($name, 'translateformat') === 'true') {
+                $form->setFieldAttribute($name, 'translateformat', 'false');
+            }
+        }
+
+        $subforms = $form->getXml()->xpath("//field[translate(@type, 'SUBFORM', 'subform') = 'subform']") ?: [];
+
+        foreach ($subforms as $element) {
+            $groups = array_map('strval', $element->xpath('ancestor::fields[@name]/@name') ?: []);
+            $field = $form->getField((string) $element['name'], $groups === [] ? null : implode('.', $groups));
+
+            if ($field instanceof SubformField) {
+                self::apiPublishDates(form: $field->loadSubForm());
+            }
+        }
+    }
+
+    /**
      * Let plugins add fields and tabs to the edit form, and fill them.
      *
      * Runs for the entity's own edit form only: a model may load other forms through the same
@@ -279,11 +309,7 @@ abstract class AlfaAdminModel extends AdminModel
         // dates keep Joomla's Date parsing (text with an offset or Z is that moment, text without one is read in the
         // API user's time zone), so the bodies the API takes do not change with the shop's language.
         if (Factory::getApplication()->isClient('api')) {
-            foreach (['publish_up', 'publish_down'] as $name) {
-                if ($form->getFieldAttribute($name, 'translateformat') === 'true') {
-                    $form->setFieldAttribute($name, 'translateformat', 'false');
-                }
-            }
+            self::apiPublishDates(form: $form);
         }
 
         // SCHEMA FIRST. A field must exist before a value can be bound to it, and loadForm() binds
