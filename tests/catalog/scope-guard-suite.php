@@ -222,9 +222,10 @@ try {
 
         return (int) $row->id;
     };
-    $place = static function (string $label) use ($db, $run): int {
-        $row = (object) ['name' => 'ALFA SG place ' . $label . ' ' . $run, 'code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => 1];
+    $place = static function (string $label) use ($db, $named, $run): int {
+        $row = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => 1];
         $db->insertObject('#__alfa_places', $row, 'id');
+        $named('alfa_places', 'id_place', (int) $row->id, 'ALFA SG place ' . $label . ' ' . $run);
 
         return (int) $row->id;
     };

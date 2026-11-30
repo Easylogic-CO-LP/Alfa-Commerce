@@ -38,13 +38,7 @@ class CategoriesField extends ListField
      * trashed category, is listed only while the field already holds it, and
      * every state other than published (its own or its parents') is named after
      * the category. A list filter (allStates="true") lists every category,
-     * unmarked.
-     *
-     * A places picker (model="places") follows the market rule of
-     * CategoryPickerPolicy: a place is listed when it and every parent place
-     * are published, or while the field already holds it, and a held place
-     * that is not offered is named with its state. allStates="true" lists
-     * every place, unmarked (the place form's own parent).
+     * unmarked. Places have a picker of their own (PlacesField).
      *
      * @return array The option set keyed by 'cat-<id>'
      * @since  1.0.0
@@ -74,12 +68,11 @@ class CategoriesField extends ListField
         // Resolved once: a per-option membership test would be one query per category.
         $siteVisible = $app->isClient('site') ? self::visibleCategoryIds() : null;
 
-        // The administrator's rules for categories and for places (the storefront narrows on its own, below).
+        // The administrator's rule for categories (the storefront narrows on its own, below).
         $modelName = (string) ($this->element['model'] ?? 'categories');
         $everyState = (string) ($this->element['allStates'] ?? '') === 'true';
         $stateRule = $siteVisible === null && $modelName === 'categories' && !$everyState;
-        $placeRule = $siteVisible === null && $modelName === 'places' && !$everyState;
-        $held = $stateRule || $placeRule ? $this->heldIds() : [];
+        $held = $stateRule ? $this->heldIds() : [];
         $parentOf = [];
         $categories = $this->loadModelRows();
 
@@ -117,7 +110,7 @@ class CategoriesField extends ListField
         }
 
         // Every node's parent and state, for the picker rule's walk up the tree.
-        $tree = $stateRule || $placeRule ? CategoryPickerPolicy::treeOf(rows: $categories) : [];
+        $tree = $stateRule ? CategoryPickerPolicy::treeOf(rows: $categories) : [];
 
         foreach ($categories as $category) {
             // Subtree scope: skip everything outside the current category's subtree
@@ -168,18 +161,9 @@ class CategoriesField extends ListField
                 continue;
             }
 
-            $reason = match (true) {
-                $stateRule => CategoryPickerPolicy::reason(id: (int) $category->id, tree: $tree),
-                $placeRule => CategoryPickerPolicy::placeReason(id: (int) $category->id, tree: $tree),
-                default => null,
-            };
+            $reason = $stateRule ? CategoryPickerPolicy::reason(id: (int) $category->id, tree: $tree) : null;
 
             if ($stateRule && !CategoryPickerPolicy::lists(reason: $reason, held: isset($held[(int) $category->id]))) {
-                continue;
-            }
-
-            // A market picker offers published places only; a place the record holds stays, named with its state.
-            if ($placeRule && !CategoryPickerPolicy::placeLists(reason: $reason, held: isset($held[(int) $category->id]))) {
                 continue;
             }
 
@@ -209,11 +193,7 @@ class CategoriesField extends ListField
 
             $this->options['cat-' . $category->id] = [
                 'value' => $category->id,
-                'text' => match (true) {
-                    $stateRule => CategoryPickerPolicy::label(text: (string) $text, reason: $reason),
-                    $placeRule => CategoryPickerPolicy::placeLabel(text: (string) $text, reason: $reason),
-                    default => $text,
-                },
+                'text' => $stateRule ? CategoryPickerPolicy::label(text: (string) $text, reason: $reason) : $text,
                 'disable' => $disableCurrent,
             ];
         }
@@ -262,7 +242,7 @@ class CategoriesField extends ListField
     }
 
     /**
-     * The categories or places the field already holds (the record's own value), as a lookup map.
+     * The categories the field already holds (the record's own value), as a lookup map.
      *
      * @return array<int, true>
      *

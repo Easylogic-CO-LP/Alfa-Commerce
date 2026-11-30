@@ -113,7 +113,7 @@ final class FactoryReset
      */
     public const CORE_STEPS = [
         'ids', 'files', 'tables', 'schema', 'schema_version', 'options', 'delivery_mapping', 'download_store',
-        'users', 'usergroups', 'languages', 'work', 'id_floors', 'verify',
+        'users', 'usergroups', 'languages', 'work', 'id_floors', 'places', 'verify',
     ];
 
     /**
@@ -807,6 +807,10 @@ final class FactoryReset
 
         $this->at(step: $step = 'id_floors');
         $core->applyFloors(floors: $floors);
+
+        // The countries and regions, as a new shop gets them: after the floors, so no place takes an id given before.
+        $this->at(step: $step = 'places');
+        $steps->importPlaces();
 
         $this->at(step: $step = 'verify');
         $this->verify(core: $core, floors: $floors, dropped: $dropped, area: $area);

@@ -59,6 +59,7 @@ use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
 use Alfa\Component\Alfa\Administrator\Service\Setup\LanguagePacks;
@@ -1053,6 +1054,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                     // The shop's search index holds the products' words per content language: a new build is asked
                     // when the languages changed, which its job reads.
                     WordIndex::requestBuild();
+                    // The countries and regions are named in a language just added: from the package, or downloaded
+                    // once, in the background; English until then.
+                    PlaceImport::oweNamesFor(suffixes: $added);
                 } catch (Throwable $e) {
                     $this->logError('handleContentSave', ErrorText::of($e), ['context' => $context]);
                 }

@@ -95,6 +95,8 @@ final class AlfaLog
 
         // Catalogue & pricing
         'com_alfa.catalog' => 'com_alfa_catalog.php',
+        // The countries and regions list: an import, a country's regions loaded, a download that failed.
+        'com_alfa.places' => 'com_alfa_places.php',
         // The item editor's combinations popups: what the database refused, with the endpoint and the item.
         'com_alfa.items' => 'com_alfa_items.php',
         'com_alfa.prices' => 'com_alfa_prices.php',

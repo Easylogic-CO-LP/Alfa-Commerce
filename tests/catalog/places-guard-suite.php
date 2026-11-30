@@ -23,8 +23,8 @@
  *   [PG7] ★ every read is on a key: each place column of the addresses has a key that starts with it, and every
  *         statement the guard runs on the addresses and the orders can use a key of the column it narrows by (EXPLAIN);
  *         the decision is one probe a column, locked.
- *   [PG8] ★ the place form saves only columns of the places table: no description, no modified date; the edit screen
- *         draws the place's fields and neither of those.
+ *   [PG8] ★ the place form saves only columns of the places table, and its name per language in the language tables:
+ *         no description, no modified date; the edit screen draws the place's fields and neither of those.
  *   [PG9] a place field's new column gets its key when the field is saved, the installation keys every place column
  *         that has none, and a new shop's country column has its key from the install SQL (the code that does it,
  *         read).
@@ -179,11 +179,13 @@ try {
     $column = (string) ($columns[0] ?? 'country');
     $currencyId = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_currencies`")->loadResult();
 
-    /** A trashed country of this run's own: the list deletes from the trash. */
+    /** A trashed country of this run's own, named in the language the refusal is read in: the list deletes from the trash. */
     $place = static function (string $label) use ($db, $run): array {
         $name = 'ALFA PG place ' . $label . ' ' . $run;
-        $row = (object) ['name' => $name, 'code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => -2, 'currency_id' => 0, 'ordering' => 0];
+        $row = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => -2, 'currency_id' => 0, 'ordering' => 0];
         $db->insertObject('#__alfa_places', $row, 'id');
+        $named = (object) ['id_place' => (int) $row->id, 'name' => $name];
+        $db->insertObject('#__alfa_places_' . \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getCurrentLanguageTag(), $named);
 
         return [(int) $row->id, '#' . (int) $row->id . ' ' . $name];
     };
@@ -370,7 +372,8 @@ try {
     $notColumns = [];
 
     foreach ($xml->xpath('//field') ?: [] as $field) {
-        if (\in_array(strtolower((string) $field['type']), ['note', 'spacer'], true) || (string) $field['filter'] === 'unset') {
+        // A note draws text, an unset field is never saved, and a translated field (the name) lives in the language tables.
+        if (\in_array(strtolower((string) $field['type']), ['note', 'spacer'], true) || (string) $field['filter'] === 'unset' || (string) $field['multilingual_table'] !== '') {
             continue;
         }
 
@@ -411,13 +414,13 @@ try {
 
     check('[PG8] ★ the edit screen draws the place\'s fields, and no description editor and no modified date',
         [
-            str_contains($html, 'id="jform_name"'), str_contains($html, 'id="jform_parent_id"'), str_contains($html, 'id="jform_code2"'),
+            str_contains($html, 'id="jform_name_'), str_contains($html, 'id="jform_parent_id"'), str_contains($html, 'id="jform_code2"'),
             str_contains($html, 'id="jform_currency_id"'), str_contains($html, 'id="jform_state"'),
             (bool) preg_match('/name="jform\[desc\]"|id="jform_desc"/', $html), (bool) preg_match('/name="jform\[modified\]"|id="jform_modified"/', $html),
         ],
         [true, true, true, true, true, false, false]);
 
-    if (!str_contains($html, 'id="jform_name"')) {
+    if (!str_contains($html, 'id="jform_name_')) {
         echo '    the screen answered: ', substr(trim(strip_tags($html)), 0, 300), "\n";
     }
 } catch (\Throwable $e) {

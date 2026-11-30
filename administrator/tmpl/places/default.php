@@ -46,6 +46,8 @@ if ($saveOrder && !empty($this->items)) {
 			<div id="j-main-container" class="j-main-container">
 			<?php echo LayoutHelper::render('joomla.searchtools.default', array('view' => $this)); ?>
 
+			<?php echo LayoutHelper::render('places.note', $this->placesNote, JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+
 				<div class="clearfix"></div>
 				<?php if (empty($this->items)) : ?>
 					<div class="alert alert-info">
@@ -78,7 +80,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					</th>
 						
 						<th class='left'>
-							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_NAME', 'a.name', $listDirn, $listOrder); ?>
+							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_NAME', 'name', $listDirn, $listOrder); ?>
 						</th>
 						<th class='left'>
 							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_CODE2', 'a.code2', $listDirn, $listOrder); ?>
@@ -141,10 +143,15 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 								<?php else : ?>
 												<?php echo str_repeat('-',$item->depth) . ' ' . $this->escape($item->name); ?>
 								<?php endif; ?>
+								<?php if (!empty($item->source_retired)) : ?>
+									<span class="badge bg-warning text-dark" title="<?php echo $this->escape(Text::sprintf('COM_ALFA_PLACES_RETIRED_SINCE', $item->source_retired)); ?>"><?php echo Text::_('COM_ALFA_PLACES_RETIRED'); ?></span>
+								<?php elseif (empty($item->source_key)) : ?>
+									<span class="badge bg-secondary"><?php echo Text::_('COM_ALFA_PLACES_OWN'); ?></span>
+								<?php endif; ?>
 
 							</td>
 							<td>
-								<?php echo $item->code2; ?>
+								<?php echo $this->escape((string) ($item->code2 !== '' ? $item->code2 : ($item->subdivision_code ?? ''))); ?>
 							</td>
 							<td>
 								<?php echo $item->code3; ?>

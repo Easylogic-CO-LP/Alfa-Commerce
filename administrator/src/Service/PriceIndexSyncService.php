@@ -2116,11 +2116,14 @@ class PriceIndexSyncService
         $preparing = [];
 
         // The live contexts and the generations not live yet, priced at or below the places.
-        foreach ($this->db->setQuery(
+        $contexts = $this->db->setQuery(
             'SELECT ' . $this->db->quoteName('id') . ', ' . $this->db->quoteName('priced_at_place_id') . ', ' . $this->db->quoteName('is_live')
             . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
             . ' WHERE ' . $this->db->quoteName('priced_at_place_id') . ' > 0 AND ' . $this->db->quoteName('retired_at') . ' IS NULL',
-        )->loadObjectList() ?: [] as $row) {
+        )->loadObjectList() ?: [];
+        PlaceTree::prime(placeIds: array_map(static fn (object $row): int => (int) $row->priced_at_place_id, $contexts));
+
+        foreach ($contexts as $row) {
             $place = (int) $row->priced_at_place_id;
 
             if (array_intersect(PlaceTree::placesFor(placeId: $place), $placeIds) !== [] || \in_array($place, $placeIds, true)) {
@@ -3582,7 +3585,11 @@ class PriceIndexSyncService
             $member = isset($price[$r]) ? 0 : $r;
 
             if ($member === 0) {
-                $all ??= array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $places . ' ORDER BY ' . $db->quoteName('id'))->loadColumn() ?: []);
+                if ($all === null) {
+                    $all = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $places . ' ORDER BY ' . $db->quoteName('id'))->loadColumn() ?: []);
+                    // The chains of every candidate, read together: one read per level, not one per place.
+                    PlaceTree::prime(placeIds: $all);
+                }
 
                 foreach ($all as $candidate) {
                     if (!isset($price[$candidate]) && $nearest($candidate) === $r) {

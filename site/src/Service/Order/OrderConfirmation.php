@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLanguage;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Summary\SummaryRow;
 use Joomla\CMS\Factory;
@@ -521,8 +522,8 @@ final class OrderConfirmation
     }
 
     /**
-     * Places by their label: the name, followed by its parents' up to the country
-     * ("Larisa, Greece"), as the country field labels a place. One read per level.
+     * Places by their label in the language of the page: the name, followed by its parents' up to the country
+     * ("Larisa, Greece"), as the country field labels a place. One read per level ({@see PlaceTree::labels()}).
      *
      * @param int[] $placeIds The places wanted.
      *
@@ -532,44 +533,7 @@ final class OrderConfirmation
      */
     private static function placeLabels(array $placeIds): array
     {
-        $db = self::db();
-        $known = [];
-        $wanted = array_values(array_unique(array_filter($placeIds, static fn (int $id): bool => $id > 0)));
-
-        for ($depth = 0; $wanted !== [] && $depth < 5; $depth++) {
-            $rows = $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'name', 'parent_id']))
-                    ->from($db->quoteName('#__alfa_places'))
-                    ->whereIn($db->quoteName('id'), $wanted),
-            )->loadObjectList('id') ?: [];
-            $known += $rows;
-            $wanted = [];
-
-            foreach ($rows as $row) {
-                $parent = (int) $row->parent_id;
-
-                if ($parent > 0 && !isset($known[$parent])) {
-                    $wanted[] = $parent;
-                }
-            }
-
-            $wanted = array_values(array_unique($wanted));
-        }
-
-        $labels = [];
-
-        foreach (array_unique($placeIds) as $placeId) {
-            $label = [];
-
-            for ($current = (int) $placeId; $current > 0 && isset($known[$current]) && \count($label) < 5; $current = (int) $known[$current]->parent_id) {
-                $label[] = (string) $known[$current]->name;
-            }
-
-            $labels[(int) $placeId] = implode(', ', $label);
-        }
-
-        return $labels;
+        return PlaceTree::labels(placeIds: $placeIds);
     }
 
     /**

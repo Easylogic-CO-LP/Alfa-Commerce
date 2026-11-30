@@ -13,6 +13,9 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
@@ -44,13 +47,14 @@ class PlacesModel extends AlfaListModel
                 'ordering', 'a.ordering',
                 'created_by', 'a.created_by',
                 'modified_by', 'a.modified_by',
-                'name', 'a.name',
+                'name',
                 'state', 'a.state',
                 'currency_id', 'a.currency_id',
                 'currency_name', 'currency.name',
                 'parent_id', 'a.parent_id',
                 'code2', 'a.code2',
                 'code3', 'a.code3',
+                'source',
             ];
         }
 
@@ -95,7 +99,9 @@ class PlacesModel extends AlfaListModel
     }
 
     /**
-     * Build an SQL query to load the list data.
+     * Build an SQL query to load the list data: the places with their name in the language of the request (the
+     * places' language tables), their currency and their editors. The text the list keeps of what the countries and
+     * regions list gave a place (source_record) is not read.
      *
      * @return DatabaseQuery
      *
@@ -111,7 +117,8 @@ class PlacesModel extends AlfaListModel
         $query->select(
             $this->getState(
                 'list.select',
-                'DISTINCT a.*',
+                'DISTINCT a.id, a.code2, a.code3, a.subdivision_code, a.currency_id, a.parent_id, a.state, a.ordering, a.checked_out,'
+                . ' a.checked_out_time, a.created_by, a.modified_by, a.source_key, a.source_retired',
             ),
         );
         $query->from('`#__alfa_places` AS a');
@@ -132,6 +139,16 @@ class PlacesModel extends AlfaListModel
         $query->select('`currency`.name AS `currency_name`');
         $query->join('LEFT', '#__alfa_currencies AS `currency` ON `currency`.id = a.`currency_id`');
 
+        // MULTILINGUAL: the name in the language of the request, else the default language's.
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $query,
+            mainAlias:         'a',
+            mainPrimaryColumn: 'id',
+            langTableBase:     PlaceImport::TABLE,
+            langPrimaryColumn: PlaceImport::LANG_PK,
+            fields:            ['name'],
+        );
+
         // Filter by published state
         $published = $this->getState('filter.state');
 
@@ -141,16 +158,30 @@ class PlacesModel extends AlfaListModel
             $query->where('(a.state IN (0, 1))');
         }
 
-        // Filter by search in title
-        $search = $this->getState('filter.search');
+        // Where a place comes from: the countries and regions list, the shop itself, or the list no longer has it.
+        $source = (string) $this->getState('filter.source');
 
-        // TODO: where doesnt find subplaces on search
-        if (!empty($search)) {
+        if ($source === 'list') {
+            $query->where($db->quoteName('a.source_key') . ' IS NOT NULL');
+        } elseif ($source === 'own') {
+            $query->where($db->quoteName('a.source_key') . ' IS NULL');
+        } elseif ($source === 'retired') {
+            $query->where($db->quoteName('a.source_retired') . ' IS NOT NULL');
+        }
+
+        // Search: id:<number>, a code (GR, GRC, GR-I), or a part of the name in the language of the request, at any
+        // depth.
+        $search = trim((string) $this->getState('filter.search'));
+
+        if ($search !== '') {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $search = $db->Quote('%' . $db->escape($search, true) . '%');
-                $query->where('( a.name LIKE ' . $search . ' )');
+                $code = $db->quote(strtoupper($search));
+                $like = $db->quote('%' . $db->escape($search, true) . '%');
+                // HAVING: `name` is the COALESCE alias from the language join, not a column at WHERE time.
+                $query->having('(' . $db->quoteName('name') . ' LIKE ' . $like . ' OR ' . $db->quoteName('code2') . ' = ' . $code
+                    . ' OR ' . $db->quoteName('code3') . ' = ' . $code . ' OR ' . $db->quoteName('subdivision_code') . ' = ' . $code . ')');
             }
         }
 
@@ -178,11 +209,24 @@ class PlacesModel extends AlfaListModel
     {
         $items = parent::getItems();
 
-        // Depth and path for the grid's indent come from the whole tree, so every
-        // row of the page shows whatever page its ancestors sit on. The API
-        // returns the rows as they are.
+        // Depth and path for the grid's indent, from each row's own chain, read for the page's rows only: a row's
+        // parents sit on other pages as often as not. The API returns the rows as they are.
         if (!empty($items) && !Factory::getApplication()->isClient('api')) {
-            $items = AlfaHelper::stampTreeRows($items, '#__alfa_places', 'name');
+            $ids = array_map(static fn (object $item): int => (int) $item->id, $items);
+            PlaceTree::prime(placeIds: $ids);
+            $chains = [];
+
+            foreach ($ids as $id) {
+                $chains[$id] = array_reverse(PlaceTree::placesFor(placeId: $id));
+            }
+
+            $names = PlaceTree::names(placeIds: $chains === [] ? [] : array_merge(...array_values($chains)));
+
+            foreach ($items as $item) {
+                $chain = $chains[(int) $item->id] ?? [(int) $item->id];
+                $item->depth = max(0, \count($chain) - 1);
+                $item->path = implode(' / ', array_map(static fn (int $place): string => $names[$place] ?? '', $chain));
+            }
         }
 
         return $items;

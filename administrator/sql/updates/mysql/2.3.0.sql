@@ -716,3 +716,19 @@ ALTER TABLE `#__alfa_documents` ADD KEY `idx_buyer_name` (`buyer_name`(100)) /**
 -- SQL has the same column; script.php adds it where a site still lacks it.
 
 ALTER TABLE `#__alfa_discounts` ADD COLUMN `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the shop''s filters offer the rule (the Discount section of a filters panel, the listing''s bar); 0 = not offered there, though a menu item''s preset or the REST API''s filter[discount] may still name it' AFTER `new_days` /** CAN FAIL **/;
+
+-- Countries and regions from one list
+
+-- A place of the list carries its key, the day the list dropped it and what the list last gave it, so an update keeps
+-- every id and never writes over a name or a code the shop changed. The names move into the places' language tables
+-- in the installation (PlaceImport), which links the shop's places to the list by their codes and then drops the name
+-- column. The parent and state key serves the reads that walk down from the countries; the parent key alone is its
+-- prefix and goes. Additions only, each with the CAN FAIL marker; script.php adds what a site still lacks. The install
+-- SQL has the same columns and keys.
+
+ALTER TABLE `#__alfa_places` ADD COLUMN `source_key` varchar(40) DEFAULT NULL COMMENT 'The place''s key in the countries and regions list (GR, GR-I), never changed; NULL for a place the shop made' AFTER `modified_by` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_places` ADD COLUMN `source_retired` date DEFAULT NULL COMMENT 'The day the shop learned the list no longer has the place; NULL while the list has it' AFTER `source_key` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_places` ADD COLUMN `source_record` mediumtext DEFAULT NULL COMMENT 'JSON: what the list last gave the place (its English and Greek names, its codes, the name written in each content language), so a name or a code the shop changed is never written over' AFTER `source_retired` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_places` ADD UNIQUE KEY `uq_source_key` (`source_key`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_places` ADD KEY `idx_parent_state` (`parent_id`, `state`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_places` DROP KEY `idx_parent_id` /** CAN FAIL **/;

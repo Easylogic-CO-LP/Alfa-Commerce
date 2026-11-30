@@ -60,6 +60,13 @@ $input = Factory::getApplication()->getInput();
         <div class="col-lg-3">
             <?php echo $this->form->renderField('state'); ?>
 
+            <?php // The list's key and the day it dropped the place: a place staff made has neither. ?>
+            <?php if (!empty($this->item->source_key)) : ?>
+                <?php echo $this->form->renderField('source_key'); ?>
+
+                <?php echo $this->form->renderField('source_retired'); ?>
+            <?php endif; ?>
+
             <?php echo $this->form->renderField('version_note'); ?>
         </div>
     </div>
