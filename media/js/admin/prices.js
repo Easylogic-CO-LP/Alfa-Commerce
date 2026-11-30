@@ -257,8 +257,46 @@
     // never posted: the amount is what is stored, the percent is a helper for typing.
     const saleBy = (row) => (row.dataset.saleBy === 'percent' ? 'percent' : 'amount');
 
-    // Draw the row's choice: the cycle button names it, the follower input is read-only, and the hint that the
-    // amount is what is stored shows while the percent is typed.
+    // The percent follows the amount: the share the sale takes off the price it replaces fills the percent input, and
+    // the figure after the input typed in shows the other one (the percent while the amount is typed, the amount while
+    // the percent is typed). The percent input's name and the figure's tip name the price; the figure warns when the
+    // sale takes more than half the price, or when the sale is above the price (a net sale above the net is what the
+    // save refuses). No price to take it off: no share, no figure, and a plain name. With writeValue false the
+    // percent the merchant is typing right now stays as typed.
+    const updateSalePercent = (row, writeValue = true) => {
+        const percent = row.querySelector('[data-price-sale-percent]');
+        const figure = row.querySelector('[data-price-sale-figure]');
+        const amount = row.querySelector('[data-price-override]');
+
+        if (!percent || !figure || !amount) {
+            return;
+        }
+
+        const base = saleBase(row);
+        const sale = parseFloat(amount.value);
+        const share = Number.isNaN(base) || Number.isNaN(sale) ? NaN : ((base - sale) / base) * 100;
+        const named = Number.isNaN(base)
+            ? Joomla.Text._('COM_ALFA_PRICES_SALE_BY_PERCENT')
+            : Joomla.Text._('COM_ALFA_PRICES_SALE_PERCENT_OF').replace('%s', base.toFixed(calc(row).dec));
+
+        if (writeValue) {
+            percent.value = Number.isNaN(share) ? '' : String(Number(share.toFixed(2)));
+        }
+
+        percent.setAttribute('aria-label', named);
+        figure.title = named;
+        figure.toggleAttribute('data-warns', share > 50 || share < 0);
+
+        if (Number.isNaN(share)) {
+            figure.textContent = '';
+        } else {
+            figure.textContent = saleBy(row) === 'percent' ? '= ' + amount.value : '= ' + Number(share.toFixed(2)) + '%';
+        }
+    };
+
+    // Draw the row's choice: the cycle button names it, the hint that the amount is what is stored shows while the
+    // percent is typed, and the figure after the input shows the other one. prices.css shows only the input typed
+    // in; the other is read-only as well, so the browser never checks a figure it does not show.
     const applySaleBy = (row) => {
         const by = saleBy(row);
         const amount = row.querySelector('[data-price-override]');
@@ -284,55 +322,9 @@
         if (hint) {
             hint.hidden = by !== 'percent';
         }
-    };
 
-    // The percent follows the amount: the share the sale takes off the price it replaces fills the percent input,
-    // and that input's label names the price. The label warns when the sale takes more than half the price, or when
-    // the sale is above the price (a net sale above the net is what the save refuses). No price to take it off: the
-    // input is empty and the label plain. With writeValue false only the label is refreshed, for the percent the
-    // merchant is typing right now.
-    const updateSalePercent = (row, writeValue = true) => {
-        const percent = row.querySelector('[data-price-sale-percent]');
-        const label = row.querySelector('[data-price-sale-percent-label]');
-
-        if (!percent || !label) {
-            return;
-        }
-
-        const base = saleBase(row);
-        const sale = parseFloat(row.querySelector('[data-price-override]')?.value);
-        const c = calc(row);
-
-        if (Number.isNaN(base)) {
-            if (writeValue) {
-                percent.value = '';
-            }
-
-            label.textContent = Joomla.Text._('COM_ALFA_PRICES_SALE_BY_PERCENT');
-            label.classList.remove('text-warning');
-
-            return;
-        }
-
-        label.textContent = Joomla.Text._('COM_ALFA_PRICES_SALE_PERCENT_OF').replace('%s', base.toFixed(c.dec));
-
-        if (Number.isNaN(sale)) {
-            if (writeValue) {
-                percent.value = '';
-            }
-
-            label.classList.remove('text-warning');
-
-            return;
-        }
-
-        const share = ((base - sale) / base) * 100;
-
-        if (writeValue) {
-            percent.value = String(Number(share.toFixed(2)));
-        }
-
-        label.classList.toggle('text-warning', share > 50 || share < 0);
+        // The percent is worked out again from the amount: the input now typed in starts from the sale as it stands.
+        updateSalePercent(row);
     };
 
     // The amount follows a typed percent: the price the sale replaces less that share, rounded to the row's
