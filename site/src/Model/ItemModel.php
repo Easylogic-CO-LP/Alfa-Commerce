@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemField;
@@ -209,7 +210,9 @@ class ItemModel extends BaseItemModel
             // line of it.
             $data->shipment_scope = ItemShipments::forItems($this->getDatabase(), [$pk])[$pk] ?? null;
 
-            // The product's own page sections, title and body in the page's language (PageSections draws them).
+            // The page sections that apply to the product, read once per request, and its own sections, title and body in
+            // the page's language (PageSections draws them).
+            $data->pageSections = PageSectionRecords::forItem($this->getDatabase(), array_keys($data->categories));
             $data->sections = ItemSections::forDisplay($this->getDatabase(), $pk);
 
             // Item gallery: the fallback the variant overlay may replace.

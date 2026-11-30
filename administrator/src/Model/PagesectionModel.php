@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
 use Joomla\CMS\Factory;
@@ -276,6 +277,9 @@ class PagesectionModel extends AlfaAdminModel
                 primaryColumnName: PageSectionRecords::LANG_PK,
                 tableName:         PageSectionRecords::TABLE,
             );
+
+            // The products' sections written in their place: a deleted section leaves no place for them on a page.
+            ItemSections::deleteReplacing(db: $db, pageSectionIds: $pks);
 
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {

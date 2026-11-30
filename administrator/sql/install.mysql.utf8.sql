@@ -1394,17 +1394,19 @@ CREATE TABLE IF NOT EXISTS `#__alfa_page_section_categories` (
 --
 -- Table structure for table `#__alfa_item_sections`
 --
--- A product's own sections of its page (the Sections tab): each replaces the general section of Options whose key it
--- names, or is a section of its own. Title and body live in #__alfa_item_sections_<langtag>.
+-- A product's own sections of its page (the Sections tab): each replaces a page section (#__alfa_page_sections) in its
+-- place, or is a section of its own; the product's sections of their own follow the page sections in the tab's order.
+-- Title and body live in #__alfa_item_sections_<langtag>.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'FK #__alfa_items.id',
-  `section_key` varchar(64) NOT NULL DEFAULT '' COMMENT 'The key of the general section (Options) this one replaces on the product page; empty for a section of its own',
-  `position` int(11) NOT NULL DEFAULT 0 COMMENT 'Its place among the page sections, with the general sections and the fields shown as sections, ascending',
+  `page_section_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own',
+  `ordering` int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order',
   PRIMARY KEY (`id`),
-  KEY `idx_item_position` (`item_id`, `position`)
+  KEY `idx_item_ordering` (`item_id`, `ordering`),
+  KEY `idx_page_section_id` (`page_section_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='A product page''s own sections; title and body in #__alfa_item_sections_<langtag>';
 
 --
