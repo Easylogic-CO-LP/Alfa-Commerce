@@ -1054,7 +1054,11 @@ class OrderopsController extends OrdersController
      * Mark the evidence of a dispute sent.
      *
      * POST v1/alfa/orders/:id/disputes/:disputeId/evidence
-     * {sent_at?, note?}: sent_at UTC Y-m-d H:i:s, now when left out.
+     * {sent_at?, note?, reopen?}: sent_at UTC Y-m-d H:i:s, now when left out.
+     *
+     * Evidence on a decided case (won or lost) opens a new round, as Reopen does on the order screen, which offers only
+     * Reopen for it: it is refused (422, /reopen) unless the body asks it with "reopen": true; "reopen" on a case not
+     * decided is refused too.
      *
      * @return static
      *
@@ -1065,7 +1069,22 @@ class OrderopsController extends OrdersController
         return $this->fieldVerb(function () {
             $orderId = $this->requireOrderId();
             $dispute = $this->requireOwnedDispute(orderId: $orderId);
-            $body = $this->disputeBody(fields: ['sent_at', 'note'], required: []);
+            $body = $this->disputeBody(fields: ['sent_at', 'note', 'reopen'], required: []);
+            $decided = \in_array((string) $dispute->state, [DisputeLedger::STATE_WON, DisputeLedger::STATE_LOST], true);
+
+            if (\array_key_exists('reopen', $body) && !\is_bool($body['reopen'])) {
+                $this->refuseField(field: 'reopen', sentence: 'true or false');
+            }
+
+            $reopen = ($body['reopen'] ?? false) === true;
+
+            if ($decided && !$reopen) {
+                $this->refuseField(field: 'reopen', sentence: sprintf('dispute #%d is %s: evidence on a decided case opens a new round; send "reopen": true, or reopen it first', (int) $dispute->id, (string) $dispute->state));
+            }
+
+            if ($reopen && !$decided) {
+                $this->refuseField(field: 'reopen', sentence: sprintf('dispute #%d is %s: only a won or lost case opens again', (int) $dispute->id, (string) $dispute->state));
+            }
 
             return $this->disputeAct(orderId: $orderId, act: 'evidence', payment: $this->requireDisputedPayment(dispute: $dispute), dispute: $dispute, values: [
                 'evidence_sent_at' => $this->utcField(body: $body, field: 'sent_at'),
