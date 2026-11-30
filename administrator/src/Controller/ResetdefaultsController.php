@@ -67,9 +67,5 @@ class ResetdefaultsController extends BaseController
         if ($done['audit'] !== null) {
             $this->app->enqueueMessage(Text::sprintf('COM_ALFA_RESET_AUDIT_FAILED', htmlspecialchars($done['audit'], ENT_QUOTES, 'UTF-8')), 'warning');
         }
-
-        if ($done['rebuild']) {
-            $this->app->enqueueMessage(Text::_('COM_ALFA_RESET_REBUILD_PROJECTIONS'), 'warning');
-        }
     }
 }

@@ -44,23 +44,17 @@ use RuntimeException;
  * scheduled tasks, guided tours, the enabled state of an extension, a user's own screen state, the
  * settings of another extension, permissions.
  *
- * A derived index that a changed Option makes stale is rebuilt by its own tool: the price index
- * follows `combination_adjust_target`, and the result says when Tools > Rebuild projections is
- * owed.
+ * Nothing is left to run by hand. The Options the price index is computed from, what makes a
+ * product new, are followed by the Options save itself, as any save of them is (System - Alfa
+ * Commerce Sync owes the catalogue job the products they move). The base of a fixed-amount price
+ * change (combination_adjust_target) feeds no stored price: a variant's adjustment keeps the base
+ * it was saved with, and only a price change with no base of its own follows it, priced when it is
+ * asked.
  *
  * @since  2.1.0
  */
 final class ResetToDefault
 {
-    /**
-     * Options the price index is computed from.
-     *
-     * @var string[]
-     *
-     * @since  2.1.0
-     */
-    public const PRICE_INDEX_KEYS = ['combination_adjust_target'];
-
     /**
      * Options that are the shop's structural choices, not defaults: written back as they are stored.
      * The delivery destination the merchant mapped; the default currency, which the prices stored for
@@ -190,13 +184,12 @@ final class ResetToDefault
     }
 
     /**
-     * Reset the settings. The answer says what changed, whether the price index must be rebuilt, and
-     * why the audit record could not be written when it could not (the settings are reset all the
-     * same).
+     * Reset the settings. The answer says what changed, and why the audit record could not be written
+     * when it could not (the settings are reset all the same).
      *
      * @param User $user Who resets them.
      *
-     * @return array{options: int, groups: int, keys: string[], rebuild: bool, audit: string|null}
+     * @return array{options: int, groups: int, keys: string[], audit: string|null}
      *
      * @throws RuntimeException When the user may not, or Joomla's Options save refuses.
      *
@@ -241,7 +234,6 @@ final class ResetToDefault
         ComponentOptions::followStoredPages(before: $storedBefore, after: $target);
 
         $groups = $before['groups'] === [] ? 0 : SyncHelper::applyDefaultPricesDisplay(db: $this->db, sourceParams: ComponentOptions::DEFAULTS);
-        $rebuild = array_intersect($keys, self::PRICE_INDEX_KEYS) !== [];
         $run = gmdate('Ymd\THis\Z') . '-' . bin2hex(random_bytes(4));
         $audit = null;
 
@@ -258,7 +250,7 @@ final class ResetToDefault
             $audit = ErrorText::of($e);
         }
 
-        return ['options' => \count($keys), 'groups' => $groups, 'keys' => $keys, 'rebuild' => $rebuild, 'audit' => $audit];
+        return ['options' => \count($keys), 'groups' => $groups, 'keys' => $keys, 'audit' => $audit];
     }
 
     /**

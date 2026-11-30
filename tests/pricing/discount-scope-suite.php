@@ -67,6 +67,12 @@
  *         from, under the rule on days of its own, also the product made thirty days ago and published today; never a
  *         product with its own New choice. A save that changes neither, the shop's days while only a rule on days of
  *         its own leaves new products out, and any change while no rule does, owe nothing.
+ *   [SC17] ★ the base of a fixed-amount price change (Options, Price adjustments apply to) feeds no stored price, so a
+ *         save of it owes the price index nothing and Reset to default asks for no rebuild: under a tax, the index's
+ *         figures of a product and of its two variants adjusting it by 5, one on the net price and one on the final
+ *         price, are the same under either setting, the two variants apart from each other; a price change with no
+ *         base of its own (an extension's) follows the setting, priced live; the price rows' base column takes no
+ *         other value and no adjust row of the shop is without one; Reset to default no longer warns.
  *   [RR1] ★ the reach the Reach list, the reach check, the price check and the product list's rule filter count by
  *         (RuleReach) reads the rule's products: the rule naming one product reaches that one alone, its live Reach
  *         count says one, and the product list filtered to the rule lists it alone.
@@ -113,18 +119,22 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper as Multilingual;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Maintenance\ResetToDefault;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountExclusions;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
+use Alfa\Component\Alfa\Site\Helper\PriceUnits;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContribution;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
 use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -357,6 +367,7 @@ $saveRule = static function (array $data) use ($app, $factory, $ruleNamed, $run,
 $params = ComponentHelper::getParams('com_alfa');
 $shopDaysBefore = $params->get(NewProducts::PARAM_DAYS);
 $shopFromBefore = $params->get(NewProducts::PARAM_FROM);
+$adjustBaseBefore = $params->get('combination_adjust_target');
 $result = ['error' => 'not run'];
 $db->transactionStart();
 
@@ -894,17 +905,60 @@ try {
     $db->setQuery("UPDATE `{$p}alfa_discounts` SET state = 0 WHERE id = {$d3}")->execute();
     $followed['no rule'] = $owedBy($shop(0, $fromCreated), $shop(10, $fromPublished));
 
+    // [SC17] the base of a fixed-amount price change. A product out of every discount rule, taxed by the run's own tax
+    // (24%, naming it), with a variant adjusting it by +5 on the net price and one by +5 on the final price, written as
+    // the variants grid stores them; each unit priced as the index prices it (no option, no extension's change), under
+    // either setting, and the first variant priced live with an extension's +5 that names no base.
+    $pAdjust = $product('adjust', $catA, 0);
+    $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$pAdjust}, 'ds-{$run}-net', 'DS-{$run}-NET', 1), ({$pAdjust}, 'ds-{$run}-final', 'DS-{$run}-FINAL', 1)")->execute();
+    [$vOnNet, $vOnFinal] = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$pAdjust} ORDER BY id")->loadColumn());
+
+    foreach ([$vOnNet => 'start', $vOnFinal => 'final'] as $combinationId => $base) {
+        $db->setQuery(
+            "INSERT INTO `{$p}alfa_items_prices` (item_id, combination_id, mode, value, override_type, operation, currency_id, country_id, usergroup_id, user_id, state)"
+            . " VALUES ({$pAdjust}, {$combinationId}, 'adjust', '5', " . $db->quote($base) . ", '+', 0, 0, 0, 0, 1)",
+        )->execute();
+    }
+
+    $taxData = ['id' => 0, 'state' => 1, 'behavior' => 0, 'value' => '24', 'categories' => [$catA], 'items' => [$pAdjust], 'manufacturers' => [0], 'places' => [0], 'usergroups' => [0], 'users' => [0]]
+        + $ruleNamed('DS disposable tax ' . $run);
+    $app->getInput()->post->set('jform', $taxData);
+    $taxModel = $factory->createModel('Tax', 'Administrator', ['ignore_request' => true]);
+
+    if (!$taxModel->save($taxData)) {
+        throw new \RuntimeException('tax save refused: ' . $taxModel->getError());
+    }
+
+    $final = static fn (PriceResult $price): ?string => $price->isPriced() ? PriceUnits::exact(price: $price, figure: 'final') : null;
+    $pricedUnder = static function (string $base) use ($params, $context, $pAdjust, $vOnNet, $vOnFinal, $final): array {
+        $params->set('combination_adjust_target', $base);
+        PriceDataLoader::forgetLoaded();
+        $units = (new PriceCalculator())->calculateUnits([$pAdjust => [0, $vOnNet, $vOnFinal]], [$pAdjust => 1], $context)[$pAdjust] ?? [];
+        $extension = new PriceContribution(code: 'ds.sc17', label: 'SC17', operation: '+', amount: 5.0, target: '');
+        $live = (new PriceCalculator())->calculateVariant($pAdjust, 1, new VariantSelection(combinationId: $vOnNet, contributions: [$extension]), $context);
+
+        return ['units' => array_map($final, $units), 'live' => $final($live)];
+    };
+    $adjustBase = [
+        'net' => $pricedUnder('start'),
+        'final' => $pricedUnder('final'),
+        'ids' => ['product' => $pAdjust, 'net' => $vOnNet, 'final' => $vOnFinal],
+        'column' => $db->setQuery('SELECT COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ' . $db->quote($p . 'alfa_items_prices') . " AND COLUMN_NAME = 'override_type'")->loadAssoc(),
+        'unbased' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items_prices` WHERE mode = 'adjust' AND override_type NOT IN ('start', 'final')")->loadResult(),
+    ];
+
     $result = ['reach' => $reach, 'shopTen' => $shopTen, 'switches' => $switches, 'variants' => $variants, 'saved' => $savedShape, 'savedD3' => [(int) $savedD3->new_products, (int) $savedD3->new_days],
         'delete' => ['result' => $deleted, 'named' => str_contains($deleteError, 'DS disposable rule D1 ' . $run), 'kept' => $stillThere], 'edge' => $edge,
         'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
         'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule, 'readiness' => $readiness,
-        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run, 'variantRules' => $variantRules, 'followed' => $followed];
+        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run, 'variantRules' => $variantRules, 'followed' => $followed, 'adjustBase' => $adjustBase];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
     $db->transactionRollback();
     $params->set(NewProducts::PARAM_DAYS, $shopDaysBefore);
     $params->set(NewProducts::PARAM_FROM, $shopFromBefore);
+    $params->set('combination_adjust_target', $adjustBaseBefore);
     PriceDataLoader::forgetLoaded();
 }
 
@@ -1099,6 +1153,20 @@ if (isset($result['error'])) {
     check('[SC16] with no published rule that leaves new products out, a change of both owes nothing', $f['no rule'], []);
     $sync = (string) @file_get_contents(JPATH_PLUGINS . '/system/alfasync/src/Extension/Alfasync.php');
     check('[SC16] a shop\'s own Options save asks it (System - Alfa Commerce Sync)', str_contains($sync, 'PriceIndexSyncService::followNewProductSettings('), true);
+
+    echo "\nthe base of a fixed-amount price change\n";
+    $a = $result['adjustBase'];
+    ['net' => $aNet, 'final' => $aFinal] = $a['ids'];
+    check('[SC17] ★ the tax applies: the variant adjusting the net price and the one adjusting the final price are priced apart',
+        [$a['net']['units'][$aNet] !== null, $a['net']['units'][$aNet] !== $a['net']['units'][$aFinal]], [true, true]);
+    check('[SC17] ★ the index\'s figures of the product and of both variants are the same under either setting', $a['final']['units'], $a['net']['units']);
+    check('[SC17] ★ a price change with no base of its own (an extension\'s) follows the setting, priced live', [$a['net']['live'] !== null, $a['net']['live'] !== $a['final']['live']], [true, true]);
+    check('[SC17] every price row names its base: the column takes start or final and nothing else, and no adjust row of the shop is without one',
+        [strtolower((string) ($a['column']['COLUMN_TYPE'] ?? '')), $a['column']['IS_NULLABLE'] ?? null, $a['unbased']], ["enum('start','final')", 'NO', 0]);
+    $resetPage = (string) @file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/ResetdefaultsController.php');
+    check('[SC17] Reset to default asks for no rebuild: no list of Options the index follows, no warning, no text for it',
+        [\defined(ResetToDefault::class . '::PRICE_INDEX_KEYS'), str_contains($resetPage, 'COM_ALFA_RESET_REBUILD_PROJECTIONS'), $english->hasKey('COM_ALFA_RESET_REBUILD_PROJECTIONS')],
+        [false, false, false]);
 }
 
 $after = $census();
