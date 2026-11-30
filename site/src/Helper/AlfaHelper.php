@@ -32,7 +32,7 @@ class AlfaHelper
      * A content plugin's token in a text the shop writes: a word in braces, with what it says after a space or an
      * equals sign ({alfafield colour item=12}, {loadmodule mod_custom,Title}, {loadmoduleid 5}, {loadposition banner},
      * {emailcloak=off}), or a closing one ({/gallery}). A non-breaking space, typed or written as an entity, counts as
-     * a space, as the editors leave it.
+     * a space, as the editors leave it. The one place that knows the syntax: {@see self::withoutPluginTokens()}.
      *
      * @since  2.3.0
      */
@@ -357,11 +357,28 @@ class AlfaHelper
     }
 
     /**
-     * A page's meta description made from a text the shop wrote (a product's short description, a category's or a
-     * manufacturer's description) for a record that has none of its own. It is made from the text as written, never
-     * from what the content plugins make of it, and the plugins' tokens are taken out first, so neither a token nor
-     * what a plugin would print in its place reaches the meta description; then the scripts, styles, comments and
-     * tags go and the spaces are collapsed ({@see self::cleanContent()}). '' when nothing is left.
+     * A text the shop wrote (a product's short or full description, a category's or a manufacturer's description) as
+     * it may be shown where the content plugins do not run on it, which is everywhere but the text's own page: a list,
+     * a module, a search result, the search index. Its HTML is kept, and every plugin token
+     * ({@see self::PLUGIN_TOKEN}) is taken out, so such a place never shows a token as typed. The text's own page runs
+     * the plugins instead.
+     *
+     * @param string $html The text, HTML, as written.
+     *
+     * @since  2.3.0
+     */
+    public static function withoutPluginTokens(string $html): string
+    {
+        return (string) (preg_replace(self::PLUGIN_TOKEN, '', $html) ?? $html);
+    }
+
+    /**
+     * A text the shop wrote as plain words: a page's meta description for a record that has none of its own (a
+     * product's short description, a category's or a manufacturer's description), or a line of it where only plain
+     * words are shown (a search result). It is made from the text as written, never from what the content plugins
+     * make of it, with the plugins' tokens taken out first ({@see self::withoutPluginTokens()}), so neither a token nor
+     * what a plugin would print in its place shows; then the scripts, styles, comments and tags go and the spaces are
+     * collapsed ({@see self::cleanContent()}). '' when nothing is left.
      *
      * @param string $text The text, HTML, as written.
      *
@@ -370,7 +387,7 @@ class AlfaHelper
     public static function metaDescription(string $text): string
     {
         return self::cleanContent(
-            html: (string) preg_replace(self::PLUGIN_TOKEN, '', $text),
+            html: self::withoutPluginTokens(html: $text),
             removeTags: true,
             removeScripts: true,
             removeIsolatedPunctuation: false,

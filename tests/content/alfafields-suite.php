@@ -30,6 +30,12 @@
  *   [AF7] ★ a value of a product named with item= reads exactly as the product's Specifications table names it, in a
  *         language other than the default: a value named in the default language only shows that name, a value named
  *         in no language its number, and every value the same in both.
+ *   [AF8] ★ a product's, category's or manufacturer's text shown outside its own page never shows a plugin token as
+ *         typed: the one helper keeps the HTML and takes the tokens out (AlfaHelper::withoutPluginTokens()); the
+ *         search's plain text (PlainText::fromHtml()) drops them, so the search index's document and a search
+ *         result's line hold none and a search for "alfafield" finds no product by them; the search module's
+ *         result lines, the catalogue module's category cards and the manufacturers list use the helper; the
+ *         translated read the REST API answers with still returns the text as stored.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: one published category, four products of this run's own (two published, one priced for its page, one
@@ -61,6 +67,10 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchHit;
+use Alfa\Component\Alfa\Administrator\Service\Search\PlainText;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchDocumentBuilder;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchEntity;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\SpecificationValues;
@@ -436,6 +446,49 @@ try {
         '[AF7] ★ and every value of the token reads exactly as the table names it' . ($third !== '' ? ' (one named only in ' . $third . ')' : ''),
         $named,
         $span(htmlspecialchars(implode(', ', $table), ENT_QUOTES, 'UTF-8')),
+    );
+
+    // [AF8] A text shown outside its own page.
+    $html = '<p>Soft <b>wool</b> {alfafield ' . $colourKey . '}{loadmoduleid 5}</p><p>{loadposition banner} warm.</p>';
+    check('[AF8] ★ the one helper keeps the HTML and takes every plugin token out', AlfaHelper::withoutPluginTokens(html: $html), '<p>Soft <b>wool</b> </p><p> warm.</p>');
+    check('[AF8] ★ the search\'s plain text drops them too', PlainText::fromHtml($html), 'Soft wool warm.');
+
+    // The search index's document of the own product, whose short and full descriptions hold tokens in every
+    // language, and a search result's line made from its row.
+    foreach ($langTags('#__alfa_items') as $tag) {
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName('#__alfa_items_' . $tag) . ' SET ' . $db->quoteName('full_desc') . ' = ' . $db->quote($html)
+            . ' WHERE ' . $db->quoteName('id_item') . ' = ' . $own,
+        )->execute();
+    }
+
+    $indexed = (new SearchDocumentBuilder($db))->buildDocument($own, $default);
+    $indexText = $indexed === null ? null : $indexed->descriptions->short . ' | ' . $indexed->descriptions->full;
+    check(
+        '[AF8] ★ the search index\'s document holds the texts\' words and no token: a search for "alfafield" finds no product by them',
+        $indexText === null ? null : [$indexText, (bool) preg_match('/alfafield|loadmodule|loadposition|emailcloak/i', $indexText)],
+        ['Soft wool jumper. | Soft wool warm.', false],
+    );
+    $hit = CatalogSearchHit::fromRow(SearchEntity::ITEM, (object) ['id' => $own, 'name' => 'Jumper', 'short_desc' => $written]);
+    check('[AF8] a search result\'s line holds no token either', $hit->description, 'Soft wool jumper.');
+
+    $files = [
+        'the search module\'s result lines' => [JPATH_SITE . '/modules/mod_alfa_search/tmpl/result.php', 'AlfaHelper::metaDescription(text:', 3],
+        'the catalogue module\'s category cards' => [JPATH_SITE . '/modules/mod_alfa_catalog/src/Provider/CategoriesProvider.php', 'AlfaHelper::withoutPluginTokens(html:', 1],
+        'the manufacturers list' => [JPATH_SITE . '/components/com_alfa/tmpl/manufacturers/default.php', 'AlfaHelper::withoutPluginTokens(html:', 1],
+    ];
+    $uses = [];
+
+    foreach ($files as $place => [$file, $call, $times]) {
+        $code = (string) @file_get_contents($file);
+        $uses[$place] = substr_count($code, $call) === $times && !str_contains($code, 'cleanContent(');
+    }
+
+    check('[AF8] the places that show these texts without the content plugins use the helper', $uses, array_fill_keys(array_keys($files), true));
+    check(
+        '[AF8] the translated read the REST API answers with returns the text as stored, tokens included',
+        MultilingualHelper::getTranslatedValue(id: $own, tableName: '#__alfa_items', primaryColumnName: 'id_item', field: 'full_desc', langTag: $default),
+        $html,
     );
 } finally {
     $fx->rollback();

@@ -79,14 +79,8 @@ endif;
                     <h3><?php echo htmlspecialchars($product->name, ENT_QUOTES, 'UTF-8'); ?></h3>
                 </div>
 				<?php
-                $productDescription = isset($product->short_desc) ?
-                    AlfaHelper::cleanContent(
-                        html: $product->short_desc,
-                        removeTags: true,
-                        removeScripts: true,
-                        removeIsolatedPunctuation: false,
-                    ) :
-                    '';
+                // The text as plain words, its content plugins' tokens taken out: a result's line never shows one.
+                $productDescription = isset($product->short_desc) ? AlfaHelper::metaDescription(text: (string) $product->short_desc) : '';
 	    if ($showDescription && $productDescription !== ''): ?>
                     <div class="search-product-description">
 						<?php echo mb_strimwidth($productDescription, 0, $descriptionLimit, '...'); ?>
@@ -110,14 +104,8 @@ endif;
                 </div>
 
 				<?php
-                $categoryDescription = isset($category->desc) ?
-                    AlfaHelper::cleanContent(
-                        html: $category->desc,
-                        removeTags: true,
-                        removeScripts: true,
-                        removeIsolatedPunctuation: false,
-                    ) :
-                    '';
+                // The text as plain words, its content plugins' tokens taken out: a result's line never shows one.
+                $categoryDescription = isset($category->desc) ? AlfaHelper::metaDescription(text: (string) $category->desc) : '';
 		    if ($showDescription && $categoryDescription !== ''): ?>
                     <div class="search-category-description">
 						<?php echo mb_strimwidth($categoryDescription, 0, $descriptionLimit, '...'); ?>
@@ -138,14 +126,8 @@ endif;
                 </div>
 
 				<?php
-                $manufacturerDescription = isset($manufacturer->desc) ?
-                    AlfaHelper::cleanContent(
-                        html: $manufacturer->desc,
-                        removeTags: true,
-                        removeScripts: true,
-                        removeIsolatedPunctuation: false,
-                    ) :
-                    '';
+                // The text as plain words, its content plugins' tokens taken out: a result's line never shows one.
+                $manufacturerDescription = isset($manufacturer->desc) ? AlfaHelper::metaDescription(text: (string) $manufacturer->desc) : '';
 
 		    if ($showDescription && $manufacturerDescription !== ''): ?>
                     <div class="search-manufacturer-description">

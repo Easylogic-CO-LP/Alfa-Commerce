@@ -14,6 +14,11 @@ A token prints nothing, and leaves no trace in the text, when:
 - it names no product: a token without `item=` outside a product's page;
 - it names a product beyond the first 50 products of its text (`Alfafields::PRODUCTS_PER_TEXT`).
 
+Where a product's, category's or manufacturer's text is shown without the content plugins (a list, a module, a search
+result, the search index, a page's meta description), Alfa Commerce takes the tokens out instead
+(`AlfaHelper::withoutPluginTokens()`, or `AlfaHelper::metaDescription()` for plain words): a token is never shown as
+typed. A template override or an extension that shows such a text does the same.
+
 The editor button that inserts a token is the separate plugin `plg_editors-xtd_alfafields`.
 
 ## Files

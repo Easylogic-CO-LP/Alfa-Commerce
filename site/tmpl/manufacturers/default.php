@@ -10,6 +10,7 @@
 defined('_JEXEC') or die;
 
 use \Joomla\CMS\Language\Text;
+use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\Layout;
 
 // Import CSS
@@ -37,7 +38,8 @@ $wa->useStyle('com_alfa.list');
                     </div>
 
                     <div class="manufacturer-description">
-                        <?php echo $item->desc; // editor (HTML) field: output raw, not escaped ?>
+                        <?php // The editor's HTML as saved, without its content plugins' tokens: the list never shows one as typed. ?>
+                        <?php echo AlfaHelper::withoutPluginTokens(html: (string) ($item->desc ?? '')); ?>
                     </div>
                     <div class="manufacturer-products">
                         <a href="<?php echo $item->link; ?>">

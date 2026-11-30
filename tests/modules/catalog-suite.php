@@ -27,8 +27,9 @@
  *         read with the page, the others when opened; thirty chosen subjects are thirty tabs.
  *   [CT5] the three presentations draw for the three kinds: a grid of cards, a slider of cards, a list of rows; an
  *         image never has an empty description, also when the record has neither a description nor a name; a
- *         product's row draws under its name what a card draws by its title (the Title slot, its labels), from the
- *         product the listing read, with no read more.
+ *         category's description is drawn as text, without its content plugins' tokens; a product's row draws under
+ *         its name what a card draws by its title (the Title slot, its labels), from the product the listing read,
+ *         with no read more.
  *   [CT6] the tree marks the visitor's category, opens its branch and no other, draws only the levels asked for,
  *         opens every branch when told to, and shows the counts when asked.
  *   [CT7] the cache: a list of categories is stored per visitor's category, a showcase of cards once; recently
@@ -98,6 +99,16 @@ namespace {
 
     define('JPATH_SITE', $docroot);
     define('JPATH_ROOT', $docroot);
+
+    // The component's text helper, the one the module asks for a description without its content plugins' tokens:
+    // beside this suite in the repository, in the component's folder on a site.
+    foreach ([\dirname(__DIR__, 2) . '/site/src/Helper/AlfaHelper.php', $docroot . '/components/com_alfa/src/Helper/AlfaHelper.php'] as $helper) {
+        if (is_file($helper)) {
+            require_once $helper;
+
+            break;
+        }
+    }
 
     /**
      * A file or folder of the module wherever it lives. In the repository everything is beside the module. On a
@@ -738,7 +749,7 @@ namespace {
     // The shop: three levels of categories, one of them hidden from this visitor; manufacturers, one hidden, one
     // without a logo; labels; products spread over them.
     Shop::$categories = [
-        1 => ['name' => 'Shoes', 'parent' => 0, 'visible' => true, 'alt' => 'A row of shoes', 'desc' => '<p>Every <b>shoe</b> we sell.</p>'],
+        1 => ['name' => 'Shoes', 'parent' => 0, 'visible' => true, 'alt' => 'A row of shoes', 'desc' => '<p>Every <b>shoe</b> we sell.{alfafield colour}{loadposition promo}</p>'],
         2 => ['name' => 'Bags', 'parent' => 0, 'visible' => true, 'alt' => '', 'desc' => ''],
         3 => ['name' => 'Wholesale', 'parent' => 0, 'visible' => false, 'alt' => '', 'desc' => ''],
         4 => ['name' => 'Running', 'parent' => 1, 'visible' => true, 'alt' => '', 'desc' => ''],
@@ -988,6 +999,7 @@ namespace {
     is_true('[CT5] and the category\'s name where the image has none', str_contains($html, 'alt="Bags"'));
     is_true('[CT5] a category without a name is named by its id', str_contains($html, 'alt="Category 8"'));
     is_true('[CT5] the description is drawn as text', str_contains($html, 'Every shoe we sell.') && !str_contains($html, '<b>shoe</b>'));
+    is_true('[CT5] without its content plugins\' tokens', !str_contains($html, 'alfafield') && !str_contains($html, 'loadposition'));
     is_true('[CT5] the count is drawn in words', str_contains($html, ' products</p>'));
 
     Shop::reset();
