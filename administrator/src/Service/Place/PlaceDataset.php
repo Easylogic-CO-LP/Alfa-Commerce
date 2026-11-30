@@ -70,7 +70,8 @@ final class PlaceDataset
     /**
      * @param string|null $folder The package part's folder; the installed component's when absent.
      * @param Closure|null $fetch How a CDN file is fetched: fn (string $url): string, the body, throwing on any
-     *                            failure; an HTTPS GET when absent.
+     *                            failure (a PlaceDataUnavailable it throws keeps its kind, any other is a CDN that
+     *                            could not be reached); an HTTPS GET when absent.
      *
      * @since  2.3.0
      */
@@ -383,7 +384,9 @@ final class PlaceDataset
         }
 
         try {
-            $body = $this->fetch !== null ? (string) ($this->fetch)($base . $file) : $this->get(url: $base . $file);
+            $body = $this->fetch !== null ? (string) ($this->fetch)($base . $file) : $this->get(url: $base . $file, file: $file);
+        } catch (PlaceDataUnavailable $e) {
+            throw $e;
         } catch (Throwable $e) {
             throw new PlaceDataUnavailable(\sprintf('cdn.alfacommerce.gr could not be reached (%s).', $e->getMessage()), PlaceDataUnavailable::UNREACHABLE, $e);
         }
@@ -413,21 +416,44 @@ final class PlaceDataset
      * An HTTPS GET of the file as it is stored: no compression is asked, so the body is the file's own bytes.
      *
      * @param string $url The file's address.
+     * @param string $file Its path in the list, for the message.
      *
-     * @throws \RuntimeException When the answer is not the file.
+     * @throws PlaceDataUnavailable When the answer is not the file ({@see self::answerOf()}).
+     * @throws \RuntimeException When no answer came.
      *
      * @since  2.3.0
      */
-    private function get(string $url): string
+    private function get(string $url, string $file): string
     {
         $http = (new HttpFactory())->getHttp(['userAgent' => (new Version())->getUserAgent('Joomla', true, false)]);
         $response = $http->get($url, [], self::TIMEOUT);
 
-        if ($response->getStatusCode() !== 200) {
-            throw new \RuntimeException('HTTP ' . $response->getStatusCode());
+        return self::answerOf(status: $response->getStatusCode(), body: (string) $response->getBody(), file: $file);
+    }
+
+    /**
+     * The file a CDN answer brings, or why it brings none: a 4xx says the file is not on cdn.alfacommerce.gr (404 for
+     * a file not uploaded), any other answer but 200 that the CDN could not be reached as it should.
+     *
+     * @param int $status The answer's HTTP status.
+     * @param string $body The answer's body.
+     * @param string $file The file's path in the list, for the message.
+     *
+     * @throws PlaceDataUnavailable When the answer is not a 200.
+     *
+     * @since  2.3.0
+     */
+    public static function answerOf(int $status, string $body, string $file): string
+    {
+        if ($status === 200) {
+            return $body;
         }
 
-        return (string) $response->getBody();
+        if ($status >= 400 && $status < 500) {
+            throw new PlaceDataUnavailable(\sprintf('The file %s of this list is not on cdn.alfacommerce.gr (HTTP %d).', $file, $status), PlaceDataUnavailable::MISSING);
+        }
+
+        throw new PlaceDataUnavailable(\sprintf('cdn.alfacommerce.gr could not be reached (HTTP %d).', $status), PlaceDataUnavailable::UNREACHABLE);
     }
 
     /**

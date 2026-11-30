@@ -31,7 +31,8 @@
  *         shop's own; a code of the list is never taken; later releases keep it retired.
  *   [PL1] ★ loading a country's regions downloads its file once, links the shop's own region by its code (keeping its
  *         name), adds the others unpublished under their parents; loading again adds nothing.
- *   [PL2] ★ a download that fails, or that brings another file, changes nothing and says so.
+ *   [PL2] ★ a download that fails, that brings another file or that finds no file on the CDN (404) changes nothing and
+ *         says which: no answer or a 5xx is a CDN that could not be reached, a 4xx a file not on it.
  *   [PL3] a country the package carries whole loads without a download; a region is not a country to load.
  *   [PN1] ★ a content language's names: written where the list's text is still there, never over the shop's.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
@@ -442,9 +443,21 @@ try {
     };
     [$downKind, $down] = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => throw new RuntimeException('Connection timed out')));
     [$otherKind, $other] = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => '{"schema":1}'));
-    check('[PL2] ★ a download that fails, or brings another file, changes nothing and says so in plain words',
-        [$downKind, str_contains($down, 'cdn.alfacommerce.gr could not be reached'), $otherKind, str_contains($other, 'sent another file'), $qzPlaces()],
-        [PlaceDataUnavailable::UNREACHABLE, true, PlaceDataUnavailable::WRONG_FILE, true, 2]);
+    [$missingKind, $missing] = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => PlaceDataset::answerOf(status: 404, body: 'Not Found', file: 'regions/QZ.json.gz')));
+    check('[PL2] ★ a download that fails, brings another file or finds no file changes nothing and says which in plain words',
+        [$downKind, str_contains($down, 'cdn.alfacommerce.gr could not be reached'), $otherKind, str_contains($other, 'sent another file'), $missingKind, str_contains($missing, 'is not on cdn.alfacommerce.gr (HTTP 404)'), $qzPlaces()],
+        [PlaceDataUnavailable::UNREACHABLE, true, PlaceDataUnavailable::WRONG_FILE, true, PlaceDataUnavailable::MISSING, true, 2]);
+
+    $answer = static function (int $status): string {
+        try {
+            return 'file:' . PlaceDataset::answerOf(status: $status, body: 'bytes', file: 'regions/QZ.json.gz');
+        } catch (PlaceDataUnavailable $e) {
+            return $e->kind;
+        }
+    };
+    check('[PL2] ★ an answer of the CDN: 200 is the file, 404 and any 4xx a file not on the CDN, a 5xx a CDN that could not be reached',
+        [$answer(200), $answer(404), $answer(403), $answer(500), $answer(503), PlaceDataUnavailable::textKey(PlaceDataUnavailable::MISSING)],
+        ['file:bytes', PlaceDataUnavailable::MISSING, PlaceDataUnavailable::MISSING, PlaceDataUnavailable::UNREACHABLE, PlaceDataUnavailable::UNREACHABLE, 'COM_ALFA_PLACES_DATA_MISSING']);
 
     // [PL3] the package's own country, and a region.
     $calls = 0;

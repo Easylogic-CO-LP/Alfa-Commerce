@@ -25,11 +25,18 @@ use Throwable;
 final class PlaceDataUnavailable extends RuntimeException
 {
     /**
-     * cdn.alfacommerce.gr could not be reached.
+     * cdn.alfacommerce.gr could not be reached: no answer, or an answer of its own failure (5xx).
      *
      * @since  2.3.0
      */
     public const UNREACHABLE = 'unreachable';
+
+    /**
+     * cdn.alfacommerce.gr answered that the file is not there (4xx, 404 for a file not uploaded).
+     *
+     * @since  2.3.0
+     */
+    public const MISSING = 'missing';
 
     /**
      * What was downloaded is not the file the package names.
@@ -73,6 +80,6 @@ final class PlaceDataUnavailable extends RuntimeException
      */
     public static function textKey(string $kind): string
     {
-        return 'COM_ALFA_PLACES_DATA_' . strtoupper(\in_array($kind, [self::UNREACHABLE, self::WRONG_FILE, self::PACKAGE, self::NOT_LISTED], true) ? $kind : self::UNREACHABLE);
+        return 'COM_ALFA_PLACES_DATA_' . strtoupper(\in_array($kind, [self::UNREACHABLE, self::MISSING, self::WRONG_FILE, self::PACKAGE, self::NOT_LISTED], true) ? $kind : self::UNREACHABLE);
     }
 }
