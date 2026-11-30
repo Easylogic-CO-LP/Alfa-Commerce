@@ -6,7 +6,9 @@
  * An order's placement runs what its commit owes in the request the customer waits for. Its e-mails are left to the
  * background there: pending, due for the runner at once, sent by the next tick with everything a single has.
  *
- *   [E0] ★ the placement releases its hold inside Tasks::mailInBackground(), on its own path and on its last net;
+ *   [E0] ★ the placement releases its hold inside Tasks::mailInBackground(), on its own path and on its last net; the
+ *        REST API's creation commits inside it, and the payment provider's return, its webhook and the order pages'
+ *        gateway hand their handler's work to it;
  *   [E1] the placement, status and dispute e-mails say they send mail; the download access does not;
  *   [E2] nothing runs at the commit while the hold keeps it, and within the grace the e-mail is its request's: the due
  *        rule recovery reserves by does not take it;
@@ -19,18 +21,22 @@
  *   [E6] ★ never twice: the same due rule reserves nothing more, and the history is as it was;
  *   [E7] the hand-off is the placement's alone and ends with it, even when its work throws: an e-mail sent again by
  *        staff afterwards is attempted by its own request;
+ *   [E8] ★ a process that sends no mail (Send Mail: No, or a suite's own switch) hands nothing to the background: the
+ *        placement's e-mail runs in its request as before and records that nothing was sent, so no other process, whose
+ *        mail may be on, sends it in its place;
  *   [T1] every table touched holds exactly the rows it held.
  *
- * Fixtures: one disposable guest order of this run's own, with no lines, whose customer address is
- * host@easylogic.gr, written as the placement writes it: in a transaction, its download access and its e-mail owed with
- * it, the commit's work held until the release. The e-mail is owed for a status that e-mails no staff when the shop has
- * one, so a recipient other than host@easylogic.gr is never written to: the e-mail is due for any runner from the
- * release until this run reserves it a moment later. Every row written about the order is removed before the census:
- * its history, its singles, the staff notice its failed singles raised when none stood before. A pending placement
- * e-mail single of an order that no longer exists (what a run that ended before its teardown leaves) is removed before
- * the opening census and named. No shop stock is touched.
- * Mail is off for the run unless --mail is given AND the site sends mail: only then is the e-mail really sent, to
- * host@easylogic.gr alone.
+ * Fixtures: two disposable guest orders of this run's own, with no lines, whose customer address is
+ * host@easylogic.gr, written as the placement writes them: in a transaction, the download access and the e-mail owed
+ * with each, the commit's work held until the release. The first is released with this process's mail on (nothing is
+ * sent by the release itself: its e-mail is left to the background), the second with it off. The e-mails are owed for a
+ * status that e-mails no staff when the shop has one, so a recipient other than host@easylogic.gr is never written to:
+ * the first e-mail is due for any runner from its release until this run reserves it a moment later. Every row written
+ * about the orders is removed before the census: their history, their singles, the staff notice their failed singles
+ * raised when none stood before. A pending placement e-mail single of an order that no longer exists (what a run that
+ * ended before its teardown leaves) is removed before the opening census and named. No shop stock is touched.
+ * Mail is off for the run, but for the first release, unless --mail is given AND the site sends mail: only then is the
+ * e-mail really sent, to host@easylogic.gr alone.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/placement-email-suite.php [--mail]
  *
@@ -115,6 +121,12 @@ $sendsMail = \in_array('--mail', $argv, true) && (bool) $app->get('mailonline', 
 if (!$sendsMail) {
     MailOff::engage();
 }
+
+/** This process's Send Mail, as MailOff sets it: the container's configuration and the application's. */
+$mailOn = static function (bool $on) use ($app): void {
+    Factory::getContainer()->get('config')->set('mailonline', $on);
+    $app->set('mailonline', $on);
+};
 
 $pass = 0;
 $fail = 0;
@@ -261,22 +273,14 @@ $recover = static function (string $batch) use ($db): int {
 
 $hold = 'placement e-mail suite';
 $held = false;
-$orderId = 0;
+$orders = [];
 $customerUnit = 'customer:host@easylogic.gr';
 
-try {
-    // E0 and E1: the placement and the policies
-    $placement = SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Service/Checkout/OrderPlacement.php');
-    $check('[E0] the placement releases its hold inside Tasks::mailInBackground(), on its path and on its net',
-        substr_count($placement, 'Tasks::mailInBackground(fn () => PostCommit::resume(db: $this->db, name: self::HOLD))'), 2);
-    $check('[E0] and nowhere outside it', substr_count($placement, 'PostCommit::resume('), 2);
-
-    $policy = static fn (string $name): bool => Tasks::handler(name: $name)?->policy()->sendsMail ?? false;
-    $check('[E1] the placement, status and dispute e-mails send mail',
-        [$policy(OrderPlacementEmail::NAME), $policy(OrderStatusEmail::NAME), $policy(OrderDisputeEmail::NAME)], [true, true, true]);
-    $check('[E1] the download access does not', $policy(OrderEntitlements::NAME), false);
-
-    // The order, written as the placement writes it
+/**
+ * A disposable order written as the placement writes it: in a transaction, its download access and its e-mail owed
+ * with it, the commit's work held until the release. Its id; the hold stays on until the release.
+ */
+$write = static function () use ($db, $initial, $statusId, $hold, &$held, &$orders): int {
     $db->transactionStart(true);
 
     try {
@@ -294,8 +298,8 @@ try {
             'allow_empty' => true,
             'lines' => [],
         ], manageTransaction: false);
-        $orderId = (int) $created->orderId;
-        OrderPlacedFollowUp::owe(orderId: $orderId, statusId: $statusId);
+        $orders[] = (int) $created->orderId;
+        OrderPlacedFollowUp::owe(orderId: (int) $created->orderId, statusId: $statusId);
         PostCommit::hold(db: $db, name: $hold);
         $held = true;
         TransactionState::commitLevel($db);
@@ -305,15 +309,54 @@ try {
         throw $e;
     }
 
+    return (int) $created->orderId;
+};
+
+/** The release, as the placement makes it, with this process's mail on or off. */
+$release = static function (bool $mail) use ($db, $hold, &$held, $mailOn, $sendsMail): void {
+    $mailOn($mail);
+    $held = false;
+
+    try {
+        Tasks::mailInBackground(static fn () => PostCommit::resume(db: $db, name: $hold));
+    } finally {
+        $mailOn($sendsMail);
+    }
+};
+
+try {
+    // E0 and E1: the placement and the policies
+    $placement = SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Service/Checkout/OrderPlacement.php');
+    $check('[E0] the placement releases its hold inside Tasks::mailInBackground(), on its path and on its net',
+        substr_count($placement, 'Tasks::mailInBackground(fn () => PostCommit::resume(db: $this->db, name: self::HOLD))'), 2);
+    $check('[E0] and nowhere outside it', substr_count($placement, 'PostCommit::resume('), 2);
+    $check('[E0] the REST API\'s creation commits inside it', str_contains(
+        SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php'),
+        'Tasks::mailInBackground(static fn () => TransactionState::commitLevel($db));',
+    ), true);
+    $check('[E0] the payment provider\'s return hands its handler\'s work to it', str_contains(
+        SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Controller/PaymentController.php'),
+        'Tasks::mailInBackground(static fn () => $plugins->dispatchTo($paymentPlugin, $paymentEvent));',
+    ), true);
+    $check('[E0] and so do the providers\' webhooks and the order pages\' gateway', [
+        str_contains(SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Controller/ProviderCallbacks.php'), 'Tasks::mailInBackground(static fn () => $plugins->dispatchTo($plugin, $event));'),
+        str_contains(SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Service/Order/GatewayOfRecord.php'), 'Tasks::mailInBackground(static fn () => $plugins->dispatchTo($gateway, $event));'),
+    ], [true, true]);
+
+    $policy = static fn (string $name): bool => Tasks::handler(name: $name)?->policy()->sendsMail ?? false;
+    $check('[E1] the placement, status and dispute e-mails send mail',
+        [$policy(OrderPlacementEmail::NAME), $policy(OrderStatusEmail::NAME), $policy(OrderDisputeEmail::NAME)], [true, true, true]);
+    $check('[E1] the download access does not', $policy(OrderEntitlements::NAME), false);
+
+    // The first order, released with this process's mail on: the release itself sends nothing
+    $orderId = $write();
     $email = $task($orderId, OrderPlacementEmail::NAME);
     $access = $task($orderId, OrderEntitlements::NAME);
     $check('[E2] the order owes its download access and its e-mail', [$email !== null, $access !== null], [true, true]);
     $check('[E2] nothing ran at the commit: the hold keeps both', [$email['state'] ?? null, $access['state'] ?? null], ['pending', 'pending']);
     $check('[E2] within the grace the e-mail is its request\'s: recovery\'s due rule does not take it', $email !== null && $due((int) $email['id'], false), false);
 
-    // The release, as the placement makes it
-    $held = false;
-    Tasks::mailInBackground(static fn () => PostCommit::resume(db: $db, name: $hold));
+    $release(true);
 
     $email = $task($orderId, OrderPlacementEmail::NAME);
     $access = $task($orderId, OrderEntitlements::NAME);
@@ -382,12 +425,32 @@ try {
         $resentHistory,
         static fn (array $entry): bool => ($entry['trigger'] ?? '') === 'request' && ($entry['unit'] ?? '') === $customerUnit,
     )) >= 1, true);
+
+    // E8: the second order, released with this process's mail off
+    $quiet = $write();
+    $release(false);
+    $quietEmail = $task($quiet, OrderPlacementEmail::NAME);
+    $quietAttempts = array_values(array_filter(
+        $quietEmail['history'] ?? [],
+        static fn (array $entry): bool => isset($entry['unit']) && ($entry['trigger'] ?? '') === 'request',
+    ));
+    $check('[E8] with mail off nothing is left to the background', (int) ($quietEmail['background'] ?? -1), 0);
+    $check('[E8] the e-mail ran in its request as before', [(string) ($quietEmail['last_trigger'] ?? ''), ($quietEmail['state'] ?? 'pending') !== 'pending'], ['request', true]);
+
+    if ($tellsCustomer || $staff !== []) {
+        $check('[E8] and each recipient records that mail is off', array_values(array_unique(array_map(
+            static fn (array $entry): bool => str_starts_with((string) ($entry['error'] ?? ''), 'Sending mail is switched off'),
+            $quietAttempts,
+        ))), [true]);
+    }
 } finally {
     if ($held) {
+        $mailOn(false);
         PostCommit::resume(db: $db, name: $hold);
+        $mailOn($sendsMail);
     }
 
-    if ($orderId > 0) {
+    foreach ($orders as $orderId) {
         foreach (['alfa_order_activity_log' => 'id_order', 'alfa_inventory_effect_outbox' => 'order_id'] as $table => $column) {
             $db->setQuery("DELETE FROM `{$p}{$table}` WHERE `{$column}` = {$orderId}")->execute();
         }
@@ -395,12 +458,13 @@ try {
         $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
-        OrderNotifications::forget($db, [$orderId]);
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
+    }
 
-        if ($attentionBefore === 0) {
-            $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->execute();
-        }
+    OrderNotifications::forget($db, $orders);
+
+    if ($orders !== [] && $attentionBefore === 0) {
+        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->execute();
     }
 }
 

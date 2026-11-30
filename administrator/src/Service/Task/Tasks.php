@@ -63,8 +63,9 @@ use WeakMap;
  * {@see self::notice()}) are written at that commit itself, even while a named lock is held. A request that ends
  * first leaves them here, and recovery runs them later ({@see self::sweepSingles()}: the notification bell's background
  * refresh and Background). Recovery is never the normal path, and a single is never scheduled. The one kind of single
- * its request does not run is an e-mail of a request a customer waits for (an order's placement): it is left to the
- * background, due for the runner at once ({@see self::mailInBackground()}).
+ * its request does not run is an e-mail of a request somebody waits for (an order's placement, an order created over
+ * the REST API, a payment provider's return or webhook): it is left to the background, due for the runner at once
+ * ({@see self::mailInBackground()}).
  *
  * Each task is claimed by one worker at a time, through a conditional UPDATE whose affected row count is the answer,
  * and settled only by the claim that ran it. A known failure is retried with backoff when the handler allows it. An
@@ -1073,7 +1074,9 @@ final class Tasks
 
     /**
      * Run work during which the e-mails a run of singles meets are left to the background instead of sent: what a
-     * request a customer waits for does (an order's placement), so the customer never waits for a mail server.
+     * request somebody waits for does, so nobody waits for a mail server: an order's placement (the customer), an
+     * order created over the REST API (the other system), a payment provider's return or webhook (the customer or the
+     * provider).
      *
      * A single whose handler sends mail ({@see TaskPolicy::$sendsMail}) is not run then: it stays pending, its
      * reservation released, marked as left to the background, which makes it due for recovery at once rather than after
@@ -1083,6 +1086,10 @@ final class Tasks
      * again, its retries, its hold for staff, its record on the order's history. The singles around it run as before,
      * in id order; an e-mail that waits in its sequence waits for the one before it as before.
      *
+     * A process with sending mail switched off (Joomla's Send Mail: No, for the site or for this process alone) waits
+     * on no mail server: its e-mails run in the request as before and record at once that nothing was sent, so no other
+     * process, whose mail may be on, sends them in its place.
+     *
      * @param callable(): mixed $work The work, e.g. the release of the hold that keeps what a commit owes.
      *
      * @return mixed What the work returns.
@@ -1091,12 +1098,32 @@ final class Tasks
      */
     public static function mailInBackground(callable $work): mixed
     {
+        if (!self::sendsMailNow()) {
+            return $work();
+        }
+
         self::$mailInBackground++;
 
         try {
             return $work();
         } finally {
             self::$mailInBackground--;
+        }
+    }
+
+    /**
+     * Whether this process sends mail: Joomla's Send Mail, as the e-mails read it
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Order\EmailService::deliverForStatus()}). A process with no
+     * application sends none.
+     *
+     * @since  2.3.0
+     */
+    private static function sendsMailNow(): bool
+    {
+        try {
+            return (bool) Factory::getApplication()->get('mailonline', 1);
+        } catch (Throwable) {
+            return false;
         }
     }
 
