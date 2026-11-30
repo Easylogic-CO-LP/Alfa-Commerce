@@ -741,6 +741,8 @@ final class Runner
             Job\PriceAuditJob::NAME => Job\PriceAuditJob::class,
             // The stock check (the inventory audit), once a day, and its bell notice.
             Job\StockAuditJob::NAME => Job\StockAuditJob::class,
+            // The store-setup checklist, every six hours and after a change it reads, and its notification.
+            Job\SetupChecklistJob::NAME => Job\SetupChecklistJob::class,
             // A discount rule's reach, when the card's estimate says it is too much work for the form's request.
             Job\DiscountReachJob::NAME => Job\DiscountReachJob::class,
             // The gallery's thumbnails, recreated from Tools > Media.
