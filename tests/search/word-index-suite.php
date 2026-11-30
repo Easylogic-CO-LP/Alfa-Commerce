@@ -284,14 +284,16 @@ try {
 
     // WI6
     echo "WI6 owed and marked\n";
-    $db->setQuery("UPDATE `{$p}alfa_items_{$default}` SET name = " . $db->quote('Qn' . $run . ' Renamed') . " WHERE id_item = {$renamed}")->execute();
+    // Each product is renamed with its alias, as when the alias is made again from the new name: an alias kept as it was
+    // still holds the old name's words, and the alias is searched (WI4), so the old name would rightly still find it.
+    $db->setQuery("UPDATE `{$p}alfa_items_{$default}` SET name = " . $db->quote('Qn' . $run . ' Renamed') . ', alias = ' . $db->quote('qn' . $run . '-renamed') . " WHERE id_item = {$renamed}")->execute();
     WordIndex::owe(itemIds: [$renamed]);
     $check('WI6 ★ owed: read live, found by the new name', $storefront('qn' . $run, $default)['ids'], [$renamed]);
     $check('WI6 ★ owed: not by the old name', $storefront('qo' . $run, $default)['ids'], []);
     (new WordIndexProjection())->syncItems([$renamed]);
     $check('WI6 ★ written again: found by the new name', $storefront('qn' . $run, $default)['ids'], [$renamed]);
     $check('WI6 ★ written again: not by the old name', $storefront('qo' . $run, $default)['ids'], []);
-    $db->setQuery("UPDATE `{$p}alfa_items_{$default}` SET name = " . $db->quote('Qm' . $run . ' Marked') . " WHERE id_item = {$marked}")->execute();
+    $db->setQuery("UPDATE `{$p}alfa_items_{$default}` SET name = " . $db->quote('Qm' . $run . ' Marked') . ', alias = ' . $db->quote('qm' . $run . '-marked') . " WHERE id_item = {$marked}")->execute();
     $db->setQuery("UPDATE `{$p}alfa_items` SET projection_dirty_at = UTC_TIMESTAMP(6) WHERE id = {$marked}")->execute();
     $check('WI6 ★ marked owed a rebuild: read live, found by its new name', $storefront('qm' . $run, $default)['ids'], [$marked]);
     $check('WI6 ★ marked owed a rebuild: its old words are not read', $storefront('qt' . $run, $default)['ids'], []);
