@@ -349,8 +349,8 @@
             />
 
             <field name="stock_zero_message"
-                   label="COM_ALFA_FORM_LBL_ITEM_STOCK_AVAILABILITY"
-                   description="COM_ALFA_FORM_DESC_ITEM_STOCK_AVAILABILITY"
+                   label="COM_ALFA_FORM_LBL_ITEM_ZERO_STOCK_MESSAGE"
+                   description="COM_ALFA_CONFIG_STOCK_ZERO_MESSAGE_DESC"
                    type="editor"
             />
 

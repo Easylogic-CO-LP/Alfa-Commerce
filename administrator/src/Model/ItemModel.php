@@ -82,6 +82,7 @@ use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
@@ -488,6 +489,7 @@ class ItemModel extends AlfaAdminModel
 
         $this->applyLowStockVisibility(form: $form);
         $this->applyStockActionGlobalLabel(form: $form);
+        $this->showShopStockMessages(form: $form);
         $this->showQuantityRulesExactly(form: $form);
 
         // Feature plugins (`alfa` group, imported at component boot) inject
@@ -596,6 +598,38 @@ class ItemModel extends AlfaAdminModel
         }
 
         $inherit[0][0] = Text::sprintf('JGLOBAL_USE_GLOBAL_VALUE', Text::_((string) $named[0]));
+    }
+
+    /**
+     * States the shop's stock messages under the product's own.
+     *
+     * An empty product message shows the shop's (Options), and an editor holds no placeholder, so the shop's text is
+     * named under each editor instead: plain and short, the HTML left out. The form instance is changed, not the XML
+     * file: the variant Studio reads that file too, and a variant's empty message is the product's, not the shop's.
+     *
+     * @param Form $form The item form to adjust in place.
+     *
+     * @since  2.3.0
+     */
+    private function showShopStockMessages(Form $form): void
+    {
+        $params = ComponentHelper::getParams('com_alfa');
+
+        foreach (['stock_low_message', 'stock_zero_message'] as $name) {
+            // A form the model already handed out keeps its line: it is not added twice.
+            if ((string) $form->getFieldAttribute(name: $name, attribute: 'type') === '' || (string) $form->getFieldAttribute(name: $name, attribute: 'translateDescription') === 'false') {
+                continue;
+            }
+
+            $shop = (string) HTMLHelper::_('string.truncate', (string) $params->get($name, ''), 160, true, false);
+            $line = $shop === ''
+                ? Text::_('COM_ALFA_ITEM_STOCK_MESSAGE_SHOP_DEFAULT_NONE')
+                : Text::sprintf('COM_ALFA_ITEM_STOCK_MESSAGE_SHOP_DEFAULT', htmlspecialchars($shop, ENT_QUOTES, 'UTF-8'));
+
+            $form->setFieldAttribute(name: $name, attribute: 'description', value: Text::_((string) $form->getFieldAttribute(name: $name, attribute: 'description'))
+                . '<span class="d-block">' . $line . '</span>');
+            $form->setFieldAttribute(name: $name, attribute: 'translateDescription', value: 'false');
+        }
     }
 
     /**
