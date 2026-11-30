@@ -15,6 +15,18 @@
             <option value="">JOPTION_SELECT_PUBLISHED</option>
         </field>
 
+        <!-- Featured or not: the star of the list. -->
+        <field name="featured"
+               type="list"
+               label="COM_ALFA_FILTER_FEATURED"
+               onchange="this.form.submit();"
+               validate="options"
+        >
+            <option value="">COM_ALFA_FILTER_SELECT_FEATURED</option>
+            <option value="1">COM_ALFA_FEATURED_YES</option>
+            <option value="0">COM_ALFA_FEATURED_NO</option>
+        </field>
+
     </fields>
 
     <fields name="list">
@@ -35,6 +47,8 @@
             <option value="a.id DESC">COM_ALFA_ID_DESC</option>
             <option value="a.state ASC">COM_ALFA_STATE_ASC</option>
             <option value="a.state DESC">COM_ALFA_STATE_DESC</option>
+            <option value="a.featured ASC">JFEATURED_ASC</option>
+            <option value="a.featured DESC">JFEATURED_DESC</option>
         </field>
 
        <field name="limit"

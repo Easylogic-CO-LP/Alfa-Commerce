@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
@@ -40,6 +41,8 @@ use Throwable;
  */
 class ManufacturerModel extends AlfaAdminModel
 {
+    use HasFeaturedTrait;
+
     /**
      * @var string The entity a plugin targets with $context->targets('manufacturer').
      * @since  2.0.0
@@ -502,6 +505,9 @@ class ManufacturerModel extends AlfaAdminModel
     protected function prepareTable($table)
     {
         $table->modified = Factory::getDate()->toSql();
+
+        // Featured or not: a REST write of false or null is not featured, never an empty value the column refuses.
+        $table->featured = (int) (bool) ($table->featured ?? 0);
 
         if (empty($table->publish_up)) {
             $table->publish_up = null;
