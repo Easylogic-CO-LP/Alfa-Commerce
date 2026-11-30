@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stored;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobChunk;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobHandler;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
@@ -21,7 +22,9 @@ use Joomla\Database\DatabaseDriver;
  * The job of a stored result: the run in bounded steps from a checkpoint, each step's finding rows gathered beside the
  * kept result as the step finds them ({@see StoredResult::append()}), never in the checkpoint, which holds only where
  * the run is, its moment and where its rows lie; the last step keeps the result whole and brings what follows it in line
- * (a bell notice). The job's own result is the counts and one sentence.
+ * (a bell notice). The job's own result is the counts and one sentence, kept as its keys and parameters (packed as
+ * NotificationText::pack() keeps a text) and said when the report is read: a job runs under whatever ticked the runner,
+ * a storefront page in a visitor's language among them, and keeps no word of that language.
  *
  * A run begins by clearing what an abandoned run gathered; its moment is the moment it began (or the one its first
  * state names), the moment the result is said to judge the data at. A last step done again after its result was kept
@@ -94,15 +97,16 @@ abstract class StoredResultJob implements JobHandler
     }
 
     /**
-     * The findings of a summary in one sentence, for the job's own report; empty for none.
+     * The findings of a summary in one sentence, for the job's own report, as its keys and parameters: the report says
+     * it in the language of whoever reads it, never in the one the job ran in; null for none.
      *
      * @param array $summary The summary.
      *
      * @since  2.3.0
      */
-    protected function sentence(array $summary): string
+    protected function sentence(array $summary): ?NotificationText
     {
-        return '';
+        return null;
     }
 
     /**
@@ -121,21 +125,8 @@ abstract class StoredResultJob implements JobHandler
         return \is_array($state) && isset($run->checkpoint['run']) ? $state : null;
     }
 
-    /**
-     * Load the component's administrator language, in which a stored result's words are said (the job's sentence, a
-     * row's values, its notice's figures): a run that a storefront page, the REST API or the console ticks has only its
-     * own application's files, and would keep the keys. Said in that application's language, as the shop's e-mails are.
-     *
-     * @since  2.3.0
-     */
-    protected static function loadLanguage(): void
-    {
-        Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
-    }
-
     public function chunk(JobRun $run, int $units): JobChunk
     {
-        self::loadLanguage();
         $db = Factory::getContainer()->get('DatabaseDriver');
         $store = $this->store(db: $db);
         $checkpoint = $run->checkpoint;
@@ -195,7 +186,7 @@ abstract class StoredResultJob implements JobHandler
             units: max(0, $step->units),
             checkpoint: null,
             finished: true,
-            result: (string) json_encode(['counts' => $store::counts(summary: $summary), 'sentence' => $this->sentence(summary: $summary)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            result: (string) json_encode(['counts' => $store::counts(summary: $summary), 'sentence' => NotificationText::pack($this->sentence(summary: $summary) ?? '')], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         );
     }
 }

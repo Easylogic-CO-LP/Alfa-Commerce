@@ -90,6 +90,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
@@ -464,8 +465,9 @@ try {
     $stateAfter = $store->status()['state'];
     $sections = [];
 
+    // Each section's kept rows as the page reads them: named for the reader (PriceAudit::named()), the job keeping ids.
     foreach (PriceAudit::SECTIONS as $key) {
-        $sections[$key] = ['rows' => $store->rows(section: $key)['rows'], 'count' => (int) ($summary['sections'][$key]['count'] ?? 0), 'available' => (bool) ($summary['sections'][$key]['available'] ?? false)];
+        $sections[$key] = ['rows' => PriceAudit::named(db: $db, rows: $store->rows(section: $key)['rows']), 'count' => (int) ($summary['sections'][$key]['count'] ?? 0), 'available' => (bool) ($summary['sections'][$key]['available'] ?? false)];
     }
 
     $context = $summary['context']['id'];
@@ -647,7 +649,7 @@ try {
         'stacked' => $ofItem($sections[PriceAudit::SECTION_STACKED], $pStacked),
         'available' => [$sections[PriceAudit::SECTION_UNPRICED]['available'], $sections[PriceAudit::SECTION_STACKED]['available']],
         'counts' => PriceAudit::counts(summary: $summary),
-        'sentence' => PriceAudit::sentence(summary: $summary),
+        'sentence' => NotificationText::readParameter(PriceAudit::sentence(summary: $summary)),
         'belowSentence' => $belowSentence,
         'stackedSentence' => $stackedSentence,
         'told' => ['followed' => $followed, 'with' => $toldWith, 'quiet' => $toldQuiet],
@@ -745,14 +747,13 @@ if (isset($result['error'])) {
     $withFindings = $tile['findings'];
     $foundKinds = array_map('strval', array_keys($withFindings['counts']));
     sort($foundKinds, SORT_STRING);
-    check('[TL1] ★ a stored result with findings is a tile: the total its figure, a line a kind and the state\'s line',
-        [$withFindings['state'], $withFindings['row'] !== null, $withFindings['row']['value'] ?? null, \count((array) ($withFindings['row']['lines'] ?? [])), $withFindings['row']['severity'] ?? null],
-        [PriceAuditStore::STATE_COMPLETE, true, number_format(array_sum($withFindings['counts'])), \count($withFindings['counts']) + 1, 'warning']);
+    check('[TL1] ★ a stored result with findings is a tile: the total its figure, where the check stands its sentence, a line a kind (at most three, then "and N more")',
+        [$withFindings['state'], $withFindings['row'] !== null, $withFindings['row']['value'] ?? null, (string) ($withFindings['row']['text'] ?? '') !== '', \count((array) ($withFindings['row']['lines'] ?? [])), $withFindings['row']['severity'] ?? null],
+        [PriceAuditStore::STATE_COMPLETE, true, number_format(array_sum($withFindings['counts'])), true, min(\count($withFindings['counts']), CoreCardProvider::TILE_LINES) + (\count($withFindings['counts']) > CoreCardProvider::TILE_LINES ? 1 : 0), 'warning']);
     check('[TL1] ★ a clean result is no tile, nothing to act on', [$tile['clean']['state'], $tile['clean']['attention'], $tile['clean']['row']], [PriceAuditStore::STATE_COMPLETE, ['counts' => [], 'failure' => ''], null]);
-    $failedLines = (array) ($tile['failed']['row']['lines'] ?? []);
-    check('[TL1] ★ a failed last run is a tile with no figure, its last line the reason\'s first line',
-        [$tile['failed']['state'], $tile['failed']['row'] !== null, $tile['failed']['row']['value'] ?? null, $tile['failed']['row']['severity'] ?? null, end($failedLines)['text'] ?? null],
-        [PriceAuditStore::STATE_FAILED, true, '', 'danger', Text::sprintf('COM_ALFA_PRICE_AUDIT_STATE_FAILED', "The suite's own failure, its first line")]);
+    check('[TL1] ★ a failed last run is a tile with no figure, its sentence the reason\'s first line',
+        [$tile['failed']['state'], $tile['failed']['row'] !== null, $tile['failed']['row']['value'] ?? null, $tile['failed']['row']['severity'] ?? null, $tile['failed']['row']['text'] ?? null],
+        [PriceAuditStore::STATE_FAILED, true, '', 'danger', Text::sprintf('COM_ALFA_STORED_STATE_FAILED', "The suite's own failure, its first line")]);
 
     if ($tile['never']['state'] !== PriceAuditStore::STATE_NEVER) {
         echo "  skip [TL1] a price check job of the shop is waiting or running, so the check cannot be read as never run here\n";

@@ -55,16 +55,18 @@ final class PriceAuditNotice
     public static function follow(array $status): array
     {
         $attention = PriceAuditStore::attention(status: $status);
+        $failure = PriceAuditStore::failureWords(status: $status);
         $facts = array_keys($attention['counts']);
         $sentences = [];
 
+        // The counts and the failure as keys and parameters: the notice is said in its reader's language.
         if ($attention['counts'] !== []) {
             $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_PRICE_AUDIT_MSG', PriceAudit::sentence(summary: (array) $status['summary']));
         }
 
-        if ($attention['failure'] !== '') {
+        if ($failure !== '') {
             $facts[] = self::FACT_FAILED;
-            $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_PRICE_AUDIT_FAILED_MSG', $attention['failure']);
+            $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_PRICE_AUDIT_FAILED_MSG', $failure instanceof NotificationText ? $failure->parameter() : $failure);
         }
 
         ConditionNotice::follow(

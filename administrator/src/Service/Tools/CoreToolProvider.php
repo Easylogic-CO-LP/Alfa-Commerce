@@ -29,6 +29,7 @@ use Alfa\Component\Alfa\Administrator\Service\Search\RebuildStore;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\SearchRebuildJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockEffectsDrainJob;
@@ -871,7 +872,8 @@ final class CoreToolProvider
         }
 
         $finished = (string) ($status['summary']['finished_at'] ?? '');
-        $last = $finished === '' ? '' : HTMLHelper::_('date', $finished, Text::_('DATE_FORMAT_LC5'));
+        // As every stored line says its moment: how long ago, then when.
+        $last = StoredMoment::when(utc: $finished);
         $percent = (int) ($status['job']['percent'] ?? 0);
         $failure = PriceAuditStore::attention(status: $status)['failure'];
 

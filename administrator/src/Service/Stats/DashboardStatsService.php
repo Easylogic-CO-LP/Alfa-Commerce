@@ -13,9 +13,11 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stats;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
@@ -1028,10 +1030,12 @@ final class DashboardStatsService
             return null;
         }
 
-        // The one that earned most, named as the catalogue names it; how many more are running low is said with it.
+        // The one that earned most, named as the catalogue names it in every content language (the Dashboard's job keeps
+        // this, and each reader reads the name in theirs), else by the name it last sold under; how many more are
+        // running low is said with it.
         $top = $rows[0];
         $id = (int) $top->id_item;
-        $name = $this->catalogueNames([$id])[$id] ?? $this->frozenNames([$id])[$id] ?? '';
+        $name = $this->catalogueNames([$id]) !== [] ? NotificationText::content(ItemFieldsSnapshot::freezeItemName($id, null)) : ($this->frozenNames([$id])[$id] ?? '');
 
         return [
             'key' => 'bestseller',

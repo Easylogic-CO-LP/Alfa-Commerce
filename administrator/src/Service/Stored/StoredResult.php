@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stored;
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Task\DueRead;
@@ -390,10 +391,11 @@ abstract class StoredResult
 
     /**
      * Where the result stands, for its page, its tile and its bell: its state, the last complete summary, the job
-     * waiting or running with its progress, the failure of the last run when it failed after the last complete one, the
-     * moment the result went out of date, and when the schedule runs it next.
+     * waiting or running with its progress, the failure of the last run when it failed after the last complete one
+     * (said for this request's reader, and as it is stored, which failureWords() keeps for a notice), the moment the
+     * result went out of date, and when the schedule runs it next.
      *
-     * @return array{state: string, summary: array|null, stale_since: string|null, job: array|null, failure: string, next_run_at: string|null, scheduled: bool}
+     * @return array{state: string, summary: array|null, stale_since: string|null, job: array|null, failure: string, error: string, next_run_at: string|null, scheduled: bool}
      *
      * @since  2.3.0
      */
@@ -423,10 +425,12 @@ abstract class StoredResult
         }
 
         $failure = '';
+        $error = '';
 
         if ($latest !== null && (string) $latest['state'] === Tasks::STATE_FAILED
             && ($summary === null || (string) ($latest['created_at'] ?? '') > (string) ($summary['finished_at'] ?? ''))) {
-            $failure = Tasks::errorText((string) $latest['last_error']);
+            $error = (string) $latest['last_error'];
+            $failure = Tasks::errorText($error);
         }
 
         $since = $summary === null ? null : $this->outOfDateSince(summary: $summary);
@@ -455,6 +459,7 @@ abstract class StoredResult
             'stale_since' => $since,
             'job' => $active === null ? null : TaskStaff::job(id: (int) $active['id']),
             'failure' => $failure,
+            'error' => $failure === '' ? '' : $error,
             'next_run_at' => $next,
             'scheduled' => $scheduled,
         ];
@@ -481,6 +486,19 @@ abstract class StoredResult
             'counts' => \is_array($summary) ? static::counts(summary: $summary) : [],
             'failure' => ($status['state'] ?? '') === self::STATE_FAILED ? TaskDocument::shortError(error: (string) ($status['failure'] ?? '')) : '',
         ];
+    }
+
+    /**
+     * The failure of a status as the words a notice keeps ({@see Tasks::errorWords()}): said in the language of whoever
+     * reads the notice, never in the one the job ran in; '' when the last run did not fail.
+     *
+     * @param array $status A status, as status() answers it.
+     *
+     * @since  2.3.0
+     */
+    public static function failureWords(array $status): NotificationText|string
+    {
+        return ($status['state'] ?? '') === self::STATE_FAILED && (string) ($status['error'] ?? '') !== '' ? Tasks::errorWords(stored: (string) $status['error']) : '';
     }
 
     /**

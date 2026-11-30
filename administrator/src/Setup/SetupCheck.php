@@ -119,8 +119,8 @@ final class SetupCheck
     private ?Throwable $failure = null;
 
     /**
-     * @var callable|null What the reason names, as plain text: fn(): list<string>, the values of its placeholders.
-     *                    Asked only for a row that is not complete.
+     * @var callable|null What the reason names: fn(): list<string|array>, the values of its placeholders, each plain
+     *                    text or a parameter of a core text. Asked only for a row that is not complete.
      * @since  2.2.1
      */
     private $reasonArguments = null;
@@ -195,7 +195,11 @@ final class SetupCheck
     /**
      * Name what the reason is about: its language string takes these values in its placeholders.
      *
-     * @param callable $arguments fn(): list<string>, plain text; the checklist escapes them.
+     * @param callable $arguments fn(): list<string|array>, each plain text (a name, a code: the checklist escapes it) or
+     *                            a parameter of a core text ({@see \Alfa\Component\Alfa\Administrator\Helper\NotificationText::key()},
+     *                            plural(), number(), content(), join()), said in the language of whoever reads the
+     *                            checklist: the checklist's job keeps the values when it runs, under whatever ticked
+     *                            the runner, so words that are the shop's own are best given as keys.
      * @param string $unnamed The reason's key without placeholders, said when the values cannot be read (the probe
      *                        that reads them failed): a sentence, never a placeholder left unfilled.
      *
@@ -213,7 +217,7 @@ final class SetupCheck
      * The reason's key for the values read now: the reason, or its sentence without placeholders when it names values
      * and none could be read.
      *
-     * @param list<string> $arguments What {@see self::reasonArgumentsNow()} answered.
+     * @param list<string|array> $arguments What {@see self::reasonArgumentsNow()} answered.
      *
      * @since  2.2.1
      */
@@ -256,9 +260,10 @@ final class SetupCheck
     }
 
     /**
-     * The values the reason names now; none when it names none or they cannot be read.
+     * The values the reason names now, each plain text or a parameter of a core text; none when it names none or they
+     * cannot be read.
      *
-     * @return list<string>
+     * @return list<string|array>
      *
      * @since  2.2.1
      */
@@ -269,7 +274,7 @@ final class SetupCheck
         }
 
         try {
-            return array_values(array_map('strval', (array) ($this->reasonArguments)()));
+            return array_values(array_map(static fn (mixed $value): string|array => \is_array($value) ? $value : (string) $value, (array) ($this->reasonArguments)()));
         } catch (Throwable) {
             return [];
         }
@@ -350,7 +355,8 @@ final class SetupCheck
      *
      * @param string $name Parameter name handed to the provisioner.
      * @param string $label Language key for the field label.
-     * @param callable $options fn(): array<string, string> value => label (already translated).
+     * @param callable $options fn(): array<string, string|array> value => label: plain text, or a parameter of a core
+     *                          text said in the reader's language (the checklist's job keeps the options).
      *
      *
      * @since  2.0.0

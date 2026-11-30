@@ -25,7 +25,9 @@
  *   SU11 ★ no core step needs the administrator application: the HTTPS step reads Joomla's configuration, never the
  *        request (open on this https request while Force HTTPS is off, done with it on or an https site address);
  *        nothing of core reads the request, the user, the session or the administrator's router; a run under an
- *        application language without the component's administrator file says its words, not its keys.
+ *        application language without the component's administrator file keeps its sentence as keys and parameters
+ *        (said for the reader of the Background screen, in words, never keys) and loads the file for the plugins'
+ *        steps, which write their values when they run.
  *
  * SU3 to SU11 run inside one transaction that is rolled back; a census of the touched tables is taken before and after
  * on a second connection.
@@ -56,6 +58,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Service\Setup\CoreSetupProvider;
@@ -371,8 +374,10 @@ try {
     $requiredOpen = \count(array_filter($kept, static fn (array $row): bool => $row['tier'] === SetupCheck::TIER_REQUIRED && $row['state'] !== SetupCheck::STATE_PASS));
     $check('SU10 ★ the required one is counted as not done', [(int) ($store->summary()['required_missing'] ?? -1), $requiredOpen >= 1], [$requiredOpen, true]);
 
-    $sentence = (string) ($result['sentence'] ?? '');
-    $check('SU11 ★ a run under a language without the component\'s file loads it and keeps words, not keys', [$hadKeyBefore, $bare->hasKey('COM_ALFA_SETUP_CHECK_FAILED'), $sentence !== '' && !str_contains($sentence, 'COM_ALFA_')], [false, true, true]);
+    $kept = NotificationText::unpack($result['sentence'] ?? '');
+    $said = $kept instanceof NotificationText ? NotificationText::read(text: $kept) : '';
+    $check('SU11 ★ a run under a language without the component\'s file keeps its sentence as keys and loads the file for the plugins\' steps', [$hadKeyBefore, $bare->hasKey('COM_ALFA_SETUP_CHECK_FAILED'), $kept instanceof NotificationText], [false, true, true]);
+    $check('SU11 ★ the sentence is said for its reader, in words', $said !== '' && !str_contains($said, 'COM_ALFA_'), true);
 
     // The HTTPS step under each setting, on this request, which is https.
     $https = null;

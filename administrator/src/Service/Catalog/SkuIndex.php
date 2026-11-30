@@ -340,12 +340,14 @@ final class SkuIndex
     /**
      * The SKUs held by more than one unit, each with the units' labels, in the order of the SKUs: a SKU that a unit the
      * registry holds nothing for carries, and that another unit carries or the registry holds for another unit
-     * ({@see self::duplicateSkus()}).
+     * ({@see self::duplicateSkus()}). Each label is a parameter of a core text
+     * ({@see InventoryUnitException::labelText()}: the product's name and the variant's in every content language), so
+     * the setup checklist's job keeps it and each reader reads it in theirs.
      *
      * @param int $limit The most SKUs named, a display limit whose total {@see self::duplicateCount()} gives; 0 for
      *                   every one.
      *
-     * @return array<string, list<string>>
+     * @return array<string, list<array>>
      *
      * @since  2.3.0
      */
@@ -366,10 +368,13 @@ final class SkuIndex
                 $units[] = $holder;
             }
 
-            $duplicates[$sku] = array_values(array_unique(array_map(
-                static fn (SkuUnit $unit): string => InventoryUnitException::labelFor(itemId: $unit->itemId, combinationId: $unit->combinationId),
-                $units,
-            )));
+            $labels = [];
+
+            foreach ($units as $unit) {
+                $labels[$unit->itemId . ':' . $unit->combinationId] ??= InventoryUnitException::labelText(itemId: $unit->itemId, combinationId: $unit->combinationId);
+            }
+
+            $duplicates[$sku] = array_values($labels);
         }
 
         return $duplicates;

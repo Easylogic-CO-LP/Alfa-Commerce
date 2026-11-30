@@ -293,7 +293,7 @@ try {
     ReconciliationNotice::follow(status: $withOrders);
     $row = $tile();
     $check('RC8 ★ the bell names the kinds found', ConditionNotice::told(key: ReconciliationNotice::KEY), [ReconciliationStore::SECTION_NEEDS, ReconciliationStore::SECTION_OVERPAID]);
-    $check('RC9 ★ the tile: the orders listed its figure, danger, a line a kind and the state\'s, the check again action', [$row !== null, $row['value'] ?? null, $row['severity'] ?? null, \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 'danger', 3, true]);
+    $check('RC9 ★ the tile: the orders listed its figure, danger, where the check stands its sentence, a line a kind, Check again its secondary action', [$row !== null, $row['value'] ?? null, $row['severity'] ?? null, (string) ($row['text'] ?? '') !== '', \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 'danger', true, 2, true]);
     $store->store(summary: ['sections' => [ReconciliationStore::SECTION_NEEDS => ['count' => 0], ReconciliationStore::SECTION_OVERPAID => ['count' => 0]]] + $summary, rowsBySection: []);
     ReconciliationNotice::follow(status: $store->status());
     $check('RC8 ★ a clean result withdraws the bell', ConditionNotice::told(key: ReconciliationNotice::KEY), null);
