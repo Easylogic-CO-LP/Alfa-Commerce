@@ -14,7 +14,9 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
@@ -29,6 +31,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Log\Log;
+use Joomla\CMS\Session\Session;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use Joomla\Database\DatabaseInterface;
 use Throwable;
@@ -51,6 +54,42 @@ class HtmlView extends BaseHtmlView
     public $filterForm;
 
     public $activeFilters;
+
+    /**
+     * The modal layout picks a product for a form's product field (Modal_Item): its name sends the product's id.
+     *
+     * @since  2.3.0
+     */
+    public const PICK_RECORD = 'record';
+
+    /**
+     * The modal layout is the first step of an editor's Product field button, in a text of no product: a product's name
+     * opens the fields modal for that product ({@see EditorModals::fields()}).
+     *
+     * @since  2.3.0
+     */
+    public const PICK_FOR_FIELDS = 'fields';
+
+    /**
+     * What choosing a product in the modal layout does, by what opened it ({@see self::preparePicker()}).
+     *
+     * @since  2.3.0
+     */
+    public string $pick = self::PICK_RECORD;
+
+    /**
+     * The editor the modal layout works for, as the editor button named it; '' for a form's product field.
+     *
+     * @since  2.3.0
+     */
+    public string $pickEditor = '';
+
+    /**
+     * The screen the editor writes on (option.view), carried to the fields modal of the product chosen.
+     *
+     * @since  2.3.0
+     */
+    public string $pickScreen = '';
 
     /**
      * The Reach layout's heading: the rule, its standing (DiscountReach::standing()) and the bounded live count of the
@@ -131,8 +170,11 @@ class HtmlView extends BaseHtmlView
         $this->activeFilters = $model->getActiveFilters();
 
         // The Reach layout is alone in its document, in the shared modal: it has a heading of its own and no toolbar.
+        // The modal layout picks a product by its name: no prices and no toolbar either.
         if ($this->getLayout() === 'reach') {
             $this->prepareReach();
+        } elseif ($this->getLayout() === 'modal') {
+            $this->preparePicker();
         } else {
             $this->preparePrices();
             $this->stockPerLocation = \count(LocationPolicy::enabledIds(db: Factory::getContainer()->get(DatabaseInterface::class))) > 1;
@@ -198,6 +240,45 @@ class HtmlView extends BaseHtmlView
                 itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
             );
         }
+    }
+
+    /**
+     * The modal layout: what choosing a product does, by what opened the modal. A form's product field opens it with
+     * no editor; the Product field button opens it with its editor and fields=1, the editor's screen travelling to the
+     * fields modal of the product chosen.
+     *
+     * @since  2.3.0
+     */
+    private function preparePicker(): void
+    {
+        $input = Factory::getApplication()->getInput();
+        $this->pickEditor = RequestScalar::cmd(input: $input, name: 'editor');
+        $this->pickScreen = RequestScalar::cmd(input: $input, name: 'context');
+        $this->pick = $this->pickEditor !== '' && RequestScalar::int(input: $input, name: 'fields') === 1 ? self::PICK_FOR_FIELDS : self::PICK_RECORD;
+    }
+
+    /**
+     * The modal layout's own address, which its search, ordering and pages post to: what opened it travels with it.
+     *
+     * @since  2.3.0
+     */
+    public function pickAddress(): string
+    {
+        return $this->pick === self::PICK_FOR_FIELDS
+            ? EditorModals::productsForFields(screen: $this->pickScreen, editor: $this->pickEditor)
+            : 'index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1&' . Session::getFormToken() . '=1';
+    }
+
+    /**
+     * Where a product's name leads in the first step of the Product field button: the fields modal for that product.
+     *
+     * @param int $itemId The product.
+     *
+     * @since  2.3.0
+     */
+    public function fieldsAddress(int $itemId): string
+    {
+        return EditorModals::fields(screen: $this->pickScreen, itemId: $itemId, editor: $this->pickEditor);
     }
 
     /**
