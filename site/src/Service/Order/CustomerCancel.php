@@ -18,7 +18,6 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseDriver;
@@ -28,14 +27,14 @@ use Throwable;
  * A customer cancelling their own order from their account.
  *
  * Two settings of the shop decide it, and neither is ever inferred: a status allows it (its "Customers may cancel" flag,
- * customer_can_cancel), and Options name the status a cancelled order moves to ("Customer cancel status",
- * customer_cancel_status: a published status of the cancelled family). Until both are set no order may be cancelled by
- * its customer, which is how every shop stands after the update; a new shop has its Pending status flagged and its
- * Cancelled status named.
+ * customer_can_cancel), and one status holds the role of the status a cancelled order moves to ("Customer cancel
+ * status", is_customer_cancel, on the status's Roles tab: a published status of the cancelled family). Until both are
+ * set no order may be cancelled by its customer, which is how every shop stands after the update; a new shop has its
+ * Pending status flagged and its Cancelled status in the role.
  *
  * An order may be cancelled while all of this holds, read again under the order's row lock before anything is written:
  * - it is the customer's own order (its account, logged in), not in the trash;
- * - the shop has named a status to move it to, published and in the cancelled family;
+ * - a status holds the role to move it to, published and in the cancelled family;
  * - the order's status allows its customer to cancel it, and is not that status;
  * - no payment of it is open at a payment provider (a gateway's payment or authorisation still pending or held): the
  *   money could still arrive after the order is cancelled, so the customer is asked to wait until it settles or the
@@ -60,7 +59,7 @@ final class CustomerCancel
     /** No such order of this customer: not there, in the trash, another's, or no customer logged in. */
     public const NOT_AVAILABLE = 'not_available';
 
-    /** The shop has not set the customer cancel up: no status named in Options, or one that cannot take it. */
+    /** The shop has not set the customer cancel up: no status holds its role, or the one that holds it cannot take it. */
     public const OFF = 'off';
 
     /** The order's status does not allow its customer to cancel it. */
@@ -78,22 +77,20 @@ final class CustomerCancel
     /** The status change was refused (the target status's own requirements). */
     public const REFUSED = 'refused';
 
-    /** The Options key naming the status a customer's cancel moves the order to. */
-    public const OPTION = 'customer_cancel_status';
-
     /** The note the order's history carries for the change. */
     private const NOTE = 'Cancelled by the customer';
 
     /**
-     * The status the shop names for a customer's cancel, when it can take one: published and in the cancelled family.
+     * The status that holds the customer cancel role (OrderStatusHelper::getCustomerCancelId()), when it can take a
+     * customer's cancel: published and in the cancelled family.
      *
-     * @return int|null Null while the shop has named none, or names a status that cannot take it.
+     * @return int|null Null while no status holds the role, or the one that holds it cannot take a cancel.
      *
      * @since  2.3.0
      */
     public static function target(): ?int
     {
-        $statusId = (int) ComponentHelper::getParams('com_alfa')->get(self::OPTION, 0);
+        $statusId = OrderStatusHelper::getCustomerCancelId();
         $status = OrderStatusHelper::getById(statusId: $statusId);
 
         return $status !== null && (int) ($status->state ?? 0) === 1 && (int) ($status->is_cancelled ?? 0) === 1

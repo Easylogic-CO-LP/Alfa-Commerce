@@ -182,7 +182,8 @@ class com_alfaInstallerScript extends InstallerScript
     /**
      * Columns no code reads: written only as empty or never at all. The installation drops each one a table
      * still has ({@see self::dropLeftoverColumns()}). The orders' invoice_number was never written either: the order
-     * number is the order's id (EmailService::orderNumber()).
+     * number is the order's id (EmailService::orderNumber()). The discounts' tag_list_show and tag_item_show are carried
+     * into their positions first ({@see self::discountTagPlaces()}).
      *
      * @var array<string, string[]>
      * @since 2.2.1
@@ -192,6 +193,18 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_order_items' => ['id_order_invoice'],
         '#__alfa_order_cart_rule' => ['id_order_invoice'],
         '#__alfa_order_shipments' => ['id_order_invoice'],
+        '#__alfa_discounts' => ['tag_list_show', 'tag_item_show'],
+    ];
+
+    /**
+     * The discounts' sale tag positions as the install SQL's CREATE has them: empty is no badge there, the default.
+     *
+     * @var array<string, string>
+     * @since 2.3.0
+     */
+    private const DISCOUNT_TAG_SLOTS = [
+        'tag_list_slot' => "varchar(50) NOT NULL DEFAULT '' COMMENT 'ItemListSurface slot of the discount name''s badge on catalogue cards; empty = no badge there'",
+        'tag_item_slot' => "varchar(50) NOT NULL DEFAULT '' COMMENT 'ItemSurface slot of the discount name''s badge on the product page; empty = no badge there'",
     ];
 
     /**
@@ -243,7 +256,12 @@ class com_alfaInstallerScript extends InstallerScript
             'commerce_changed_at' => ["datetime(6) NULL DEFAULT NULL COMMENT 'UTC: when the product stock, prices, a price period that began, or the product itself last changed; the REST API filter[changed_since]'", 'modified'],
             'discount_rules' => ["tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the discount rules apply; 0 = excluded from every discount rule, whatever the rules say'", 'is_virtual'],
             'created' => ["datetime DEFAULT NULL COMMENT 'UTC: when the product was made; NULL on a product made before the date was kept, which is then never new'", 'created_by'],
-            'label_settings' => ["text DEFAULT NULL COMMENT 'JSON: the product''s own label (own: its name by language, colours, class, where it shows, its period) and its choice for the automatic New label (new: shown 0 or 1, corner); NULL = no own label and the New label as the shop shows it'", 'discount_rules'],
+            'label_settings' => ["text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner'", 'discount_rules'],
+            'new_label' => ["tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new by the days in the Options), 1 = always, 0 = never'", 'label_settings'],
+        ],
+        '#__alfa_item_labels' => [
+            'list_slot' => ["varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place'", 'corner'],
+            'item_slot' => ["varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place'", 'list_slot'],
         ],
         '#__alfa_item_combinations' => [
             'discount_rules' => ["tinyint(1) DEFAULT NULL COMMENT 'NULL = as the product; 1 = the discount rules apply; 0 = excluded from every discount rule'", 'min_qty'],
@@ -271,7 +289,8 @@ class com_alfaInstallerScript extends InstallerScript
             'line_shares' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the rule''s money is held as its shares of the order lines (#__alfa_order_item_cart_rule) and this row is their sum; 0 = a shipping rule, or an order placed before shares were kept'", 'free_shipping'],
         ],
         '#__alfa_orders_statuses' => [
-            'customer_can_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status Options name (customer_cancel_status). Never inferred from the name or the role flags.'", 'is_completed'],
+            'customer_can_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status that holds is_customer_cancel. Never inferred from the name or the role flags.'", 'is_completed'],
+            'is_customer_cancel' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: the status an order moves to when its customer cancels it from their account (CustomerCancel::target()). At most one row holds it, and only a row of the cancelled family; OrderstatusModel enforces both. No row holds it: customers cannot cancel their orders.'", 'is_completed'],
         ],
         '#__alfa_order_items' => [
             'stated_unit_tax_excl' => ["decimal(24,8) DEFAULT NULL COMMENT 'The stored price (a price row''s own value or a sale''s own price) the line''s final net unit is, frozen at placement: the unit prints as it by the stored-price rule. NULL when that unit was computed, on a line whose quantity or money changed since, and on a line placed before this column'", 'payable_unit'],
@@ -872,7 +891,7 @@ class com_alfaInstallerScript extends InstallerScript
      * records: a label_key column naming a label of the Options, and the product's own label as JSON in the row. No
      * release carried that shape and it held only test rows, so the table is dropped here, and
      * {@see self::createMissingTables()} makes it again from the install SQL in its shape of today (item_id, label_id,
-     * corner). A table of today's shape, or none, is left alone.
+     * corner, list_slot, item_slot). A table of today's shape, or none, is left alone.
      *
      * @return  void
      * @since   2.3.0
@@ -1000,6 +1019,66 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
+     * Carry the discounts' sale tag switches into their positions, while the switches are there: a badge switched off on
+     * the cards or on the product page has no position there (empty), the one way a badge or a label says it is not
+     * shown, and empty becomes the positions' default, as a new discount has no badge. The switches are then columns no
+     * code reads ({@see self::LEFTOVER_COLUMNS}). Each switch is set on as its row is carried, so a run that stopped
+     * before the drop carries no row twice; a table without the switches changes nothing. A table that refuses is named
+     * in a warning and the maintenance log and keeps its switches: the drop leaves them for the next installation to
+     * carry. It never fails the installation.
+     *
+     * @return  bool False when the table refused, so its switches stay.
+     * @since   2.3.0
+     */
+    private function discountTagPlaces(): bool
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $table = $db->replacePrefix('#__alfa_discounts');
+
+        try {
+            $columns = array_map('strval', $db->setQuery(
+                'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table),
+            )->loadColumn() ?: []);
+            $carried = [];
+
+            foreach (['tag_list_show' => 'tag_list_slot', 'tag_item_show' => 'tag_item_slot'] as $switch => $slot) {
+                if (!\in_array($switch, $columns, true) || !\in_array($slot, $columns, true)) {
+                    continue;
+                }
+
+                $db->setQuery(
+                    'UPDATE ' . $db->quoteName($table)
+                    . ' SET ' . $db->quoteName($slot) . ' = ' . $db->quote('') . ', ' . $db->quoteName($switch) . ' = 1'
+                    . ' WHERE ' . $db->quoteName($switch) . ' = 0',
+                )->execute();
+                $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' MODIFY ' . $db->quoteName($slot) . ' ' . self::DISCOUNT_TAG_SLOTS[$slot])->execute();
+                $carried[] = $switch;
+            }
+
+            if ($carried !== []) {
+                self::maintenanceLog(
+                    line: sprintf('Update to %s: %s carried %s into the badge positions.', self::SCHEMA_VERSION, $table, implode(', ', $carried)),
+                    priority: \Joomla\CMS\Log\Log::INFO,
+                );
+            }
+
+            return true;
+        } catch (\Throwable $e) {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_DISCOUNT_TAGS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not carry the discounts\' sale tag switches into their positions: %2$s. The discounts keep them; the next installation carries them.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            );
+            Factory::getApplication()->enqueueMessage($message, 'warning');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
+
+            return false;
+        }
+    }
+
+    /**
      * Drop the columns no code reads ({@see self::LEFTOVER_COLUMNS} and the status texts of every language's
      * status table, {@see self::LEFTOVER_STATUS_TEXT_COLUMNS}), each only where the table still has it.
      *
@@ -1012,17 +1091,21 @@ class com_alfaInstallerScript extends InstallerScript
      * read. A table that refuses is named in a warning and the maintenance log, keeps its columns and the shop works;
      * the next installation drops them. It never fails the installation.
      *
+     * @param   string[]  $keep  Tables of {@see self::LEFTOVER_COLUMNS} whose columns stay this time (their data not carried yet).
+     *
      * @return  void
      * @since   2.2.1
      */
-    private function dropLeftoverColumns(): void
+    private function dropLeftoverColumns(array $keep = []): void
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $prefix = $db->getPrefix();
         $wanted = [];
 
         foreach (self::LEFTOVER_COLUMNS as $table => $columns) {
-            $wanted[$db->replacePrefix($table)] = $columns;
+            if (!\in_array($table, $keep, true)) {
+                $wanted[$db->replacePrefix($table)] = $columns;
+            }
         }
 
         $failed = [];
@@ -1544,7 +1627,7 @@ class com_alfaInstallerScript extends InstallerScript
      *  0. recordSchemaVersion()             - the schema the Alfa tables are at.
      *  1. applyDefaultParams()              - seeds / merges component config.
      *     seedDeliveryPlaceMapping()        - fresh installs only.
-     *     seedCustomerCancelStatus()        - fresh installs only.
+     *     moveCustomerCancelStatusToRole()  - updates only.
      *     provisionDownloadStore()          - the download store and its Options path.
      *  2. InstallSteps::syncUsers()         - batch-inserts missing users.
      *  3. InstallSteps::syncUsergroups()    - batch-inserts missing groups.
@@ -1707,7 +1790,7 @@ class com_alfaInstallerScript extends InstallerScript
 
         // 0. The columns no code reads are gone, the tables and columns this release adds are there, then the Alfa tables
         //    are at this package's schema: say so among them.
-        $this->dropLeftoverColumns();
+        $this->dropLeftoverColumns(keep: $this->discountTagPlaces() ? [] : ['#__alfa_discounts']);
         $this->recreateItemLabels();
         $this->createMissingTables();
         $this->addMissingColumns();
@@ -1779,9 +1862,13 @@ class com_alfaInstallerScript extends InstallerScript
         //     install SQL just seeded. Fresh installs only; see the method.
         $this->seedDeliveryPlaceMapping(type: $type);
 
-        // 1b2. Name the seeded Cancelled status as the one a customer's cancel moves
-        //      an order to. Fresh installs only: an update leaves it empty.
-        $this->seedCustomerCancelStatus(type: $type);
+        // 1b2. A status the Options still name as the one a customer's cancel moves an
+        //      order to takes the customer cancel role, and the Options value goes. A new
+        //      installation has the role from its install SQL.
+        if ($type === 'update')
+        {
+            $this->moveCustomerCancelStatusToRole();
+        }
 
         // 1c. The download store: its recorded location, the folder, and the
         //     Options path that shows it (a reinstall resets the Options).
@@ -3447,24 +3534,87 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * Name the install SQL's Cancelled status in the Options as the status a customer's cancel moves an order to
-     * ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps::seedCustomerCancelStatus()}), on a
-     * fresh install only: an update leaves the option empty, so the cancel stays off until the shop chooses.
-     *
-     * @param   string  $type  The installer's operation: only 'install' seeds.
+     * A status the Options still name as the one a customer's cancel moves an order to (customer_cancel_status) takes
+     * the customer cancel role of the order status, and the Options value is removed
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\CustomerCancelRoleUpdate::fromOptions()}). Said once: the
+     * status that took the role (an information), or that the status named cannot take it, so customers cannot cancel
+     * until a cancellation status has the role (a warning). A site whose Options name none has nothing changed and no
+     * message. A failure is said, never a failed update.
      *
      * @return  void
      * @since   2.3.0
      */
-    private function seedCustomerCancelStatus(string $type): void
+    private function moveCustomerCancelStatusToRole(): void
     {
-        if ($type !== 'install')
+        $app = Factory::getApplication();
+
+        try
+        {
+            $result = \Alfa\Component\Alfa\Administrator\Service\Setup\CustomerCancelRoleUpdate::fromOptions(
+                db: Factory::getContainer()->get('DatabaseDriver'),
+            );
+        }
+        catch (\Throwable $e)
+        {
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_CUSTOMER_CANCEL_ROLE_FAILED',
+                fallback: 'Alfa Commerce %1$s could not move the status a customer\'s cancel moves an order to from Options to the order statuses: %2$s Install the package again, or give the Customer cancel status role to a cancellation status yourself (Order statuses, open the status, Roles tab).',
+                values:   [$this->packageVersion, $e->getMessage()],
+            ), 'warning');
+
+            return;
+        }
+
+        if ($result === null || $result['named'] === 0)
         {
             return;
         }
 
-        (new \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps(db: Factory::getContainer()->get('DatabaseDriver')))
-            ->seedCustomerCancelStatus();
+        self::maintenanceLog(
+            line: sprintf(
+                'Update to %s: the Options named status #%d for the customer cancel; the role is held by %s, and the Options value was removed.',
+                self::SCHEMA_VERSION,
+                $result['named'],
+                $result['holder'] > 0 ? 'status #' . $result['holder'] : 'no status',
+            ),
+            priority: \Joomla\CMS\Log\Log::INFO,
+        );
+
+        if ($result['holder'] === $result['named'])
+        {
+            try
+            {
+                $name = \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getTranslatedValue(
+                    id:                $result['named'],
+                    tableName:         '#__alfa_orders_statuses',
+                    primaryColumnName: 'id_orderstatus',
+                    field:             'name',
+                );
+            }
+            catch (\Throwable)
+            {
+                // The role is set: the message names the status by its number alone.
+                $name = '';
+            }
+
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_CUSTOMER_CANCEL_ROLE_SET',
+                fallback: 'Alfa Commerce %1$s: the status a customer\'s cancel moves an order to is no longer chosen in Options: it is the Customer cancel status role of an order status (Order statuses, open the status, Roles tab). %2$s, the status your Options named, has the role.',
+                values:   [$this->packageVersion, trim('#' . $result['named'] . ' ' . $name)],
+            ));
+
+            return;
+        }
+
+        // A status that held the role already keeps it: the log line above says which.
+        if ($result['holder'] === 0)
+        {
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_CUSTOMER_CANCEL_ROLE_NOT_SET',
+                fallback: 'Alfa Commerce %1$s: the status a customer\'s cancel moves an order to is no longer chosen in Options: it is the Customer cancel status role of an order status. The status your Options named, %2$s, no longer exists or is not a cancellation status, so no status has the role and your customers cannot cancel their orders: give the role to a cancellation status (Order statuses, open the status, Roles tab).',
+                values:   [$this->packageVersion, '#' . $result['named']],
+            ), 'warning');
+        }
     }
 
     /**

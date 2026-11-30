@@ -90,6 +90,8 @@ final class SetupHelper
         'formfieldgroup',
         'series',
         'currency',
+        // The customer cancel: the status in its role, and the statuses that allow it.
+        'orderstatus',
     ];
 
     /**
