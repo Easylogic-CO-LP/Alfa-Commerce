@@ -825,6 +825,20 @@ final class TaskStaff
     }
 
     /**
+     * A job's progress page, with the page it was started from to go back to: its Back returns there; without one it
+     * returns to the Background list.
+     *
+     * @param int $id The job.
+     * @param string $from The address of the page that started it, unrouted; '' for none.
+     *
+     * @since  2.3.0
+     */
+    public static function progressPage(int $id, string $from = ''): string
+    {
+        return 'index.php?option=com_alfa&view=tasks&job=' . $id . ($from !== '' ? '&return=' . rawurlencode(base64_encode($from)) : '');
+    }
+
+    /**
      * Process now on a job waiting out its backoff: due now, as staff asked. A job that is not waiting, or is
      * due already, is left as it is.
      *

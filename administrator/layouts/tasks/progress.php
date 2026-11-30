@@ -5,7 +5,8 @@
  * script, whose every call is a 2-second tick on this job (task=tasks.process), paced by the answer (the line under
  * the bar says why the page waits). Closing the page loses nothing: the job waits for the next run. When the job
  * ends, one sentence says how, coloured by it, the job's report is printed here, and the page loads itself again so
- * the list below shows the row as it ended. The script fills this layout's elements.
+ * the list below shows the row as it ended. The script fills this layout's elements. Its Back returns to the page the
+ * job was started from when the address names one (return), else to the Background list.
  *
  * Available $displayData:
  *   - job     (array|null) TaskStaff::job()
@@ -22,6 +23,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Factory;
@@ -32,12 +34,15 @@ use Joomla\CMS\Session\Session;
 
 $job = $displayData['job'] ?? null;
 $e   = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
-$list = Route::_('index.php?option=com_alfa&view=tasks');
+// Back to the page the job was started from (an internal address the request names), else to the list.
+$from = AlfaHelper::returnAddress(input: Factory::getApplication()->getInput());
+$list = Route::_($from !== '' ? $from : 'index.php?option=com_alfa&view=tasks');
+$back = Text::_($from !== '' ? 'COM_ALFA_TASKS_PROGRESS_RETURN' : 'COM_ALFA_TASKS_PROGRESS_BACK');
 
 if (!empty($displayData['missing'])) : ?>
     <div class="alert alert-warning">
         <?php echo Text::sprintf('COM_ALFA_TASKS_JOB_GONE_ID', (int) ($displayData['id'] ?? 0)); ?>
-        <a href="<?php echo $list; ?>"><?php echo Text::_('COM_ALFA_TASKS_PROGRESS_BACK'); ?></a>
+        <a href="<?php echo $list; ?>"><?php echo $back; ?></a>
     </div>
     <?php return;
 endif;
@@ -82,6 +87,6 @@ $report = implode(' ', (array) ($job['reportLines'] ?? []));
         <?php endforeach; ?>
         <p class="mb-1" data-job-report<?php echo $report === '' ? ' hidden' : ''; ?>><?php echo $e($report); ?></p>
         <p class="small text-muted mb-2"><?php echo Text::_('COM_ALFA_TASKS_PROGRESS_DESC'); ?></p>
-        <a class="btn btn-sm btn-secondary" href="<?php echo $list; ?>"><?php echo Text::_('COM_ALFA_TASKS_PROGRESS_BACK'); ?></a>
+        <a class="btn btn-sm btn-secondary" href="<?php echo $list; ?>"><?php echo $back; ?></a>
     </div>
 </div>

@@ -4,7 +4,8 @@
  * Where a stored result stands, the block its page opens with: never checked, running (the job followed on the page by
  * the progress layout), checked how long ago and when, failed with its reason, or out of date since a change; the
  * moment of the last complete result when another state is shown; the next scheduled run; and the one action, "Check
- * again", a POST that queues the same job. Moments are said as StoredMoment says them, "9 minutes ago (30/11, 12:30)".
+ * again", a POST that queues the same job and comes back to the page it was pressed on (its return, this page).
+ * Moments are said as StoredMoment says them, "9 minutes ago (30/11, 12:30)".
  * Compact, it is one quiet line, its parts and the action apart by a dot, for a page whose subject is the result itself
  * (the Dashboard's figures).
  *
@@ -27,6 +28,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Joomla\CMS\Factory;
@@ -65,8 +67,10 @@ $form = static function () use ($recheck, $words, $e, $compact): string {
         return '';
     }
 
+    // The same job queued again; the task comes back to this page (its return).
     return '<form method="post" action="' . $e($recheck) . '" class="mb-0">'
         . '<input type="hidden" name="' . Session::getFormToken() . '" value="1">'
+        . '<input type="hidden" name="return" value="' . $e(AlfaHelper::returnPage()) . '">'
         . '<button type="submit" class="btn btn-sm ' . ($compact ? 'btn-link p-0 align-baseline' : 'btn-secondary') . '">' . Text::_((string) $words['recheck']) . '</button>'
         . '</form>';
 };

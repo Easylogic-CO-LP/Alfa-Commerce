@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasToolsAjaxTrait;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
@@ -129,12 +130,16 @@ class ToolactionController extends BaseController
             $this->app->getSession()->set('application.queue', $this->app->getMessageQueue());
         }
 
+        // The job's page goes back to the page the tool was started from, which the plan names (ToolButton).
+        $location = $event->getLocation();
+        $from = AlfaHelper::returnAddress(input: $this->input);
+
         $this->ajaxRespond([
             'plan' => [[
                 'table' => $action,
                 'total' => $event->getTotal() ?? 1,
             ]],
-            'location' => $event->getLocation(),
+            'location' => $location !== '' && $from !== '' ? $location . '&return=' . rawurlencode(base64_encode($from)) : $location,
         ]);
     }
 

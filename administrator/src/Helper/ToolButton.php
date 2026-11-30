@@ -60,7 +60,8 @@ final class ToolButton
 
         if ((bool) ($action->metadata['chunked'] ?? false)) {
             $attributes['data-action'] = 'backfill';
-            $attributes['data-plan-url'] = $base . '&task=toolaction.plan' . $params;
+            // The plan names the page the button is on: a job it opens goes back there.
+            $attributes['data-plan-url'] = $base . '&task=toolaction.plan' . $params . '&return=' . rawurlencode(AlfaHelper::returnPage());
             $attributes['data-chunk-url'] = $base . '&task=toolaction.chunk' . $params;
         } else {
             $attributes['data-action'] = 'single';

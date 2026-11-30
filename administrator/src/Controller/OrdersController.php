@@ -56,7 +56,8 @@ class OrdersController extends AdminController
      */
     public function recheckReconciliation(): void
     {
-        $this->setRedirect(url: Route::_(url: 'index.php?option=com_alfa&view=orders', xhtml: false));
+        // Back to the page it was pressed on (its return), the orders list by default.
+        $this->setRedirect(url: Route::_(url: AlfaHelper::returnAddress(input: $this->input) ?: 'index.php?option=com_alfa&view=orders', xhtml: false));
 
         if (strtoupper($this->input->getMethod()) !== 'POST' || !$this->checkToken(method: 'post', redirect: false)) {
             $this->setMessage(text: Text::_('JINVALID_TOKEN_NOTICE'), type: 'error');
