@@ -27,7 +27,8 @@
         <article>
             <?php if (!empty($manufacturerMedia)): ?>
                 <div class="manufacturer-image-wrapper">
-                    <img src="<?php echo $this->escape($manufacturerMedia->thumbnail_url); ?>">
+                    <?php // The logo says whose it is: its own description, else the manufacturer's name. ?>
+                    <img src="<?php echo $this->escape($manufacturerMedia->thumbnail_url); ?>" alt="<?php echo $this->escape(trim((string) ($manufacturerMedia->alt ?? '')) ?: (string) ($this->item->name ?? '')); ?>">
                 </div>
             <?php endif; ?>
             <div class="manufacturer-info">

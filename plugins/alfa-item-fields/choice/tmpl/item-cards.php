@@ -83,7 +83,10 @@ $mediaStyleOf = static function (object $value): string {
                     <?php echo $isAvailable ? '' : 'disabled'; ?>>
                 <span class="variant-card-media"<?php echo $mediaStyle; ?>>
                     <?php if ($safeImage !== '') : ?>
-                        <img src="<?php echo $esc($safeImage); ?>" alt="" loading="lazy">
+                        <?php // The swatch image has no description of its own: the value's name says what it shows. The
+                              // name follows in the card, so the image is kept out of the accessibility tree and the
+                              // choice is announced once. ?>
+                        <img src="<?php echo $esc($safeImage); ?>" alt="<?php echo $esc($value->display_name); ?>" aria-hidden="true" loading="lazy">
                     <?php endif; ?>
                 </span>
                 <span class="variant-card-name"><?php echo $esc($value->display_name); ?></span>
