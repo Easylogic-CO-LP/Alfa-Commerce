@@ -25,8 +25,9 @@ defined('_JEXEC') or die;
  * SpecificationsSection surface as a label and value table), then the page sections that apply to the product in the
  * order of the Page sections list (the item's pageSections, PageSectionRecords::forItem()), then the product's own
  * sections of their own in the order of its Sections tab, then the sections plugins contribute (the Sections surface) in
- * contribution order. A product's section that replaces a page section stands in its place, with its own body and its
- * own title (the page section's when it gives none); an empty body removes that section from the product's page. A
+ * contribution order. A product's section that replaces a page section stands in its place, with its own title and
+ * body where they are written and the page section's own where they are empty, so a body not translated into the
+ * page's language shows the page section's; the row's switch alone hides the page section on the product's page. A
  * section with nothing inside, or without a title, is not in the collection.
  *
  * What a page section shows is its type's ({@see PageSectionType}): a text section its title and body; a payment or
@@ -36,8 +37,8 @@ defined('_JEXEC') or die;
  *
  * The texts the shop writes, the description and the bodies of the text sections and of the product's own, run
  * Joomla's content plugins as an article's text does ({@see ContentPrepare}): once per text in a request, and never
- * the text of a page section a product's section replaces. What a block, a field or a plugin draws in a section is
- * markup already and is left as it is.
+ * the text of a page section a product's section replaces with a body of its own. What a block, a field or a plugin
+ * draws in a section is markup already and is left as it is.
  *
  * Every section has a stable key, from which the page derives its element ids: the page section's key, description,
  * specifications, own-<id> for a product's section of its own, the plugin's key or name for a plugin's. Never the
@@ -101,14 +102,22 @@ final class PageSections
 
             $row = $replacing[(int) ($general['id'] ?? 0)] ?? null;
 
-            if ($row !== null) {
-                $title = trim((string) ($row->title ?? ''));
-                self::put($sections, $key, $title !== '' ? $title : self::title($item, $general), ContentPrepare::text((string) ($row->body ?? '')), 'product');
+            // The product hides this page section on its page.
+            if ($row !== null && !empty($row->{ItemSections::HIDDEN})) {
+                continue;
+            }
+
+            // The product's title and body where it wrote them, the page section's own where it did not.
+            $title = trim((string) ($row->title ?? ''));
+            $title = $title !== '' ? $title : self::title($item, $general);
+
+            if ($row !== null && self::hasOwnBody($row)) {
+                self::put($sections, $key, $title, ContentPrepare::text((string) $row->body), 'product');
 
                 continue;
             }
 
-            self::put($sections, $key, self::title($item, $general), self::body($item, $general), 'general');
+            self::put($sections, $key, $title, self::body($item, $general), 'general');
         }
 
         // The product's sections of their own, in the order of its tab.
@@ -139,9 +148,9 @@ final class PageSections
     }
 
     /**
-     * Whether a page section of this type stands on the product's page: one that applies to the product (the item's
-     * pageSections) and that no section of the product replaces. The buy form draws the payment or the shipment methods
-     * block only while no section holds it.
+     * Whether a page section of this type draws its block on the product's page: one that applies to the product (the
+     * item's pageSections) that the product neither hides nor replaces with a body of its own. The buy form draws the
+     * payment or the shipment methods block only while no section holds it.
      *
      * @param object $item The product (pageSections, sections).
      * @param PageSectionType $type The type, PaymentMethods or ShipmentMethods.
@@ -155,7 +164,13 @@ final class PageSections
         foreach ((array) ($item->pageSections ?? []) as $general) {
             $general = (array) $general;
 
-            if ((string) ($general['type'] ?? '') === $type->value && !isset($replacing[(int) ($general['id'] ?? 0)])) {
+            if ((string) ($general['type'] ?? '') !== $type->value) {
+                continue;
+            }
+
+            $row = $replacing[(int) ($general['id'] ?? 0)] ?? null;
+
+            if ($row === null || (empty($row->{ItemSections::HIDDEN}) && !self::hasOwnBody($row))) {
                 return true;
             }
         }
@@ -202,6 +217,20 @@ final class PageSections
         }
 
         return [$replacing, $own];
+    }
+
+    /**
+     * Whether a product's section that replaces a page section has a body of its own in the page's language: text, or
+     * an element that shows without text. An empty body, an editor's empty paragraphs or a body not translated into the
+     * page's language shows the page section's own.
+     *
+     * @param object $row The product's section (body).
+     *
+     * @since  2.3.0
+     */
+    private static function hasOwnBody(object $row): bool
+    {
+        return ItemSections::hasContent([(string) ($row->body ?? '')]);
     }
 
     /**

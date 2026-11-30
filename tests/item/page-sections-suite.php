@@ -17,15 +17,18 @@
  *         operator dragged), then the product's sections of their own in the order of its rows, the plugins' sections
  *         last; no number decides it.
  *   [PS2] a product's section that replaces a page section keeps that section's place in the order; its body is the
- *         product's and its title the page section's when it gives none; an empty body removes the section; a row
- *         that replaces a page section the product does not show adds nothing.
+ *         product's and its title the page section's when it gives none; an empty body, or one not translated into
+ *         the page's language, shows the page section's own body and never hides it; only the row's switch Hide this
+ *         section on this product hides it; a row that replaces a page section the product does not show adds
+ *         nothing.
  *   [PS3] the texts the shop wrote run the content plugins: the description (its line breaks drawn first) and the
  *         bodies of the text sections and of the product's own, in the context com_alfa.item; what the plugins write
  *         is what the page shows, and a text they empty leaves no section; a page section a product's replaces is
  *         never prepared, nor what a block or a plugin draws; a text is prepared once in a request.
  *   [PS4] a Payment methods section that applies to the product draws that block in its place, framed, and the buy
- *         form draws none (holds()); replaced by a product's section, or not applying, the block stays in the buy
- *         form; the Shipment methods block is judged on its own. A Field section shows the values the product carries
+ *         form draws none (holds()); replaced by a product's section with an empty body it still draws the block,
+ *         under the product's title when it gives one; replaced by a body of the product's own, hidden by the
+ *         product, or not applying, the block stays in the buy form; the Shipment methods block is judged on its own. A Field section shows the values the product carries
  *         for its informational field, titled with the field's name when it has no title of its own, and is not there
  *         for a product that carries none or for a field that is not informational.
  *   [PS5] the keys: a key is lower-case letters, digits and hyphens, at most 64 characters; the page's own keys
@@ -123,9 +126,9 @@ namespace {
     }
 
     /** A product's own section as the item model hands it on, in the order of its rows. */
-    function product_row(int $id, int $replaces, string $title, string $body): object
+    function product_row(int $id, int $replaces, string $title, string $body, bool $hidden = false): object
     {
-        return (object) ['id' => $id, 'page_section_id' => $replaces, 'title' => $title, 'body' => $body];
+        return (object) ['id' => $id, 'page_section_id' => $replaces, 'hidden' => $hidden ? 1 : 0, 'title' => $title, 'body' => $body];
     }
 
     /** A product with what a test gives it. */
@@ -181,7 +184,17 @@ namespace {
     is_same('[PS2] ★ a replacing row after a row of its own still stands in the page section\'s place, with its own title', [keys_of($sections), $byKey($sections)['delivery']['title']], [['description', 'delivery', 'warranty', 'returns', 'own-6'], 'Our delivery']);
 
     $sections = PageSections::collect(product($general, [product_row(3, 13, '', '')]));
-    is_same('[PS2] an empty body removes the page section for the product', keys_of($sections), ['description', 'delivery', 'warranty']);
+    is_same('[PS2] ★ an empty body shows the page section\'s own body and title: it never hides the section', [keys_of($sections), $byKey($sections)['returns']['body'], $byKey($sections)['returns']['title']], [['description', 'delivery', 'warranty', 'returns'], '<p>Thirty days.</p>', 'Returns']);
+
+    // A body not translated into the page's language, with the missing translations left empty, reads empty.
+    $sections = PageSections::collect(product($general, [product_row(3, 13, 'Our returns', '<p>  </p><p>&nbsp;</p>')]));
+    is_same('[PS2] ★ an untranslated (empty) body keeps the page section on that language\'s page, under the product\'s title', [keys_of($sections), $byKey($sections)['returns']['body'], $byKey($sections)['returns']['title']], [['description', 'delivery', 'warranty', 'returns'], '<p>Thirty days.</p>', 'Our returns']);
+
+    $sections = PageSections::collect(product($general, [product_row(3, 13, '', '', hidden: true)]));
+    is_same('[PS2] ★ the switch Hide this section on this product hides it', keys_of($sections), ['description', 'delivery', 'warranty']);
+
+    $sections = PageSections::collect(product($general, [product_row(3, 13, 'Ours', '<p>Our own text.</p>', hidden: true)]));
+    is_same('[PS2] the switch hides it whatever the row\'s texts say', keys_of($sections), ['description', 'delivery', 'warranty']);
 
     $sections = PageSections::collect(product($general, [product_row(7, 99, 'Sizes here', '<p>One size.</p>')]));
     is_same('[PS2] a row that replaces a page section the product does not show adds nothing', keys_of($sections), ['description', 'delivery', 'warranty', 'returns']);
@@ -236,8 +249,18 @@ namespace {
     is_same('[PS4] ★ and the buy form draws no payment block, while the shipment block stays there', [PageSections::holds($item, PageSectionType::PaymentMethods), PageSections::holds($item, PageSectionType::ShipmentMethods)], [true, false]);
 
     $item = product([$payment, $shipping], [product_row(30, 21, '', '<p>Pay as you like.</p>')], $methods);
-    is_same('[PS4] ★ a product\'s section that replaces the Payment methods section gives the block back to the buy form', [PageSections::holds($item, PageSectionType::PaymentMethods), PageSections::holds($item, PageSectionType::ShipmentMethods)], [false, true]);
+    is_same('[PS4] ★ a product\'s section that replaces the Payment methods section with a body of its own gives the block back to the buy form', [PageSections::holds($item, PageSectionType::PaymentMethods), PageSections::holds($item, PageSectionType::ShipmentMethods)], [false, true]);
     is_same('[PS4] the Shipment methods section keeps its own title', $byKey(PageSections::collect($item))['shipping']['title'], 'How we ship');
+
+    $item = product([$payment], [product_row(31, 21, 'Ways to pay', '')], $methods);
+    is_same('[PS4] ★ replaced with an empty body, the Payment methods section still draws the block, under the product\'s title, and the buy form draws none', [
+        PageSections::holds($item, PageSectionType::PaymentMethods),
+        $byKey(PageSections::collect($item))['payment-methods']['title'] ?? null,
+        $byKey(PageSections::collect($item))['payment-methods']['body'] ?? null,
+    ], [true, 'Ways to pay', '<div data-layout="item.methods" data-kind="payment" data-heading="0"></div>']);
+
+    $item = product([$payment], [product_row(32, 21, '', '', hidden: true)], $methods);
+    is_same('[PS4] hidden by the product, the Payment methods section is not there and the block stays in the buy form', [PageSections::holds($item, PageSectionType::PaymentMethods), isset($byKey(PageSections::collect($item))['payment-methods'])], [false, false]);
 
     is_same('[PS4] with no such section applying to the product, both blocks stay in the buy form', [PageSections::holds(product($general, [], $methods), PageSectionType::PaymentMethods), PageSections::holds(product($general, [], $methods), PageSectionType::ShipmentMethods)], [false, false]);
     is_same('[PS4] a methods section on a product that shows no method of its kind is not there', keys_of(PageSections::collect(product([$payment]))), ['description']);

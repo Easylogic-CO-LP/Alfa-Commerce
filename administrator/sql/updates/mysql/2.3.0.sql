@@ -585,6 +585,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'FK #__alfa_items.id',
   `page_section_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own',
   `ordering` int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order',
+  `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own',
   PRIMARY KEY (`id`),
   KEY `idx_item_ordering` (`item_id`, `ordering`),
   KEY `idx_page_section_id` (`page_section_id`)

@@ -323,6 +323,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_item_sections' => [
             'page_section_id' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own'", 'item_id'],
             'ordering' => ["int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order'", 'page_section_id'],
+            'hidden' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own'", 'ordering'],
         ],
     ];
 
@@ -939,7 +940,8 @@ class com_alfaInstallerScript extends InstallerScript
      * section of its own (the placement section, no longer offered) gets a field page section and is set to Not shown
      * automatically, so its page looks as before; a field the customer chooses placed there goes back to the default.
      * A product's own section that named a general section by its key names that page section by its id, its number
-     * becomes its order, and the two old columns go. A section that is there already is not made twice, so the step
+     * becomes its order, and the two old columns go; one that replaced it with an empty body hid it there, so its switch
+     * Hide this section on this product is set. A section that is there already is not made twice, so the step
      * runs again harmlessly, and a shop with none of it is left alone. No release carried that shape. A failure is
      * logged and said, never a failed installation: what is left is done by the next one.
      *
@@ -1018,6 +1020,29 @@ class com_alfaInstallerScript extends InstallerScript
                     . ' SET ' . $db->quoteName('s.page_section_id') . ' = COALESCE(' . $db->quoteName('p.id') . ', 0),'
                     . ' ' . $db->quoteName('s.ordering') . ' = ' . $db->quoteName('s.position'),
                 )->execute();
+
+                // An empty body hid the general section it replaced: the switch says so now, as an empty body shows it.
+                $sectionsClass = \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections::class;
+                $replacing = array_map('intval', $db->setQuery(
+                    'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_item_sections')
+                    . ' WHERE ' . $db->quoteName('page_section_id') . ' > 0',
+                )->loadColumn() ?: []);
+                $texts = $replacing === [] ? [] : \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getMultilingualDataForIds(
+                    ids:               $replacing,
+                    primaryColumnName: $sectionsClass::LANG_PK,
+                    tableName:         $sectionsClass::TABLE,
+                );
+                $hide = array_values(array_filter(
+                    $replacing,
+                    static fn (int $id): bool => !$sectionsClass::hasContent(array_map('strval', array_column($texts[$id] ?? [], 'body'))),
+                ));
+
+                if ($hide !== []) {
+                    $db->setQuery(
+                        'UPDATE ' . $db->quoteName('#__alfa_item_sections') . ' SET ' . $db->quoteName('hidden') . ' = 1'
+                        . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(', ', $hide) . ')',
+                    )->execute();
+                }
 
                 $keys = array_map('strval', array_column($db->setQuery('SHOW KEYS FROM ' . $db->quoteName('#__alfa_item_sections'))->loadAssocList() ?: [], 'Key_name'));
 
