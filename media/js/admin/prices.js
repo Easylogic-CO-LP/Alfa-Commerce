@@ -575,6 +575,26 @@
             || switchValue(form) !== (root.dataset.itemDiscountRules || '1');
     };
 
+    // A variant's editor (its Studio) names the variant; the variant's own discount rules switch sits beside it, found
+    // by the variant's id. The choice it holds now: '' as the product, '1' the rules apply, '0' excluded; null without it.
+    const variantChoice = (root) => {
+        const id = root.dataset.combinationId;
+        const form = root.closest('form');
+
+        if (!id || !form) {
+            return null;
+        }
+
+        return form.querySelector('[data-price-variant-rules="' + id + '"] input:checked')?.value ?? null;
+    };
+
+    // Whether a variant's switch holds another choice than the one its rows were previewed under.
+    const variantMoved = (root) => {
+        const choice = variantChoice(root);
+
+        return choice !== null && choice !== (root.dataset.variantRules ?? '');
+    };
+
     // The item form's pricing context, as the save will read it.
     const appendItemContext = (params, root) => {
         const form = root.closest('form');
@@ -637,6 +657,17 @@
             appendItemContext(params, root);
         }
 
+        // A variant's row is previewed under the discount rules that variant takes: its switch as its Studio holds it.
+        if (root.dataset.combinationId) {
+            const choice = variantChoice(root);
+
+            params.set('combination_id', root.dataset.combinationId);
+
+            if (choice !== null) {
+                params.set('variant_rules', choice);
+            }
+        }
+
         for (const dimension of DIMENSIONS) {
             const field = row.querySelector('[name$="[' + dimension + ']"]');
 
@@ -676,6 +707,11 @@
     // item editor (it carries the stored memberships it compares the form with).
     const contextRows = (scope) => [...scope.querySelectorAll('.prices')]
         .filter((root) => !itemIdOf(root) || root.dataset.itemCategories !== undefined)
+        .flatMap((root) => [...root.querySelectorAll('[data-price-rows] > .price-row')].map((row) => [row, root]));
+
+    // Every row of the variants' price editors in the scope, with its editor: of the one variant named, or of every one.
+    const variantRows = (scope, combinationId = null) => [...scope.querySelectorAll('.prices[data-combination-id]')]
+        .filter((root) => combinationId === null || root.dataset.combinationId === combinationId)
         .flatMap((root) => [...root.querySelectorAll('[data-price-rows] > .price-row')].map((row) => [row, root]));
 
     document.addEventListener('change', (event) => {
@@ -739,6 +775,16 @@
         // product's as before once its form holds its stored memberships again.
         if (Object.hasOwn(CONTEXT_FIELDS, name) || name === SWITCH_FIELD) {
             contextRows(event.target.closest('form') || document).forEach(([contextRow, contextRoot]) => refreshPreview(contextRow, contextRoot));
+
+            return;
+        }
+
+        // A variant's own discount rules switch changed (its Studio): every row of that variant's editor asks again.
+        const variantRules = event.target.closest('[data-price-variant-rules]');
+
+        if (variantRules) {
+            variantRows(event.target.closest('form') || document, variantRules.dataset.priceVariantRules)
+                .forEach(([variantRow, variantRoot]) => refreshPreview(variantRow, variantRoot));
 
             return;
         }
@@ -888,8 +934,9 @@
             const row = insertRow(root);
 
             // The template's figures are the stored context's (a new product's are
-            // neutral): a row added while the form's context differs asks at once.
-            if (sendsContext(root)) {
+            // neutral): a row added while the form's context differs asks at once,
+            // as does one added while a variant's switch holds another choice.
+            if (sendsContext(root) || variantMoved(root)) {
                 refreshPreview(row, root);
             }
 
@@ -920,6 +967,12 @@
         document.querySelectorAll('.prices .price-row[data-mode="adjust"]').forEach(refreshAdjustFigures);
         contextRows(document).forEach(([row, root]) => {
             if (sendsContext(root)) {
+                refreshPreview(row, root);
+            }
+        });
+        // A variant's rows rendered under the switch it stores, while its switch is shown holding another choice.
+        variantRows(document).forEach(([row, root]) => {
+            if (variantMoved(root)) {
                 refreshPreview(row, root);
             }
         });

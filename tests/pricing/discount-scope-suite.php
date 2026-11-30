@@ -11,7 +11,7 @@
  * the product's switch, the calculator the variant's; the REST shape of every list is ids.
  *
  * Every arm runs on disposable fixtures of this run's own, written through the real models inside one transaction that
- * is rolled back: products as the item screen saves them, rules through the discount model, a variant row and two
+ * is rolled back: products as the item screen saves them, rules through the discount model, variant rows and two
  * creation dates by SQL.
  *
  *   [SC1] ★ a rule naming products reaches the named product and not another of its category.
@@ -25,6 +25,9 @@
  *   [SC6] the product list field reads ids, rows and JSON alike; the saved rule answers ids for every list.
  *   [SC7] ★ deleting the only product a rule names is refused, naming the rule.
  *   [SC8] (needs a prepared price index context) the product's index periods end where the rule's days end.
+ *   [SC9] ★ the prices editor's preview of a variant's row (its Studio) takes the rules the variant takes, as the engine
+ *         prices it: by its own switch as stored, or by the choice its Studio holds now; its after-discounts figure is
+ *         what the shop charges the variant; a combination of another product, and an unknown choice, are refused.
  *   [RR1] ★ the reach the Reach card, the price check and the product list's rule filter count by (RuleReach) reads
  *         the rule's products: the rule naming one product reaches that one alone, its card says one, and the product
  *         list filtered to the rule lists it alone.
@@ -63,6 +66,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Field\DiscountItemsField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper as Multilingual;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -424,10 +428,60 @@ try {
         ];
     }
 
+    // [SC9] The prices editor's preview of a variant's row, as its Studio asks for it: the variants of the excluded
+    // product, and a variant that follows the product the rules reach, made last so no reading above sees it.
+    PriceDataLoader::forgetLoaded();
+    $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state, discount_rules) VALUES ({$pIn}, 'ds-{$run}-c', 'DS-{$run}-VC', 1, NULL)")->execute();
+    $vFollow = (int) $db->insertid();
+    $runRules = static fn (array $names): array => array_values(array_filter($names, static fn (string $name): bool => str_ends_with($name, ' ' . $run)));
+
+    /** The preview's reading of an any-context row of the variant: excluded, the run's rules, and the figure for 100. */
+    $previewOf = static function (int $itemId, int $combinationId, ?string $choice = null) use ($runRules): array {
+        $preview = AlfapricesField::rowPreview(itemId: $itemId, row: [], combinationId: $combinationId, variantRules: $choice);
+
+        return [
+            'excluded' => $preview['excluded'],
+            'rules' => $runRules(array_map(static fn (array $discount): string => (string) $discount['name'], $preview['discounts'])),
+            'after' => round(max(0.0, (100.0 * (float) $preview['a']) + (float) $preview['b']), (int) $preview['decimals']),
+        ];
+    };
+    $refusal = static function (callable $ask): string {
+        try {
+            $ask();
+
+            return 'answered';
+        } catch (\InvalidArgumentException) {
+            return 'refused';
+        }
+    };
+    $engineUnits = (new PriceCalculator())->calculateUnits([$pSwitch => [$vApply, $vExcluded], $pIn => [$vFollow]], 1, $context);
+    $engineRules = static fn ($unit): array => $runRules(array_map(static fn ($discount): string => (string) $discount->name, $unit->getDiscounts()->getApplied()));
+    $charged = static fn (int $itemId, int $combinationId): ?float => AlfapricesField::chargedPrice(itemId: $itemId, combinationId: $combinationId)?->getAmount();
+    $studio = [
+        'stored' => ['apply' => $previewOf($pSwitch, $vApply), 'excluded' => $previewOf($pSwitch, $vExcluded), 'follow' => $previewOf($pIn, $vFollow)],
+        'chosen' => [
+            'excluded as apply' => $previewOf($pSwitch, $vExcluded, '1'),
+            'apply as the product' => $previewOf($pSwitch, $vApply, ''),
+            'follow as excluded' => $previewOf($pIn, $vFollow, '0'),
+            'follow as the product' => $previewOf($pIn, $vFollow, ''),
+        ],
+        'product' => $previewOf($pSwitch, 0),
+        'engine' => [
+            'apply' => $engineRules($engineUnits[$pSwitch][$vApply]),
+            'excluded' => $engineRules($engineUnits[$pSwitch][$vExcluded]),
+            'follow' => $engineRules($engineUnits[$pIn][$vFollow]),
+        ],
+        'charged' => ['apply' => $charged($pSwitch, $vApply), 'excluded' => $charged($pSwitch, $vExcluded), 'follow' => $charged($pIn, $vFollow)],
+        'refused' => [
+            $refusal(static fn () => AlfapricesField::rowPreview(itemId: $pIn, row: [], combinationId: $vApply)),
+            $refusal(static fn () => AlfapricesField::rowPreview(itemId: $pSwitch, row: [], combinationId: $vApply, variantRules: 'x')),
+        ],
+    ];
+
     $result = ['reach' => $reach, 'shopTen' => $shopTen, 'switches' => $switches, 'variants' => $variants, 'saved' => $savedShape, 'savedD3' => [(int) $savedD3->new_products, (int) $savedD3->new_days],
         'delete' => ['result' => $deleted, 'named' => str_contains($deleteError, 'DS disposable rule D1 ' . $run), 'kept' => $stillThere], 'edge' => $edge,
         'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
-        'counted' => $counted, 'card' => $card, 'listed' => $listed];
+        'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -502,6 +556,26 @@ if (isset($result['error'])) {
     } else {
         check('[SC8] the index period of the product made today ends where the rule\'s seven days end', $result['edge']['until'], $result['edge']['expected']);
     }
+
+    echo "\nthe Studio's preview of a variant's price row\n";
+    $s = $result['studio'];
+    $rule = static fn (string $tag): string => 'DS disposable rule ' . $tag . ' ' . $run;
+    check('[SC9] ★ the preview of a variant lists the rules the engine applies to it: the variant set to take them while its product is excluded, the one set to excluded, the one that follows the product the rules reach',
+        [$s['stored']['apply']['rules'], $s['stored']['excluded']['rules'], $s['stored']['follow']['rules']],
+        [$s['engine']['apply'], $s['engine']['excluded'], $s['engine']['follow']]);
+    check('[SC9] ★ which are the run\'s rules that reach the product for the first and the third, and none for the second',
+        [\in_array($rule('D2'), $s['stored']['apply']['rules'], true), $s['stored']['excluded']['rules'], \in_array($rule('D1'), $s['stored']['follow']['rules'], true), \in_array($rule('D2'), $s['stored']['follow']['rules'], true)],
+        [true, [], true, true]);
+    check('[SC9] ★ and says excluded exactly for the variant that takes no rule', [$s['stored']['apply']['excluded'], $s['stored']['excluded']['excluded'], $s['stored']['follow']['excluded']], [false, true, false]);
+    $within = static fn (?float $charged, float $after): bool => $charged !== null && abs($charged - $after) < 0.015;
+    check('[SC9] ★ the after-discounts figure of each is what the shop charges the variant, within the cent the two engine runs round to, and the rules take it below the excluded one',
+        [$within($s['charged']['apply'], $s['stored']['apply']['after']), $within($s['charged']['excluded'], $s['stored']['excluded']['after']), $within($s['charged']['follow'], $s['stored']['follow']['after']), $s['stored']['apply']['after'] < $s['stored']['excluded']['after']],
+        [true, true, true, true]);
+    check('[SC9] ★ the choice its Studio holds now stands in for the stored one: the excluded variant set to take the rules, the variant taking them set as its excluded product, the variant that follows set to excluded, and set as the product again',
+        [$s['chosen']['excluded as apply'], $s['chosen']['apply as the product'], [$s['chosen']['follow as excluded']['excluded'], $s['chosen']['follow as excluded']['rules']], $s['chosen']['follow as the product']],
+        [$s['stored']['apply'], $s['product'], [true, []], $s['stored']['follow']]);
+    check('[SC9] the product\'s own rows keep the product\'s switch', [$s['product']['excluded'], $s['product']['rules']], [true, []]);
+    check('[SC9] a combination of another product, and a choice that is none of the three, are refused', $s['refused'], ['refused', 'refused']);
 }
 
 $after = $census();

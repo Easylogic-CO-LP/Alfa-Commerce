@@ -78,6 +78,13 @@ class AlfapricesField extends FormField
     private static $previews = [];
 
     /**
+     * @var array<int, int> The item each previewed combination belongs to (0: none), read once a request.
+     *
+     * @since  2.3.0
+     */
+    private static array $combinationItems = [];
+
+    /**
      * Render the field input.
      *
      * @return string
@@ -146,12 +153,14 @@ class AlfapricesField extends FormField
      *                                                                                 item: its stored memberships,
      *                                                                                 which the editor compares
      *                                                                                 with its form's.
+     * @param int $combinationId The variant whose price rows these are (its Studio); 0 for the product's own. Its rows
+     *                           preview under the variant's own discount rules switch.
      *
      * @return string HTML
      *
      * @since  2.0.0
      */
-    public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null): string
+    public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null, int $combinationId = 0): string
     {
         Factory::getApplication()->getDocument()->getWebAssetManager()
             ->useStyle('com_alfa.prices')
@@ -177,7 +186,13 @@ class AlfapricesField extends FormField
             'options' => self::optionsFor(rows: $rows),
             'itemId' => $itemId,
             'storedMemberships' => $storedMemberships,
-            'preview' => static fn (array $row): array => self::rowPreview(itemId: $itemId, row: $row),
+            // A variant's editor names the variant and the switch its rows preview under ('' as the product, '1', '0'),
+            // which prices.js compares with the choice its Studio holds.
+            'variant' => $combinationId > 0 ? [
+                'id' => $combinationId,
+                'rules' => (string) ((new PriceDataLoader())->combinationDiscountSwitch($combinationId) ?? ''),
+            ] : null,
+            'preview' => static fn (array $row): array => self::rowPreview(itemId: $itemId, row: $row, combinationId: $combinationId),
         ]);
     }
 
@@ -359,9 +374,19 @@ class AlfapricesField extends FormField
      * Without $unsaved a new item gets the neutral preview the editor renders
      * before it knows the item's categories, and a saved item its stored one.
      *
+     * A variant's own row ($combinationId, its Studio) takes the discount rules
+     * the variant takes: by its own switch as the engine resolves it for the
+     * unit (PriceDataCollection::getUnitDiscountsFor()), the rules even while
+     * the product is excluded, none, or the product's when it follows the
+     * product. The switch is the choice its Studio holds now when given, else
+     * the one it stores.
+     *
      * @param int $itemId The item id (0 = a product not saved yet).
      * @param array $row The price row values.
      * @param UnsavedItem|null $unsaved The product as its item form holds it; its id is $itemId (0 when not saved yet).
+     * @param int $combinationId The variant whose row it is; 0 for the product's own.
+     * @param string|null $variantRules The variant's switch as its Studio holds it: '' as the product, '1' the rules
+     *                                  apply, '0' excluded from every rule; null for the one it stores.
      *
      * Public so ItemController::pricePreview() can serve LIVE coefficient
      * refreshes when a row's dimension selects change in the editor.
@@ -375,11 +400,12 @@ class AlfapricesField extends FormField
      * @return array{a: float, b: float, taxFactor: float, decimals: int, taxes: array, discounts: array, baseNet: float, baseSale: bool, excluded: bool}
      *
      * @throws RuntimeException When the row's currency, rules or base cannot be resolved, or the form's product has no category.
-     * @throws InvalidArgumentException When $unsaved is another product than $itemId.
+     * @throws InvalidArgumentException When $unsaved is another product than $itemId, the combination is not the
+     *                                  item's, or the variant's choice is none of the three.
      *
      * @since  2.0.0
      */
-    public static function rowPreview(int $itemId, array $row, ?UnsavedItem $unsaved = null): array
+    public static function rowPreview(int $itemId, array $row, ?UnsavedItem $unsaved = null, int $combinationId = 0, ?string $variantRules = null): array
     {
         $loader = null;
         $subject = (string) $itemId;
@@ -400,6 +426,12 @@ class AlfapricesField extends FormField
             return ['a' => 1.0, 'b' => 0.0, 'taxFactor' => 1.0, 'decimals' => 2, 'taxes' => [], 'discounts' => [], 'baseNet' => 0.0, 'baseSale' => false, 'excluded' => false];
         }
 
+        // The unit's own switch: a variant's (1, 0, or null as the product), the product's own for its rows.
+        $reader = $loader ?? new PriceDataLoader();
+        $unitSwitch = $combinationId > 0
+            ? self::variantSwitch(itemId: $itemId, combinationId: $combinationId, choice: $variantRules, loader: $reader)
+            : null;
+
         $quantity = self::previewQuantity(row: $row);
         $key = implode('-', [
             $subject,
@@ -408,6 +440,7 @@ class AlfapricesField extends FormField
             (int) ($row['usergroup_id'] ?? 0),
             (int) ($row['user_id'] ?? 0),
             $quantity,
+            $unitSwitch ?? 'product',
         ]);
 
         if (isset(self::$previews[$key])) {
@@ -416,8 +449,8 @@ class AlfapricesField extends FormField
 
         $context = self::previewContext(row: $row);
 
-        $collection = ($loader ?? new PriceDataLoader())->loadBatch(productIds: [$itemId], context: $context);
-        $discounts = $collection->getDiscountsFor($itemId);
+        $collection = $reader->loadBatch(productIds: [$itemId], context: $context);
+        $discounts = $collection->getUnitDiscountsFor($itemId, $unitSwitch);
         $taxes = $collection->getTaxesFor($itemId);
         $engine = new PriceComputationEngine();
 
@@ -466,8 +499,8 @@ class AlfapricesField extends FormField
                 ],
                 $high->getDiscounts()->getApplied(),
             ),
-            // The product's own switch: excluded from every discount rule, so no rule is listed above.
-            'excluded' => !$collection->rulesApplyFor($itemId),
+            // The unit's own switch: excluded from every discount rule, so no rule is listed above.
+            'excluded' => !$collection->rulesApplyForUnit($itemId, $unitSwitch),
         ];
 
         // The base an adjust row applies its delta to, under this same context
@@ -478,6 +511,61 @@ class AlfapricesField extends FormField
         $preview['baseSale'] = (bool) $resolution['base_sale'];
 
         return self::$previews[$key] = $preview;
+    }
+
+    /**
+     * The discount rules switch a variant's rows preview under: the choice its Studio holds now when one is given ('' as
+     * the product, '1' the rules apply, '0' excluded from every rule), else the switch it stores, read by the loader
+     * the engine reads it with when it prices the variant. A combination that is not the item's is refused.
+     *
+     * @param int $itemId The item.
+     * @param int $combinationId The variant.
+     * @param string|null $choice The choice its Studio holds; null for the stored switch.
+     * @param PriceDataLoader $loader The preview's loader.
+     *
+     * @return int|null 1 the rules apply, 0 none, null as the product.
+     *
+     * @throws InvalidArgumentException When the combination is not the item's, or the choice is none of the three.
+     *
+     * @since  2.3.0
+     */
+    private static function variantSwitch(int $itemId, int $combinationId, ?string $choice, PriceDataLoader $loader): ?int
+    {
+        if (self::combinationItem(combinationId: $combinationId) !== $itemId) {
+            throw new InvalidArgumentException('The combination is not the item\'s.');
+        }
+
+        return match ($choice) {
+            null => $loader->combinationDiscountSwitch($combinationId),
+            '' => null,
+            '1' => 1,
+            '0' => 0,
+            default => throw new InvalidArgumentException('A variant\'s discount rules choice is empty (as the product), 1 or 0.'),
+        };
+    }
+
+    /**
+     * The item a combination belongs to, read once a request.
+     *
+     * @param int $combinationId The combination.
+     *
+     * @return int The item id; 0 when there is no such combination.
+     *
+     * @since  2.3.0
+     */
+    private static function combinationItem(int $combinationId): int
+    {
+        if (!\array_key_exists($combinationId, self::$combinationItems)) {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            self::$combinationItems[$combinationId] = (int) $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName('item_id'))
+                    ->from($db->quoteName('#__alfa_item_combinations'))
+                    ->where($db->quoteName('id') . ' = ' . $combinationId),
+            )->loadResult();
+        }
+
+        return self::$combinationItems[$combinationId];
     }
 
     /**

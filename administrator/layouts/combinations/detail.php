@@ -192,6 +192,8 @@ if ($rulesDescriptor !== null) {
 
     $rulesForm->setFieldAttribute('discount_rules', 'default', $rulesDescriptor->inherit_value);
     $rulesForm->setFieldAttribute('discount_rules', 'description', 'COM_ALFA_COMBINATION_DISCOUNT_RULES_DESC');
+    // The variant's price rows below preview under the choice it holds: prices.js finds it by this attribute.
+    $rulesForm->setFieldAttribute('discount_rules', 'data-price-variant-rules', (string) $combinationId);
 
     $storedRules = $combination->discount_rules ?? null;
     $rulesForm->bind(['discount_rules' => $storedRules === null ? $rulesDescriptor->inherit_value : (string) (int) $storedRules]);
@@ -475,6 +477,7 @@ try {
                 rows: (array) ($combination->price_rows ?? []),
                 showModify: true,
                 itemId: (int) $combination->item_id,
+                combinationId: $combinationId,
             ); ?>
         </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
