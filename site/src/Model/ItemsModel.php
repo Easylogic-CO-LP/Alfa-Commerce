@@ -90,8 +90,9 @@ use Throwable;
  *   filter.price_min           float   Minimum final_price (range slider left)
  *   filter.price_max           float   Maximum final_price (range slider right)
  *   filter.on_sale             bool    Only items with discount_amount > 0
- *   filter.new                 bool    Only the products the shop counts as new (NewProducts: the days and
- *                                      counted-from setting of the Options; no days = nothing)
+ *   filter.new                 bool    Only the products that count as new (NewProducts: each product's own
+ *                                      choice, else the days and counted-from setting of the Options; no days =
+ *                                      the products always new alone)
  *   filter.discount_amount_min float   Save at least €X  (e.g. >= 10), the saving on the basis the
  *                                      visitor's card shows it ({@see self::savingExpression()})
  *   filter.discount_percent_min float  Save at least X%  (e.g. >= 20)
@@ -1505,11 +1506,10 @@ class ItemsModel extends UrlListModel
             $this->pricesPending = $this->pricesPending || ($sellsOnline && !$rulesRead);
         }
 
-        // New arrivals filter: the products new at this moment by the shop's days and counted-from setting, the one
-        // answer NewProducts gives everywhere; a shop that counts no product as new (0 days) matches nothing.
+        // New arrivals filter: the products that count as new at this moment, the one answer NewProducts gives
+        // everywhere: as each chose, always or never, else by the shop's days and counted-from setting (none at 0 days).
         if ((bool) $this->getState('filter.new')) {
-            $newDays = NewProducts::days();
-            $query->where($newDays > 0 ? NewProducts::withinSql(itemAlias: 'a', daysSql: (string) $newDays, momentSql: $db->quote(ActiveDateCondition::now())) : '0 = 1');
+            $query->where(NewProducts::shopNewSql(itemAlias: 'a', momentSql: $db->quote(ActiveDateCondition::now())));
         }
 
         // Availability

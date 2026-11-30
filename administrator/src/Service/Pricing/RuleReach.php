@@ -26,8 +26,8 @@ use Joomla\Database\DatabaseInterface;
  * The product side of a scope is its categories and manufacturers, and for a discount its products (a part with no
  * row, or the "every" row 0, matches every product; a product with no category is reached by nothing, as the loader
  * joins the rules through the product's categories). A discount then leaves out the products and the categories it
- * excludes, a product whose own switch takes it out of every rule, and a product that is new while the rule leaves new
- * products out. A tax has none of the four.
+ * excludes, a product whose own switch takes it out of every rule, and a product that counts as new (its own choice
+ * first, NewProducts) while the rule leaves new products out. A tax has none of the four.
  *
  * The shopper side is the place, the customer groups and the customer: here the shopper is the anonymous visitor with
  * no place, the one the price index's default context and the catalogue listing price for, so a rule naming a place or
