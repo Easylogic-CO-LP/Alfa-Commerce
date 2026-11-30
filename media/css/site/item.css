@@ -322,7 +322,8 @@
 /* MANUFACTURERS CATEGORIES END */
 
 /* PAYMENT METHODS, SHIPPING METHODS: two framed blocks in the buy column, one method per row (core's drawing of the method, or the
-   part its plugin draws), the frame and the lines between the rows in one token's colour. */
+   part its plugin draws), the frame and the lines between the rows in one token's colour. The block's title is bold, each
+   method's name is in the text's normal weight, and a method's description is a little smaller than its name. */
 :where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog) :where(.item-methods) {
     margin: 1rem 0;
     padding: 0.75rem 1rem;
@@ -368,11 +369,12 @@
 
 :where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog) :where(.method-item-title) {
     display: block;
-    font-weight: 600;
+    font-weight: 400;
 }
 
 :where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog) :where(.method-item-description) {
     margin: 0.25rem 0 0;
+    font-size: 0.875rem;
 }
 /*
    Item-fields variant selectors + reload loading state

@@ -66,6 +66,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder;
@@ -4968,7 +4969,9 @@ class OrderModel extends AlfaAdminModel
                         );
                     }
 
-                    TransactionState::commitLevel($db);
+                    // The commit runs what the creation owes; its e-mails are the background's, as at the checkout, so
+                    // the system that created the order over the REST API never waits for the mail server.
+                    Tasks::mailInBackground(static fn () => TransactionState::commitLevel($db));
                 } catch (Throwable $inner) {
                     // \Throwable, not Exception: an Error raised in the
                     // creation must not leave this transaction open, or every

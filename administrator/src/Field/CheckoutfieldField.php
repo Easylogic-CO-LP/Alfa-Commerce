@@ -247,7 +247,7 @@ class CheckoutfieldField extends ListField
      *
      * @since  1.0.0
      */
-    private function label(object $row): string
+    protected function label(object $row): string
     {
         foreach ([$row->field_label ?? '', $row->name ?? ''] as $candidate) {
             $candidate = trim((string) $candidate);

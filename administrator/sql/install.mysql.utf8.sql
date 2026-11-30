@@ -449,10 +449,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_discounts` (
   `apply_before_tax` tinyint(4) NOT NULL COMMENT '0 => discount applied before tax,\r\n1 => discount applied after tax',
   `new_products` tinyint(1) NOT NULL DEFAULT 0 COMMENT '0 = reaches new products; 1 = leaves out products new within the shop''s days (Options > General > Products); 2 = leaves out products new within new_days',
   `new_days` int(11) NOT NULL DEFAULT 0 COMMENT 'The rule''s own days a product counts as new for, when new_products is 2; else 0',
-  `tag_list_show` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Show the discount name as a badge on catalogue cards',
-  `tag_list_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemListSurface slot for the card badge',
-  `tag_item_show` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Show the discount name as a badge on the product page',
-  `tag_item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot for the product-page badge',
+  `tag_list_slot` varchar(50) NOT NULL DEFAULT '' COMMENT 'ItemListSurface slot of the discount name''s badge on catalogue cards; empty = no badge there',
+  `tag_item_slot` varchar(50) NOT NULL DEFAULT '' COMMENT 'ItemSurface slot of the discount name''s badge on the product page; empty = no badge there',
   `tag_bg` varchar(30) NOT NULL DEFAULT '' COMMENT 'Badge background colour (CSS colour); empty = layout default',
   `tag_color` varchar(30) NOT NULL DEFAULT '' COMMENT 'Badge text colour (CSS colour); empty = layout default',
   `tag_class` varchar(190) NOT NULL DEFAULT '' COMMENT 'Extra CSS class(es) appended to the badge element',
@@ -1172,7 +1170,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   `weight` decimal(24,8) NOT NULL DEFAULT 0.00000000,
   `is_virtual` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Needs no shipping. Explicit flag, never inferred from weight/dimensions.',
   `discount_rules` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the discount rules apply; 0 = excluded from every discount rule, whatever the rules say',
-  `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own label (own: its name by language, colours, class, where it shows, its period) and its choice for the automatic New label (new: shown 0 or 1, corner); NULL = no own label and the New label as the shop shows it',
+  `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner',
+  `new_label` tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new by the days in the Options), 1 = always, 0 = never',
   `meta_data` text NOT NULL DEFAULT ('{}'),
   `layouts` text NOT NULL DEFAULT ('{}') COMMENT 'Layout overrides JSON {layout,card,images,manufacturers,categories}; empty key = inherit category/menu/global',
   `state` tinyint(1) DEFAULT 1 COMMENT 'Catalogue state: 1 published, 0 unpublished, 2 archived (removed from current commerce and kept as the stock identity of order history), -2 trashed',
@@ -1299,7 +1298,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_link_values` (
 -- The shop's labels (Labels, the Labels screen): a badge a product ticks on its Labels tab, with its name per language in
 -- the language tables, its colours, an extra class, where it shows on a card and on the product page, its corner of the
 -- image, and whether the storefront filters offer it. The order of the rows is the order the labels stand in on a
--- product. The automatic New label is set in the Options; a product's own label is kept on the product (label_settings).
+-- product. The automatic New label is set in the Options, and a product shows it as the shop, always or never (new_label);
+-- a product's own labels are kept on the product (label_settings).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
@@ -1308,10 +1308,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
   `bg` varchar(30) NOT NULL DEFAULT '' COMMENT 'Background colour (CSS colour); empty = the storefront''s label token',
   `color` varchar(30) NOT NULL DEFAULT '' COMMENT 'Text colour (CSS colour); empty = the storefront''s label token',
   `class` varchar(190) NOT NULL DEFAULT '' COMMENT 'Extra CSS class(es) on the badge',
-  `list_show` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = shown on catalogue cards',
-  `list_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemListSurface slot on the card',
-  `item_show` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = shown on the product page',
-  `item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot on the product page',
+  `list_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemListSurface slot on the card; empty = not shown on cards',
+  `item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot on the product page; empty = not shown on the product page',
   `corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the label sits in when its slot is the image: top-left, top-right, bottom-left or bottom-right',
   `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the storefront filters offer it (the filters module, a menu item''s preset filters, the REST API''s filter[label])',
   `state` tinyint(1) DEFAULT 1,
@@ -1333,18 +1331,20 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
 --
 -- Table structure for table `#__alfa_item_labels`
 --
--- The labels a product ticks (ItemLabels): a row per label, with a corner of its own when one was chosen. The item
--- delete removes a deleted product's rows (ItemModel::delete()); the label delete removes a deleted label's rows
--- (LabelModel::delete()).
+-- The labels a product ticks (ItemLabels): a row per label, with a corner, a place of the card and a place of the
+-- product page of its own when they were chosen. The item delete removes a deleted product's rows (ItemModel::delete()); the label delete
+-- removes a deleted label's rows (LabelModel::delete()).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product',
   `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels) the product ticks',
   `corner` varchar(12) DEFAULT NULL COMMENT 'The corner of the image this product shows the label in: top-left, top-right, bottom-left or bottom-right; NULL = the label''s own corner',
+  `list_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place',
+  `item_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place',
   PRIMARY KEY (`item_id`, `label_id`),
   KEY `idx_label_id` (`label_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The labels a product ticks, each in a corner of its own when one was chosen';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The labels a product ticks, each in a corner and at places of the card and the product page of its own when chosen';
 
 --
 -- Table structure for table `#__alfa_page_sections`
@@ -1526,6 +1526,26 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_price_index` (
   CONSTRAINT `fk_price_index_item` FOREIGN KEY (`item_id`) REFERENCES `#__alfa_items` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_price_index_context` FOREIGN KEY (`context_id`) REFERENCES `#__alfa_price_contexts` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Price index: the resolved price of every unit per pricing context and period';
+
+--
+-- Table structure for table `#__alfa_items_price_index_discounts`
+--
+-- The discount rules that gave each price of the price index: one row per index row and rule the engine applied to
+-- that unit in that context and period (a unit whose own sale stands in for the rules has none). Written with its
+-- index row, in the same transaction, by PriceIndexSyncService only, and removed with it (the foreign key cascades
+-- every removal of an index row). The storefront's discount filter reads it beside the visitor's index row.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_items_price_index_discounts` (
+  `context_id` int(10) UNSIGNED NOT NULL COMMENT 'The index row: its context',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The index row: its product',
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The index row: its combination, 0 for the product itself',
+  `valid_from` datetime NOT NULL COMMENT 'The index row: its period start',
+  `discount_id` int(11) UNSIGNED NOT NULL COMMENT '#__alfa_discounts.id: a rule the engine applied to the price',
+  PRIMARY KEY (`context_id`,`item_id`,`combination_id`,`valid_from`,`discount_id`),
+  KEY `idx_context_discount` (`context_id`,`discount_id`),
+  CONSTRAINT `fk_price_index_discounts_row` FOREIGN KEY (`context_id`,`item_id`,`combination_id`,`valid_from`) REFERENCES `#__alfa_items_price_index` (`context_id`,`item_id`,`combination_id`,`valid_from`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The discount rules that gave each price of the price index';
 
 --
 -- Table structure for table `#__alfa_price_group_sets`
@@ -1759,7 +1779,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders_statuses` (
   `is_initial` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: brand-new-order status. Exactly one row should hold this; OrderstatusModel enforces single-row uniqueness.',
   `is_cancelled` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Multi-row family: cancellation states (Returned, Refunded, Cancelled, ...). Drives stock-release and refund logic.',
   `is_completed` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Multi-row family: terminal success states (Delivered, Picked up, Paid, ...).',
-  `customer_can_cancel` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status Options name (customer_cancel_status). Never inferred from the name or the role flags.',
+  `is_customer_cancel` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: the status an order moves to when its customer cancels it from their account (CustomerCancel::target()). At most one row holds it, and only a row of the cancelled family; OrderstatusModel enforces both. No row holds it: customers cannot cancel their orders.',
+  `customer_can_cancel` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status that holds is_customer_cancel. Never inferred from the name or the role flags.',
   `notify_customer` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, EmailService sends the customer the status e-mail (its parts in email_positions_customer, its wrapper email_layout_customer) on transition INTO this status.',
   `email_layout_customer` varchar(190) NOT NULL DEFAULT 'emails.order.default' COMMENT 'LayoutHelper id for the customer notification wrapper (EmailService). Empty = emails.order.',
   `email_layout_admin` varchar(190) NOT NULL DEFAULT 'emails.order.default' COMMENT 'LayoutHelper id for the admin notification wrapper (EmailService). Empty = emails.order.',
@@ -1789,17 +1810,17 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders_statuses` (
 -- Shipped -> Delivered (completed), plus the cancellation family. Names seed
 -- in en-GB (always present in Joomla); every other content language gets them
 -- in its own words when its language table is made (Service\Setup\SeededNames).
--- A customer may cancel a Pending order from their account; the installation
--- names Cancelled (id 5) as the status it moves to (InstallSteps::seedCustomerCancelStatus()).
-INSERT INTO `#__alfa_orders_statuses` (`id`, `color`, `bg_color`, `stock_operation`, `is_initial`, `is_cancelled`, `is_completed`, `customer_can_cancel`, `notify_customer`, `email_layout_customer`, `email_layout_admin`, `grants_downloads`, `state`, `created_by`, `modified`, `modified_by`, `ordering`)
+-- A customer may cancel a Pending order from their account, and the order then
+-- moves to Cancelled (id 5), the status that holds the customer cancel role.
+INSERT INTO `#__alfa_orders_statuses` (`id`, `color`, `bg_color`, `stock_operation`, `is_initial`, `is_cancelled`, `is_completed`, `is_customer_cancel`, `customer_can_cancel`, `notify_customer`, `email_layout_customer`, `email_layout_admin`, `grants_downloads`, `state`, `created_by`, `modified`, `modified_by`, `ordering`)
 SELECT * FROM (
-            SELECT 1 AS `id`, '#ffffff' AS `color`, '#f0ad4e' AS `bg_color`, 0 AS `stock_operation`, 1 AS `is_initial`, 0 AS `is_cancelled`, 0 AS `is_completed`, 1 AS `customer_can_cancel`, 0 AS `notify_customer`, 'emails.order.default' AS `email_layout_customer`, 'emails.order.default' AS `email_layout_admin`, 0 AS `grants_downloads`, 1 AS `state`, 0 AS `created_by`, NOW() AS `modified`, 0 AS `modified_by`, 1 AS `ordering`
-  UNION ALL SELECT 2, '#ffffff', '#0d6efd', 0, 0, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 2
-  UNION ALL SELECT 3, '#ffffff', '#6f42c1', 0, 0, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 3
+            SELECT 1 AS `id`, '#ffffff' AS `color`, '#f0ad4e' AS `bg_color`, 0 AS `stock_operation`, 1 AS `is_initial`, 0 AS `is_cancelled`, 0 AS `is_completed`, 0 AS `is_customer_cancel`, 1 AS `customer_can_cancel`, 0 AS `notify_customer`, 'emails.order.default' AS `email_layout_customer`, 'emails.order.default' AS `email_layout_admin`, 0 AS `grants_downloads`, 1 AS `state`, 0 AS `created_by`, NOW() AS `modified`, 0 AS `modified_by`, 1 AS `ordering`
+  UNION ALL SELECT 2, '#ffffff', '#0d6efd', 0, 0, 0, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 2
+  UNION ALL SELECT 3, '#ffffff', '#6f42c1', 0, 0, 0, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 3
   -- Delivered hands over the goods, so it is the status that releases files.
-  UNION ALL SELECT 4, '#ffffff', '#198754', 0, 0, 0, 1, 0, 0, 'emails.order.default', 'emails.order.default', 1, 1, 0, NOW(), 0, 4
-  UNION ALL SELECT 5, '#ffffff', '#dc3545', 1, 0, 1, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 5
-  UNION ALL SELECT 6, '#ffffff', '#6c757d', 1, 0, 1, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 6
+  UNION ALL SELECT 4, '#ffffff', '#198754', 0, 0, 0, 1, 0, 0, 0, 'emails.order.default', 'emails.order.default', 1, 1, 0, NOW(), 0, 4
+  UNION ALL SELECT 5, '#ffffff', '#dc3545', 1, 0, 1, 0, 1, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 5
+  UNION ALL SELECT 6, '#ffffff', '#6c757d', 1, 0, 1, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 6
 ) AS `seed`
 WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_orders_statuses`);
 
@@ -3705,6 +3726,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_tasks` (
   `owner` varchar(100) NOT NULL DEFAULT '' COMMENT 'Whose work it is: com_alfa, or the plugin that declared it as group.element; never empty once written',
   `result` mediumtext DEFAULT NULL COMMENT 'JSON written with the done settle of an extension task or job, at most 16 KiB; NULL otherwise',
   `cancel_requested` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'job: cancelled while running; the row stays running until its step has ended, then cancelled',
+  `background` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: 1 = the request that wrote it left it to the background instead of running it (an order''s e-mails at its placement): due for the runner at once, not after the grace',
   `rank` tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'running' THEN 0 WHEN 'pending' THEN 1 WHEN 'failed' THEN 2 WHEN 'held' THEN 2 ELSE 3 END) STORED COMMENT 'The Background screen''s order: running, waiting, needs attention, finished; indexed with id',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_owner_active_key` (`owner`, `active_key`),

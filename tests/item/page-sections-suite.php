@@ -7,11 +7,11 @@
  * specifications, the page sections that apply to the product (the records of the Page sections screen, in the list's
  * order), the product's own sections and the plugins' sections. This suite proves how it orders them, what a product's
  * section that replaces a page section does to it, what each type of page section shows, and when a page section holds
- * the payment or the shipment methods block instead of the buy form. PageSections, PageSectionRecords, PageSectionType
- * and ItemSections are the component's own; Joomla is not booted and nothing is read from a database: the few CMS
- * classes they call are stand-ins declared here (Text answers the key, Surface and Layout draw a mark per slot and
- * layout, HTMLHelper's content.prepare records each text and plays two content plugins), and Joomla's String package
- * comes from the docroot's vendor folder.
+ * the payment or the shipment methods block instead of the buy form. PageSections, ContentPrepare, PageSectionRecords,
+ * PageSectionType and ItemSections are the component's own, and the product view is read as text; Joomla is not booted
+ * and nothing is read from a database: the few CMS classes they call are stand-ins declared here (Text answers the
+ * key, Surface and Layout draw a mark per slot and layout, HTMLHelper's content.prepare records each text and plays two
+ * content plugins), and Joomla's String package comes from the docroot's vendor folder.
  *
  *   [PS1] the order: the description, the specifications, then the page sections in the list's order (the order the
  *         operator dragged), then the product's sections of their own in the order of its rows, the plugins' sections
@@ -30,6 +30,8 @@
  *         for a product that carries none or for a field that is not informational.
  *   [PS5] the keys: a key is lower-case letters, digits and hyphens, at most 64 characters; the page's own keys
  *         (description, specifications, own-<id>) are reserved for it.
+ *   [PS6] the short description under the title runs the content plugins too, through the same helper, in the product
+ *         view once the page's meta description was taken from the text as written.
  *
  *   php tests/item/page-sections-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-sections-suite.php
@@ -67,8 +69,13 @@ namespace {
         'PageSectionType' => ['administrator/src/Service/Catalog/PageSectionType.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionType.php'],
         'PageSectionRecords' => ['administrator/src/Service/Catalog/PageSectionRecords.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionRecords.php'],
         'ItemSections' => ['administrator/src/Service/Catalog/ItemSections.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemSections.php'],
+        'ContentPrepare' => ['site/src/Helper/ContentPrepare.php', 'components/com_alfa/src/Helper/ContentPrepare.php'],
         'PageSections' => ['site/src/Helper/PageSections.php', 'components/com_alfa/src/Helper/PageSections.php'],
+        'HtmlView' => ['site/src/View/Item/HtmlView.php', 'components/com_alfa/src/View/Item/HtmlView.php'],
     ];
+
+    // The product view is read as text (it is not run here): every other file is loaded.
+    $view = '';
 
     foreach ($sources as $name => [$inRepository, $onSite]) {
         $file = is_file(\dirname(__DIR__, 2) . '/' . $inRepository) ? \dirname(__DIR__, 2) . '/' . $inRepository : $docroot . '/' . $onSite;
@@ -78,11 +85,18 @@ namespace {
             exit(2);
         }
 
+        if ($name === 'HtmlView') {
+            $view = (string) file_get_contents($file);
+
+            continue;
+        }
+
         require_once $file;
     }
 
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
+    use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
     use Alfa\Component\Alfa\Site\Helper\PageSections;
 
     $pass = 0;
@@ -176,7 +190,7 @@ namespace {
     $prepared = static fn (): array => array_column(\Joomla\CMS\HTML\HTMLHelper::$calls, 1);
 
     // A request of its own: what the earlier arms prepared is forgotten.
-    (new \ReflectionProperty(PageSections::class, 'prepared'))->setValue(null, []);
+    (new \ReflectionProperty(ContentPrepare::class, 'prepared'))->setValue(null, []);
     \Joomla\CMS\HTML\HTMLHelper::$calls = [];
     $sections = PageSections::collect(product(
         $general,
@@ -239,6 +253,19 @@ namespace {
     is_same('[PS5] a key is lower-case letters, digits and hyphens', [PageSectionRecords::key('  Warranty & Returns!  '), PageSectionRecords::key('--a--b--'), PageSectionRecords::key('Ünïcode')], ['warranty-returns', 'a-b', 'n-code']);
     is_same('[PS5] at most 64 characters, never ending on a hyphen', [\strlen(PageSectionRecords::key(str_repeat('ab-', 40))), \strlen(PageSectionRecords::key(str_repeat('abc-', 20))), str_ends_with(PageSectionRecords::key(str_repeat('abc-', 20)), '-')], [64, 63, false]);
     is_same('[PS5] the page\'s own keys are reserved', [PageSectionRecords::reserved('description'), PageSectionRecords::reserved('specifications'), PageSectionRecords::reserved('own-12'), PageSectionRecords::reserved('own-story'), PageSectionRecords::reserved('warranty')], [true, true, true, false, false]);
+
+    // [PS6] The short description.
+    $prepare = strpos($view, '$this->item->short_desc = ContentPrepare::text(');
+    $meta = strpos($view, 'html:$this->item->short_desc');
+    $document = strpos($view, '$this->_prepareDocument();');
+    // _prepareDocument() takes the meta description from the short description; display() calls it, then prepares.
+    is_same('[PS6] ★ the product view prepares the short description with the same helper, after the meta description was taken from it as written', [$prepare !== false, $meta !== false, $document !== false && $document < $prepare], [true, true, true]);
+
+    \Joomla\CMS\HTML\HTMLHelper::$calls = [];
+    $short = ContentPrepare::text('<p>Ships today. {loadmoduleid 5}</p>');
+    ContentPrepare::text('<p>Ships today. {loadmoduleid 5}</p>');
+    is_same('[PS6] a short description is prepared once in a request, in the context com_alfa.item', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls), \Joomla\CMS\HTML\HTMLHelper::$calls[0][2] ?? null, $short], [1, 'com_alfa.item', '<p>Ships today. <div class="module-5">' . "\n" . '</div></p>']);
+    is_same('[PS6] an empty one is left as it is, with no call', [ContentPrepare::text('  '), \count(\Joomla\CMS\HTML\HTMLHelper::$calls)], ['  ', 1]);
 
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 

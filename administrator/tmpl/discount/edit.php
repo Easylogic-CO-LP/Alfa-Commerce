@@ -23,6 +23,12 @@ $wa->useScript('keepalive')
 	->useScript('com_alfa.validate.engine')
 	->useStyle('com_alfa.validate');
 
+// The toolbar's Reach opens its list in the shared modal, with the Alfa loader.
+if ($this->reachOf > 0) {
+	$wa->useScript('bootstrap.modal')
+		->useScript('com_alfa.actions');
+}
+
 ?>
 
 <form
@@ -53,19 +59,20 @@ $wa->useScript('keepalive')
 
                 <?php echo $this->form->renderField('publish_up'); ?>
                 <?php echo $this->form->renderField('publish_down'); ?>
+            </fieldset>
+
+            <?php // What the rule applies to: each kind with its exception right under it (an exception always wins),
+            // then the parts without one, then the new products. ?>
+            <fieldset class="adminform">
+                <legend><?php echo Text::_('COM_ALFA_DISCOUNT_FS_APPLIES_TO'); ?></legend>
                 <?php echo $this->form->renderField('categories'); ?>
-                <?php echo $this->form->renderField('manufacturers'); ?>
+                <?php echo $this->form->renderField('excluded_categories'); ?>
                 <?php echo $this->form->renderField('items'); ?>
+                <?php echo $this->form->renderField('excluded_items'); ?>
+                <?php echo $this->form->renderField('manufacturers'); ?>
                 <?php echo $this->form->renderField('places'); ?>
                 <?php echo $this->form->renderField('usergroups'); ?>
                 <?php echo $this->form->renderField('users'); ?>
-            </fieldset>
-
-            <?php // Except: what the rule never reaches, whatever its scope takes in. ?>
-            <fieldset class="adminform">
-                <legend><?php echo Text::_('COM_ALFA_DISCOUNT_FS_EXCEPT'); ?></legend>
-                <?php echo $this->form->renderField('excluded_items'); ?>
-                <?php echo $this->form->renderField('excluded_categories'); ?>
                 <?php echo $this->form->renderField('new_products'); ?>
                 <?php echo $this->form->renderField('new_days'); ?>
             </fieldset>
@@ -78,7 +85,7 @@ $wa->useScript('keepalive')
                 <?php echo $this->form->renderField('modified'); ?>
                 <?php echo $this->form->renderField('modified_by'); ?>
             </fieldset>
-            <?php // What the saved rule reaches, counted when asked: products, the products its categories leave out, the rules it stacks with. ?>
+            <?php // The saved rule's reach check, done when asked from the toolbar's Reach menu: the rules it stacks with, the products its scope leaves out. ?>
             <?php if ($this->reachOf > 0) : ?>
                 <?php echo LayoutHelper::render('discount.reach', ['id' => $this->reachOf, 'stored' => $this->reachStored, 'url' => Route::_('index.php?option=com_alfa&task=discount.reach', false), 'token' => Session::getFormToken()], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
             <?php endif; ?>
@@ -93,13 +100,11 @@ $wa->useScript('keepalive')
         <div class="col-lg-9">
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_DISCOUNT_TAG_FS_CARD'); ?></legend>
-                <?php echo $this->form->renderField('tag_list_show'); ?>
                 <?php echo $this->form->renderField('tag_list_slot'); ?>
             </fieldset>
 
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_DISCOUNT_TAG_FS_PAGE'); ?></legend>
-                <?php echo $this->form->renderField('tag_item_show'); ?>
                 <?php echo $this->form->renderField('tag_item_slot'); ?>
             </fieldset>
 

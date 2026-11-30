@@ -26,9 +26,11 @@
  *   [PR4] ★ the item screen's save of such a row is refused with the sentence and writes no product.
  *   [SA1] ★ a custom discount on the price that is above the price is refused, named by its row; one equal to the
  *         price, a pinned final price and an adjust row are not.
- *   [SA2] the editor fills the percent input beside the sale amount with the share the sale takes off the price,
- *         names that price in the input's label, and draws the label as a warning above half.
- *   [SA3] prices.js keeps that percent live from the row's own figures.
+ *   [SA2] the editor draws the sale on one line, the cycle button and the amount typed in, and shows the share the
+ *         sale takes off the price as the figure after it; the percent input (shown while the percent is typed)
+ *         holds the same share, its name and the figure's tip name that price, and the figure warns above half.
+ *   [SA3] prices.js keeps that percent and the figure live from the row's own figures, and prices.css shows only the
+ *         input typed in.
  *   [API] ★ the item form loaded for the REST API keeps Joomla's Date parsing on its publish dates: an ISO UTC
  *         value with seconds, T and Z is stored unchanged, an offset is that moment, text without an offset is read
  *         in the API user's zone, as before; the item screen's own form keeps the operator's language order.
@@ -357,51 +359,66 @@ check('[SA1] ★ a sale above the price is refused for a custom discount on the 
     $saleRefused,
     [Text::sprintf('COM_ALFA_PRICES_SALE_ABOVE_BASE', 1, '70', '65')]);
 
-/** The rendered sale of the first row: the percent input's value, its label's text and whether the label warns, and
- *  whether the sale's block (the cycle button, the two inputs) is hidden. */
+/** The rendered sale of the first row: the order of its line (the cycle button, the amount, the percent input, the
+ *  figure), the percent input's value and name, the figure's text and tip and whether it warns, and whether the
+ *  sale's block is hidden. */
 $saleShare = static function (array $row): array {
     $html = AlfapricesField::renderPrices(controlBase: 'jform[prices]', rows: [$row], showModify: false, itemId: 0);
     $rowsHtml = (string) strstr($html, '<template data-price-template>', true);
 
     if (
-        !preg_match('~<label([^>]*)\sdata-price-sale-percent-label>([^<]*)</label>~', $rowsHtml, $label)
-        || !preg_match('~<input([^>]*)\sdata-price-sale-percent\s([^>]*)>~', $rowsHtml, $input)
+        !preg_match('~<div class="sale-line">(.*?)<output([^>]*)\sdata-price-sale-figure>([^<]*)</output>~s', $rowsHtml, $line)
+        || !preg_match('~<input([^>]*)\sdata-price-sale-percent\s([^>]*)>~', $line[1], $input)
         || !preg_match('~<div class="sale-by" data-price-sale(\s+hidden)?>~', $rowsHtml, $block)
     ) {
-        return ['percent' => null, 'label' => null, 'warns' => null, 'hidden' => null];
+        return ['line' => null, 'percent' => null, 'named' => null, 'figure' => null, 'tip' => null, 'warns' => null, 'hidden' => null];
     }
 
+    preg_match_all('~data-price-(sale-by-cycle|override|sale-percent)[\s>]~', $line[1], $order);
     preg_match('~\svalue="([^"]*)"~', $input[1] . ' ' . $input[2], $value);
+    preg_match('~\saria-label="([^"]*)"~', $input[1] . ' ' . $input[2], $named);
+    preg_match('~\stitle="([^"]*)"~', $line[2], $tip);
 
     return [
+        'line' => $order[1],
         'percent' => $value[1] ?? null,
-        'label' => html_entity_decode($label[2], ENT_QUOTES, 'UTF-8'),
-        'warns' => str_contains($label[1], 'text-warning'),
+        'named' => html_entity_decode($named[1] ?? '', ENT_QUOTES, 'UTF-8'),
+        'figure' => html_entity_decode($line[3], ENT_QUOTES, 'UTF-8'),
+        'tip' => html_entity_decode($tip[1] ?? '', ENT_QUOTES, 'UTF-8'),
+        'warns' => (bool) preg_match('~\sdata-warns(\s|$)~', $line[2]),
         'hidden' => isset($block[1]),
     ];
 };
 
-check('[SA2] the editor fills the percent input with the share a sale takes off the price, named in its label, as a warning above half',
+$saleLine = ['sale-by-cycle', 'override', 'sale-percent'];
+$named = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', '65.00');
+check('[SA2] the editor shows the share a sale takes off the price after the amount, names that price, and warns above half',
     $saleShare(['id' => 0, 'value' => '65.00000000', 'override_value' => '26.97500000', 'override_type' => 'start', 'state' => 1]),
-    ['percent' => '58.5', 'label' => Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', '65.00'), 'warns' => true, 'hidden' => false]);
+    ['line' => $saleLine, 'percent' => '58.5', 'named' => $named, 'figure' => '= 58.5%', 'tip' => $named, 'warns' => true, 'hidden' => false]);
+$named = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', '100.00');
 check('[SA2] a share under half is shown without the warning',
     $saleShare(['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'start', 'state' => 1]),
-    ['percent' => '20', 'label' => Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', '100.00'), 'warns' => false, 'hidden' => false]);
-check('[SA2] a pinned final price of a product whose tax is not known yet shows no share, and a plain label',
+    ['line' => $saleLine, 'percent' => '20', 'named' => $named, 'figure' => '= 20%', 'tip' => $named, 'warns' => false, 'hidden' => false]);
+$named = Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT');
+check('[SA2] a pinned final price of a product whose tax is not known yet shows no share, and a plain name',
     $saleShare(['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'final', 'state' => 1]),
-    ['percent' => '', 'label' => Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT'), 'warns' => false, 'hidden' => false]);
+    ['line' => $saleLine, 'percent' => '', 'named' => $named, 'figure' => '', 'tip' => $named, 'warns' => false, 'hidden' => false]);
 check('[SA2] a row without a sale shows none of it',
     $saleShare(['id' => 0, 'value' => '100.00000000', 'override_value' => '', 'override_type' => '', 'state' => 1]),
-    ['percent' => '', 'label' => Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT'), 'warns' => false, 'hidden' => true]);
+    ['line' => $saleLine, 'percent' => '', 'named' => $named, 'figure' => '', 'tip' => $named, 'warns' => false, 'hidden' => true]);
 
 $pricesJs = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/prices.js');
-check('[SA3] prices.js keeps the sale percent live from the row\'s own figures, and the amount from a typed percent',
+$pricesCss = SourceFile::read(JPATH_ROOT . '/media/com_alfa/css/admin/prices.css');
+check('[SA3] prices.js keeps the sale percent and the figure live from the row\'s own figures, and the amount from a typed percent; prices.css shows only the input typed in',
     [
         str_contains($pricesJs, "row.querySelector('[data-price-sale-percent]')"),
+        str_contains($pricesJs, "row.querySelector('[data-price-sale-figure]')"),
         str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_SALE_PERCENT_OF')"),
         str_contains($pricesJs, "field.matches('[data-price-sale-percent]')"),
+        str_contains($pricesCss, '.price-row[data-sale-by="amount"] .sale-percent'),
+        str_contains($pricesCss, '.price-row[data-sale-by="percent"] .sale-amount'),
     ],
-    [true, true, true]);
+    [true, true, true, true, true, true]);
 
 // The REST API's form: no screen, so its publish dates keep Joomla's Date parsing, as the api pages state them.
 echo "\nthe item form loaded for the REST API\n";

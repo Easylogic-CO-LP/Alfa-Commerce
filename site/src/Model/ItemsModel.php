@@ -98,6 +98,8 @@ use Throwable;
  *   filter.category            int[]   Category ids
  *   filter.manufacturer        int[]   Manufacturer ids
  *   filter.label               int[]   Label ids: products that tick any of them (#__alfa_item_labels)
+ *   filter.discount            int[]   Discount rule ids: the products whose price for the visitor comes from any of
+ *                                      them now, as the price index recorded it (PriceIndexSyncService::discountedSql())
  *   filter.search              string  Search string
  *
  * NOTE: has_discount column was removed. discount_amount > 0 is identical
@@ -294,9 +296,10 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * The order the listing applies: the state's column and direction, except in catalogue-only mode, where a
-     * sort by a figure of the price index (the price, the saving) is not read and falls back to the listing's default
-     * order, or to the newest first when that default is a price-index sort too.
+     * The order the listing applies: the state's column and direction, except where the price index cannot give the
+     * visitor's prices (catalogue-only mode, or while the visitor's own prices are not in it yet,
+     * {@see self::pricesReadable()}): there a sort by a figure of the index (the price, the saving) falls back to the
+     * listing's default order, or to the newest first when that default is a price-index sort too.
      *
      * @return array{0: string, 1: string} The column and the direction.
      *
@@ -306,15 +309,55 @@ class ItemsModel extends UrlListModel
     {
         $column = (string) $this->state->get('list.ordering', 'id');
         $direction = (string) $this->state->get('list.direction', 'DESC');
-        $readsIndex = static fn (string $col): bool => $col === 'price' || str_starts_with($col, 'pf.');
 
-        if (ShopMode::sellsOnline() || !$readsIndex($column)) {
+        if (!self::readsIndex(column: $column) || (ShopMode::sellsOnline() && $this->pricesReadable())) {
             return [$column, $direction];
         }
 
         [$column, $direction] = $this->parseFullordering((string) ($this->getDefaults()['list']['fullordering'] ?? ''));
 
-        return $readsIndex((string) $column) ? ['a.id', 'DESC'] : [(string) $column, (string) $direction];
+        return self::readsIndex(column: (string) $column) ? ['a.id', 'DESC'] : [(string) $column, (string) $direction];
+    }
+
+    /**
+     * Whether a sort column is a figure of the price index (the price, the saving).
+     *
+     * @param string $column The sort column.
+     *
+     * @since  2.3.0
+     */
+    private static function readsIndex(string $column): bool
+    {
+        return $column === 'price' || str_starts_with($column, 'pf.');
+    }
+
+    /**
+     * Whether the price index holds this visitor's own prices now, so the list may narrow and sort by them: the context
+     * they read is their own and live (PriceIndexSyncService::readContext(), ready). A customer group whose context is
+     * new reads another context's prices until its own is prepared in the background; while the index is built after
+     * the update, every visitor reads the previous index, as before. Read once a request.
+     *
+     * @since  2.3.0
+     */
+    public function pricesReadable(): bool
+    {
+        if (PriceIndexSyncService::isBuilding()) {
+            return true;
+        }
+
+        return (bool) (PriceIndexSyncService::readContext(context: PriceContext::fromSession())['ready'] ?? false);
+    }
+
+    /**
+     * Whether the last read of the list asked for a sort or a filter by a price, or by a discount rule, that it could
+     * not apply because the visitor's own prices are not in the price index yet: a filter then listed nothing and a
+     * sort fell back, and the page says so.
+     *
+     * @since  2.3.0
+     */
+    public function pricesPending(): bool
+    {
+        return $this->pricesPending;
     }
 
     /**
@@ -398,6 +441,14 @@ class ItemsModel extends UrlListModel
      * @since 2.0.0
      */
     protected array $appliedPresets = [];
+
+    /**
+     * Whether the last read of the list asked for a sort or a filter by a price that it could not apply for this visitor,
+     * because their own prices are not in the price index yet ({@see self::pricesReadable()}).
+     *
+     * @since 2.3.0
+     */
+    private bool $pricesPending = false;
 
     /**
      * Per-request memo of decoded #__alfa_categories.list_options, by category id.
@@ -891,10 +942,21 @@ class ItemsModel extends UrlListModel
             $form->setValue($name, 'filter', $this->getState('filter.' . $name));
         }
 
-        // Catalogue only: no price is read, so the bar offers no price or saving filter and no price or saving
-        // sort (the query leaves them out in any case).
+        // The discount rule filter: the bar lists no rules of its own (a menu item's preset or a link narrows the list
+        // to a rule's products). While the listing holds such a filter the bar shows those rules alone, so the visitor
+        // sees what narrows the list and may take it off, and a submit of the bar keeps it.
+        $discountIds = array_values(array_filter(array_map('intval', (array) $this->getState('filter.discount', []))));
+
+        if ($discountIds === []) {
+            $form->removeField('discount', 'filter');
+        } else {
+            $form->setFieldAttribute('discount', 'only', implode(',', $discountIds), 'filter');
+        }
+
+        // Catalogue only: no price is read, so the bar offers no price, saving or discount rule filter and no price
+        // or saving sort (the query leaves them out in any case).
         if (!ShopMode::sellsOnline()) {
-            foreach (['price_min', 'price_max', 'on_sale', 'discount_amount_min', 'discount_percent_min'] as $name) {
+            foreach (['price_min', 'price_max', 'on_sale', 'discount_amount_min', 'discount_percent_min', 'discount'] as $name) {
                 $form->removeField($name, 'filter');
             }
 
@@ -1393,13 +1455,23 @@ class ItemsModel extends UrlListModel
             );
         }
 
+        // The visitor's own prices in the price index. Until a customer group's new context is prepared in the
+        // background, the index holds another context's prices for that visitor: the list then neither narrows nor
+        // sorts by a price (a filter by a price lists nothing, a sort by one falls back), and says so
+        // (pricesPending()). The cards are priced live, as always.
+        $priceRead = $sellsOnline && $this->pricesReadable();
+        $this->pricesPending = false;
+
         // Price range filter
         $priceMin = $sellsOnline ? $this->getState('filter.price_min') : null;
         $priceMax = $sellsOnline ? $this->getState('filter.price_max') : null;
         $hasMin = is_numeric($priceMin) && $priceMin !== '' && $priceMin !== null;
         $hasMax = is_numeric($priceMax) && $priceMax !== '' && $priceMax !== null;
 
-        if ($hasMin && $hasMax) {
+        if (($hasMin || $hasMax) && !$priceRead) {
+            $query->where('0 = 1');
+            $this->pricesPending = true;
+        } elseif ($hasMin && $hasMax) {
             // Strict inclusive range.
             $query->where('pf.final_price >= ' . (float) $priceMin);
             $query->where('pf.final_price <= ' . (float) $priceMax);
@@ -1415,7 +1487,22 @@ class ItemsModel extends UrlListModel
         $onSale = (bool) $this->getState('filter.on_sale');
 
         if ($onSale) {
-            $query->where($sellsOnline ? 'pf.discount_amount > 0' : '0 = 1');
+            $query->where($priceRead ? 'pf.discount_amount > 0' : '0 = 1');
+            $this->pricesPending = $this->pricesPending || ($sellsOnline && !$priceRead);
+        }
+
+        // Discount filter: the products whose price for the visitor comes from one of the rules now, as the price index
+        // recorded it beside the visitor's row: not a product whose own sale stands in for the rules, nor one a rule
+        // reaches by its scope alone. A read of a price (the visitor's row), so it lists priced products only; with no
+        // price read (catalogue only), while the index is built after the update or while the visitor's own prices are
+        // not in it yet, it matches nothing.
+        $filterDiscounts = array_values(array_filter(array_map('intval', (array) $this->getState('filter.discount', []))));
+        $discountAsked = $filterDiscounts !== [];
+
+        if ($discountAsked) {
+            $rulesRead = $priceRead && !PriceIndexSyncService::isBuilding();
+            $query->where($rulesRead ? PriceIndexSyncService::discountedSql(alias: 'pf', discountIds: $filterDiscounts) : '0 = 1');
+            $this->pricesPending = $this->pricesPending || ($sellsOnline && !$rulesRead);
         }
 
         // New arrivals filter: the products new at this moment by the shop's days and counted-from setting, the one
@@ -1439,20 +1526,29 @@ class ItemsModel extends UrlListModel
         // Minimum discount amount filter
         // "Show items where the visitor saves at least €X."
         $discountAmountMin = $sellsOnline ? $this->getState('filter.discount_amount_min') : null;
-        $savingAsked = is_numeric($discountAmountMin) && (float) $discountAmountMin > 0;
-        if ($savingAsked) {
-            $query->where($this->savingExpression() . ' >= ' . (float) $discountAmountMin);
-        }
+        $amountAsked = is_numeric($discountAmountMin) && (float) $discountAmountMin > 0;
 
         // Minimum discount percentage filter
         // "Show items discounted by at least X%."
         $discountPercentMin = $sellsOnline ? $this->getState('filter.discount_percent_min') : null;
-        $savingAsked = $savingAsked || (is_numeric($discountPercentMin) && (float) $discountPercentMin > 0);
-        if (is_numeric($discountPercentMin) && (float) $discountPercentMin > 0) {
-            $query->where('pf.discount_percent >= ' . (float) $discountPercentMin);
+        $percentAsked = is_numeric($discountPercentMin) && (float) $discountPercentMin > 0;
+        $savingAsked = $amountAsked || $percentAsked;
+
+        if ($savingAsked && !$priceRead) {
+            $query->where('0 = 1');
+            $this->pricesPending = true;
+        } else {
+            if ($amountAsked) {
+                $query->where($this->savingExpression() . ' >= ' . (float) $discountAmountMin);
+            }
+
+            if ($percentAsked) {
+                $query->where('pf.discount_percent >= ' . (float) $discountPercentMin);
+            }
         }
 
-        // Ordering (a price-index sort falls back in catalogue-only mode)
+        // Ordering (a price-index sort falls back where the index cannot give the visitor's prices, and says so)
+        $this->pricesPending = $this->pricesPending || ($sellsOnline && !$priceRead && self::readsIndex(column: (string) $this->state->get('list.ordering', 'id')));
         [$orderCol, $orderDirn] = $this->effectiveOrdering();
 
         // RELEVANCE WINS ONLY WHERE NOTHING ELSE WAS ASKED FOR. A search is active and the
@@ -1505,10 +1601,10 @@ class ItemsModel extends UrlListModel
         }
 
         // The visitor's price from the index: a read that filters by a price (a price floor, ceiling or range, the
-        // sale or a saving filter) lists only the products with a figure for the visitor; every other read, a sort by
-        // price or by saving included, lists every product, one with no price shown with no price.
+        // sale, a saving or a discount rule filter) lists only the products with a figure for the visitor; every other
+        // read, a sort by price or by saving included, lists every product, one with no price shown with no price.
         if ($sellsOnline) {
-            $this->applyPriceIndexJoin(query: $query, pricedOnly: $hasMin || $hasMax || $onSale || $savingAsked);
+            $this->applyPriceIndexJoin(query: $query, pricedOnly: $hasMin || $hasMax || $onSale || $savingAsked || $discountAsked);
         }
 
         $query->group('a.id');
@@ -1839,9 +1935,9 @@ class ItemsModel extends UrlListModel
 
             if ($item->stock_action == -1) {
                 $item->stock_action = $settings->get('stock_action');
-                $item->stock_low_message = $settings->get('stock_low_message');
-                $item->stock_zero_message = $settings->get('stock_zero_message');
             }
+
+            // The product's own stock messages, else the shop's, whatever its stock action.
             $item->stock_low_message = $item->stock_low_message ?: $settings->get('stock_low_message');
             $item->stock_zero_message = $item->stock_zero_message ?: $settings->get('stock_zero_message');
 
@@ -2499,10 +2595,9 @@ class ItemsModel extends UrlListModel
 
         if ((int) $item->stock_action === -1) {
             $item->stock_action = $settings->get('stock_action');
-            $item->stock_low_message = $settings->get('stock_low_message');
-            $item->stock_zero_message = $settings->get('stock_zero_message');
         }
 
+        // The product's own stock messages, else the shop's, whatever its stock action.
         $item->stock_low_message = $item->stock_low_message ?: $settings->get('stock_low_message');
         $item->stock_zero_message = $item->stock_zero_message ?: $settings->get('stock_zero_message');
 
@@ -2777,8 +2872,9 @@ class ItemsModel extends UrlListModel
      */
     public function getAvailablePriceRange(): array
     {
-        // Catalogue only: no price is read, so there is no range.
-        if (!ShopMode::sellsOnline()) {
+        // Catalogue only: no price is read, so there is no range; nor while the visitor's own prices are not in the
+        // index yet (another context's range would not be theirs).
+        if (!ShopMode::sellsOnline() || !$this->pricesReadable()) {
             return ['min' => null, 'max' => null];
         }
 
@@ -4163,6 +4259,7 @@ class ItemsModel extends UrlListModel
             'filter.category',
             'filter.manufacturer',
             'filter.label',
+            'filter.discount',
             'filter.fields',
             'filter.groups',
             'filter.price_min',

@@ -26,7 +26,8 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  * the verdicts, which the site models have already computed per row.
  *
  * `labels` is the list of labels the storefront shows on the product (the product page's for the item, the card's for
- * the list), each {key, name, corner}, read only: the New label, the shop's labels the product ticks, its own label.
+ * the list), each {key, name, corner}, read only: the New label, the shop's labels the product ticks, its own labels
+ * (custom-1, custom-2 and so on, in the product's order).
  *
  * @since  2.0.0
  */
@@ -103,4 +104,32 @@ class JsonApiView extends BaseApiView
         'variant',
         'cartState',
     ];
+
+    /**
+     * The list, and meta.prices-pending when the caller's own prices are not in the price index yet: the list was then
+     * neither sorted nor narrowed by a price or a discount rule (ItemsModel::pricesPending()); the prices it carries are
+     * the caller's own.
+     *
+     * @param array|null $items The items, prepared; read from the model when null.
+     *
+     * @return string The document.
+     *
+     * @since  2.3.0
+     */
+    public function displayList(?array $items = null)
+    {
+        if ($items === null) {
+            $items = [];
+
+            foreach ($this->getModel()->getItems() ?: [] as $item) {
+                $items[] = $this->prepareItem($item);
+            }
+        }
+
+        if ($this->getModel()->pricesPending()) {
+            $this->getDocument()->addMeta('prices-pending', true);
+        }
+
+        return parent::displayList($items);
+    }
 }

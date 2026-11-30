@@ -22,7 +22,9 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderPlacementEmail;
  *
  * Written as singles of the transaction that writes the order, so they run once it has committed and a request
  * that dies leaves them to recovery; each handler decides again when it runs (a status that tells nobody sends
- * nothing).
+ * nothing). The e-mail is the background's, at the checkout and in a creation over the REST API alike: the request
+ * leaves it to the runner, due at once ({@see \Alfa\Component\Alfa\Administrator\Service\Task\Tasks::mailInBackground()}),
+ * so neither the customer nor the other system waits for the mail server.
  *
  * @since  2.3.0
  */

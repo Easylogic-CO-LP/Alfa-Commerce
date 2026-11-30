@@ -14,12 +14,15 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
+use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Exception;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -118,7 +121,36 @@ class ItemsModel extends AlfaListModel
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')
     {
+        // A discount rule's Reach list keeps its search, filters, ordering and page apart, per rule: the products screen
+        // and the product picker never read them, nor one rule's list another's.
+        $reach = self::reachRequest();
+
+        if ($reach > 0) {
+            $this->context .= '.reach.' . $reach;
+        }
+
         parent::populateState($ordering, $direction);
+
+        // The Reach list is the published products the rule reaches, whatever the request's filters say.
+        if ($reach > 0) {
+            $this->setState('filter.discount', $reach);
+            $this->setState('filter.state', '1');
+        }
+    }
+
+    /**
+     * The discount rule whose Reach list this request asks for: the products list's Reach layout names the rule in
+     * its own parameter (DiscountReach::listUrl()).
+     *
+     * @return int The rule, 0 when the request is not a Reach list.
+     *
+     * @since  2.3.0
+     */
+    public static function reachRequest(): int
+    {
+        $input = Factory::getApplication()->getInput();
+
+        return RequestScalar::cmd($input, 'layout') === 'reach' ? max(0, RequestScalar::int($input, 'discount')) : 0;
     }
 
     /**
@@ -504,8 +536,8 @@ class ItemsModel extends AlfaListModel
             $query->where($shipmentList);
         }
 
-        // The products one discount rule reaches today (the rule form's Reach card links here), by the reach's own
-        // condition, so the list and the card's count are the same set.
+        // The products one discount rule reaches today (the rule form's Reach list, and this screen's own filter), by
+        // the reach's own condition, so the list and the Reach count are the same set.
         $discount = (int) $this->getState('filter.discount');
 
         if ($discount > 0) {
@@ -600,6 +632,20 @@ class ItemsModel extends AlfaListModel
             langTableBase:     '#__alfa_manufacturers',
             langPrimaryColumn: 'id_manufacturer',
         );
+
+        // The labels each product carries, shown under its name: one query for the page's ticks, the own labels from
+        // the settings column the rows already hold.
+        $settings = [];
+
+        foreach ($items as $item) {
+            $settings[(int) $item->id] = $item->label_settings ?? null;
+        }
+
+        $chips = ItemLabels::chips(db: $db, settings: $settings, now: ActiveDateCondition::now());
+
+        foreach ($items as $item) {
+            $item->label_chips = $chips[(int) $item->id] ?? [];
+        }
 
         // Derive the inline-editability of the stock cell from the counts the
         // list query already returned; no query here, and the UX mirror only:

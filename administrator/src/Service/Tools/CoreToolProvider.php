@@ -170,10 +170,12 @@ final class CoreToolProvider
     {
         // The guided-tour pipeline: reseed makes the DB match the shipped JSON files
         // (what postflight does, on demand and forced); export writes the DB back to
-        // the files: author visually in Guided Tours, export, commit.
+        // the files: author visually in Guided Tours, export, commit. Reseeding asks
+        // first: it overwrites every change made to an Alfa tour in Joomla and not exported.
         $event->add(self::ID, 'tours.reseed', 'COM_ALFA_TOOLS_TOURS_RESEED_TITLE')
             ->icon('map-signs')
             ->mutating()
+            ->confirm('COM_ALFA_TOOLS_TOURS_RESEED_CONFIRM')
             ->css('btn-secondary')
             ->priority(50)
             ->meta('surface', 'maintenance')
@@ -1103,7 +1105,9 @@ final class CoreToolProvider
     }
 
     /**
-     * Fill empty translations, one chunk per request, across EVERY translatable table.
+     * Fill empty translations, one chunk per request, across EVERY translatable table: the ones the forms
+     * declare, and a product's own sections, its variants' texts and the item fields' values, which are
+     * filled from the default language alone ({@see SyncHelper::backfillSchema()}).
      *
      * THE MANY TABLES ARE FLATTENED ONTO ONE CURSOR. The chunk contract carries a
      * single offset, so the tables are laid end to end (offset 0 to N1 is the first
@@ -1146,7 +1150,7 @@ final class CoreToolProvider
             }
 
             $db = Factory::getContainer()->get('DatabaseDriver');
-            $schema = SyncHelper::getMultilingualSchema();
+            $schema = SyncHelper::backfillSchema();
             $plan = [];
             $total = 0;
 
@@ -1200,6 +1204,7 @@ final class CoreToolProvider
                     aliasUniqueScope:  $entry['definition']['aliasScope'],
                     offset:            $cursor,
                     limit:             $step,
+                    defaultOnly:       $entry['definition']['defaultOnly'],
                 );
 
                 if (($result['written'] ?? 0) > 0) {
@@ -1234,7 +1239,9 @@ final class CoreToolProvider
      * `#__alfa_categories` feeds the category cache; categories AND manufacturers are
      * both materialised as search entity documents, so each announces its chunk
      * through the entity notifier. The other backfillable tables are read live and
-     * need nothing.
+     * need nothing; a product's sections, its variants' texts and the item fields'
+     * values are read, the search documents included, with the default language's
+     * text where a language has none, which is exactly what their backfill copies.
      *
      * @param string $table The table just backfilled.
      * @param int $offset Local offset of the chunk within that table.

@@ -83,6 +83,9 @@ final class ComponentOptions
         // menu item set no count of their own.
         'item_related_count' => -1,
 
+        // Languages: a text not translated into the page's language shows the default language's text.
+        'missing_text_translation' => 'default',
+
         // Pricing
         'combination_adjust_target' => 'final',
 

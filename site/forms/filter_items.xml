@@ -71,6 +71,29 @@
                 hint="COM_ALFA_FILTER_ALL_LABELS"
         />
 
+        <!-- Discount rule filter -->
+        <!--
+            The products whose price for the visitor comes from the chosen rules now, as the price index recorded it
+            (ItemsModel: filter.discount); several rules read as OR. A menu item presets it from the published rules.
+            The listing's own bar shows it only while it is active, with those rules alone (ItemsModel::getFilterForm()).
+        -->
+        <field
+                name="discount"
+                type="model"
+                model="discounts"
+                column_value="id"
+                column_text="name"
+                state="1"
+                held="marked"
+                held_label="COM_ALFA_FILTER_DISCOUNT_HELD"
+                multiple="true"
+                label="COM_ALFA_FILTER_DISCOUNT_LBL"
+                description="COM_ALFA_FILTER_DISCOUNT_DESC"
+                layout="joomla.form.field.list-fancy-select"
+                onchange="this.form.submit();"
+                hint="COM_ALFA_FILTER_DISCOUNT_HINT"
+        />
+
         <!-- Price range -->
         <!--
             price_min and price_max feed the range slider on the front end.

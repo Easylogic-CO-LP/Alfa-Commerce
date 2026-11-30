@@ -26,6 +26,25 @@
 
         </fieldset>
 
+        <!-- What the storefront shows where a text the shop writes as content (a description, a meta description, a
+             product page section's body, a product's own label) has no translation in the page's language
+             (MultilingualHelper::CONTENT_TEXTS, read where the texts are read). Names and titles always show the
+             default language's. The administrator and the REST API are not affected. -->
+        <fieldset name="general_languages" label="COM_ALFA_CONFIG_FIELDSET_LANGUAGES">
+            <field
+                    name="missing_text_translation"
+                    type="radio"
+                    class="btn-group"
+                    default="default"
+                    validate="options"
+                    label="COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION"
+                    description="COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_DESC"
+            >
+                <option value="default">COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_DEFAULT</option>
+                <option value="empty">COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_EMPTY</option>
+            </field>
+        </fieldset>
+
         <fieldset
                 name="general_catalog"
                 label="COM_ALFA_CONFIG_FIELDSET_CATALOG"
@@ -170,7 +189,8 @@
             />
             <field
                     name="new_product_from"
-                    type="list"
+                    type="radio"
+                    class="btn-group"
                     default="created"
                     validate="options"
                     label="COM_ALFA_CONFIG_NEW_PRODUCT_FROM"
@@ -180,9 +200,9 @@
                 <option value="published">COM_ALFA_CONFIG_NEW_PRODUCT_FROM_PUBLISHED</option>
             </field>
 
-            <!-- The New label's look and places (Labels::newLabel()), drawn on a product while it is new; with no days
-                 above there is no label, so the fields show only then. A product hides it or moves it on its Labels
-                 tab. -->
+            <!-- The New label's look and places (Labels::newLabel()), drawn on a product while it is new by the days
+                 above, or always on a product that asks for it on its Labels tab, so the fields show whatever the
+                 days. A product hides it, always shows it or moves it to another corner on its Labels tab. -->
             <field
                     name="new_label"
                     type="subform"
@@ -191,7 +211,6 @@
                     default='{"name":"New"}'
                     label="COM_ALFA_CONFIG_NEW_LABEL"
                     description="COM_ALFA_CONFIG_NEW_LABEL_DESC"
-                    showon="new_product_days!:0"
             />
         </fieldset>
 
@@ -282,8 +301,8 @@
             />
 
             <field name="stock_zero_message"
-                   label="COM_ALFA_FORM_LBL_ITEM_STOCK_AVAILABILITY"
-                   description="COM_ALFA_FORM_DESC_ITEM_STOCK_AVAILABILITY"
+                   label="COM_ALFA_FORM_LBL_ITEM_ZERO_STOCK_MESSAGE"
+                   description="COM_ALFA_CONFIG_STOCK_ZERO_MESSAGE_DESC"
                    type="editor"
             />
 
@@ -392,8 +411,10 @@
                      checkout carrying more than one place field: with exactly
                      one it is inferred, and a shop with none sells fine without
                      geographic restrictions. It is NOT a default country; no
-                     destination is ever assumed on the shopper's behalf. -->
-                <field name="delivery_place_field" type="checkoutfield"
+                     destination is ever assumed on the shopper's behalf. The
+                     line under the picker says what the cart's resolver uses
+                     now, with the setting as saved, or why it uses none. -->
+                <field name="delivery_place_field" type="deliverydestination"
                        addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                        types="country"
                        sections="shipping"
@@ -488,23 +509,6 @@
                     <option value="1">JSHOW</option>
                 </field>
 
-            </fieldset>
-
-            <!-- THE CUSTOMER'S ACCOUNT. The status a customer's cancel moves an order to
-                 (Site\Service\Order\CustomerCancel::target()): a published status of the
-                 cancelled family, chosen by the shop and never inferred. A customer cancels
-                 only in a status that allows it (its Customers may cancel switch). An update
-                 leaves it empty, so no shop offers the cancel until it chooses one; a new
-                 installation names its Cancelled status. -->
-            <fieldset name="cart_account" label="COM_ALFA_CONFIG_FIELDSET_CUSTOMER_ACCOUNT">
-                <field name="customer_cancel_status" type="CustomerCancelStatus"
-                       addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
-                       required="true" validate="options"
-                       label="COM_ALFA_CONFIG_CUSTOMER_CANCEL_STATUS_LABEL"
-                       description="COM_ALFA_CONFIG_CUSTOMER_CANCEL_STATUS_DESC"
-                >
-                    <option value="">COM_ALFA_CONFIG_CUSTOMER_CANCEL_STATUS_CHOOSE</option>
-                </field>
             </fieldset>
 
             <fieldset name="cart_added" label="COM_ALFA_CONFIG_FIELDSET_CART_ADDED">
@@ -872,6 +876,17 @@
 
         <!-- The price check (view=priceaudit, the dashboard card and the daily job): what it reports besides the defects. -->
         <fieldset name="price_audit" label="COM_ALFA_CONFIG_PRICE_AUDIT_LABEL">
+            <field
+                    name="price_audit_no_price"
+                    type="radio"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    label="COM_ALFA_CONFIG_PRICE_AUDIT_NO_PRICE_LABEL"
+                    description="COM_ALFA_CONFIG_PRICE_AUDIT_NO_PRICE_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
             <field
                     name="price_audit_zero"
                     type="radio"

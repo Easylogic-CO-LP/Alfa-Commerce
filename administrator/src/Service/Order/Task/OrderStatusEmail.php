@@ -79,6 +79,7 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
             staffAction: TaskPolicy::ACTION_RESEND,
             attention: 'danger',
             sequence: self::SEQUENCE,
+            sendsMail: true,
         );
     }
 

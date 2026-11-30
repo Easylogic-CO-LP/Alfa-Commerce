@@ -237,6 +237,14 @@ class PriceIndexSyncService
     public const INDEX_TABLE = '#__alfa_items_price_index';
 
     /**
+     * The discount rules that gave each price of the index, one row per index row and rule, written with the index row
+     * and removed with it (its foreign key cascades).
+     *
+     * @since  2.3.0
+     */
+    public const DISCOUNTS_TABLE = '#__alfa_items_price_index_discounts';
+
+    /**
      * The previous index under the name the update gives it, read by the storefront while the new index is built
      * so the previous prices stay readable until the new ones are complete, dropped by the installer of the next update
      * after the switch.
@@ -1605,11 +1613,16 @@ class PriceIndexSyncService
      * no place; then the same in currency class 0. A logged-in customer whose own context of that class and set is
      * prepared reads it first, the set's row where it has none.
      *
+     * ready says whether what is read is the visitor's own prices: their own context (their currency class, place class
+     * and set, the first the search tries) is live, and so is their customer context when one of theirs exists. A
+     * context new to the data (a customer group whose set is new, or whose context waits for its preparation) is not:
+     * meanwhile the visitor reads another context's prices, and a reader that sorts or filters by them says so.
+     *
      * Two small statements a process for each visitor (the contexts, the sets' ids), kept for the process.
      *
      * @param PriceContext $context The visitor's pricing context.
      *
-     * @return array{context: int, customer: int}|null Null when no context is prepared for the visitor: nothing is priced.
+     * @return array{context: int, customer: int, ready: bool}|null Null when no context is prepared for the visitor: nothing is priced.
      *
      * @since  2.3.0
      */
@@ -1637,11 +1650,13 @@ class PriceIndexSyncService
         $rulePlaces = [];
         $pricePlaces = [];
         $prepared = [];
+        $known = [];
 
         foreach ($rows as $row) {
             $currencies[(int) $row->currency_id] = true;
             $rulePlaces[(int) $row->rule_place_id] = true;
             $pricePlaces[(int) $row->price_place_id] = true;
+            $known[(int) $row->currency_id . '|' . (int) $row->rule_place_id . '|' . (int) $row->price_place_id . '|' . (int) $row->group_set_id . '|' . (int) $row->user_id] = true;
 
             // The live generation of each context is read; one being prepared beside it is not.
             if ((int) $row->is_live === 1) {
@@ -1679,6 +1694,10 @@ class PriceIndexSyncService
                 ->whereIn($db->quoteName('digest'), $digests, ParameterType::STRING),
         )->loadAssocList('digest', 'id') ?: [];
 
+        // The visitor's own context: the first currency class, place class and set the search below tries.
+        $ownSet = (int) ($sets[$digests[0] ?? ''] ?? 0);
+        $own = $currencyClasses !== [] && $ownSet > 0 ? $currencyClasses[0] . '|' . $classes[0][0] . '|' . $classes[0][1] . '|' . $ownSet : null;
+
         foreach ($currencyClasses as $c) {
             foreach ($classes as [$rule, $price]) {
                 foreach ($digests as $digest) {
@@ -1687,8 +1706,10 @@ class PriceIndexSyncService
 
                     if ($found !== null) {
                         $customer = $userId > 0 ? ($prepared[$c . '|' . $rule . '|' . $price . '|' . $setId . '|' . $userId] ?? 0) : 0;
+                        $ready = $own !== null && $c . '|' . $rule . '|' . $price . '|' . $setId === $own
+                            && ($userId === 0 || $customer > 0 || !isset($known[$own . '|' . $userId]));
 
-                        return self::$resolved[$key] = ['context' => $found, 'customer' => $customer];
+                        return self::$resolved[$key] = ['context' => $found, 'customer' => $customer, 'ready' => $ready];
                     }
                 }
             }
@@ -2261,14 +2282,16 @@ class PriceIndexSyncService
                             'from' => $group['start'] ?? self::EPOCH,
                             'until' => $group['until'][$itemId] ?? null,
                             'figures' => self::figures(result: $results[$itemId][$combinationId] ?? null),
+                            'rules' => self::ruleIds(result: $results[$itemId][$combinationId] ?? null),
                         ];
                     }
                 }
             }
         }
 
-        // Equal neighbouring periods of a unit are one row.
+        // Equal neighbouring periods of a unit are one row: the same figures from the same rules.
         $values = [];
+        $ruleValues = [];
 
         foreach ($rows as $contextId => $perItem) {
             foreach ($perItem as $itemId => $perCombination) {
@@ -2279,7 +2302,7 @@ class PriceIndexSyncService
                     foreach ($periods as $period) {
                         $last = $merged === [] ? null : $merged[\count($merged) - 1];
 
-                        if ($last !== null && $last['figures'] === $period['figures'] && $last['until'] === $period['from']) {
+                        if ($last !== null && $last['figures'] === $period['figures'] && $last['rules'] === $period['rules'] && $last['until'] === $period['from']) {
                             $merged[\count($merged) - 1]['until'] = $period['until'];
 
                             continue;
@@ -2293,6 +2316,10 @@ class PriceIndexSyncService
                         $values[] = '(' . (int) $contextId . ',' . (int) $itemId . ',' . (int) $combinationId . ',' . $this->db->quote($period['from'])
                             . ',' . ($period['until'] === null ? 'NULL' : $this->db->quote($period['until']))
                             . ',' . implode(',', array_map(static fn (?string $v): string => $v ?? 'NULL', $f)) . ',UTC_TIMESTAMP())';
+
+                        foreach ($period['rules'] as $ruleId) {
+                            $ruleValues[] = '(' . (int) $contextId . ',' . (int) $itemId . ',' . (int) $combinationId . ',' . $this->db->quote($period['from']) . ',' . $ruleId . ')';
+                        }
 
                         if ($detect && ($live[$contextId] ?? false)) {
                             $row = ['context' => (int) $contextId, 'item' => (int) $itemId, 'combination' => (int) $combinationId, 'from' => $period['from'],
@@ -2310,6 +2337,14 @@ class PriceIndexSyncService
                     'context_id', 'item_id', 'combination_id', 'valid_from', 'valid_until', 'base_price', 'discount_amount', 'base_price_with_discounts',
                     'tax_amount', 'base_price_with_tax', 'final_price', 'discount_percent', 'updated_at',
                 ])) . ') VALUES ' . implode(',', $part),
+            )->execute();
+        }
+
+        // The rules each written price came from, beside its row (the delete above took the old ones with their rows).
+        foreach (array_chunk($ruleValues, self::INSERT_ROWS) as $part) {
+            $this->db->setQuery(
+                'INSERT INTO ' . $this->db->quoteName(self::DISCOUNTS_TABLE) . ' ('
+                . implode(', ', $this->db->quoteName(['context_id', 'item_id', 'combination_id', 'valid_from', 'discount_id'])) . ') VALUES ' . implode(',', $part),
             )->execute();
         }
 
@@ -2385,6 +2420,59 @@ class PriceIndexSyncService
             // Derived from money on minor units (PriceResult::getSavingsPercent()), published at two places.
             'discount_percent' => PublishedDecimal::percent($result->getSavingsPercent()),
         ];
+    }
+
+    /**
+     * The discount rules the engine applied to one unit's price, ascending: what the index records beside its row. A
+     * unit with no valid price has none, and so has one whose own sale stands in for the rules (the sale is not a rule,
+     * its id is 0).
+     *
+     * @param PriceResult|null $result The engine's result.
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    private static function ruleIds(?PriceResult $result): array
+    {
+        if ($result === null || !$result->isPriced()) {
+            return [];
+        }
+
+        $ids = array_values(array_unique(array_filter(
+            array_map(static fn (object $discount): int => (int) $discount->id, $result->getDiscounts()->getApplied()),
+            static fn (int $id): bool => $id > 0,
+        )));
+        sort($ids);
+
+        return $ids;
+    }
+
+    /**
+     * The condition that the price of the index row read as $alias came from one of the discount rules given, as the
+     * index recorded it with the row ({@see self::DISCOUNTS_TABLE}). For the storefront's discount filter: the visitor's
+     * row of the product, for now.
+     *
+     * @param string $alias The alias of the index row in the statement.
+     * @param int[] $discountIds The rules; none matches nothing.
+     *
+     * @return string A parenthesised condition.
+     *
+     * @since  2.3.0
+     */
+    public static function discountedSql(string $alias, array $discountIds): string
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $discountIds), static fn (int $id): bool => $id > 0)));
+
+        if ($ids === []) {
+            return '(0 = 1)';
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $own = static fn (string $column): string => $db->quoteName('pd.' . $column) . ' = ' . $db->quoteName($alias . '.' . $column);
+
+        return '(EXISTS (SELECT 1 FROM ' . $db->quoteName(self::DISCOUNTS_TABLE, 'pd') . ' WHERE ' . $own('context_id') . ' AND ' . $own('item_id')
+            . ' AND ' . $own('combination_id') . ' AND ' . $own('valid_from') . ' AND ' . $db->quoteName('pd.discount_id') . ' IN (' . implode(',', $ids) . ')))';
     }
 
     /**

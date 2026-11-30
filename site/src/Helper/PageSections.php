@@ -13,7 +13,6 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
-use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
@@ -36,9 +35,9 @@ defined('_JEXEC') or die;
  * (the layout item.section_field), titled with the field's name when it has no title of its own.
  *
  * The texts the shop writes, the description and the bodies of the text sections and of the product's own, run
- * Joomla's content plugins as an article's text does ({loadmodule}, {loadmoduleid}, email cloaking and the rest), in
- * the context com_alfa.item: once per text in a request, and never the text of a page section a product's section
- * replaces. What a block, a field or a plugin draws in a section is markup already and is left as it is.
+ * Joomla's content plugins as an article's text does ({@see ContentPrepare}): once per text in a request, and never
+ * the text of a page section a product's section replaces. What a block, a field or a plugin draws in a section is
+ * markup already and is left as it is.
  *
  * Every section has a stable key, from which the page derives its element ids: the page section's key, description,
  * specifications, own-<id> for a product's section of its own, the plugin's key or name for a plugin's. Never the
@@ -63,23 +62,6 @@ final class PageSections
     public const SPECIFICATIONS = 'specifications';
 
     /**
-     * The context the content plugins are told the texts come from.
-     *
-     * @since  2.3.0
-     */
-    public const CONTEXT = 'com_alfa.item';
-
-    /**
-     * The texts prepared in this request, by the text as the shop wrote it: each is prepared once, however often the
-     * sections are collected.
-     *
-     * @var array<string, string>
-     *
-     * @since  2.3.0
-     */
-    private static array $prepared = [];
-
-    /**
      * The product page's sections, in display order.
      *
      * @param object $item The product (full_desc, pageSections, sections, fields, surfaces).
@@ -95,7 +77,7 @@ final class PageSections
         // The description: the product's text, through the content plugins, and whatever a plugin adds under it. Its line
         // breaks are the product's own, so they are drawn before a content plugin puts its markup in.
         $text = trim((string) ($item->full_desc ?? ''));
-        $body = ($text !== '' ? self::prepare(nl2br($text)) : '') . Surface::render($item, ItemSurface::FullDescription);
+        $body = ($text !== '' ? ContentPrepare::text(nl2br($text)) : '') . Surface::render($item, ItemSurface::FullDescription);
         self::put($sections, self::DESCRIPTION, Text::_('COM_ALFA_ITEM_DESCRIPTION'), $body, 'core');
 
         // The specifications: the fields placed there, one table row each.
@@ -121,7 +103,7 @@ final class PageSections
 
             if ($row !== null) {
                 $title = trim((string) ($row->title ?? ''));
-                self::put($sections, $key, $title !== '' ? $title : self::title($item, $general), self::prepare((string) ($row->body ?? '')), 'product');
+                self::put($sections, $key, $title !== '' ? $title : self::title($item, $general), ContentPrepare::text((string) ($row->body ?? '')), 'product');
 
                 continue;
             }
@@ -131,7 +113,7 @@ final class PageSections
 
         // The product's sections of their own, in the order of its tab.
         foreach ($own as $row) {
-            self::put($sections, 'own-' . (int) ($row->id ?? 0), trim((string) ($row->title ?? '')), self::prepare((string) ($row->body ?? '')), 'product');
+            self::put($sections, 'own-' . (int) ($row->id ?? 0), trim((string) ($row->title ?? '')), ContentPrepare::text((string) ($row->body ?? '')), 'product');
         }
 
         // The Sections surface: what plugins contribute, in contribution order.
@@ -277,7 +259,7 @@ final class PageSections
             return Layout::render('item.section_field', ['field' => $field, 'values' => $field->value, 'item' => $item]);
         }
 
-        return self::prepare((string) ($general['body'] ?? ''));
+        return ContentPrepare::text((string) ($general['body'] ?? ''));
     }
 
     /**
@@ -292,23 +274,6 @@ final class PageSections
     private static function field(object $item, int $fieldId): ?object
     {
         return $fieldId > 0 ? ItemFieldsHelper::find($item, $fieldId) : null;
-    }
-
-    /**
-     * A text the shop wrote as Joomla's content plugins leave it, as an article's text: once per text in a request. A
-     * text with nothing in it is left as it is.
-     *
-     * @param string $text The text, HTML.
-     *
-     * @since  2.3.0
-     */
-    private static function prepare(string $text): string
-    {
-        if (trim($text) === '') {
-            return $text;
-        }
-
-        return self::$prepared[$text] ??= (string) HTMLHelper::_('content.prepare', $text, '', self::CONTEXT);
     }
 
     /**

@@ -32,9 +32,10 @@ use Throwable;
  * now and handed to the consumer in one batch, then each settled.
  *
  * - A webhook is posted the batch as signed JSON ({@see WebhookSignature}) at the address the guard vets, pinned to
- *   it. A 2xx answer takes every change of the batch. No answer, a redirect, 408, 425, 429 or a 5xx retries the batch
- *   (a Retry-After longer than the backoff step is honoured); any other 4xx gives the batch up at once, the status and
- *   the first 255 bytes of the answer kept for staff.
+ *   it. A 2xx answer takes every change of the batch. No answer, a redirect, 401, 403, 408, 425, 429 or a 5xx retries
+ *   the batch (a Retry-After longer than the backoff step is honoured): a 401 or 403 is a key being changed or a
+ *   passing access problem on the receiver's side, which the next try may no longer meet. Any other 4xx (404, a wrong
+ *   address, among them) gives the batch up at once, the status and the first 255 bytes of the answer kept for staff.
  * - A plugin consumer is handed the batch by its targeted onAlfaOutboundDeliver ({@see OutboundDeliverEvent}), its
  *   public method of that name, and answers each change. A plugin with no such method consumes nothing: its changes
  *   settle as no consumer (STATE_NO_CONSUMER), never as a failure. A plugin that cannot be booted leaves the batch
@@ -326,7 +327,8 @@ final class OutboundDelivery
     }
 
     /**
-     * Whether a webhook's status is retried: a redirect (not followed), 408, 425, 429 or a 5xx.
+     * Whether a webhook's status is retried: a redirect (not followed), 401 or 403 (a key being changed, a passing
+     * access problem), 408, 425, 429 or a 5xx. Any other 4xx is given up at once.
      *
      * @param int $status The status.
      *
@@ -334,7 +336,7 @@ final class OutboundDelivery
      */
     private static function retriable(int $status): bool
     {
-        return ($status >= 300 && $status < 400) || \in_array($status, [408, 425, 429], true) || $status >= 500;
+        return ($status >= 300 && $status < 400) || \in_array($status, [401, 403, 408, 425, 429], true) || $status >= 500;
     }
 
     /**

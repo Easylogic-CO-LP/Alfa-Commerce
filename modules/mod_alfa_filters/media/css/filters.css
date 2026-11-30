@@ -24,6 +24,14 @@
        the dispatcher, which writes both from the one panel_padding setting. */
     --alfa-filters-panel-padding-inline: var(--alfa-filters-space-lg);
 
+    /* The panel as a column beside the products: no background, no inset and no margin of its own. The dispatcher
+       writes them on the instance root from the module's settings: a Background colour paints the column and brings
+       its inset (Padding in the column, 1rem unless set), so the filters never touch a painted edge; Margin in the
+       column spaces it from what is around it. */
+    --alfa-filters-column-surface: transparent;
+    --alfa-filters-column-padding: 0;
+    --alfa-filters-column-margin: 0;
+
     /* Typography */
     --alfa-filters-text-xs: 0.8em;
     --alfa-filters-text-sm: 0.875em;
@@ -432,8 +440,9 @@ html.filters-noscroll {
  */
 
 /* The panel's own surface and inset belong to the panel over the page: the dialog shown as a modal (the off-canvas
-   state). Inline, as a column in a sidebar or a card, the module paints no background and adds no padding of its own;
-   the page's own box does. */
+   state). Inline, as a column in a sidebar or a card, the module paints no background and adds no padding of its own
+   unless its settings give the column one (the column tokens above, which the dispatcher's column rule reads); the
+   page's own box does. */
 :where(.mod-alfa-filters-wrapper) .filters-offcanvas:modal .filters-wrapper-inner {
     background: var(--alfa-filters-surface);
 }

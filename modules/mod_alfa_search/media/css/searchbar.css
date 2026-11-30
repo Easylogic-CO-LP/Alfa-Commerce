@@ -27,6 +27,13 @@
     position: relative;
 }
 
+/* A field narrower than its text (a phone's header, a longer text a shop sets) ends the text with an ellipsis
+   instead of cutting it mid-letter; the field is one line, so nothing wraps. */
+:where(.alfasearch-wrapper) .searchbar,
+:where(.alfasearch-wrapper) .searchbar::placeholder {
+    text-overflow: ellipsis;
+}
+
 :where(.alfasearch-wrapper) .search-container .loading-img {
     display: none;
     justify-content: center;

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One of the shop's labels (the Labels screen, LabelModel): its name per language in the language tables, its look,
-     where it shows on a card and on the product page, its corner of the image, whether the storefront filters offer it,
-     and when it is published. A product ticks it on its Labels tab. -->
+     where it shows on a card and on the product page (Not shown: no slot there), its corner of the image (offered while
+     it sits in the image on a card or on the page), whether the storefront filters offer it, and when it is published.
+     A product ticks it on its Labels tab. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset>
         <field name="name" type="MultilingualText"
@@ -20,25 +21,13 @@
         <field name="class" type="text" maxlength="190" filter="string"
                label="COM_ALFA_FORM_LBL_LABEL_CLASS" description="COM_ALFA_FORM_DESC_LABEL_CLASS"/>
 
-        <field name="list_show" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
-               label="COM_ALFA_FORM_LBL_LABEL_LIST_SHOW" description="COM_ALFA_FORM_DESC_LABEL_LIST_SHOW">
-            <option value="0">JNO</option>
-            <option value="1">JYES</option>
-        </field>
-
-        <field name="list_slot" type="labelslot" context="list" default="image" showon="list_show:1"
+        <field name="list_slot" type="labelslot" context="list" none="COM_ALFA_LABEL_SLOT_NONE" default="image" validate="options"
                label="COM_ALFA_FORM_LBL_LABEL_LIST_SLOT" description="COM_ALFA_FORM_DESC_LABEL_LIST_SLOT"/>
 
-        <field name="item_show" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
-               label="COM_ALFA_FORM_LBL_LABEL_ITEM_SHOW" description="COM_ALFA_FORM_DESC_LABEL_ITEM_SHOW">
-            <option value="0">JNO</option>
-            <option value="1">JYES</option>
-        </field>
-
-        <field name="item_slot" type="labelslot" context="item" default="image" showon="item_show:1"
+        <field name="item_slot" type="labelslot" context="item" none="COM_ALFA_LABEL_SLOT_NONE" default="image" validate="options"
                label="COM_ALFA_FORM_LBL_LABEL_ITEM_SLOT" description="COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT"/>
 
-        <field name="corner" type="labelcorner" default="top-left"
+        <field name="corner" type="labelcorner" default="top-left" showon="list_slot:image[OR]item_slot:image"
                label="COM_ALFA_FORM_LBL_LABEL_CORNER" description="COM_ALFA_FORM_DESC_LABEL_CORNER"/>
 
         <field name="filterable" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"

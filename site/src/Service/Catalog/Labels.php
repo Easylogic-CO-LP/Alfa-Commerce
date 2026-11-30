@@ -24,17 +24,19 @@ use Joomla\Database\DatabaseInterface;
 /**
  * The labels a product shows, and how they reach a catalogue card and the product page.
  *
- * Three kinds come from here, in this order: the automatic New label while NewProducts says the product is new (its
- * look set once in Options > General > Products, next to the days; no days, no label; a product may hide it or move it
- * to a corner of its own), the shop's labels (the Labels screen, `#__alfa_labels`) the product ticks, each in the
- * corner the product chose for it or the label's own, and the product's own label, between its dates. The fourth kind,
- * a discount's sale tag, comes from the product's applied discounts, and {@see self::contribute()} puts all four on the
- * product's surface slots: one item.labels descriptor per slot, per corner in the image slot, so the labels of one
- * corner stack one under the other and a template keeps rendering its slots as before.
+ * Three kinds come from here, in this order: the automatic New label (its look set once in Options > General >
+ * Products, next to the days), shown on a product as the product chose (its new_label column): while NewProducts says
+ * it is new by the shop's days, always, or never, in its own corner or one of the product's; the shop's labels (the Labels screen,
+ * `#__alfa_labels`) the product ticks, each in the corner and at the places of the card and of the product page the
+ * product chose for it or the label's own; and the product's own labels, each between its dates. The fourth kind, a discount's sale tag,
+ * comes from the product's applied discounts, and {@see self::contribute()} puts all four on the product's surface
+ * slots: one item.labels descriptor per slot, per corner in the image slot, so the labels of one corner stack one under
+ * the other and a template keeps rendering its slots as before.
  *
  * What the catalogue list pays: one query for the page's products' ticks ({@see self::warm()},
  * ItemLabels::forItems()) and one for the shop's published labels, once a request ({@see self::predefined()}); the New
- * check and the product's own label read the created, publish_up and label_settings columns the list already selects.
+ * check and the product's own labels read the created, publish_up, new_label and label_settings columns the list
+ * already selects.
  *
  * @since  2.3.0
  */
@@ -62,7 +64,7 @@ final class Labels
     public const KEY_NEW = 'new';
 
     /**
-     * The key of a product's own label.
+     * The key of a product's own labels: custom-1, custom-2 and so on, in the product's order.
      *
      * @since  2.3.0
      */
@@ -93,9 +95,10 @@ final class Labels
     private static ?Label $new = null;
 
     /**
-     * The products' ticks read so far, by product id then by label id ([] for a product with none).
+     * The products' ticks read so far, by product id then by label id, each with the product's corner and places of the
+     * card and of the product page for it (NULL = the label's own); [] for a product with none.
      *
-     * @var array<int, array<int, string|null>>
+     * @var array<int, array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}>>
      * @since  2.3.0
      */
     private static array $rows = [];
@@ -169,16 +172,13 @@ final class Labels
     }
 
     /**
-     * The automatic New label as the shop set it, or null while the shop counts no product as new (no days).
+     * The automatic New label as the shop set it, whatever the days: a product that always shows it shows it while the
+     * shop counts no product as new too.
      *
      * @since  2.3.0
      */
-    public static function newLabel(): ?Label
+    public static function newLabel(): Label
     {
-        if (NewProducts::days() <= 0) {
-            return null;
-        }
-
         if (self::$new === null) {
             $stored = ComponentHelper::getParams('com_alfa')->get(self::PARAM_NEW_LABEL);
             $settings = $stored === null ? ['name' => self::NEW_NAME] : self::settingsOf($stored);
@@ -220,11 +220,11 @@ final class Labels
     }
 
     /**
-     * The labels a product shows in a context, in order: the New label, the shop's labels it ticks, its own label.
-     * A label not flagged for the context, or without a text, is left out; the product's own label outside its dates
-     * too. The sale tags are not among them: a discount's tag is the discount's ({@see self::contribute()}).
+     * The labels a product shows in a context, in order: the New label, the shop's labels it ticks, its own labels.
+     * A label with no slot in the context, or without a text, is left out; one of the product's own labels outside its
+     * dates too. The sale tags are not among them: a discount's tag is the discount's ({@see self::contribute()}).
      *
-     * @param object $item The product (id, created, publish_up, label_settings).
+     * @param object $item The product (id, created, publish_up, new_label, label_settings).
      * @param bool $isListing True for a catalogue card, false for the product page.
      * @param string|null $now The moment (UTC); the pricing engine's clock when omitted.
      *
@@ -246,10 +246,13 @@ final class Labels
         $now ??= ActiveDateCondition::now();
         $labels = [];
 
-        $new = self::newLabel();
+        // The New label as the product chose: always, never, or as the shop, while it is new by the shop's days (none
+        // at no days).
+        $newChoice = ItemLabels::newChoice($item->{ItemLabels::NEW_COLUMN} ?? null);
 
-        if ($new !== null && $settings['new']['shown'] === 1 && NewProducts::isNew(created: $item->created ?? null, publishUp: $item->publish_up ?? null, now: $now)) {
-            $labels[] = self::placed($new, $settings['new']['corner']);
+        if ($newChoice === ItemLabels::NEW_ALWAYS
+            || ($newChoice === null && NewProducts::isNew(created: $item->created ?? null, publishUp: $item->publish_up ?? null, now: $now))) {
+            $labels[] = self::placed(self::newLabel(), ['corner' => $settings['new']['corner']]);
         }
 
         foreach (self::predefined() as $labelId => $label) {
@@ -258,10 +261,10 @@ final class Labels
             }
         }
 
-        $own = $settings['own'];
-
-        if ($own !== null && self::within(settings: $own, now: $now)) {
-            $labels[] = Label::fromSettings(key: self::KEY_CUSTOM, kind: Label::KIND_CUSTOM, settings: $own);
+        foreach ($settings['own'] as $index => $own) {
+            if (self::within(settings: $own, now: $now)) {
+                $labels[] = Label::fromSettings(key: self::KEY_CUSTOM . '-' . ($index + 1), kind: Label::KIND_CUSTOM, settings: $own);
+            }
         }
 
         return array_values(array_filter($labels, static fn (Label $label): bool => $label->shownOn($isListing)));
@@ -270,7 +273,7 @@ final class Labels
     /**
      * Put the product's labels and its sale tags on its surface slots, for the templates' Surface::render(): one
      * item.labels descriptor per slot, and per corner in the image slot, in which the labels stand in order: the sale
-     * tags of the applied discounts flagged for the context, then {@see self::of()}. The item's surfaces are read-only
+     * tags of the applied discounts with a slot in the context, then {@see self::of()}. The item's surfaces are read-only
      * once handed out: the labels join a new map of them, made only when a label is added.
      *
      * @param object $item The rendered item (carries ->price and ->surfaces).
@@ -324,7 +327,7 @@ final class Labels
     }
 
     /**
-     * A discount's sale tag as a label: its customer name, flags, slots, colours, class and corner.
+     * A discount's sale tag as a label: its customer name, slots (none: no badge there), colours, class and corner.
      *
      * @param AppliedDiscount $discount The applied discount.
      *
@@ -339,10 +342,8 @@ final class Labels
             bg: trim($discount->tagBg),
             color: trim($discount->tagColor),
             class: trim($discount->tagClass),
-            listShow: $discount->tagListShow,
-            listSlot: $discount->tagListSlot,
-            itemShow: $discount->tagItemShow,
-            itemSlot: $discount->tagItemSlot,
+            listSlot: trim($discount->tagListSlot),
+            itemSlot: trim($discount->tagItemSlot),
             corner: LabelCorner::of($discount->tagCorner),
         );
     }
@@ -392,7 +393,7 @@ final class Labels
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.state', 'a.bg', 'a.color', 'a.class', 'a.list_show', 'a.list_slot', 'a.item_show', 'a.item_slot', 'a.corner', 'a.filterable']))
+            ->select($db->quoteName(['a.id', 'a.state', 'a.bg', 'a.color', 'a.class', 'a.list_slot', 'a.item_slot', 'a.corner', 'a.filterable']))
             ->from($db->quoteName('#__alfa_labels', 'a'))
             ->order($db->quoteName('a.ordering') . ' ASC')
             ->order($db->quoteName('a.id') . ' ASC');
@@ -432,9 +433,7 @@ final class Labels
             'bg' => $row->bg,
             'color' => $row->color,
             'class' => $row->class,
-            'list_show' => $row->list_show,
             'list_slot' => $row->list_slot,
-            'item_show' => $row->item_show,
             'item_slot' => $row->item_slot,
             'corner' => $row->corner,
         ]);
@@ -457,18 +456,31 @@ final class Labels
     }
 
     /**
-     * The label in the corner the product chose for it, or as it is.
+     * The label in the corner and at the places of the card and of the product page the product chose for it, each else
+     * the label's.
      *
      * @param Label $label The label.
-     * @param string|null $corner The product's corner for it; NULL or '' for the label's own.
+     * @param array{corner?: string|null, list_slot?: string|null, item_slot?: string|null} $choice The product's choice;
+     *                                                                                             NULL or '' for the
+     *                                                                                             label's own.
      *
      * @since  2.3.0
      */
-    private static function placed(Label $label, ?string $corner): Label
+    private static function placed(Label $label, array $choice): Label
     {
-        $chosen = LabelCorner::tryFrom(trim((string) $corner));
+        $corner = LabelCorner::tryFrom(trim((string) ($choice['corner'] ?? '')));
+        $listSlot = LabelSlots::kept(slot: $choice['list_slot'] ?? '', isListing: true);
+        $itemSlot = LabelSlots::kept(slot: $choice['item_slot'] ?? '', isListing: false);
 
-        return $chosen === null ? $label : $label->inCorner($chosen);
+        if ($corner !== null) {
+            $label = $label->inCorner($corner);
+        }
+
+        if ($listSlot !== '') {
+            $label = $label->atListSlot($listSlot);
+        }
+
+        return $itemSlot !== '' ? $label->atItemSlot($itemSlot) : $label;
     }
 
     /**
