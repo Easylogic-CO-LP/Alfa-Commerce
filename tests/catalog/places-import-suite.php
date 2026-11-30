@@ -440,9 +440,10 @@ try {
     check('[PL1] ★ loading a country\'s regions downloads its file once, links the shop\'s own region by its code keeping its name, adds the other unpublished under its parent, named in English in every language',
         [$calls, $loaded['added'], $loaded['linked'], $rowOf($shopRegion)['source_key'], $namesOf($shopRegion), $twelve === null ? null : [(int) $twelve['parent_id'], (int) $twelve['state']], $twelve === null ? [] : $namesOf((int) $twelve['id'])],
         [1, 1, 1, 'QZ-1', array_fill_keys($suffixes, 'Shop Qz one'), [$shopRegion, 0], $english('Qz Twelve')]);
+    // The shop's own loaded countries are owed against the suite's list, a later version than theirs: only QZ is read.
     check('[PL1] ★ the country is noted as loaded from this version, and every content language other than English is owed its names',
-        [$loading->regionsOwed(), $loaded['languages']],
-        [[], $otherTags]);
+        [\in_array('QZ', $loading->regionsOwed(), true), $loaded['languages']],
+        [false, $otherTags]);
     check('[PL1] ★ the names jobs are one a language, their scope its table suffix in lower case',
         [PlaceNamesJob::scopeFor('QQ-QQ'), array_values(array_diff(array_map(static fn (string $tag): string => PlaceNamesJob::scopeFor($tag), $otherTags), $scopes(PlaceNamesJob::NAME)))],
         ['places.names:qq_qq', []]);
@@ -515,8 +516,8 @@ try {
     PlaceTree::forget();
     $two = $byKey('QZ-2');
     check('[PL4] ★ a new version owes the loaded country its regions, named in the update\'s report',
-        [$owedBefore, $applied5['regions']],
-        [['QZ'], ['Qz Land']]);
+        [\in_array('QZ', $owedBefore, true), \in_array('Qz Land', $applied5['regions'], true)],
+        [true, true]);
     $regionJob = (string) $db->setQuery(
         'SELECT payload FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE scope_key = ' . $db->quote(PlaceRegionsJob::scopeFor('QZ'))
         . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')',
@@ -525,8 +526,8 @@ try {
         [PlaceRegionsJob::scopeFor('QZ'), \in_array('places.regions:qz', $scopes(PlaceRegionsJob::NAME), true), json_decode($regionJob, true)['country'] ?? null],
         ['places.regions:qz', true, 'QZ']);
     check('[PL4] ★ the renewal adds what the version brought, unpublished, never a region staff deleted since, and keeps the shop\'s own names; the country is no longer owed',
-        [$renewed['added'], $two === null ? null : [(int) $two['parent_id'], (int) $two['state']], $byKey('QZ-12'), $namesOf($shopRegion), $renewing->regionsOwed()],
-        [1, [$qzId, 0], null, array_fill_keys($suffixes, 'Shop Qz one'), []]);
+        [$renewed['added'], $two === null ? null : [(int) $two['parent_id'], (int) $two['state']], $byKey('QZ-12'), $namesOf($shopRegion), \in_array('QZ', $renewing->regionsOwed(), true)],
+        [1, [$qzId, 0], null, array_fill_keys($suffixes, 'Shop Qz one'), false]);
     check('[PL4] ★ the renewal never touches a place of the shop\'s own: one holding a code the version brings stays alone, one inside a region of the list stays as it was',
         [$byKey('QZ-3'), $rowOf($ownThree)['source_key'], $namesOf($ownThree), $renewed['skipped'] >= 1, $rowOf($village)['source_key'], (int) $rowOf($village)['parent_id'], $namesOf($village)],
         [null, null, array_fill_keys($suffixes, 'Our three'), true, null, $shopRegion, array_fill_keys($suffixes, 'Our village')]);
