@@ -698,50 +698,18 @@ final class DashboardStatsService
     }
 
     /**
-     * WHAT A MERCHANT SHOULD DO SOMETHING ABOUT, ranked by the money behind it.
-     *
-     * Two counts were not enough. A dashboard that says "10 payments failed" tells you
-     * a number; one that says "7 of your 10 failures were on the same gateway" tells
-     * you where to look, and those are different products. Every finding here either
-     * names the money at risk or names the thing responsible, and several of them are
-     * JOINS no other card on this screen makes, which is the whole reason they belong
-     * to one method rather than being scattered across seven cards.
-     *
-     * NOT A DUPLICATE OF THE NOTIFICATION BELL. Every `NotificationHelper::push()`
-     * producer in the codebase is event-driven and per-incident: a refund that could
-     * not be reconciled, a stock movement that failed, a subscription that lapsed.
-     * Nothing produces a STANDING CONDITION: "money that has been sitting unshipped
-     * since Tuesday" is not an event, it is a state, and a state has to be looked for.
-     * The bell is the incident log; this is the current reading.
-     *
-     * Every finding is independent: one that cannot be produced is simply absent, and
-     * a shop with nothing wrong gets an empty array and no card at all.
-     *
-     * @param int $staleHours How long something may sit before it counts as sitting.
-     *
-     * @return array<int, array{key: string, count: int, money: float, extra: array}>
-     *                                                                                Ranked, money first.
-     *
-     * @since  2.0.0
-     */
-    public function attention(int $staleHours = self::STALE_HOURS): array
-    {
-        $findings = [];
-
-        foreach ([...self::SIGNALS_ANY_PERIOD, ...self::SIGNALS_OF_PERIOD] as $key) {
-            $finding = $this->signal(key: $key, staleHours: $staleHours);
-
-            if ($finding !== null) {
-                $findings[] = $finding;
-            }
-        }
-
-        return self::rank(findings: [...$findings, ...$this->storeSignals()]);
-    }
-
-    /**
      * One attention signal over this window, or null when it finds nothing (or cannot be read: one bad signal is not a
-     * broken card). The Dashboard's job reads them one by one and keeps them; the card reads what it kept.
+     * broken card). The Dashboard's job reads them one by one and keeps them; the card reads what it kept, ranked
+     * (rank()).
+     *
+     * WHAT A MERCHANT SHOULD DO SOMETHING ABOUT. Two counts were not enough: a dashboard that says "10 payments failed"
+     * tells you a number; one that says "7 of your 10 failures were on the same gateway" tells you where to look. Every
+     * finding names the money at risk or the thing responsible, and several are joins no other card makes.
+     *
+     * NOT A DUPLICATE OF THE NOTIFICATION BELL. Every NotificationHelper::push() producer is event-driven and
+     * per-incident; nothing produces a standing condition: "money that has been sitting unshipped since Tuesday" is not
+     * an event, it is a state, and a state has to be looked for. The bell is the incident log; this is the current
+     * reading. Every finding is independent: a shop with nothing wrong gets none and no card at all.
      *
      * @param string $key One of SIGNALS_ANY_PERIOD or SIGNALS_OF_PERIOD.
      * @param int $staleHours How long something may sit before it counts as sitting.

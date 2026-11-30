@@ -9,7 +9,8 @@
  *   DF3  ★ the job, run one figure a chunk in this process, keeps every tile, every period's takings and every signal
  *        as the services answer them when asked directly;
  *   DF4  ★ core's cards read the kept figures: the tiles, the takings hero of the viewer's period, and the alert strip
- *        from the kept signals with the stored results' own;
+ *        from the kept signals with the stored results' own; no live path reads every signal in a request (the stats
+ *        service has no attention() left, nothing outside core called it);
  *   DF5  ★ the best seller running low is looked for among every product sold in the window and the bleeding promotion
  *        among every rule used in it; the eight a list shows is a display limit only;
  *   DF6  ★ out of date: a change marked after the run, a stock command journaled after it, or the shop's new day; a
@@ -214,6 +215,7 @@ try {
     $check('DF4 ★ a tile shows the kept figure', $card('tile', 'orders_today'), number_format(98765));
     $check('DF4 ★ the alert strip shows the kept signal', $unfulfilled[0]['value'] ?? null, number_format(4321));
     $check('DF4 ★ the takings hero is the kept takings of the viewer\'s period', $numbers($card('trendCard')), $numbers((new StatsCards(new DashboardStatsService($days)))->trendOf(money: (array) $kept['figures']['periods'][$days]['money'])));
+    $check('DF4 ★ no live path reads every signal in a request: the stats service has no attention()', method_exists(DashboardStatsService::class, 'attention'), false);
 
     // ── DF5 ───────────────────────────────────────────────────────────────────
     echo "DF5 every product, every rule\n";
