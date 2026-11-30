@@ -179,7 +179,7 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
     <?php // Where the check stands, and the one action: the same job, queued again. ?>
     <?php echo LayoutHelper::render('stored.state', [
         'status' => $status,
-        'recheck' => Route::_(url: 'index.php?option=com_alfa&task=inventoryaudit.recheck'),
+        'recheck' => Route::_(url: 'index.php?option=com_alfa&task=inventoryaudit.recheck', xhtml: false),
         'words' => ['never' => 'COM_ALFA_STOCK_AUDIT_STATE_NEVER', 'stale' => 'COM_ALFA_STOCK_AUDIT_STATE_STALE'],
     ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
 

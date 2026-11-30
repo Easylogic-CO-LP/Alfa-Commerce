@@ -86,7 +86,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
         <p class="mb-1"><?php echo Text::_('COM_ALFA_ORDERS_RECONCILIATION_KEPT'); ?></p>
         <?php echo LayoutHelper::render('stored.state', [
             'status' => $this->reconciliationStatus,
-            'recheck' => Route::_('index.php?option=com_alfa&task=orders.recheckReconciliation'),
+            'recheck' => Route::_('index.php?option=com_alfa&task=orders.recheckReconciliation', false),
             'words' => ['never' => 'COM_ALFA_RECONCILIATION_STATE_NEVER', 'stale' => 'COM_ALFA_RECONCILIATION_STATE_STALE'],
             'follow' => false,
         ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>

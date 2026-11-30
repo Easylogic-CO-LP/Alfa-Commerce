@@ -70,7 +70,7 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
         <?php // How old the figures every card reads are, and their Refresh: the job that computes them, due now. ?>
         <?php echo LayoutHelper::render('stored.state', [
             'status' => $this->figuresStatus,
-            'recheck' => Route::_('index.php?option=com_alfa&task=dashboard.refreshFigures'),
+            'recheck' => Route::_('index.php?option=com_alfa&task=dashboard.refreshFigures', false),
             'compact' => true,
             'words' => [
                 'never' => 'COM_ALFA_DASHBOARD_FIGURES_NEVER',
