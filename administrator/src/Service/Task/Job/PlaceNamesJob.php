@@ -33,7 +33,7 @@ use Joomla\Database\DatabaseInterface;
 /**
  * The names of the countries and regions in one content language, written into the shop's places: from the language's
  * file on cdn.alfacommerce.gr, English where the list has no file or no name in that language. One job a language, its
- * scope the language; asked for every content language other than English on installation and on an update that
+ * scope the language's table suffix (de_de); asked for every content language other than English on installation and on an update that
  * brings another version of the list, when the shop adds a content language, and after staff load a country's
  * regions. Nobody presses anything for it.
  *
@@ -70,27 +70,30 @@ final class PlaceNamesJob implements JobHandler, TaskSettleListener
     private const RETRY_AFTER = [3600, 86400];
 
     /**
-     * The scope of a language's job.
+     * The scope key of a language's job: the job's name and the language's table suffix, lower case as a job's scope is
+     * written (places.names:de_de for de-DE).
      *
-     * @param string $suffix The language's table suffix (de_de).
+     * @param string $suffix The language's table suffix or tag (de_de, de-DE).
      *
      * @since  2.3.0
      */
     public static function scopeFor(string $suffix): string
     {
-        return self::NAME . ':' . $suffix;
+        return self::NAME . ':' . MultilingualHelper::normaliseTag(tag: $suffix);
     }
 
     /**
-     * Owe a language its names: its job, or the one it already has.
+     * Owe a language its names: its job, or the one it already has. Its scope and its payload are the language's table
+     * suffix (de_de), lower case.
      *
-     * @param string $suffix The language's table suffix.
+     * @param string $suffix The language's table suffix or tag (de_de, de-DE).
      * @param DateTimeImmutable|null $notBefore Not before this moment; at once when absent.
      *
      * @since  2.3.0
      */
     public static function enqueueFor(string $suffix, ?DateTimeImmutable $notBefore = null): Enqueued
     {
+        $suffix = MultilingualHelper::normaliseTag(tag: $suffix);
         $request = BackgroundWork::core()->job(self::NAME)->scope($suffix)->with(['language' => $suffix]);
 
         if ($notBefore !== null) {
@@ -192,7 +195,7 @@ final class PlaceNamesJob implements JobHandler, TaskSettleListener
      */
     public function settled(TaskSettlement $settlement): void
     {
-        $suffix = (string) ($settlement->payload['language'] ?? '');
+        $suffix = MultilingualHelper::normaliseTag(tag: (string) ($settlement->payload['language'] ?? ''));
 
         if ($settlement->event === TaskSettlement::RUN && $settlement->state === Tasks::STATE_FAILED && $suffix !== '') {
             self::enqueueFor(suffix: $suffix, notBefore: new DateTimeImmutable('+1 day', new DateTimeZone('UTC')));

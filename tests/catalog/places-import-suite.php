@@ -34,11 +34,13 @@
  *         shop's own; a code of the list is never taken; later releases keep it retired.
  *   [PL1] ★ loading a country's regions downloads its file once, links the shop's own region by its code (keeping its
  *         name), adds the others unpublished under their parents, named in English in every content language, notes
- *         the country as loaded and owes every other content language its names; loading again adds nothing.
+ *         the country as loaded and owes every other content language its names, one job a language whose scope is
+ *         its table suffix in lower case; loading again adds nothing.
  *   [PL2] ★ a download that fails, that brings another file or that finds no file on the CDN (404) changes nothing and
  *         says which: no answer or a 5xx is a CDN that could not be reached, a 4xx a file not on it.
  *   [PL3] a region is not a country to load.
- *   [PL4] ★ a new version of the list owes a loaded country its regions; loading them as a renewal adds what the
+ *   [PL4] ★ a new version of the list owes a loaded country its regions, one job a country whose scope is the key in
+ *         lower case (a job's scope takes no capital), its payload the key; loading them as a renewal adds what the
  *         version brought, unpublished, never a region staff deleted since, and keeps the shop's own names.
  *   [PL5] ★ every sentence Load regions says when a country's regions did not come says that nothing changed and names
  *         the other way: New on this list, with the country as the Parent Place (English, and Greek where installed).
@@ -79,6 +81,9 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceNamesJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceRegionsJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
@@ -296,6 +301,12 @@ try {
         'SELECT id, COALESCE(parent_id, 0) AS parent_id, state, code2, code3, subdivision_code FROM ' . $db->quoteName('#__alfa_places') . ' WHERE source_key = ' . $db->quote($key),
     )->loadAssoc() ?: null;
 
+    /** The scope keys of a handler's jobs that wait or run, read inside the fixture transaction. */
+    $scopes = static fn (string $handler): array => array_map('strval', $db->setQuery(
+        'SELECT scope_key FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE handler = ' . $db->quote($handler)
+        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')',
+    )->loadColumn() ?: []);
+
     /** What the list writes in each language until that language's names job ends: its English. */
     $english = static fn (string $en): array => array_fill_keys($suffixes, $en);
 
@@ -427,6 +438,9 @@ try {
     check('[PL1] ★ the country is noted as loaded from this version, and every content language other than English is owed its names',
         [$loading->regionsOwed(), $loaded['languages']],
         [[], $otherTags]);
+    check('[PL1] ★ the names jobs are one a language, their scope its table suffix in lower case',
+        [PlaceNamesJob::scopeFor('QQ-QQ'), array_values(array_diff(array_map(static fn (string $tag): string => PlaceNamesJob::scopeFor($tag), $otherTags), $scopes(PlaceNamesJob::NAME)))],
+        ['places.names:qq_qq', []]);
 
     $qzPlaces = static fn (): int => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_places') . " WHERE source_key LIKE 'QZ-%' OR id = " . $shopRegion)->loadResult();
     $again = $loading->loadRegions(countryId: $qzId);
@@ -486,6 +500,13 @@ try {
     check('[PL4] ★ a new version owes the loaded country its regions, named in the update\'s report',
         [$owedBefore, $applied5['regions']],
         [['QZ'], ['Qz Land']]);
+    $regionJob = (string) $db->setQuery(
+        'SELECT payload FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE scope_key = ' . $db->quote(PlaceRegionsJob::scopeFor('QZ'))
+        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')',
+    )->loadResult();
+    check('[PL4] ★ the renewal is one job a country, its scope the key in lower case, its payload the key as the list writes it',
+        [PlaceRegionsJob::scopeFor('QZ'), \in_array('places.regions:qz', $scopes(PlaceRegionsJob::NAME), true), json_decode($regionJob, true)['country'] ?? null],
+        ['places.regions:qz', true, 'QZ']);
     check('[PL4] ★ the renewal adds what the version brought, unpublished, never a region staff deleted since, and keeps the shop\'s own names; the country is no longer owed',
         [$renewed['added'], $two === null ? null : [(int) $two['parent_id'], (int) $two['state']], $byKey('QZ-12'), $namesOf($shopRegion), $renewing->regionsOwed()],
         [1, [$qzId, 0], null, array_fill_keys($suffixes, 'Shop Qz one'), []]);
