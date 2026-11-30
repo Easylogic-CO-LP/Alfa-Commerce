@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Pricing;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
@@ -31,7 +32,7 @@ use Joomla\Database\DatabaseInterface;
  *
  * A discount's Products and Except: products name a product whole or one of its variants (DiscountUnits). The product
  * is reached when the rule reaches a unit of it: named whole (or not named, the rule naming no product), or named by a
- * variant the rule's exceptions do not leave out and whose own switch does not take it out of every rule. An exception
+ * published variant the rule's exceptions do not leave out and whose own switch does not take it out of every rule. An exception
  * naming the product whole leaves it out; one naming a variant leaves that variant out and keeps the product. Which
  * units a price takes the rule on is the engine's (PriceDataLoader, DiscountUnits::reaches()).
  *
@@ -277,8 +278,8 @@ final class RuleReach
 
     /**
      * The condition that a discount rule takes in a unit of a product it names: the product whole, or the rule naming
-     * none of it (the scope then decides), or, unless the product itself is asked for, a variant of it the rule names
-     * that its exceptions do not leave out and whose own switch does not take it out of every rule.
+     * none of it (the scope then decides), or, unless the product itself is asked for, a published variant of it the
+     * rule names that its exceptions do not leave out and whose own switch does not take it out of every rule.
      *
      * @param string $ruleId The rule's id as SQL.
      * @param string $itemId The product's id as SQL.
@@ -302,6 +303,7 @@ final class RuleReach
             . ' OR EXISTS (SELECT 1' . $rows
             . ' AND EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_item_combinations', 'uc')
             . ' WHERE ' . $db->quoteName('uc.id') . ' = ' . $db->quoteName('un.combination_id') . ' AND ' . $db->quoteName('uc.item_id') . ' = ' . $itemId
+            . ' AND ' . $db->quoteName('uc.state') . ' = ' . CombinationState::PUBLISHED
             . ' AND COALESCE(' . $db->quoteName('uc.discount_rules') . ', 1) <> 0)'
             . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_excluded_items', 'ux')
             . ' WHERE ' . $db->quoteName('ux.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('ux.item_id') . ' = ' . $itemId

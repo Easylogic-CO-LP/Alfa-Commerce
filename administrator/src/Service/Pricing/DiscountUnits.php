@@ -32,7 +32,9 @@ use RuntimeException;
  * pricing engine's loader learns about each rule and product (restrictions()), the entries one list names that the
  * other covers (covered()), their names for staff (names()), the variants a rule names of each product its Reach list
  * shows (variantsOf()), and what a removed variant leaves behind (forgetCombinations()). The product side of the reach
- * reads the same rows in SQL (RuleReach).
+ * reads the same rows in SQL (RuleReach). A variant either list names is priced apart from its product, so it has a
+ * row of its own in the price index (PriceIndexSyncService::ownPriceSql()), and a save or a delete of the rule rewrites
+ * its product (productsByVariant()).
  *
  * @since  2.3.0
  */
@@ -257,6 +259,38 @@ final class DiscountUnits
         }
 
         return $out;
+    }
+
+    /**
+     * The products a rule's lists name by one of their variants, each once: their units in the price index follow the
+     * lists, so a save or a delete of the rule rewrites them, whether the rule reaches them or not.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param int $discountId The rule.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    public static function productsByVariant(DatabaseInterface $db, int $discountId): array
+    {
+        if ($discountId <= 0) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ([self::ITEMS, self::EXCLUDED] as $table) {
+            $ids = array_merge($ids, array_map('intval', $db->setQuery(
+                $db->getQuery(true)
+                    ->select('DISTINCT ' . $db->quoteName('item_id'))
+                    ->from($db->quoteName($table))
+                    ->where($db->quoteName('discount_id') . ' = ' . $discountId)
+                    ->where($db->quoteName('combination_id') . ' IS NOT NULL'),
+            )->loadColumn() ?: []));
+        }
+
+        return array_values(array_unique($ids));
     }
 
     /**

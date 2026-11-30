@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\NamedLock;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Task\DueRead;
@@ -58,13 +59,14 @@ use Throwable;
  * The index (#__alfa_items_price_index) holds one row per pricing context, product, combination and period: what the
  * engine charges an anonymous customer of that context for one piece of the unit at the product's opening quantity
  * (its minimum, PricingIntent::catalog). The units of a product are the product itself (combination_id 0), always, and
- * each published combination that has price rows of its own; a combination without them is priced from the product's
- * rows, so the product's row is its price as well. Every unit has a row in every prepared context for every period; a
+ * each published combination priced apart from it ({@see self::ownPriceSql()}): one with price rows of its own, or one a
+ * discount rule names under Products or Except: products; any other combination is priced as the product is, so the
+ * product's row is its price as well. Every unit has a row in every prepared context for every period; a
  * unit with no valid price there (no price row applies) has a row whose figures are NULL, so a sort places it last in
  * either direction and every price filter leaves it out by its own comparison. An explicit price of 0 is a price: the
  * product is free and its row holds 0. The listing reads the row whose price the product's card shows, kept on the
- * product as #__alfa_items.price_combination_id: the combination the card opens on when it has price rows of its own,
- * else 0 ({@see OpeningCombination}); a stock change that moves it moves no price row.
+ * product as #__alfa_items.price_combination_id: the combination the card opens on when it is priced apart, else 0
+ * ({@see OpeningCombination}); a stock change that moves it moves no price row.
  *
  * Column naming. The figure columns use the names of the com_alfa price settings:
  *
@@ -1329,7 +1331,7 @@ class PriceIndexSyncService
             'SELECT i.context_id, COUNT(*) AS n FROM ' . $index . ' AS i WHERE ' . $covering . ' GROUP BY i.context_id',
         )->loadAssocList('context_id', 'n') ?: [];
         // A row covering now of a unit that is not one: a product unpublished or gone, a combination unpublished or gone,
-        // or a combination with no price rows of its own (the product's row is its price).
+        // or a combination no longer priced apart (the product's row is its price).
         $stale = $db->setQuery(
             'SELECT i.context_id, COUNT(*) AS n FROM ' . $index . ' AS i'
             . ' LEFT JOIN ' . $items . ' AS a ON a.id = i.item_id AND a.state = 1'
@@ -1381,7 +1383,7 @@ class PriceIndexSyncService
     /**
      * Owe the catalogue job the products a failed completeness check names: those some context of a set lacks a row
      * covering now for, every product a customer's incomplete context is written for, and the products with a row of a
-     * combination no longer published or no longer with its own price rows, or with a gap in their periods.
+     * combination no longer published or no longer priced apart, or with a gap in their periods.
      *
      * @param array $check What completeness() answered.
      *
@@ -1478,7 +1480,9 @@ class PriceIndexSyncService
 
     /**
      * The products a discount can reach: every published product for a catalogue-wide discount, else the products of
-     * its categories. Call before deleting the discount, while its scope rows exist.
+     * its categories; and the products whose variants its Products or Except: products name, reached or not, since
+     * their units in the index follow the rule's lists ({@see self::ownPriceSql()}). Call before deleting the discount,
+     * while its scope rows exist.
      *
      * @return int[]
      * @since  1.0.0
@@ -1489,20 +1493,22 @@ class PriceIndexSyncService
             return [];
         }
 
+        $byVariant = DiscountUnits::productsByVariant(db: $this->db, discountId: $discountId);
+
         // A rule naming products reaches those alone, within its categories when it names any.
         $named = $this->getDiscountItemIds($discountId);
 
         if ($named !== []) {
-            return $this->discountAppliesGlobally($discountId)
+            $reached = $this->discountAppliesGlobally($discountId)
                 ? $named
                 : array_values(array_intersect($named, $this->getItemIdsInCategories($this->getDiscountCategoryIds($discountId))));
+        } elseif ($this->discountAppliesGlobally($discountId)) {
+            $reached = $this->getAllPublishedItemIds();
+        } else {
+            $reached = $this->getItemIdsInCategories($this->getDiscountCategoryIds($discountId));
         }
 
-        if ($this->discountAppliesGlobally($discountId)) {
-            return $this->getAllPublishedItemIds();
-        }
-
-        return $this->getItemIdsInCategories($this->getDiscountCategoryIds($discountId));
+        return array_values(array_unique(array_merge($reached, $byVariant)));
     }
 
     /**
@@ -4521,8 +4527,8 @@ class PriceIndexSyncService
     }
 
     /**
-     * The units of each product: 0, the product itself, first; then its published combinations that have price rows of
-     * their own, in the order the storefront lists them. A combination without its own price rows has no unit: the
+     * The units of each product: 0, the product itself, first; then its published combinations priced apart from it
+     * ({@see self::ownPriceSql()}), in the order the storefront lists them. Any other combination has no unit: the
      * product's row is its price.
      *
      * @param int[] $itemIds The products.
@@ -4551,8 +4557,11 @@ class PriceIndexSyncService
     }
 
     /**
-     * Whether a combination has price rows of its own (a published price or adjust row): the condition of its own row in
-     * the index and of its being the product's price combination.
+     * Whether a combination is priced apart from its product, the condition of its own row in the index and of its being
+     * the product's price combination: it has price rows of its own (a published price or adjust row), or a discount
+     * rule names it under Products or Except: products, so the rules it takes are not its product's (DiscountUnits).
+     * Any rule that names it counts, whatever its state and dates, so the units change only when a rule's lists or the
+     * product are saved, and both rewrite the product's rows.
      *
      * @param string $combinationAlias The alias of #__alfa_item_combinations in the caller's statement.
      *
@@ -4564,13 +4573,17 @@ class PriceIndexSyncService
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
 
-        return 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_items_prices') . ' AS own WHERE own.combination_id = ' . $combinationAlias . '.id'
-            . ' AND own.item_id = ' . $combinationAlias . '.item_id AND own.state = 1)';
+        $named = static fn (string $table): string => ' OR EXISTS (SELECT 1 FROM ' . $db->quoteName($table) . ' AS ' . $db->quoteName('named')
+            . ' WHERE ' . $db->quoteName('named.combination_id') . ' = ' . $combinationAlias . '.id AND ' . $db->quoteName('named.item_id') . ' = ' . $combinationAlias . '.item_id)';
+
+        return '(EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_items_prices') . ' AS own WHERE own.combination_id = ' . $combinationAlias . '.id'
+            . ' AND own.item_id = ' . $combinationAlias . '.item_id AND own.state = 1)'
+            . $named(DiscountUnits::ITEMS) . $named(DiscountUnits::EXCLUDED) . ')';
     }
 
     /**
      * The published units as a derived table (item_id, combination_id): every published product with 0, and each
-     * published combination of one that has price rows of its own.
+     * published combination of one that is priced apart from it ({@see self::ownPriceSql()}).
      *
      * @param int[]|null $itemIds Only these products; null for every one.
      *

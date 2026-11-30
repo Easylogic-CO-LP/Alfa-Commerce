@@ -25,10 +25,10 @@ use Throwable;
 
 /**
  * The combination a product's card opens on, stored as #__alfa_items.opening_combination_id, and beside it the
- * combination whose price the card shows, #__alfa_items.price_combination_id: the opening combination when it has price
- * rows of its own, else 0 (a combination without them is priced from the product's rows). The price index keeps a row
- * for the product and for each combination with price rows of its own, and a listing reads the price combination's row
- * by key.
+ * combination whose price the card shows, #__alfa_items.price_combination_id: the opening combination when it is priced
+ * apart from its product (price rows of its own, or a discount rule naming it: PriceIndexSyncService::ownPriceSql()),
+ * else 0 (any other combination is priced as the product is). The price index keeps a row for the product and for each
+ * combination priced apart, and a listing reads the price combination's row by key.
  *
  * The pointer is decided by the card's own rule and by no other: the product's published combinations with the stock
  * verdict ItemFieldsHelper gives each (the shared stock rule), then CombinationResolver::defaultSelection() and
@@ -141,7 +141,7 @@ final class OpeningCombination
     }
 
     /**
-     * The combinations among some that have price rows of their own.
+     * The combinations among some that are priced apart from their product (PriceIndexSyncService::ownPriceSql()).
      *
      * @param int[] $combinationIds The combinations.
      *
@@ -283,8 +283,8 @@ final class OpeningCombination
     }
 
     /**
-     * The price combination in SQL, from the stored pointer: the opening combination when it has price rows of its own,
-     * else 0. For checks and suites only.
+     * The price combination in SQL, from the stored pointer: the opening combination when it is priced apart from its
+     * product, else 0. For checks and suites only.
      *
      * @param string $itemAlias The alias of #__alfa_items in the caller's statement.
      *
