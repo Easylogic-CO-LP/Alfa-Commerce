@@ -1,7 +1,7 @@
 {
 "schema": 1,
 "version": "2026.11.1",
-"package": {"places.json":{"bytes":29285,"sha256":"b88ff6588298ca505212802827f4310f9f934f9eae3f84e8ff9e728da21ef4e6"}},
+"package": {"places.json":{"bytes":29086,"sha256":"7ae0aeb02580a23a0480c875189f09a043186ec5d999f3d6e7a5b2aa590697e7"}},
 "cdn": "https://cdn.alfacommerce.gr/com_alfa/places/2026.11.1/",
 "regions": {
   "AD": {"file":"regions/AD.json.gz","bytes":246,"sha256":"46010099fd1df88e5a4773809ef9110e5764d6a9f53fa88b33947b966cc641a6","json":739,"json_sha256":"5d964eb2c72bf4cb7365c411b2258eb90a6d151a6e95bb7c8202676519ac930e","places":7},
