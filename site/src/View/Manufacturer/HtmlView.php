@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Site\View\Manufacturer;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Factory;
@@ -70,6 +71,10 @@ class HtmlView extends BaseHtmlView
         }
 
         $this->_prepareDocument();
+
+        // The manufacturer's description runs the site's content plugins on its page, once in the request, as a
+        // product's texts do on theirs; the page's meta description was made from it as written, above.
+        $this->item->desc = ContentPrepare::text(text: (string) ($this->item->desc ?? ''), context: ContentPrepare::MANUFACTURER_CONTEXT);
 
         parent::display($tpl);
     }

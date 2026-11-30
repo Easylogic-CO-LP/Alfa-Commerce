@@ -58,7 +58,7 @@
  *         with more rows than one chunk holds.
  *   [ST5] ★ a change between two chunks of a run leaves the result it stores out of date: the result rests on the data
  *         as of the run's start.
- *   [PR1] the product's price row says the sale replaces the rules it names, or which rules apply now; prices.js keeps
+ *   [RW1] the product's price row says the sale replaces the rules it names, or which rules apply now; prices.js keeps
  *         that sentence live.
  *   [T1]  nothing of the run outlived the rollback, by the ids it knows: a row of its products, rules or tax found on
  *         a second connection is a failure, removed and named; and every table holds exactly the rows it held, a
@@ -516,7 +516,7 @@ try {
     });
     $stateOverlap = $store->status();
 
-    // [PR1] the row's sentence, rendered as the item screen renders it.
+    // [RW1] the row's sentence, rendered as the item screen renders it.
     $sentenceOf = static function (int $itemId) use ($db, $p): array {
         $rows = $db->setQuery("SELECT * FROM `{$p}alfa_items_prices` WHERE item_id = {$itemId} AND combination_id IS NULL ORDER BY id")->loadAssocList();
         $html = AlfapricesField::renderPrices(controlBase: 'jform[prices]', rows: $rows, showModify: false, itemId: $itemId);
@@ -776,12 +776,12 @@ if (isset($result['error'])) {
 
     echo "\nthe product's price row\n";
     $d1Name = 'PA disposable discount D1 ' . $run;
-    check('[PR1] the row with a sale says the sale replaces the rules it names', [str_starts_with((string) $result['belowSentence']['text'], strstr(Text::_('COM_ALFA_PRICES_SALE_REPLACES_RULES'), '%1$s', true)), str_contains((string) $result['belowSentence']['names'], $d1Name), $result['belowSentence']['hidden']], [true, true, false]);
-    check('[PR1] the row without a sale says which rules apply now', [str_starts_with((string) $result['stackedSentence']['text'], strstr(Text::_('COM_ALFA_PRICES_RULES_APPLIED'), '%s', true)), str_contains((string) $result['stackedSentence']['names'], $d1Name), $result['stackedSentence']['hidden']], [true, true, false]);
+    check('[RW1] the row with a sale says the sale replaces the rules it names', [str_starts_with((string) $result['belowSentence']['text'], strstr(Text::_('COM_ALFA_PRICES_SALE_REPLACES_RULES'), '%1$s', true)), str_contains((string) $result['belowSentence']['names'], $d1Name), $result['belowSentence']['hidden']], [true, true, false]);
+    check('[RW1] the row without a sale says which rules apply now', [str_starts_with((string) $result['stackedSentence']['text'], strstr(Text::_('COM_ALFA_PRICES_RULES_APPLIED'), '%s', true)), str_contains((string) $result['stackedSentence']['names'], $d1Name), $result['stackedSentence']['hidden']], [true, true, false]);
 }
 
 $pricesJs = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/prices.js');
-check('[PR1] prices.js keeps the sentence live from the preview\'s rules, the row\'s sale and the product\'s switch',
+check('[RW1] prices.js keeps the sentence live from the preview\'s rules, the row\'s sale and the product\'s switch',
     [str_contains($pricesJs, "row.querySelector('[data-price-rules-note]')"), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_SALE_REPLACES_RULES')"), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_RULES_APPLIED')"), str_contains($pricesJs, 'note.dataset.ruleNames = discounts.map(ruleLabel)'), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_RULES_EXCLUDED')")],
     [true, true, true, true, true]);
 

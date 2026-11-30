@@ -58,8 +58,8 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
 <<?php echo $titleTag; ?> class="category-title"><?php echo $this->escape($this->category->name); ?></<?php echo $titleTag; ?>>
 <?php endif; ?>
 
-<?php // The category's description as the editor saved it (filtered at save), no content plugins, as the
-      // manufacturer page prints its own. ?>
+<?php // The category's description as the site's content plugins left it (the view runs them on the editor's saved
+      // text, in the context com_alfa.category), as the manufacturer page prints its own. ?>
 <?php if ($this->showCategoryDescription) : ?>
 <div class="category-description"><?php echo $this->category->desc; ?></div>
 <?php endif; ?>

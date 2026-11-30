@@ -1,7 +1,8 @@
 <?php
 
 /**
- * A WEBHOOK'S REQUESTS AS A RECEIVER GETS THEM: SIGNED, RETRIED, SPLIT ON 413, WAITING AS RETRY-AFTER ASKS.
+ * A WEBHOOK'S REQUESTS AS A RECEIVER GETS THEM: SIGNED, RETRIED, SPLIT ON 413, WAITING AS RETRY-AFTER ASKS, SIGNED
+ * TWICE WHILE A SECRET IS REPLACED, NEVER THROUGH A PROXY, NEVER TO A REDIRECT.
  *
  * The shop's own client posts to a receiver of the suite's own: PHP's built-in server on 127.0.0.1, at a free port,
  * running receiver.php, which keeps every request as received and answers as the suite plans. The address guard is
@@ -18,7 +19,18 @@
  *   S5   a receiver that takes two changes at most: 413 sends the same changes again in requests of half as many,
  *        every change is taken in the end, and the batch size stays halved;
  *   S6   a single change answered 413 is given up;
- *   S7   a receiver that does not answer: the change waits for a retry, the reason says no answer.
+ *   S7   a receiver that does not answer: the change waits for a retry, the reason says no answer;
+ *   S8   a secret replaced: for the overlap the header carries a v1 made with each secret, the new one first, so a
+ *        receiver on either takes the request; once it has ended, one v1, and the retention pass forgets the
+ *        previous secret; a secret made with no overlap keeps none;
+ *   S9   the address guard refuses every IPv6 form that carries an IPv4 address (NAT64 64:ff9b::/96 and 64:ff9b:1::/48,
+ *        IPv4-translated, IPv4-mapped, 6to4, Teredo), and lets a public IPv6 address through;
+ *   S10  a proxy the environment names (http_proxy, HTTPS_PROXY, ALL_PROXY) is not used: the request goes straight to
+ *        the address;
+ *   S11  a 301 is not followed (one request, none to its Location) and not retried: the change stays due with no
+ *        attempt counted, the webhook is marked with the status and the Location, a notice names them, nothing is sent
+ *        and the runner owes it nothing while the fault stands; a save clears it and the change goes; a test the address
+ *        takes clears it too; a test answered 302 says where it pointed.
  *
  * Disposable data only: one webhook consumer of its own, paused but while the suite delivers (so the shop's runner and
  * the shop's changes leave it alone), its delivery rows, the delivery job rows and the notice its changes raise, and a
@@ -52,12 +64,16 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressGuard;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressRefused;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSignature;
+use Alfa\Component\Alfa\Administrator\Service\Task\DueRead;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
@@ -323,17 +339,148 @@ try {
         [OutboundDelivery::STATE_PENDING, 1, true],
     );
     $consumerSet('url', $address($port));
+
+    // ── S8: a secret replaced ───────────────────────────────────────────────
+    echo "S8 a secret replaced\n";
+
+    $setAside();
+    $signatureOf = static fn (): string => $header($requests()[\count($requests()) - 1] ?? [], WebhookSignature::HEADER);
+    $bodyOf = static fn (): string => (string) ($requests()[\count($requests()) - 1]['body'] ?? '');
+    $replacement = 'receiver suite new ' . bin2hex(random_bytes(8));
+    OutboundConsumers::replaceSecret(id: $consumer, kept: WebhookSecretVault::seal(secret: $replacement), overlap: true);
+    $plan([['status' => 200]]);
+    $rotated = $row($product + 20);
+    $deliver($port);
+    $signature = $signatureOf();
+    $body = $bodyOf();
+    $check(
+        'S8a during the overlap the header carries a v1 made with each secret, so a receiver on either takes the request',
+        [substr_count($signature, 'v1='), WebhookSignature::verify(secret: $replacement, header: $signature, body: $body, now: time()), WebhookSignature::verify(secret: $secret, header: $signature, body: $body, now: time()), $read($rotated)['state']],
+        [2, true, true, OutboundDelivery::STATE_SENT],
+    );
+    $moment = (int) substr(explode(',', $signature)[0], 2);
+    $check('S8b the new secret signs first', explode(',', $signature)[1] ?? '', 'v1=' . hash_hmac('sha256', $moment . '.' . $body, $replacement));
+
+    $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('previous_until') . ' = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE ' . $db->quoteName('id') . ' = ' . $consumer)->execute();
+    $plan([['status' => 200]]);
+    $row($product + 21);
+    $deliver($port);
+    $signature = $signatureOf();
+    $body = $bodyOf();
+    $check(
+        'S8c once the overlap has ended, one v1, made with the new secret: the previous one verifies no more',
+        [substr_count($signature, 'v1='), WebhookSignature::verify(secret: $replacement, header: $signature, body: $body, now: time()), WebhookSignature::verify(secret: $secret, header: $signature, body: $body, now: time())],
+        [1, true, false],
+    );
+    // The retention pass's own statement: it touches only previous secrets whose overlap has ended, which sign nothing.
+    OutboundConsumers::forgetPreviousSecrets();
+    $kept = OutboundConsumers::find(id: $consumer);
+    $check('S8d the retention pass forgets the previous secret once its overlap has ended', [(string) $kept->previous_secret, $kept->previous_until], ['', null]);
+    OutboundConsumers::replaceSecret(id: $consumer, kept: WebhookSecretVault::seal(secret: $secret), overlap: false);
+    $kept = OutboundConsumers::find(id: $consumer);
+    $check('S8e a secret kept with no overlap keeps no previous one', [(string) $kept->previous_secret, $kept->previous_until, WebhookSecretVault::open(kept: (string) $kept->secret)], ['', null, $secret]);
+
+    // ── S9: the address guard and the IPv6 forms that carry an IPv4 address ─
+    echo "S9 IPv6 forms that carry an IPv4 address\n";
+
+    $judged = static function (string $url): string {
+        try {
+            OutboundAddressGuard::vet(url: $url);
+
+            return 'allowed';
+        } catch (OutboundAddressRefused $e) {
+            return $e->reason;
+        }
+    };
+    $check(
+        'S9 NAT64 (well-known and local), IPv4-translated, IPv4-mapped, 6to4 and Teredo are refused; a public IPv6 address is not',
+        array_map($judged, [
+            'https://[64:ff9b::7f00:1]/hook', 'https://[64:ff9b::808:808]/hook', 'https://[64:ff9b:1::808:808]/hook', 'https://[::ffff:0:7f00:1]/hook',
+            'https://[::ffff:127.0.0.1]/hook', 'https://[2002:7f00:1::]/hook', 'https://[2001:0:4136:e378:8000:63bf:80ff:fffe]/hook', 'https://[2606:4700:4700::1111]/hook',
+        ]),
+        [...array_fill(0, 7, OutboundAddressRefused::NOT_PUBLIC), 'allowed'],
+    );
+
+    // ── S10: no proxy from the environment ──────────────────────────────────
+    echo "S10 no proxy from the environment\n";
+
+    $setAside();
+    $proxy = 'http://127.0.0.1:' . $freePort();
+    $names = ['http_proxy', 'HTTPS_PROXY', 'ALL_PROXY'];
+    $environment = array_combine($names, array_map(static fn (string $name): string|false => getenv($name), $names));
+    $plan([['status' => 200]]);
+    $straight = $row($product + 30);
+
+    try {
+        foreach ($names as $name) {
+            putenv($name . '=' . $proxy);
+        }
+
+        $deliver($port);
+    } finally {
+        foreach ($environment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
+    }
+
+    $check('S10 with a proxy named in the environment (one that does not answer), the request goes straight to the address and is taken', $read($straight)['state'], OutboundDelivery::STATE_SENT);
+
+    // ── S11: a redirect is the webhook's setup fault ───────────────────────
+    echo "S11 a redirect\n";
+
+    $setAside();
+    $moved = 'http://127.0.0.1:' . $port . '/moved';
+    $owed = static function () use ($db, $consumer, $consumerSet): int {
+        $consumerSet('state', 1);
+
+        try {
+            return (int) $db->setQuery(
+                'SELECT COUNT(*) FROM ' . $db->quoteName(DueRead::OUTBOUND_DELIVERIES, 'd') . ' WHERE ' . $db->quoteName('d.consumer_id') . ' = ' . $consumer . ' AND ' . DueRead::outboundOwedWhere(db: $db),
+            )->loadResult();
+        } finally {
+            $consumerSet('state', 0);
+        }
+    };
+    $plan([['status' => 301, 'headers' => ['Location' => $moved]], ['status' => 200]]);
+    $seen = \count($requests());
+    $redirected = $row($product + 40);
+    $deliver($port);
+    $after = \array_slice($requests(), $seen);
+    $check('S11a a 301 is not followed: one request, none to its Location', [\count($after), array_column($after, 'uri')], [1, ['/hook']]);
+    $check(
+        'S11b the change stays due, no attempt counted, the answer and its Location kept',
+        [$read($redirected)['state'], (int) $read($redirected)['attempts'], $read($redirected)['next_attempt_at'], $read($redirected)['last_error']],
+        [OutboundDelivery::STATE_PENDING, 0, null, 'HTTP 301 to ' . $moved],
+    );
+    $faulted = OutboundConsumers::find(id: $consumer);
+    $check('S11c the webhook is marked with the status and the Location, and a notice names them', [(int) $faulted->fault_status, (string) $faulted->fault_location, NotificationHelper::isOpen(dedupKey: OutboundConsumers::FAULT_NOTICE . $consumer)], [301, $moved, true]);
+    $result = $deliver($port);
+    $check('S11d while the fault stands nothing is sent, and the runner owes the webhook nothing', [\count($requests()) - $seen, $result['units'], $owed()], [1, 0, 0]);
+    OutboundConsumers::clearFault(id: $consumer);
+    $check('S11e saved, the fault and its notice are cleared, and the runner owes the change again', [OutboundConsumers::find(id: $consumer)->fault_status, NotificationHelper::isOpen(dedupKey: OutboundConsumers::FAULT_NOTICE . $consumer), $owed()], [null, false, 1]);
+    $deliver($port);
+    $check('S11f the waiting change goes at the next delivery', $read($redirected)['state'], OutboundDelivery::STATE_SENT);
+
+    $test = static fn (): array => OutboundConsumers::sendTest(id: $consumer, delivery: new OutboundDelivery(vet: static fn (string $url): array => ['host' => '127.0.0.1', 'port' => $port, 'ip' => '127.0.0.1']));
+    OutboundConsumers::noteFault(id: $consumer, status: 302, location: $moved);
+    $plan([['status' => 302, 'headers' => ['Location' => $moved]], ['status' => 200]]);
+    $pointed = $test();
+    $taken = $test();
+    $check('S11g a test answered 302 says where it pointed and leaves the fault; a test the address takes clears it', [$pointed, $taken['ok'], OutboundConsumers::find(id: $consumer)->fault_status], [['ok' => false, 'result' => 'HTTP 302 to ' . $moved], true, null]);
 } catch (Throwable $e) {
     // A stop is a failure of the run, said, and the suite still cleans up after itself.
     $fail++;
     echo '  FAIL  the suite stopped: ' . $e::class . ': ' . $e->getMessage() . "\n";
 } finally {
-    // Only what the suite made goes: its rows, its consumer, the delivery jobs its changes owed, the notice its changes
-    // given up raised, and the receiver with its folder.
+    // Only what the suite made goes: its rows, its consumer, the delivery jobs its changes owed, the notices its changes
+    // given up and its address's redirect raised, and the receiver with its folder.
     $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE ' . $db->quoteName('consumer_id') . ' = ' . $consumer)->execute();
     $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE ' . $db->quoteName('id') . ' = ' . $consumer)->execute();
     $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('scope_key') . ' = ' . $db->quote('outbound.deliver:' . $consumer))->execute();
-    $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE ' . $db->quoteName('dedup_key') . ' = ' . $db->quote(OutboundConsumers::NOTICE . $consumer))->execute();
+    $db->setQuery(
+        'DELETE FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE ' . $db->quoteName('dedup_key') . ' IN ('
+        . $db->quote(OutboundConsumers::NOTICE . $consumer) . ', ' . $db->quote(OutboundConsumers::FAULT_NOTICE . $consumer) . ')',
+    )->execute();
     OutboundFeed::forget();
 
     if (\is_resource($server)) {

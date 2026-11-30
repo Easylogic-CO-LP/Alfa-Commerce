@@ -29,14 +29,16 @@ defined('_JEXEC') or die;
 class AlfaHelper
 {
     /**
-     * A content plugin's token in a text the shop writes: a word in braces, with what it says after a space or an
-     * equals sign ({alfafield colour item=12}, {loadmodule mod_custom,Title}, {loadmoduleid 5}, {loadposition banner},
-     * {emailcloak=off}), or a closing one ({/gallery}). A non-breaking space, typed or written as an entity, counts as
-     * a space, as the editors leave it. The one place that knows the syntax: {@see self::withoutPluginTokens()}.
+     * A content plugin's token in a text the shop writes: one of the tags Joomla's own content plugins and Alfa
+     * Commerce's use, alone or with what it says after a space or an equals sign ({alfafield colour item=12},
+     * {loadmodule mod_custom,Title}, {loadmoduleid 5}, {loadposition banner}, {emailcloak=off}, {field 3},
+     * {fieldgroup 2}), or its closing form ({/loadposition}). Any other text in braces, such as "sizes {S M}", is the
+     * shop's own words and stays. A non-breaking space, typed or written as an entity, counts as a space, as the
+     * editors leave it. The one place that knows the syntax: {@see self::withoutPluginTokens()}.
      *
      * @since  2.3.0
      */
-    private const PLUGIN_TOKEN = '/\{\/?[a-z][a-z0-9_-]*(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/i';
+    private const PLUGIN_TOKEN = '/\{\/?(?:alfafield|loadmoduleid|loadmodule|loadposition|emailcloak|fieldgroup|field)(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/i';
 
     /**
      * The published, plugin-enabled methods of one kind, read once per request.

@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentAutomation;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentRefundFlip;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\SearchRebuildJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\TasksPruneJob;
@@ -48,7 +49,8 @@ use Joomla\Database\QueryInterface;
  * record, OrderStatusEmail).
  *
  * The same pass removes the outgoing notifications' settled rows past their keeping, of every consumer
- * ({@see OutboundDelivery::pruneSettled()}).
+ * ({@see OutboundDelivery::pruneSettled()}), and the previous secrets of webhooks whose overlap has ended
+ * ({@see OutboundConsumers::forgetPreviousSecrets()}).
  *
  * @since  2.2.0
  */
@@ -160,6 +162,9 @@ final class TaskRetention
             $batch = OutboundDelivery::pruneSettled(limit: self::BATCH);
             $deleted += $batch;
         } while ($batch === self::BATCH && (hrtime(true) - $start) / 1e6 < $budgetMs);
+
+        // A webhook's previous secret once its overlap has ended: it signs nothing more, so it is not kept.
+        OutboundConsumers::forgetPreviousSecrets();
 
         return $deleted;
     }

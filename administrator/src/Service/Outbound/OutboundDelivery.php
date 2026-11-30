@@ -34,13 +34,17 @@ use Throwable;
  * - A webhook is posted the batch as signed JSON ({@see WebhookSignature}) at the address the guard vets, pinned to
  *   it: an envelope of the payload's version, the shop, the moment it was sent and the changes, kept under
  *   {@see self::BATCH_BYTES} (the changes past the bound wait for the next request, due at once). A 2xx answer takes
- *   every change of the batch. No answer, a redirect, 401, 403, 408, 425, 429 or a 5xx retries the batch (a
- *   Retry-After, in seconds or as an HTTP date, longer than the backoff step is honoured): a 401 or 403 is a key being
- *   changed or a passing access problem on the receiver's side, which the next try may no longer meet. A 413 (the
- *   request too large) sends the same changes again at once in requests of half as many, the webhook's batch size
- *   halved for good (staff raise it again on its screen); a single change answered 413 is given up. Any other 4xx (404,
- *   a wrong address, among them) gives the batch up at once, the status and the first 255 bytes of the answer kept for
- *   staff.
+ *   every change of the batch. No answer, 401, 403, 408, 425, 429 or a 5xx retries the batch (a Retry-After, in
+ *   seconds or as an HTTP date, longer than the backoff step is honoured): a 401 or 403 is a key being changed or a
+ *   passing access problem on the receiver's side, which the next try may no longer meet. A redirect (3xx) is never
+ *   followed and never retried blindly: it is the webhook's setup that is wrong, so the webhook is marked with the
+ *   fault (the status and the Location the answer named, shown to staff with a notice), the batch stays due with no
+ *   attempt counted, and nothing is sent to the webhook until staff save it or a test is taken. A 413 (the request too
+ *   large) sends the same changes again at once in requests of half as many, the webhook's batch size halved for good
+ *   (staff raise it again on its screen); a single change answered 413 is given up. Any other 4xx (404, a wrong
+ *   address, among them) gives the batch up at once, the status and the first 255 bytes of the answer kept for staff.
+ *   While a secret is replaced, the previous one signs alongside the new one for its overlap
+ *   ({@see WebhookSignature::OVERLAP_HOURS}).
  * - A plugin consumer is handed the batch by its targeted onAlfaOutboundDeliver ({@see OutboundDeliverEvent}), its
  *   public method of that name, and answers each change. A plugin with no such method consumes nothing: its changes
  *   settle as no consumer (STATE_NO_CONSUMER), never as a failure. A plugin that cannot be booted leaves the batch
@@ -142,7 +146,7 @@ final class OutboundDelivery
     /**
      * How a webhook's request is posted: the client's post() unless another is given (a suite's stand in).
      *
-     * @var Closure(string, array, string, array): array{status: int, body: string, error: string, retryAfter: int|null}
+     * @var Closure(string, array, string, array): array{status: int, body: string, error: string, retryAfter: int|null, location?: string}
      *
      * @since  2.3.0
      */
@@ -180,7 +184,8 @@ final class OutboundDelivery
         $db = OutboundConsumers::db();
         $consumer = OutboundConsumers::find(id: $consumerId);
 
-        if ($consumer === null || (int) $consumer->state !== 1) {
+        // Paused, or a webhook whose address answered a redirect: nothing is sent until it is resumed or mended.
+        if ($consumer === null || (int) $consumer->state !== 1 || $consumer->fault_status !== null) {
             return ['units' => 0, 'more' => false];
         }
 
@@ -207,6 +212,10 @@ final class OutboundDelivery
             OutboundConsumers::lowerBatch(id: $consumerId, size: intdiv($outcome['split'], 2));
         }
 
+        if (isset($outcome['fault'])) {
+            OutboundConsumers::noteFault(id: $consumerId, status: $outcome['fault']['status'], location: $outcome['fault']['location']);
+        }
+
         OutboundConsumers::noteAttempt(id: $consumerId, ok: $outcome['ok'], result: $outcome['result'], took: $took);
         OutboundConsumers::syncNotice(consumerId: $consumerId);
 
@@ -231,11 +240,11 @@ final class OutboundDelivery
     /**
      * Post a body to a webhook, signed: what a batch and a test both send.
      *
-     * @param object $consumer The webhook's row (url, the secret as kept).
+     * @param object $consumer The webhook's row (url, the secret as kept, and the previous one with its overlap).
      * @param string $body The body.
      * @param string $deliveryId What X-Alfa-Delivery says: the first and last change of the batch.
      *
-     * @return array{status: int, body: string, error: string, retryAfter: int|null}
+     * @return array{status: int, body: string, error: string, retryAfter: int|null, location: string}
      *
      * @throws OutboundAddressRefused When the address is refused; nothing was sent.
      * @throws WebhookSecretUnavailable When the secret cannot be opened; nothing was sent.
@@ -245,7 +254,8 @@ final class OutboundDelivery
     public function post(object $consumer, string $body, string $deliveryId): array
     {
         $url = (string) $consumer->url;
-        $signature = WebhookSignature::header(secret: WebhookSecretVault::open(kept: (string) $consumer->secret), timestamp: time(), body: $body);
+        $previous = OutboundConsumers::overlaps(consumer: $consumer) ? WebhookSecretVault::open(kept: (string) $consumer->previous_secret) : null;
+        $signature = WebhookSignature::header(secret: WebhookSecretVault::open(kept: (string) $consumer->secret), timestamp: time(), body: $body, previous: $previous);
         $vetted = ($this->vet)($url);
 
         return ($this->post)($url, $vetted, $body, [
@@ -263,7 +273,7 @@ final class OutboundDelivery
      * @param list<object> $rows The batch.
      * @param array<int, array<string, mixed>> $values The changes as they are told, by row id.
      *
-     * @return array{answers: array<int, array{0: string, 1: string}>, retryAfter: int|null, ok: bool, result: string, told: array<int, string>, split: int, cut: int}
+     * @return array{answers: array<int, array{0: string, 1: string}>, retryAfter: int|null, ok: bool, result: string, told: array<int, string>, split: int, cut: int, fault?: array{status: int, location: string}}
      *
      * @since  2.3.0
      */
@@ -313,6 +323,15 @@ final class OutboundDelivery
             $reason = 'No answer: ' . $answer['error'];
 
             return ['answers' => $all('retry', $reason), 'result' => $reason] + $outcome;
+        }
+
+        // A redirect: the webhook's address is wrong, and the next try would meet the same answer. Never followed; the
+        // batch stays due with no attempt counted, and the webhook is marked with the fault until staff mend it.
+        if ($status >= 300 && $status < 400) {
+            $location = (string) ($answer['location'] ?? '');
+            $reason = 'HTTP ' . $status . ($location !== '' ? ' to ' . $location : '');
+
+            return ['answers' => $all('later', $reason), 'result' => $reason, 'fault' => ['status' => $status, 'location' => $location]] + $outcome;
         }
 
         $reason = 'HTTP ' . $status . ($answer['body'] !== '' ? ': ' . $answer['body'] : '');
@@ -410,8 +429,8 @@ final class OutboundDelivery
     }
 
     /**
-     * Whether a webhook's status is retried: a redirect (not followed), 401 or 403 (a key being changed, a passing
-     * access problem), 408, 425, 429 or a 5xx. Any other 4xx is given up at once.
+     * Whether a webhook's status is retried: 401 or 403 (a key being changed, a passing access problem), 408, 425, 429
+     * or a 5xx. A redirect is the webhook's setup fault, a 413 a split, and any other 4xx is given up at once.
      *
      * @param int $status The status.
      *
@@ -419,7 +438,7 @@ final class OutboundDelivery
      */
     private static function retriable(int $status): bool
     {
-        return ($status >= 300 && $status < 400) || \in_array($status, [401, 403, 408, 425, 429], true) || $status >= 500;
+        return \in_array($status, [401, 403, 408, 425, 429], true) || $status >= 500;
     }
 
     /**

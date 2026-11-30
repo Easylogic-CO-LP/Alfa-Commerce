@@ -17,9 +17,10 @@ use RuntimeException;
 
 /**
  * The POST of a webhook's request to the address the guard vetted, and to no other: the connection is pinned to the
- * vetted address (the host name still sent, so TLS checks the receiver's certificate against it), redirects are not
- * followed, the connection is given 5 seconds and the whole request 15. A Retry-After the answer carries is read in
- * seconds or as an HTTP date.
+ * vetted address (the host name still sent, so TLS checks the receiver's certificate against it), no proxy is used
+ * whatever the environment names (http_proxy, HTTPS_PROXY, ALL_PROXY and the others curl would read), redirects are
+ * not followed (the Location a redirect names is read and returned, for staff), the connection is given 5 seconds and
+ * the whole request 15. A Retry-After the answer carries is read in seconds or as an HTTP date.
  *
  * @since  2.3.0
  */
@@ -47,7 +48,8 @@ final class WebhookClient
      * @param string $body The body.
      * @param array<string, string> $headers The headers by name.
      *
-     * @return array{status: int, body: string, error: string, retryAfter: int|null} status 0 when no answer came.
+     * @return array{status: int, body: string, error: string, retryAfter: int|null, location: string} status 0 when no
+     *                answer came; location, what a redirect names (its first 2048 bytes), '' when none.
      *
      * @throws RuntimeException When PHP has no curl.
      *
@@ -66,6 +68,7 @@ final class WebhookClient
         }
 
         $retryAfter = null;
+        $location = '';
         $handle = curl_init($url);
         $https = str_starts_with(strtolower($url), 'https:');
 
@@ -75,14 +78,19 @@ final class WebhookClient
             CURLOPT_HTTPHEADER => $lines,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => false,
+            // An empty proxy is curl's word for none: a proxy named in the environment would carry the request past
+            // the pinned address.
+            CURLOPT_PROXY => '',
             CURLOPT_CONNECTTIMEOUT => self::CONNECT_SECONDS,
             CURLOPT_TIMEOUT => self::TOTAL_SECONDS,
             CURLOPT_PROTOCOLS => $https ? CURLPROTO_HTTPS : CURLPROTO_HTTP,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$retryAfter): int {
+            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$retryAfter, &$location): int {
                 if (preg_match('/^Retry-After:(.*)$/is', rtrim($line, "\r\n"), $match) === 1) {
                     $retryAfter = self::retryAfter(value: $match[1], now: time());
+                } elseif (preg_match('/^Location:(.*)$/is', rtrim($line, "\r\n"), $match) === 1) {
+                    $location = substr(trim($match[1]), 0, 2048);
                 }
 
                 return \strlen($line);
@@ -103,6 +111,7 @@ final class WebhookClient
             'body' => \is_string($answer) ? substr($answer, 0, 255) : '',
             'error' => $error,
             'retryAfter' => $retryAfter,
+            'location' => $location,
         ];
     }
 
