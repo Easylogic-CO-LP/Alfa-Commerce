@@ -89,13 +89,14 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                         <?php
                             $type = PageSectionType::tryOf((string) $item->type) ?? PageSectionType::Text;
 
-                            // A section without a title of its own shows its field's name or its block's.
+                            // A section without a title of its own is named by its field or its block, else by its key.
                             $title = trim((string) $item->title);
                             $shownAs = match ($type) {
                                 PageSectionType::Field => (string) $item->field_name,
                                 PageSectionType::PaymentMethods, PageSectionType::ShipmentMethods => Text::_($type->text()),
                                 default => '',
                             };
+                            $name = $title !== '' ? $title : ($shownAs !== '' ? $shownAs : (string) $item->section_key);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group="1" data-transition>
                             <td class="text-center">
@@ -127,13 +128,13 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                 <?php endif; ?>
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=pagesection.edit&id=' . (int) $item->id); ?>"
-                                       title="<?php echo Text::_('JACTION_EDIT'); ?> <?php echo $this->escape($title !== '' ? $title : $shownAs); ?>">
-                                        <?php echo $this->escape($title !== '' ? $title : $shownAs); ?>
+                                       title="<?php echo Text::_('JACTION_EDIT'); ?> <?php echo $this->escape($name); ?>">
+                                        <?php echo $this->escape($name); ?>
                                     </a>
                                 <?php else : ?>
-                                    <?php echo $this->escape($title !== '' ? $title : $shownAs); ?>
+                                    <?php echo $this->escape($name); ?>
                                 <?php endif; ?>
-                                <?php if ($title === '' && $shownAs !== '') : ?>
+                                <?php if ($title === '') : ?>
                                     <span class="small text-muted">(<?php echo Text::_('COM_ALFA_PAGESECTIONS_TITLE_OWN_NONE'); ?>)</span>
                                 <?php endif; ?>
                                 <div class="small text-muted">
