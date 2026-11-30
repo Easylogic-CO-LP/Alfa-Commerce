@@ -1357,9 +1357,9 @@ class Transition
      *
      * Applied by draining the obligation the change committed rather than by calling the reconciler directly: if
      * this fails (or the process never gets here), the obligation is still recorded and outstanding, and Apply
-     * outstanding stock movements (Background) finishes it. The drain also picks up an obligation an earlier change left owed, which is why a
-     * claim-equal move heals an order the short-circuit would once have skipped for ever: a failed one is opened
-     * again first, so the new status tries it at once and its save says what happened.
+     * outstanding stock movements (Background) finishes it. The drain also picks up an obligation an earlier change
+     * left owed, which is why a claim-equal move heals an order the short-circuit would once have skipped for ever: a
+     * failed one is opened again first, so the new status tries it at once and its save says what happened.
      *
      * @param int $orderId The order.
      * @param int $oldStatusId The status it left.

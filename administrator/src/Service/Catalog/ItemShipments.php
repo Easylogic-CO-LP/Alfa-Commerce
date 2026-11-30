@@ -147,9 +147,10 @@ final class ItemShipments
         $lines = [];
 
         foreach ($rows as $row) {
+            $combinationId = $row->id_combination === null ? null : (int) $row->id_combination;
             $lines[(int) $row->id] = [
-                'shipments' => self::allowed($scopes[(int) $row->id_item] ?? null, $row->id_combination === null ? null : (int) $row->id_combination),
-                // The order froze its line's name as a map of languages: the sentence reads it in this request's language.
+                'shipments' => self::allowed($scopes[(int) $row->id_item] ?? null, $combinationId),
+                // The order froze its line's name as a map of languages: read in this request's language.
                 'name' => MultilingualHelper::resolveLangMap((string) $row->name),
             ];
         }

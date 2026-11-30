@@ -254,7 +254,9 @@ abstract class AlfaAdminModel extends AdminModel
             }
         }
 
-        foreach ($form->getXml()->xpath("//field[translate(@type, 'SUBFORM', 'subform') = 'subform']") ?: [] as $element) {
+        $subforms = $form->getXml()->xpath("//field[translate(@type, 'SUBFORM', 'subform') = 'subform']") ?: [];
+
+        foreach ($subforms as $element) {
             $groups = array_map('strval', $element->xpath('ancestor::fields[@name]/@name') ?: []);
             $field = $form->getField((string) $element['name'], $groups === [] ? null : implode('.', $groups));
 
