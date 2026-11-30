@@ -448,6 +448,7 @@ final class TaskStaff
         return match ((string) $row['handler']) {
             Job\ThumbnailsRecreateJob::NAME => ThumbnailRecreation::reportOf(checkpoint: $row['checkpoint'] ?? null),
             Job\StockRepairJob::NAME => Job\StockRepairJob::reportOf(row: $row),
+            Job\CartRetentionJob::NAME => Job\CartRetentionJob::reportOf(row: $row),
             default => self::storedReport(row: $row),
         };
     }
@@ -493,6 +494,10 @@ final class TaskStaff
 
         if (isset($report['sentence'])) {
             return [$report['sentence'] !== '' ? (string) $report['sentence'] : Text::_('COM_ALFA_TASKS_STORED_REPORT_NONE')];
+        }
+
+        if ((string) $row['handler'] === Job\CartRetentionJob::NAME) {
+            return [Text::sprintf('COM_ALFA_TASKS_CART_RETENTION_REPORT', (int) $report['purged'], (int) $report['skipped'], (int) $report['examined'], (int) ($report['windows']['empty'] ?? 0), (int) ($report['windows']['lines'] ?? 0))];
         }
 
         if ((string) $row['handler'] === Job\StockRepairJob::NAME) {

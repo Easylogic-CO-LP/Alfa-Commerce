@@ -747,6 +747,8 @@ final class Runner
             Job\ReconciliationJob::NAME => Job\ReconciliationJob::class,
             // The Dashboard's figures, every hour and when the Dashboard is opened on figures out of date.
             Job\DashboardFiguresJob::NAME => Job\DashboardFiguresJob::class,
+            // The carts past their retention window, deleted once a day.
+            Job\CartRetentionJob::NAME => Job\CartRetentionJob::class,
             // A discount rule's reach, when the card's estimate says it is too much work for the form's request.
             Job\DiscountReachJob::NAME => Job\DiscountReachJob::class,
             // The gallery's thumbnails, recreated from Tools > Media.
