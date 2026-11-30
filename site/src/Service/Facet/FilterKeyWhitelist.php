@@ -74,6 +74,9 @@ use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
  *     overwrites it from the TOP-LEVEL `category_id` request var immediately after
  *     `parent::populateState()`. It stays a fully working INTERNAL state key; only the URL form
  *     is refused. This list governs the request branch only, never programmatic `setState()`.
+ *   - `featured` on ManufacturersModel and CategoriesModel: the catalogue module's tabs set it
+ *     through `setState()`; no page of theirs narrows to the featured ones from its address.
+ *     The products listing takes it (its menu item's preset and a module's View all link).
  *
  * @since  2.0.0
  */

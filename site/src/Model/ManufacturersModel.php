@@ -103,6 +103,11 @@ class ManufacturersModel extends UrlListModel
             $query->where('(a.state IN (0, 1))');
         }
 
+        // The featured manufacturers only: a catalogue module's tab set to them (state only, no request sets it).
+        if ((bool) $this->getState('filter.featured')) {
+            $query->where($db->quoteName('a.featured') . ' = 1');
+        }
+
         // FILTER BY MANUFACTURER ID LIST: the hydration constraint the engine-typed
         // search path sets (mirrors CategoriesModel's filter.categories): the engine
         // returns ranked candidate ids and this model re-reads them under its own

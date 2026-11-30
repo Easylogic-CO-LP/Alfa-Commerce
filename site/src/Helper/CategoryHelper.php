@@ -553,12 +553,13 @@ class CategoryHelper
      * @param int[] $parentIds The parents; 0 is the top level.
      * @param bool $byName Order by name; otherwise the order of the Categories list.
      * @param int $limit With one parent, the most rows read; 0 = all of them.
+     * @param bool $featuredOnly The featured categories only (the star of the Categories list).
      *
      * @return array<int, list<object>>
      *
      * @since  2.3.0
      */
-    public static function getChildren(array $parentIds, bool $byName = false, int $limit = 0): array
+    public static function getChildren(array $parentIds, bool $byName = false, int $limit = 0, bool $featuredOnly = false): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $parentIds), static fn (int $id): bool => $id >= 0)));
 
@@ -573,6 +574,10 @@ class CategoryHelper
             ->from('#__alfa_categories AS c')
             ->whereIn('c.parent_id', $ids)
             ->where('c.state = 1');
+
+        if ($featuredOnly) {
+            $query->where($db->quoteName('c.featured') . ' = 1');
+        }
 
         (new CatalogAccessPolicy())->applyToCategories($query, 'c');
 
