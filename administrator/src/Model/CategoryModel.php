@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
@@ -46,6 +47,8 @@ use Throwable;
  */
 class CategoryModel extends AlfaAdminModel
 {
+    use HasFeaturedTrait;
+
     /**
      * The admin-contract entity this model serves.
      *
@@ -1242,6 +1245,9 @@ class CategoryModel extends AlfaAdminModel
     protected function prepareTable($table): void
     {
         $table->modified = Factory::getDate()->toSql();
+
+        // Featured or not: a REST write of false or null is not featured, never an empty value the column refuses.
+        $table->featured = (int) (bool) ($table->featured ?? 0);
 
         if (empty($table->publish_up)) {
             $table->publish_up = null;

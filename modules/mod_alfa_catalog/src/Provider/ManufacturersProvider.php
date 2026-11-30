@@ -17,7 +17,8 @@ use Joomla\Registry\Registry;
 // phpcs:enable PSR1.Files.SideEffects
 
 /**
- * The manufacturers of a tab: chosen ones, or every manufacturer the shop shows.
+ * The manufacturers of a tab: chosen ones, or every manufacturer the shop shows; the featured ones only when the tab
+ * says so.
  *
  * Read through the component's Manufacturers model, so what a visitor sees here is what the shop's Manufacturers page
  * shows them: published manufacturers, names in the page's language, the logos and the links the shop builds. One
@@ -63,6 +64,7 @@ final class ManufacturersProvider implements ProviderInterface
     {
         return [
             'ids' => Providers::ids($row['man_ids'] ?? []),
+            'featured' => (int) ($row['man_featured'] ?? 0) === 1,
             'ordering' => Providers::choice($row['man_ordering'] ?? '', array_keys(self::ORDERING)),
             'limit' => max(0, (int) ($row['man_limit'] ?? 0)),
             'show' => Providers::choice($row['man_show'] ?? '', self::SHOW),
@@ -91,6 +93,10 @@ final class ManufacturersProvider implements ProviderInterface
 
         if ($chosen !== []) {
             $model->setState('filter.manufacturers', $chosen);
+        }
+
+        if (!empty($query['featured'])) {
+            $model->setState('filter.featured', 1);
         }
 
         $model->setState('list.ordering', self::ORDERING[Providers::choice($query['ordering'] ?? '', array_keys(self::ORDERING))]);

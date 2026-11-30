@@ -261,6 +261,13 @@ class com_alfaInstallerScript extends InstallerScript
             'created' => ["datetime DEFAULT NULL COMMENT 'UTC: when the product was made; NULL on a product made before the date was kept, which is then never new'", 'created_by'],
             'label_settings' => ["text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner'", 'discount_rules'],
             'new_label' => ["tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new by the days in the Options), 1 = always, 0 = never'", 'label_settings'],
+            'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Products list): shown where a menu item or a module asks for featured products only, and first under the Featured first order; 0 = not featured'", 'state'],
+        ],
+        '#__alfa_categories' => [
+            'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Categories list): shown where a module tab asks for featured categories only; 0 = not featured'", 'state'],
+        ],
+        '#__alfa_manufacturers' => [
+            'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Manufacturers list): shown where a module tab asks for featured manufacturers only; 0 = not featured'", 'state'],
         ],
         '#__alfa_item_labels' => [
             'list_slot' => ["varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place'", 'corner'],
@@ -354,6 +361,15 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.3.0
      */
     private const NEW_KEYS = [
+        '#__alfa_items' => [
+            'idx_featured_state' => 'KEY `idx_featured_state` (`featured`, `state`)',
+        ],
+        '#__alfa_categories' => [
+            'idx_featured_state' => 'KEY `idx_featured_state` (`featured`, `state`)',
+        ],
+        '#__alfa_manufacturers' => [
+            'idx_featured_state' => 'KEY `idx_featured_state` (`featured`, `state`)',
+        ],
         '#__alfa_item_field_values' => [
             'uq_field_code' => 'UNIQUE KEY `uq_field_code` (`item_field_id`, `code`)',
         ],

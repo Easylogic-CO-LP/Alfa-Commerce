@@ -178,6 +178,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_categories` (
   `layouts` text NOT NULL DEFAULT ('{}') COMMENT 'Layout overrides JSON {layout,card,item,images,manufacturers,categories}; empty key = inherit menu/global',
   `list_options` text NOT NULL DEFAULT ('{}') COMMENT 'Listing defaults JSON {items_limit,items_ordering}; empty key = inherit menu/global',
   `state` tinyint(1) DEFAULT 1,
+  `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Categories list): shown where a module tab asks for featured categories only; 0 = not featured',
   `publish_up` datetime DEFAULT NULL,
   `publish_down` datetime DEFAULT NULL,
   `checked_out` int(11) UNSIGNED DEFAULT NULL,
@@ -191,7 +192,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_categories` (
   KEY `idx_checked_out` (`checked_out`),
   KEY `idx_created_by` (`created_by`),
   KEY `idx_modified_by` (`modified_by`),
-  KEY `idx_state` (`state`)
+  KEY `idx_state` (`state`),
+  -- The featured categories among the published (a module tab set to featured categories only).
+  KEY `idx_featured_state` (`featured`, `state`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -1175,6 +1178,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   `meta_data` text NOT NULL DEFAULT ('{}'),
   `layouts` text NOT NULL DEFAULT ('{}') COMMENT 'Layout overrides JSON {layout,card,images,manufacturers,categories}; empty key = inherit category/menu/global',
   `state` tinyint(1) DEFAULT 1 COMMENT 'Catalogue state: 1 published, 0 unpublished, 2 archived (removed from current commerce and kept as the stock identity of order history), -2 trashed',
+  `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Products list): shown where a menu item or a module asks for featured products only, and first under the Featured first order; 0 = not featured',
   `publish_up` datetime DEFAULT NULL,
   `publish_down` datetime DEFAULT NULL,
   `checked_out` int(11) UNSIGNED DEFAULT NULL,
@@ -1196,7 +1200,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   KEY `idx_modified_by` (`modified_by`),
   KEY `idx_projection_dirty` (`projection_dirty_at`),
   -- The products changed since a time (the REST API filter[changed_since]): a range read on this key.
-  KEY `idx_commerce_changed` (`commerce_changed_at`)
+  KEY `idx_commerce_changed` (`commerce_changed_at`),
+  -- The featured products among the published (a menu item or a module set to featured products only).
+  KEY `idx_featured_state` (`featured`, `state`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -1656,6 +1662,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_manufacturers` (
   `meta_data` text NOT NULL DEFAULT ('{}'),
   `website` varchar(255) DEFAULT '',
   `state` tinyint(1) DEFAULT 1,
+  `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Manufacturers list): shown where a module tab asks for featured manufacturers only; 0 = not featured',
   `checked_out` int(11) UNSIGNED DEFAULT NULL,
   `checked_out_time` datetime DEFAULT NULL,
   `created_by` int(11) DEFAULT 0,
@@ -1666,7 +1673,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_manufacturers` (
   KEY `idx_checked_out` (`checked_out`),
   KEY `idx_created_by` (`created_by`),
   KEY `idx_modified_by` (`modified_by`),
-  KEY `idx_state` (`state`)
+  KEY `idx_state` (`state`),
+  -- The featured manufacturers among the published (a module tab set to featured manufacturers only).
+  KEY `idx_featured_state` (`featured`, `state`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --

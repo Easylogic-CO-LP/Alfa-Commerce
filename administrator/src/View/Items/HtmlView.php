@@ -194,8 +194,8 @@ class HtmlView extends BaseHtmlView
             $toolbar->addNew('item.add');
         }
 
-        // State changes need edit.state; batch and check-in are editing and need edit; the restore
-        // needs core.admin.
+        // State changes, featuring among them, need edit.state; batch and check-in are editing and need
+        // edit; the restore needs core.admin.
         if ($canChange || $canEdit || $canRestore) {
             $dropdown = $toolbar->dropdownButton('status-group')
                 ->text('JTOOLBAR_CHANGE_STATUS')
@@ -209,6 +209,8 @@ class HtmlView extends BaseHtmlView
             if ($canChange) {
                 $childBar->publish('items.publish')->listCheck(true);
                 $childBar->unpublish('items.unpublish')->listCheck(true);
+                $childBar->standardButton('featured', 'COM_ALFA_TOOLBAR_FEATURE', 'items.featured')->listCheck(true);
+                $childBar->standardButton('unfeatured', 'COM_ALFA_TOOLBAR_UNFEATURE', 'items.unfeatured')->listCheck(true);
                 $childBar->archive('items.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
