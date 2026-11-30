@@ -1400,11 +1400,11 @@ class EmailService
         }
 
         // PAY NOW, on the genuine customer send only and while the order may be paid again (PayAgain): the address of
-        // its payment step. It carries the order's payment token, never its key.
+        // its payment step, in the order's language. It carries the order's payment token, never its key.
         $payUrl = '';
 
         if ($withDownloadLinks && $orderId > 0 && PayAgain::verdict(orderId: $orderId) === PayAgain::OPEN) {
-            $payUrl = PayAgain::link((object) ['id' => $orderId, 'secure_key' => (string) ($order->secure_key ?? '')]);
+            $payUrl = PayAgain::link(order: $order);
         }
 
         // THE ORDER'S PAGE, on the genuine customer send only: an account's order in the account, a guest's order on the
