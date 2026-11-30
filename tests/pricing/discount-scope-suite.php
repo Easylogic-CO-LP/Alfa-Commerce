@@ -29,6 +29,11 @@
  *         by period (none for a product excluded, none for a product whose own sale stands in for the rules), and the
  *         storefront list narrowed to a rule holds exactly the products whose price comes from it now, its count the
  *         same; the REST catalogue reads the same filter.
+ *   [SC12] (needs a prepared price index context) ★ a customer whose own prices are not in the index yet (a group a
+ *         rule names that had no context, then one waiting for its preparation) is not ready: the list sorted by price
+ *         falls back to its default order, a filter by price or by discount rule lists nothing, each saying so, a
+ *         plain list says nothing, and the price range is not given; once the context is live the customer is ready
+ *         and the list sorts by price again.
  *   [SC9] ★ the prices editor's preview of a variant's row (its Studio) takes the rules the variant takes, as the engine
  *         prices it: by its own switch as stored, or by the choice its Studio holds now; its after-discounts figure is
  *         what the shop charges the variant; a combination of another product, and an unknown choice, are refused.
@@ -576,10 +581,81 @@ try {
         ],
     ];
 
+    // [SC12] A customer whose own prices are not in the index yet: the operator of this run, once a rule names a group
+    // of theirs no rule named before (a pricing group, so their set is new and has no context), then while their set's
+    // context waits for its preparation, then once it is live. The process's read caches are emptied between the steps.
+    $readiness = null;
+    $guestRead = PriceIndexSyncService::readContext(context: $context);
+    $forgetReads = static function (): void {
+        foreach (['pricingGroups' => null, 'resolved' => [], 'readContexts' => []] as $name => $value) {
+            (new \ReflectionProperty(PriceIndexSyncService::class, $name))->setValue(null, $value);
+        }
+    };
+    $forgetReads();
+    $newGroups = array_values(array_diff(PriceContext::customerGroups(customer: $operator), PriceContext::customerGroups(customer: new User()), PriceIndexSyncService::pricingGroups()));
+
+    if (($guestRead['ready'] ?? false) && $newGroups !== []) {
+        $guestRow = $db->setQuery("SELECT * FROM `{$p}alfa_price_contexts` WHERE id = " . (int) $guestRead['context'])->loadObject();
+        $db->setQuery("INSERT INTO `{$p}alfa_discount_usergroups` (discount_id, usergroup_id) VALUES ({$d4}, {$newGroups[0]})")->execute();
+        $forgetReads();
+        $fourOf = [$pIn, $pOut, $pSwitch, $pSale];
+
+        /** The storefront list of the four products as the operator reads it, with the state given. */
+        $listAs = static function (array $state) use ($factory, $fourOf): array {
+            $model = $factory->createModel('Items', 'Site', ['ignore_request' => true]);
+            $model->setState('filter.id', $fourOf);
+            $model->setState('plugin.layouts', false);
+            $model->setState('list.media', false);
+            $model->setState('list.price', false);
+            $model->setState('list.limit', 0);
+            $model->setState('list.start', 0);
+
+            foreach ($state as $key => $value) {
+                $model->setState($key, $value);
+            }
+
+            $ids = array_map(static fn (object $item): int => (int) $item->id, $model->getItems() ?: []);
+            sort($ids);
+
+            return ['ids' => $ids, 'pending' => $model->pricesPending(), 'order' => $model->shownOrder()];
+        };
+        $byPrice = ['list.ordering' => 'pf.final_price', 'list.direction' => 'ASC'];
+        $operatorReady = static fn (): bool => (bool) (PriceIndexSyncService::readContext(context: PriceContext::fromSession())['ready'] ?? false);
+        $readiness = ['new' => [
+            'ready' => $operatorReady(),
+            'sorted' => $listAs($byPrice),
+            'sale' => $listAs(['filter.on_sale' => 1]),
+            'rule' => $listAs(['filter.discount' => [$d2]]),
+            'plain' => $listAs([]),
+            'range' => $factory->createModel('Items', 'Site', ['ignore_request' => true])->getAvailablePriceRange(),
+        ]];
+
+        // The operator's set, as the alignment writes it, and its context waiting for its preparation.
+        $ownGroups = array_values(array_intersect(PriceContext::customerGroups(customer: $operator), PriceIndexSyncService::pricingGroups()));
+        sort($ownGroups);
+        $ownList = implode(',', $ownGroups);
+        $db->setQuery("INSERT INTO `{$p}alfa_price_group_sets` (group_list, digest) VALUES (" . $db->quote($ownList) . ', ' . $db->quote(sha1($ownList)) . ')')->execute();
+        $ownSet = (int) $db->insertid();
+        $db->setQuery(
+            "INSERT INTO `{$p}alfa_price_contexts` (currency_id, rule_place_id, price_place_id, priced_at_place_id, group_set_id, user_id, generation, is_live, requested_at, prepared_at)"
+            . ' VALUES (' . (int) $guestRow->currency_id . ', ' . (int) $guestRow->rule_place_id . ', ' . (int) $guestRow->price_place_id . ', ' . (int) $guestRow->priced_at_place_id
+            . ", {$ownSet}, 0, 1, NULL, UTC_TIMESTAMP(), NULL)",
+        )->execute();
+        $ownContext = (int) $db->insertid();
+        $forgetReads();
+        $readiness['waiting'] = ['ready' => $operatorReady(), 'sorted' => $listAs($byPrice)];
+
+        // Its preparation done and switched live.
+        $db->setQuery("UPDATE `{$p}alfa_price_contexts` SET is_live = 1, prepared_at = UTC_TIMESTAMP() WHERE id = {$ownContext}")->execute();
+        $forgetReads();
+        $readiness['live'] = ['ready' => $operatorReady(), 'sorted' => $listAs($byPrice), 'guest' => (bool) (PriceIndexSyncService::readContext(context: $context)['ready'] ?? false)];
+        $forgetReads();
+    }
+
     $result = ['reach' => $reach, 'shopTen' => $shopTen, 'switches' => $switches, 'variants' => $variants, 'saved' => $savedShape, 'savedD3' => [(int) $savedD3->new_products, (int) $savedD3->new_days],
         'delete' => ['result' => $deleted, 'named' => str_contains($deleteError, 'DS disposable rule D1 ' . $run), 'kept' => $stillThere], 'edge' => $edge,
         'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
-        'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule,
+        'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule, 'readiness' => $readiness,
         'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
@@ -680,6 +756,22 @@ if (isset($result['error'])) {
         check('[SC10] ★ narrowed to the category rule it holds the two products it prices, not the one excluded by its switch nor the one with its own sale, its count two', $b['d2'], ['ids' => [$pIn, $pOut], 'total' => 2]);
         check('[SC10] two rules read as either', $b['both'], ['ids' => [$pIn, $pOut], 'total' => 2]);
         check('[SC10] a rule that prices none of them now lists none, while the list without the filter holds all four', [$b['d3'], $b['none']['ids']], [['ids' => [], 'total' => 0], [$pIn, $pOut, $pSwitch, $pSale]]);
+    }
+
+    if ($result['readiness'] === null) {
+        echo "  skip [SC12] no prepared context reads as the anonymous visitor's own, or every group of the operator is a guest's or priced already\n";
+    } else {
+        $r12 = $result['readiness'];
+        $four = [$pIn, $pOut, $pSwitch, $pSale];
+        check('[SC12] ★ a customer whose group a rule names now, with no context of their set yet, is not ready', $r12['new']['ready'], false);
+        check('[SC12] ★ their list sorted by price falls back to its default order and says so, every product listed',
+            [$r12['new']['sorted']['pending'], $r12['new']['sorted']['order'] !== 'sort:price:asc', $r12['new']['sorted']['ids']], [true, true, $four]);
+        check('[SC12] ★ a filter by sale and a filter by discount rule list nothing and say so',
+            [[$r12['new']['sale']['ids'], $r12['new']['sale']['pending']], [$r12['new']['rule']['ids'], $r12['new']['rule']['pending']]], [[[], true], [[], true]]);
+        check('[SC12] a plain list says nothing and holds the four; no price range is given', [$r12['new']['plain']['pending'], $r12['new']['plain']['ids'], $r12['new']['range']], [false, $four, ['min' => null, 'max' => null]]);
+        check('[SC12] ★ while their set\'s context waits for its preparation they are still not ready, and the sort still falls back', [$r12['waiting']['ready'], $r12['waiting']['sorted']['pending']], [false, true]);
+        check('[SC12] ★ once it is live they are ready and the list sorts by price again; the guest stays ready',
+            [$r12['live']['ready'], $r12['live']['sorted']['pending'], $r12['live']['sorted']['order'], $r12['live']['guest']], [true, false, 'sort:price:asc', true]);
     }
 
     $catalogue = (string) @file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/CatalogitemsController.php');

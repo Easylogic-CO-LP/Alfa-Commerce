@@ -104,4 +104,32 @@ class JsonApiView extends BaseApiView
         'variant',
         'cartState',
     ];
+
+    /**
+     * The list, and meta.prices-pending when the caller's own prices are not in the price index yet: the list was then
+     * neither sorted nor narrowed by a price or a discount rule (ItemsModel::pricesPending()); the prices it carries are
+     * the caller's own.
+     *
+     * @param array|null $items The items, prepared; read from the model when null.
+     *
+     * @return string The document.
+     *
+     * @since  2.3.0
+     */
+    public function displayList(?array $items = null)
+    {
+        if ($items === null) {
+            $items = [];
+
+            foreach ($this->getModel()->getItems() ?: [] as $item) {
+                $items[] = $this->prepareItem($item);
+            }
+        }
+
+        if ($this->getModel()->pricesPending()) {
+            $this->getDocument()->addMeta('prices-pending', true);
+        }
+
+        return parent::displayList($items);
+    }
 }
