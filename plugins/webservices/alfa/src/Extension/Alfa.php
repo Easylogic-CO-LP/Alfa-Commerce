@@ -156,6 +156,11 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/orders/:id/disputes/:disputeId/reopen', 'orderops.reopenDispute', ['id' => '\d+', 'disputeId' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/orders/:id/disputes/:disputeId/reconcile', 'orderops.reconcileDispute', ['id' => '\d+', 'disputeId' => '\d+'], $defaults),
 
+            // Coupons on a placed order, with the order screen's rules: a code added (or put in place of one the order
+            // holds), a coupon removed. Each answers the whole order, its coupons block included.
+            new Route(['POST'], 'v1/alfa/orders/:id/coupons', 'orderops.addCoupon', ['id' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/orders/:id/coupons/:couponId', 'orderops.removeCoupon', ['id' => '\d+', 'couponId' => '\d+'], $defaults),
+
             // Status transition. Deliberately NOT a PATCH of id_order_status:
             // the fat path always force()s, so it reinstates cancelled orders
             // with no client opt-in.

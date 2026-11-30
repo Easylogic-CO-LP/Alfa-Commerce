@@ -28,24 +28,32 @@ use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
- * One delivery of what a consumer is owed: the oldest due changes, up to {@see self::BATCH}, read with their values
- * now and handed to the consumer in one batch, then each settled.
+ * One delivery of what a consumer is owed: the oldest due changes, up to the consumer's batch size (at most
+ * {@see self::BATCH}), read with their values now and handed to the consumer in one batch, then each settled.
  *
  * - A webhook is posted the batch as signed JSON ({@see WebhookSignature}) at the address the guard vets, pinned to
- *   it. A 2xx answer takes every change of the batch. No answer, a redirect, 401, 403, 408, 425, 429 or a 5xx retries
- *   the batch (a Retry-After longer than the backoff step is honoured): a 401 or 403 is a key being changed or a
- *   passing access problem on the receiver's side, which the next try may no longer meet. Any other 4xx (404, a wrong
- *   address, among them) gives the batch up at once, the status and the first 255 bytes of the answer kept for staff.
+ *   it: an envelope of the payload's version, the shop, the moment it was sent and the changes, kept under
+ *   {@see self::BATCH_BYTES} (the changes past the bound wait for the next request, due at once). A 2xx answer takes
+ *   every change of the batch. No answer, a redirect, 401, 403, 408, 425, 429 or a 5xx retries the batch (a
+ *   Retry-After, in seconds or as an HTTP date, longer than the backoff step is honoured): a 401 or 403 is a key being
+ *   changed or a passing access problem on the receiver's side, which the next try may no longer meet. A 413 (the
+ *   request too large) sends the same changes again at once in requests of half as many, the webhook's batch size
+ *   halved for good (staff raise it again on its screen); a single change answered 413 is given up. Any other 4xx (404,
+ *   a wrong address, among them) gives the batch up at once, the status and the first 255 bytes of the answer kept for
+ *   staff.
  * - A plugin consumer is handed the batch by its targeted onAlfaOutboundDeliver ({@see OutboundDeliverEvent}), its
  *   public method of that name, and answers each change. A plugin with no such method consumes nothing: its changes
  *   settle as no consumer (STATE_NO_CONSUMER), never as a failure. A plugin that cannot be booted leaves the batch
  *   waiting one backoff step, its attempts unchanged.
  *
- * A retried change waits Tasks::BACKOFF_SECONDS for its count of failed attempts (60 seconds, 5 minutes, 30 minutes,
- * 2 hours, 6 hours, 24 hours); after the sixth retry fails it is given up (dead): staff see it in Background and the
- * notice, and may put it back or discard it. A stock or price change given up leaves its unit free to wait again, so
- * the next change of the unit is told with the newest figure. An order's change waits while an older change of the
- * same order is neither sent nor given up, so an order's changes arrive in the order they happened.
+ * Each change handed over keeps the moment of the attempt, how long it took and the change as it was told, which staff
+ * read in its row. A retried change waits Tasks::BACKOFF_SECONDS for its count of failed attempts (60 seconds, 5
+ * minutes, 30 minutes, 2 hours, 6 hours, 24 hours), each step spread by up to a tenth either way so the consumers a
+ * passing fault met do not all come back at the same second; after the sixth retry fails it is given up (dead): staff
+ * see it in Background and the notice, and may put it back or discard it, all of a consumer's at once or one change.
+ * A stock or price change given up leaves its unit free to wait again, so the next change of the unit is told with the
+ * newest figure. An order's change waits while an older change of the same order is neither sent nor given up, so an
+ * order's changes arrive in the order they happened.
  *
  * Settled rows are removed by the runner's retention pass ({@see TaskRetention}), every consumer's alike, paused or
  * idle too: a sent change, or one no consumer took, after {@see self::SENT_KEEP_DAYS} days, a given up or discarded one
@@ -71,11 +79,27 @@ final class OutboundDelivery
     public const STATE_NO_CONSUMER = 'no_consumer';
 
     /**
-     * The most changes in one batch.
+     * The most changes in one batch; a consumer's own batch size is at most this.
      *
      * @since  2.3.0
      */
     public const BATCH = 100;
+
+    /**
+     * The most bytes a webhook's request body carries: the changes that would take it past are left for the next
+     * request. A single change is sent whatever its size.
+     *
+     * @since  2.3.0
+     */
+    public const BATCH_BYTES = 262144;
+
+    /**
+     * The version of a webhook's body, its "version" field: raised only by a change a receiver written for the version
+     * before would read wrongly (a field removed, renamed or given another meaning); a field added keeps it.
+     *
+     * @since  2.3.0
+     */
+    public const PAYLOAD_VERSION = 1;
 
     /**
      * The retries a change is given before it is given up.
@@ -96,6 +120,14 @@ final class OutboundDelivery
      * @since  2.3.0
      */
     public const USER_AGENT = 'AlfaCommerce-Webhook';
+
+    /**
+     * How a webhook's body and each change in it are written: one encoding, so a change's own text is exactly its part
+     * of the body.
+     *
+     * @since  2.3.0
+     */
+    private const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
 
     /**
      * How an address is vetted before a webhook is posted to it: OutboundAddressGuard::vet() unless another check is
@@ -120,11 +152,16 @@ final class OutboundDelivery
      * @param WebhookClient $client The client that posts a webhook's request.
      * @param Closure|null $vet How an address is vetted; null for OutboundAddressGuard::vet().
      * @param Closure|null $post How a request is posted; null for the client's post().
+     * @param int $bodyBytes The most bytes a request's body carries: {@see self::BATCH_BYTES} unless a suite asks less.
      *
      * @since  2.3.0
      */
-    public function __construct(private readonly WebhookClient $client = new WebhookClient(), ?Closure $vet = null, ?Closure $post = null)
-    {
+    public function __construct(
+        private readonly WebhookClient $client = new WebhookClient(),
+        ?Closure $vet = null,
+        ?Closure $post = null,
+        private readonly int $bodyBytes = self::BATCH_BYTES,
+    ) {
         $this->vet = $vet ?? static fn (string $url): array => OutboundAddressGuard::vet(url: $url);
         $this->post = $post ?? fn (string $url, array $vetted, string $body, array $headers): array => $this->client->post(url: $url, vetted: $vetted, body: $body, headers: $headers);
     }
@@ -147,7 +184,7 @@ final class OutboundDelivery
             return ['units' => 0, 'more' => false];
         }
 
-        $rows = $this->due(db: $db, consumerId: $consumerId);
+        $rows = $this->due(db: $db, consumerId: $consumerId, limit: max(1, min(self::BATCH, (int) $consumer->batch_size)));
 
         if ($rows === []) {
             return ['units' => 0, 'more' => false];
@@ -157,15 +194,23 @@ final class OutboundDelivery
         // unit during the delivery queues a row of its own, told with the newer figure next time.
         $this->release(db: $db, rows: $rows);
         $values = OutboundValues::for(rows: $rows);
+        $started = hrtime(true);
         $outcome = (string) $consumer->kind === OutboundConsumers::KIND_PLUGIN
             ? $this->toPlugin(consumer: $consumer, rows: $rows, values: $values)
             : $this->toWebhook(consumer: $consumer, rows: $rows, values: $values);
+        $took = $outcome['told'] === [] ? null : (int) min(4294967295, intdiv(hrtime(true) - $started, 1000000));
 
-        $this->settle(db: $db, consumerId: $consumerId, rows: $rows, answers: $outcome['answers'], retryAfter: $outcome['retryAfter']);
-        OutboundConsumers::noteAttempt(id: $consumerId, ok: $outcome['ok'], result: $outcome['result']);
+        $this->settle(db: $db, consumerId: $consumerId, rows: $rows, answers: $outcome['answers'], retryAfter: $outcome['retryAfter'], told: $outcome['told'], took: $took);
+
+        // A request the receiver found too large: the next ones carry half as many changes.
+        if ($outcome['split'] > 1) {
+            OutboundConsumers::lowerBatch(id: $consumerId, size: intdiv($outcome['split'], 2));
+        }
+
+        OutboundConsumers::noteAttempt(id: $consumerId, ok: $outcome['ok'], result: $outcome['result'], took: $took);
         OutboundConsumers::syncNotice(consumerId: $consumerId);
 
-        return ['units' => \count($rows), 'more' => $this->due(db: $db, consumerId: $consumerId, limit: 1) !== []];
+        return ['units' => \count($rows) - $outcome['cut'], 'more' => $this->due(db: $db, consumerId: $consumerId, limit: 1) !== []];
     }
 
     /**
@@ -178,82 +223,113 @@ final class OutboundDelivery
     public static function body(array $changes): string
     {
         return json_encode(
-            ['shop' => OutboundValues::shop(), 'sent_at' => gmdate('Y-m-d\TH:i:s\Z'), 'changes' => $changes],
-            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
+            ['version' => self::PAYLOAD_VERSION, 'shop' => OutboundValues::shop(), 'sent_at' => gmdate('Y-m-d\TH:i:s\Z'), 'changes' => $changes],
+            self::JSON_FLAGS,
         );
     }
 
     /**
      * Post a body to a webhook, signed: what a batch and a test both send.
      *
-     * @param object $consumer The webhook's row (url, secret).
+     * @param object $consumer The webhook's row (url, the secret as kept).
      * @param string $body The body.
      * @param string $deliveryId What X-Alfa-Delivery says: the first and last change of the batch.
      *
      * @return array{status: int, body: string, error: string, retryAfter: int|null}
      *
      * @throws OutboundAddressRefused When the address is refused; nothing was sent.
+     * @throws WebhookSecretUnavailable When the secret cannot be opened; nothing was sent.
      *
      * @since  2.3.0
      */
     public function post(object $consumer, string $body, string $deliveryId): array
     {
         $url = (string) $consumer->url;
+        $signature = WebhookSignature::header(secret: WebhookSecretVault::open(kept: (string) $consumer->secret), timestamp: time(), body: $body);
         $vetted = ($this->vet)($url);
 
         return ($this->post)($url, $vetted, $body, [
             'Content-Type' => 'application/json',
             'User-Agent' => self::USER_AGENT,
             'X-Alfa-Delivery' => $deliveryId,
-            WebhookSignature::HEADER => WebhookSignature::header(secret: (string) $consumer->secret, timestamp: time(), body: $body),
+            WebhookSignature::HEADER => $signature,
         ]);
     }
 
     /**
-     * Hand a batch to a webhook.
+     * Hand a batch to a webhook: the changes in their order up to the body's bound, the rest left due at once.
      *
      * @param object $consumer The consumer's row.
      * @param list<object> $rows The batch.
      * @param array<int, array<string, mixed>> $values The changes as they are told, by row id.
      *
-     * @return array{answers: array<int, array{0: string, 1: string}>, retryAfter: int|null, ok: bool, result: string}
+     * @return array{answers: array<int, array{0: string, 1: string}>, retryAfter: int|null, ok: bool, result: string, told: array<int, string>, split: int, cut: int}
      *
      * @since  2.3.0
      */
     private function toWebhook(object $consumer, array $rows, array $values): array
     {
         $ids = array_map(static fn (object $row): int => (int) $row->id, $rows);
-        $all = static fn (string $answer, string $reason): array => array_fill_keys($ids, [$answer, $reason]);
+        $answers = array_fill_keys($ids, ['later', '']);
 
         try {
-            $answer = $this->post(consumer: $consumer, body: self::body(changes: array_values(array_intersect_key($values, array_flip($ids)))), deliveryId: min($ids) . '-' . max($ids));
-        } catch (OutboundAddressRefused $e) {
-            return ['answers' => $all('retry', $e->reason), 'retryAfter' => null, 'ok' => false, 'result' => $e->reason];
+            // Each change's own text, as it stands in the body: the body is cut before the change that would take it
+            // past its bound (one change at least).
+            $told = [];
+            $bytes = \strlen(self::body(changes: []));
+
+            foreach ($ids as $id) {
+                $part = json_encode($values[$id] ?? [], self::JSON_FLAGS);
+                $grown = $bytes + \strlen($part) + ($told === [] ? 0 : 1);
+
+                if ($told !== [] && $grown > $this->bodyBytes) {
+                    break;
+                }
+
+                $told[$id] = $part;
+                $bytes = $grown;
+            }
+
+            $sent = array_keys($told);
+            $all = static fn (string $answer, string $reason): array => array_replace($answers, array_fill_keys($sent, [$answer, $reason]));
+            $changes = array_map(static fn (int $id): array => $values[$id] ?? [], $sent);
+            $answer = $this->post(consumer: $consumer, body: self::body(changes: $changes), deliveryId: min($sent) . '-' . max($sent));
+        } catch (OutboundAddressRefused | WebhookSecretUnavailable $e) {
+            return ['answers' => array_fill_keys($ids, ['retry', $e->reason]), 'retryAfter' => null, 'ok' => false, 'result' => $e->reason, 'told' => [], 'split' => 0, 'cut' => 0];
         } catch (Throwable $e) {
             Log::add('Outgoing notifications: the webhook #' . (int) $consumer->id . ' could not be posted: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, OutboundFeed::LOG);
 
-            return ['answers' => $all('retry', $e::class), 'retryAfter' => null, 'ok' => false, 'result' => $e::class];
+            return ['answers' => array_fill_keys($ids, ['retry', $e::class]), 'retryAfter' => null, 'ok' => false, 'result' => $e::class, 'told' => [], 'split' => 0, 'cut' => 0];
         }
 
         $status = $answer['status'];
+        $outcome = ['retryAfter' => null, 'ok' => false, 'told' => $told, 'split' => 0, 'cut' => \count($ids) - \count($told)];
 
         if ($status >= 200 && $status < 300) {
-            return ['answers' => $all('delivered', ''), 'retryAfter' => null, 'ok' => true, 'result' => 'HTTP ' . $status];
+            return ['answers' => $all('delivered', ''), 'ok' => true, 'result' => 'HTTP ' . $status] + $outcome;
         }
 
         if ($status === 0) {
             $reason = 'No answer: ' . $answer['error'];
 
-            return ['answers' => $all('retry', $reason), 'retryAfter' => null, 'ok' => false, 'result' => $reason];
+            return ['answers' => $all('retry', $reason), 'result' => $reason] + $outcome;
         }
 
         $reason = 'HTTP ' . $status . ($answer['body'] !== '' ? ': ' . $answer['body'] : '');
 
-        if (self::retriable(status: $status)) {
-            return ['answers' => $all('retry', $reason), 'retryAfter' => $answer['retryAfter'], 'ok' => false, 'result' => $reason];
+        // Too large for the receiver: the same changes go again at once, in requests of half as many; one change alone
+        // cannot be made smaller and is given up.
+        if ($status === 413) {
+            return \count($told) > 1
+                ? ['answers' => $all('later', $reason), 'result' => $reason, 'split' => \count($told)] + $outcome
+                : ['answers' => $all('refused', $reason), 'result' => $reason] + $outcome;
         }
 
-        return ['answers' => $all('refused', $reason), 'retryAfter' => null, 'ok' => false, 'result' => $reason];
+        if (self::retriable(status: $status)) {
+            return ['answers' => $all('retry', $reason), 'retryAfter' => $answer['retryAfter'], 'result' => $reason] + $outcome;
+        }
+
+        return ['answers' => $all('refused', $reason), 'result' => $reason] + $outcome;
     }
 
     /**
@@ -265,7 +341,7 @@ final class OutboundDelivery
      * @param list<object> $rows The batch.
      * @param array<int, array<string, mixed>> $values The changes as they are told, by row id.
      *
-     * @return array{answers: array<int, array{0: string, 1: string}>, retryAfter: int|null, ok: bool, result: string}
+     * @return array{answers: array<int, array{0: string, 1: string}>, retryAfter: int|null, ok: bool, result: string, told: array<int, string>, split: int, cut: int}
      *
      * @since  2.3.0
      */
@@ -279,13 +355,20 @@ final class OutboundDelivery
             $plugin = PluginId::of((string) $consumer->plugin);
             $loaded = $helper->bootForWork($plugin);
         } catch (PluginUnavailable $e) {
-            return ['answers' => $all('hold', ErrorText::of($e)), 'retryAfter' => null, 'ok' => false, 'result' => ErrorText::of($e)];
+            return ['answers' => $all('hold', ErrorText::of($e)), 'retryAfter' => null, 'ok' => false, 'result' => ErrorText::of($e), 'told' => [], 'split' => 0, 'cut' => 0];
         }
 
         if (!$helper->declares($loaded, OutboundDeliverEvent::NAME)) {
             $reason = 'The plugin ' . $plugin . ' has no ' . OutboundDeliverEvent::NAME . '(): no consumer.';
 
-            return ['answers' => $all('none', $reason), 'retryAfter' => null, 'ok' => true, 'result' => $reason];
+            return ['answers' => $all('none', $reason), 'retryAfter' => null, 'ok' => true, 'result' => $reason, 'told' => [], 'split' => 0, 'cut' => 0];
+        }
+
+        // The changes as the plugin is handed them, for staff to read in each row; never a reason the batch fails.
+        $told = [];
+
+        foreach ($ids as $id) {
+            $told[$id] = (string) json_encode($values[$id] ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
         }
 
         $changes = [];
@@ -312,7 +395,7 @@ final class OutboundDelivery
             Log::add('Outgoing notifications: the plugin ' . $plugin . ' failed on a batch of ' . \count($ids) . ' changes; every one is retried: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, OutboundFeed::LOG);
             $reason = 'The plugin ' . $plugin . ' failed (' . $e::class . '); see the log ' . OutboundFeed::LOG . '.';
 
-            return ['answers' => $all('retry', $reason), 'retryAfter' => null, 'ok' => false, 'result' => $reason];
+            return ['answers' => $all('retry', $reason), 'retryAfter' => null, 'ok' => false, 'result' => $reason, 'told' => $told, 'split' => 0, 'cut' => 0];
         }
 
         $answers = $all('retry', 'The plugin gave no answer for this change.');
@@ -323,7 +406,7 @@ final class OutboundDelivery
             $delivered += $answer === 'delivered' ? 1 : 0;
         }
 
-        return ['answers' => $answers, 'retryAfter' => null, 'ok' => $delivered === \count($ids), 'result' => $delivered . ' / ' . \count($ids) . ' delivered'];
+        return ['answers' => $answers, 'retryAfter' => null, 'ok' => $delivered === \count($ids), 'result' => $delivered . ' / ' . \count($ids) . ' delivered', 'told' => $told, 'split' => 0, 'cut' => 0];
     }
 
     /**
@@ -441,20 +524,25 @@ final class OutboundDelivery
 
     /**
      * Settle a batch by its answers, in one transaction: taken, retried on the backoff (given up after the last
-     * retry), given up at once, taken by no consumer, or held one backoff step without counting an attempt. A stock or
-     * price row retried or held stands for its unit again (pending), unless a newer change of the unit already waits:
-     * then it is discarded as overtaken, the waiting row telling the unit's value. An order's row retried or held takes
-     * its later rows along to the same moment, so none of them is read as due while the oldest waits.
+     * retry), given up at once, taken by no consumer, held one backoff step without counting an attempt, or left due
+     * at once without counting one (a change past the body's bound, or of a request the receiver found too large). A
+     * stock or price row retried, held or left stands for its unit again (pending), unless a newer change of the unit
+     * already waits: then it is discarded as overtaken, the waiting row telling the unit's value. An order's row
+     * retried or held takes its later rows along to the same moment, so none of them is read as due while the oldest
+     * waits. Each change handed over keeps the moment of the attempt, how long it took and the change as it was told.
      *
      * @param DatabaseDriver $db The connection.
      * @param int $consumerId The consumer.
      * @param list<object> $rows The batch.
-     * @param array<int, array{0: string, 1: string}> $answers By row id: delivered, retry, refused, none or hold, and why.
+     * @param array<int, array{0: string, 1: string}> $answers By row id: delivered, retry, refused, none, hold or later,
+     *                                                         and why.
      * @param int|null $retryAfter Seconds the consumer asked to wait, or null.
+     * @param array<int, string> $told By row id, the change as it was told, for the changes handed over.
+     * @param int|null $took Milliseconds the hand-over took; null when nothing was handed over.
      *
      * @since  2.3.0
      */
-    private function settle(DatabaseDriver $db, int $consumerId, array $rows, array $answers, ?int $retryAfter): void
+    private function settle(DatabaseDriver $db, int $consumerId, array $rows, array $answers, ?int $retryAfter, array $told, ?int $took): void
     {
         $db->transactionStart(true);
 
@@ -464,7 +552,7 @@ final class OutboundDelivery
                 [$answer, $reason] = $answers[$id] ?? ['retry', 'No answer for this change.'];
                 $failed = (int) $row->attempts + 1;
                 $merged = \in_array((string) $row->topic, OutboundTopics::MERGED, true);
-                $waitsAgain = $merged && ($answer === 'hold' || ($answer === 'retry' && $failed <= self::RETRIES));
+                $waitsAgain = $merged && (\in_array($answer, ['hold', 'later'], true) || ($answer === 'retry' && $failed <= self::RETRIES));
 
                 // A unit whose newer change waits already: this one is overtaken and discarded.
                 if ($waitsAgain && OutboundFeed::waiting(consumerId: $consumerId, topic: (string) $row->topic, itemId: (int) $row->subject_id, unitId: (int) $row->unit_id)) {
@@ -473,11 +561,22 @@ final class OutboundDelivery
                     continue;
                 }
 
+                // An order's change left for the next request without being handed over: it is due as it was.
+                if ($answer === 'later' && $reason === '' && !$waitsAgain && !isset($told[$id])) {
+                    continue;
+                }
+
                 $query = $db->getQuery(true)->update($db->quoteName(OutboundFeed::DELIVERIES))->where($db->quoteName('id') . ' = ' . $id);
                 $waitUntil = null;
 
                 if ($waitsAgain) {
                     $query->set($db->quoteName('pending') . ' = 1');
+                }
+
+                if (isset($told[$id])) {
+                    $query->set($db->quoteName('last_attempt_at') . ' = UTC_TIMESTAMP(6)')
+                        ->set($db->quoteName('last_duration_ms') . ' = ' . ($took === null ? 'NULL' : $took))
+                        ->set($db->quoteName('sent_json') . ' = ' . $db->quote($told[$id]));
                 }
 
                 if ($answer === 'delivered') {
@@ -497,12 +596,17 @@ final class OutboundDelivery
                         ->set($db->quoteName('sent_at') . ' = UTC_TIMESTAMP(6)')
                         ->set($db->quoteName('last_error') . ' = ' . $db->quote(substr($reason, 0, 500)));
                 } elseif ($answer === 'hold') {
-                    $wait = Tasks::BACKOFF_SECONDS[min((int) $row->attempts, \count(Tasks::BACKOFF_SECONDS) - 1)];
-                    $waitUntil = 'UTC_TIMESTAMP(6) + INTERVAL ' . $wait . ' SECOND';
+                    $waitUntil = 'UTC_TIMESTAMP(6) + INTERVAL ' . self::backoff(step: (int) $row->attempts) . ' SECOND';
                     $query->set($db->quoteName('next_attempt_at') . ' = ' . $waitUntil)
                         ->set($db->quoteName('last_error') . ' = ' . $db->quote(substr($reason, 0, 500)));
+                } elseif ($answer === 'later') {
+                    // Due again at once, its attempts as they were; the reason kept only when it was handed over.
+                    if ($reason !== '') {
+                        $query->set($db->quoteName('last_error') . ' = ' . $db->quote(substr($reason, 0, 500)));
+                    }
                 } else {
-                    $wait = max(Tasks::BACKOFF_SECONDS[min($failed - 1, \count(Tasks::BACKOFF_SECONDS) - 1)], min((int) $retryAfter, 86400));
+                    // A Retry-After longer than the step is the wait itself, never spread.
+                    $wait = max(self::backoff(step: $failed - 1), min((int) $retryAfter, 86400));
                     $waitUntil = 'UTC_TIMESTAMP(6) + INTERVAL ' . $wait . ' SECOND';
                     $query->set($db->quoteName('attempts') . ' = ' . $failed)
                         ->set($db->quoteName('next_attempt_at') . ' = ' . $waitUntil)
@@ -543,6 +647,22 @@ final class OutboundDelivery
 
             throw $e;
         }
+    }
+
+    /**
+     * The wait of a backoff step, spread by up to a tenth either way: Tasks::BACKOFF_SECONDS for the step (the last
+     * step for any after it), so consumers a passing fault met together do not all come back at the same second.
+     *
+     * @param int $step The step: the failed attempts before this one.
+     *
+     * @since  2.3.0
+     */
+    private static function backoff(int $step): int
+    {
+        $base = Tasks::BACKOFF_SECONDS[max(0, min($step, \count(Tasks::BACKOFF_SECONDS) - 1))];
+        $spread = intdiv($base, 10);
+
+        return $base + random_int(-$spread, $spread);
     }
 
     /**

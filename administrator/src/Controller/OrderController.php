@@ -1439,29 +1439,6 @@ class OrderController extends FormController
     //  Coupons on a placed order
 
     /**
-     * Why a code was not added to, or removed from, a placed order, in staff wording.
-     *
-     * @var array<string, string>
-     * @since 2.3.0
-     */
-    private const COUPON_REFUSALS = [
-        CouponOutcome::CONDITIONS_NOT_MET => 'COM_ALFA_ORDER_COUPON_CONDITIONS_NOT_MET',
-        CouponOutcome::CUSTOMER_LIMIT_REACHED => 'COM_ALFA_ORDER_COUPON_CUSTOMER_LIMIT_REACHED',
-        CouponOutcome::EXPIRED => 'COM_ALFA_ORDER_COUPON_EXPIRED',
-        CouponOutcome::NOT_ELIGIBLE => 'COM_ALFA_ORDER_COUPON_NOT_ELIGIBLE',
-        CouponOutcome::NOT_FOUND => 'COM_ALFA_ORDER_COUPON_NOT_FOUND',
-        CouponOutcome::NOT_YET_ACTIVE => 'COM_ALFA_ORDER_COUPON_NOT_YET_ACTIVE',
-        CouponOutcome::REQUIRES_LOGIN => 'COM_ALFA_ORDER_COUPON_REQUIRES_LOGIN',
-        CouponOutcome::UNPUBLISHED => 'COM_ALFA_ORDER_COUPON_UNPUBLISHED',
-        CouponOutcome::USAGE_LIMIT_REACHED => 'COM_ALFA_ORDER_COUPON_USAGE_LIMIT_REACHED',
-        OrderCoupons::GONE => 'COM_ALFA_ORDER_COUPON_GONE',
-        OrderCoupons::NOT_COMBINABLE => 'COM_ALFA_ORDER_COUPON_NOT_COMBINABLE',
-        OrderCoupons::NOTHING_OFF => 'COM_ALFA_ORDER_COUPON_NOTHING_OFF',
-        OrderCoupons::ON_ORDER => 'COM_ALFA_ORDER_COUPON_ON_ORDER',
-        OrderCoupons::SHARES_NOT_KEPT => 'COM_ALFA_ORDER_COUPON_SHARES_NOT_KEPT',
-    ];
-
-    /**
      * Add a code to a placed order, or put it in place of one the order holds, from the order screen's Coupons card.
      *
      * POST, token-checked, Orders edit. The card's sibling form posts the code, the coupon it replaces (0 = none) and
@@ -1494,7 +1471,7 @@ class OrderController extends FormController
                     'success',
                 );
             } else {
-                $app->enqueueMessage(Text::_(self::COUPON_REFUSALS[$result->outcome] ?? 'COM_ALFA_ORDER_COUPON_NOT_FOUND'), 'warning');
+                $app->enqueueMessage(Text::_(OrderCoupons::refusalKey($result->outcome)), 'warning');
             }
         } catch (Throwable $e) {
             // Escaped, as every sibling task escapes.
@@ -1535,7 +1512,7 @@ class OrderController extends FormController
             $app->enqueueMessage(
                 $outcome === OrderCoupons::REMOVED
                     ? Text::sprintf('COM_ALFA_ORDER_COUPON_REMOVED', htmlspecialchars($code, ENT_QUOTES, 'UTF-8'))
-                    : Text::_(self::COUPON_REFUSALS[$outcome]),
+                    : Text::_(OrderCoupons::refusalKey($outcome)),
                 $outcome === OrderCoupons::REMOVED ? 'success' : 'warning',
             );
         } catch (Throwable $e) {
