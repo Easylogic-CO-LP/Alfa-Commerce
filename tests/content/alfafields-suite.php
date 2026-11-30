@@ -35,7 +35,8 @@
  *         search's plain text (PlainText::fromHtml()) drops them, so the search index's document and a search
  *         result's line hold none and a search for "alfafield" finds no product by them; the search module's
  *         result lines, the catalogue module's category cards and the manufacturers list use the helper; the
- *         translated read the REST API answers with still returns the text as stored.
+ *         translated read the REST API answers with still returns the text as stored. Only the plugins' own tags
+ *         are tokens: text the shop writes in braces, such as "sizes {S M}", stays.
  *   [AF9] ★ a category's page and a manufacturer's page run their description through the content plugins, in the
  *         contexts com_alfa.category and com_alfa.manufacturer, once in a request, after their meta description was
  *         made from the text as written: a token naming a product with item= shows its values there, and one naming
@@ -457,6 +458,15 @@ try {
     $html = '<p>Soft <b>wool</b> {alfafield ' . $colourKey . '}{loadmoduleid 5}</p><p>{loadposition banner} warm.</p>';
     check('[AF8] ★ the one helper keeps the HTML and takes every plugin token out', AlfaHelper::withoutPluginTokens(html: $html), '<p>Soft <b>wool</b> </p><p> warm.</p>');
     check('[AF8] ★ the search\'s plain text drops them too', PlainText::fromHtml($html), 'Soft wool warm.');
+    check(
+        '[AF8] ★ only the plugins\' own tags are tokens: text the shop writes in braces stays',
+        [
+            AlfaHelper::withoutPluginTokens(html: '<p>Sizes {S M}, {1} and {alfafields x}{loadposition banner}</p>'),
+            PlainText::fromHtml('<p>Sizes {S M} {alfafield ' . $colourKey . '}</p>'),
+            AlfaHelper::metaDescription(text: '<p>Sizes {S M}{emailcloak=off}</p>'),
+        ],
+        ['<p>Sizes {S M}, {1} and {alfafields x}</p>', 'Sizes {S M}', 'Sizes S M'],
+    );
 
     // The search index's document of the own product, whose short and full descriptions hold tokens in every
     // language, and a search result's line made from its row.
