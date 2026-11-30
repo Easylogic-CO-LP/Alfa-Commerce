@@ -78,9 +78,10 @@ class ItemfieldModel extends AlfaAdminModel
 
     /**
      * Build the form and inject the type plugin's params (alfa-item-fields
-     * group). Once a field has an id, `type` and `behavior` are locked:
+     * group). Once a field has an id, `type`, `behavior` and its key are locked:
      * changing the type would orphan plugin-owned value params, changing the
-     * behavior would invalidate existing combinations.
+     * behavior would invalidate existing combinations, and a text's
+     * {alfafield key} token names the field by its key (save() keeps it).
      *
      * @param array $data Data for the form.
      * @param bool $loadData True to load form data from the model state.
@@ -115,6 +116,7 @@ class ItemfieldModel extends AlfaAdminModel
 
         if ($id > 0) {
             $form->setFieldAttribute('type', 'readonly', 'true');
+            $form->setFieldAttribute('field_name', 'readonly', 'true');
         }
 
         return $form;
@@ -224,6 +226,25 @@ class ItemfieldModel extends AlfaAdminModel
     }
 
     /**
+     * The key a field is stored with, '' when it has none or does not exist.
+     *
+     * @param int $fieldId The field.
+     *
+     * @since  2.3.0
+     */
+    private function storedKey(int $fieldId): string
+    {
+        $db = $this->getDatabase();
+
+        return (string) $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('field_name'))
+                ->from($db->quoteName('#__alfa_item_fields'))
+                ->where($db->quoteName('id') . ' = ' . $fieldId),
+        )->loadResult();
+    }
+
+    /**
      * Method to save the form data.
      *
      * @param array $data The form data.
@@ -248,41 +269,58 @@ class ItemfieldModel extends AlfaAdminModel
         $key = $table->getKeyName();
         $isNew = ($data[$key] ?? 0) <= 0;
 
-        // field_name is the machine key (NOT translatable). When left blank,
-        // derive it from the name, preferring the default language, then any
-        // other language that has a value.
-        if (empty($data['field_name'])) {
-            $candidates = [$data['name_' . MultilingualHelper::getDefaultLanguageTag()] ?? ''];
+        // THE KEY IS SET ONCE. A text's {alfafield key} token names the field by its key, so the key a field was first
+        // saved with stays: a save that sends none, or the same, keeps it, and one that sends another is refused before
+        // anything is written. A field stored without a key takes one as a new field does.
+        $storedKey = $isNew ? '' : $this->storedKey(fieldId: (int) $data[$key]);
 
-            foreach ($data as $dataKey => $dataValue) {
-                if (is_string($dataValue) && str_starts_with($dataKey, 'name_')) {
-                    $candidates[] = $dataValue;
+        if ($storedKey !== '') {
+            $sentKey = trim((string) ($data['field_name'] ?? ''));
+
+            if ($sentKey !== '' && $sentKey !== $storedKey && OutputFilter::stringURLSafe($sentKey) !== $storedKey) {
+                $this->setError(Text::sprintf('COM_ALFA_ITEMFIELD_KEY_KEPT', $storedKey));
+
+                return false;
+            }
+
+            $data['field_name'] = $storedKey;
+        } else {
+            // field_name is the machine key (NOT translatable). When left blank,
+            // derive it from the name, preferring the default language, then any
+            // other language that has a value.
+            if (empty($data['field_name'])) {
+                $candidates = [$data['name_' . MultilingualHelper::getDefaultLanguageTag()] ?? ''];
+
+                foreach ($data as $dataKey => $dataValue) {
+                    if (is_string($dataValue) && str_starts_with($dataKey, 'name_')) {
+                        $candidates[] = $dataValue;
+                    }
+                }
+
+                foreach ($candidates as $candidate) {
+                    if (trim((string) $candidate) !== '') {
+                        $data['field_name'] = $candidate;
+                        break;
+                    }
                 }
             }
 
-            foreach ($candidates as $candidate) {
-                if (trim((string) $candidate) !== '') {
-                    $data['field_name'] = $candidate;
+            $data['field_name'] = OutputFilter::stringURLSafe((string) ($data['field_name'] ?? ''));
+
+            if ($data['field_name'] === '') {
+                $this->setError(Text::_('COM_ALFA_ITEMFIELD_NAME_REQUIRED'));
+
+                return false;
+            }
+
+            // The column carries a UNIQUE key: increment with a dash suffix until
+            // free (ignoring the record itself on edit).
+            while ($table->load(['field_name' => $data['field_name']])) {
+                if ((int) $table->id === (int) ($data[$key] ?? 0)) {
                     break;
                 }
+                $data['field_name'] = StringHelper::increment($data['field_name'], 'dash');
             }
-        }
-
-        $data['field_name'] = OutputFilter::stringURLSafe((string) $data['field_name']);
-
-        if ($data['field_name'] === '') {
-            $this->setError(Text::_('COM_ALFA_ITEMFIELD_NAME_REQUIRED'));
-
-            return false;
-        }
-
-        // The column carries a UNIQUE key: increment with a dash suffix until
-        // free (ignoring the record itself on edit).
-        while ($table->load(['field_name' => $data['field_name']])) {
-            if ((int) $table->id === (int) ($data[$key] ?? 0)) {
-                break;
-            }
-            $data['field_name'] = StringHelper::increment($data['field_name'], 'dash');
         }
 
         // VISIBILITY: fold the standalone showon rule + effect into the params
