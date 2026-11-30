@@ -25,6 +25,10 @@
  *   [SC6] the product list field reads ids, rows and JSON alike; the saved rule answers ids for every list.
  *   [SC7] ★ deleting the only product a rule names is refused, naming the rule.
  *   [SC8] (needs a prepared price index context) the product's index periods end where the rule's days end.
+ *   [SC10] (needs a prepared price index context) ★ the index records beside each price the rules that gave it, period
+ *         by period (none for a product excluded, none for a product whose own sale stands in for the rules), and the
+ *         storefront list narrowed to a rule holds exactly the products whose price comes from it now, its count the
+ *         same; the REST catalogue reads the same filter.
  *   [SC9] ★ the prices editor's preview of a variant's row (its Studio) takes the rules the variant takes, as the engine
  *         prices it: by its own switch as stored, or by the choice its Studio holds now; its after-discounts figure is
  *         what the shop charges the variant; a combination of another product, and an unknown choice, are refused.
@@ -260,13 +264,13 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
     return (int) $itemModel->getState('item.id');
 };
 
-$product = static function (string $tag, int $category, int $rules = 1) use ($saveItem, $named, $run): int {
+$product = static function (string $tag, int $category, int $rules = 1, string $sale = '') use ($saveItem, $named, $run): int {
     return $saveItem([
         'id' => 0, 'state' => 1, 'sku' => 'DS-' . strtoupper($run) . '-' . $tag,
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
         'discount_rules' => $rules,
         'prices' => [[
-            'id' => 0, 'value' => '100.00000000', 'override_value' => '', 'override_type' => 'start', 'price_status' => '1',
+            'id' => 0, 'value' => '100.00000000', 'override_value' => $sale, 'override_type' => 'start', 'price_status' => '1',
             'country_id' => 0, 'usergroup_id' => 0, 'user_id' => 0, 'currency_id' => 0, 'quantity_start' => '', 'quantity_end' => '',
             'publish_up' => '', 'publish_down' => '',
         ]],
@@ -304,6 +308,8 @@ try {
     $pSwitch = $product('switch', $catA, 0);
     $pNew = $product('new', $catA);
     $pOld = $product('old', $catA);
+    // A product of category A with its own sale: the sale stands in for every rule.
+    $pSale = $product('sale', $catA, 1, '80.00000000');
 
     // A product made thirty days ago, and a variant of the excluded product that takes the rules on its own and one
     // that takes none.
@@ -428,6 +434,64 @@ try {
         ];
     }
 
+    // [SC10] The rules beside each price, and the storefront list narrowed to a rule: this run's products of category A
+    // written into the index now (the one excluded by its switch and the one with its own sale among them), read in the
+    // context the storefront reads for this process's visitor.
+    $visitor = PriceIndexSyncService::readContext(context: PriceContext::fromSession());
+    $byRule = null;
+
+    if ($visitor !== null) {
+        $written = [$pIn, $pOut, $pSwitch, $pSale];
+        (new PriceIndexSyncService())->syncItems($written);
+        $visitorContext = (int) $visitor['context'];
+
+        /** The run's rules recorded beside each written product's row of the period that holds the moment. */
+        $rulesAt = static function (string $moment) use ($db, $p, $visitorContext, $written, $mine): array {
+            $at = $db->quote($moment);
+            $out = array_fill_keys($written, []);
+
+            foreach ($db->setQuery(
+                "SELECT d.item_id, d.discount_id FROM `{$p}alfa_items_price_index_discounts` d"
+                . " INNER JOIN `{$p}alfa_items_price_index` i ON i.context_id = d.context_id AND i.item_id = d.item_id AND i.combination_id = d.combination_id AND i.valid_from = d.valid_from"
+                . " WHERE d.context_id = {$visitorContext} AND d.combination_id = 0 AND d.item_id IN (" . implode(',', $written) . ')'
+                . " AND i.valid_from <= {$at} AND (i.valid_until IS NULL OR i.valid_until > {$at}) ORDER BY d.item_id, d.discount_id",
+            )->loadObjectList() ?: [] as $row) {
+                if (\in_array((int) $row->discount_id, $mine, true)) {
+                    $out[(int) $row->item_id][] = (int) $row->discount_id;
+                }
+            }
+
+            return $out;
+        };
+
+        /** The storefront list over the written products alone, narrowed to the rules given: its products and its count. */
+        $listedBy = static function (array $discounts) use ($factory, $written): array {
+            $model = $factory->createModel('Items', 'Site', ['ignore_request' => true]);
+            $model->setState('filter.id', $written);
+            $model->setState('filter.discount', $discounts);
+            $model->setState('plugin.layouts', false);
+            $model->setState('list.media', false);
+            $model->setState('list.price', false);
+            $model->setState('list.limit', 0);
+            $model->setState('list.start', 0);
+            $ids = array_map(static fn (object $item): int => (int) $item->id, $model->getItems() ?: []);
+            sort($ids);
+
+            return ['ids' => $ids, 'total' => (int) $model->getTotal()];
+        };
+
+        $createdIn = (string) $db->setQuery("SELECT created FROM `{$p}alfa_items` WHERE id = {$pIn}")->loadResult();
+        $byRule = [
+            'now' => $rulesAt(ActiveDateCondition::now()),
+            'later' => $rulesAt(NewProducts::until($createdIn, null, 7, NewProducts::FROM_CREATED))[$pIn],
+            'd1' => $listedBy([$d1]),
+            'd2' => $listedBy([$d2]),
+            'both' => $listedBy([$d1, $d2]),
+            'd3' => $listedBy([$d3]),
+            'none' => $listedBy([]),
+        ];
+    }
+
     // [SC9] The prices editor's preview of a variant's row, as its Studio asks for it: the variants of the excluded
     // product, and a variant that follows the product the rules reach, made last so no reading above sees it.
     PriceDataLoader::forgetLoaded();
@@ -481,7 +545,8 @@ try {
     $result = ['reach' => $reach, 'shopTen' => $shopTen, 'switches' => $switches, 'variants' => $variants, 'saved' => $savedShape, 'savedD3' => [(int) $savedD3->new_products, (int) $savedD3->new_days],
         'delete' => ['result' => $deleted, 'named' => str_contains($deleteError, 'DS disposable rule D1 ' . $run), 'kept' => $stillThere], 'edge' => $edge,
         'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
-        'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio];
+        'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule,
+        'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale]];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -556,6 +621,25 @@ if (isset($result['error'])) {
     } else {
         check('[SC8] the index period of the product made today ends where the rule\'s seven days end', $result['edge']['until'], $result['edge']['expected']);
     }
+
+    if ($result['byRule'] === null) {
+        echo "  skip [SC10] the price index holds no prepared context for this process's visitor on this shop\n";
+    } else {
+        echo "\nthe rules beside each price, and the list narrowed to a rule\n";
+        $b = $result['byRule'];
+        ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale] = $result['written'];
+        $pIn = $result['ids']['in'];
+        check('[SC10] ★ the index records the rules that give each price now: the named and the category rules on the named product, the category rules on the other, none on the product excluded by its switch, none on the product whose own sale stands in for them',
+            $b['now'], [$pIn => [$d1, $d2, $d4], $pOut => [$d2, $d4], $pSwitch => [], $pSale => []]);
+        check('[SC10] ★ period by period: once the rule leaving new products out for seven days reaches the named product, its next period records it too', $b['later'], [$d1, $d2, $d3, $d4]);
+        check('[SC10] ★ the storefront list narrowed to the rule naming one product holds that product alone, its count one', $b['d1'], ['ids' => [$pIn], 'total' => 1]);
+        check('[SC10] ★ narrowed to the category rule it holds the two products it prices, not the one excluded by its switch nor the one with its own sale, its count two', $b['d2'], ['ids' => [$pIn, $pOut], 'total' => 2]);
+        check('[SC10] two rules read as either', $b['both'], ['ids' => [$pIn, $pOut], 'total' => 2]);
+        check('[SC10] a rule that prices none of them now lists none, while the list without the filter holds all four', [$b['d3'], $b['none']['ids']], [['ids' => [], 'total' => 0], [$pIn, $pOut, $pSwitch, $pSale]]);
+    }
+
+    $catalogue = (string) @file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/CatalogitemsController.php');
+    check('[SC10] the REST catalogue reads the same filter, filter[discount]', str_contains($catalogue, "\$this->modelState->set('filter.discount'"), true);
 
     echo "\nthe Studio's preview of a variant's price row\n";
     $s = $result['studio'];

@@ -68,6 +68,13 @@ class ModelField extends ListField
             $this->options[$modelName . '-' . $item['value']] ??= $item;
         }
 
+        // only="3,7": the records given alone, as a bar that shows what a request holds and offers nothing more.
+        $only = array_filter(array_map('trim', explode(',', (string) $this->getAttribute('only', ''))), static fn (string $value): bool => $value !== '');
+
+        if ($only !== []) {
+            $this->options = array_filter($this->options, static fn ($item): bool => \in_array((string) (((array) $item)['value'] ?? ''), $only, true));
+        }
+
         return $this->options;
     }
 

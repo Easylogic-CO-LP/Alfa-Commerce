@@ -1481,6 +1481,26 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_price_index` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Price index: the resolved price of every unit per pricing context and period';
 
 --
+-- Table structure for table `#__alfa_items_price_index_discounts`
+--
+-- The discount rules that gave each price of the price index: one row per index row and rule the engine applied to
+-- that unit in that context and period (a unit whose own sale stands in for the rules has none). Written with its
+-- index row, in the same transaction, by PriceIndexSyncService only, and removed with it (the foreign key cascades
+-- every removal of an index row). The storefront's discount filter reads it beside the visitor's index row.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_items_price_index_discounts` (
+  `context_id` int(10) UNSIGNED NOT NULL COMMENT 'The index row: its context',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The index row: its product',
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The index row: its combination, 0 for the product itself',
+  `valid_from` datetime NOT NULL COMMENT 'The index row: its period start',
+  `discount_id` int(11) UNSIGNED NOT NULL COMMENT '#__alfa_discounts.id: a rule the engine applied to the price',
+  PRIMARY KEY (`context_id`,`item_id`,`combination_id`,`valid_from`,`discount_id`),
+  KEY `idx_context_discount` (`context_id`,`discount_id`),
+  CONSTRAINT `fk_price_index_discounts_row` FOREIGN KEY (`context_id`,`item_id`,`combination_id`,`valid_from`) REFERENCES `#__alfa_items_price_index` (`context_id`,`item_id`,`combination_id`,`valid_from`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The discount rules that gave each price of the price index';
+
+--
 -- Table structure for table `#__alfa_price_group_sets`
 --
 -- The sets of pricing groups customers hold: a part of each pricing context's key.

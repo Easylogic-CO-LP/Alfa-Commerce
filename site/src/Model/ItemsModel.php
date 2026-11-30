@@ -98,6 +98,8 @@ use Throwable;
  *   filter.category            int[]   Category ids
  *   filter.manufacturer        int[]   Manufacturer ids
  *   filter.label               int[]   Label ids: products that tick any of them (#__alfa_item_labels)
+ *   filter.discount            int[]   Discount rule ids: the products whose price for the visitor comes from any of
+ *                                      them now, as the price index recorded it (PriceIndexSyncService::discountedSql())
  *   filter.search              string  Search string
  *
  * NOTE: has_discount column was removed. discount_amount > 0 is identical
@@ -891,10 +893,21 @@ class ItemsModel extends UrlListModel
             $form->setValue($name, 'filter', $this->getState('filter.' . $name));
         }
 
-        // Catalogue only: no price is read, so the bar offers no price or saving filter and no price or saving
-        // sort (the query leaves them out in any case).
+        // The discount rule filter: the bar lists no rules of its own (a menu item's preset or a link narrows the list
+        // to a rule's products). While the listing holds such a filter the bar shows those rules alone, so the visitor
+        // sees what narrows the list and may take it off, and a submit of the bar keeps it.
+        $discountIds = array_values(array_filter(array_map('intval', (array) $this->getState('filter.discount', []))));
+
+        if ($discountIds === []) {
+            $form->removeField('discount', 'filter');
+        } else {
+            $form->setFieldAttribute('discount', 'only', implode(',', $discountIds), 'filter');
+        }
+
+        // Catalogue only: no price is read, so the bar offers no price, saving or discount rule filter and no price
+        // or saving sort (the query leaves them out in any case).
         if (!ShopMode::sellsOnline()) {
-            foreach (['price_min', 'price_max', 'on_sale', 'discount_amount_min', 'discount_percent_min'] as $name) {
+            foreach (['price_min', 'price_max', 'on_sale', 'discount_amount_min', 'discount_percent_min', 'discount'] as $name) {
                 $form->removeField($name, 'filter');
             }
 
@@ -1418,6 +1431,17 @@ class ItemsModel extends UrlListModel
             $query->where($sellsOnline ? 'pf.discount_amount > 0' : '0 = 1');
         }
 
+        // Discount filter: the products whose price for the visitor comes from one of the rules now, as the price index
+        // recorded it beside the visitor's row: not a product whose own sale stands in for the rules, nor one a rule
+        // reaches by its scope alone. A read of a price (the visitor's row), so it lists priced products only; with no
+        // price read (catalogue only) or while the index is built after the update, it matches nothing.
+        $filterDiscounts = array_values(array_filter(array_map('intval', (array) $this->getState('filter.discount', []))));
+        $discountAsked = $filterDiscounts !== [];
+
+        if ($discountAsked) {
+            $query->where($sellsOnline && !PriceIndexSyncService::isBuilding() ? PriceIndexSyncService::discountedSql(alias: 'pf', discountIds: $filterDiscounts) : '0 = 1');
+        }
+
         // New arrivals filter: the products new at this moment by the shop's days and counted-from setting, the one
         // answer NewProducts gives everywhere; a shop that counts no product as new (0 days) matches nothing.
         if ((bool) $this->getState('filter.new')) {
@@ -1505,10 +1529,10 @@ class ItemsModel extends UrlListModel
         }
 
         // The visitor's price from the index: a read that filters by a price (a price floor, ceiling or range, the
-        // sale or a saving filter) lists only the products with a figure for the visitor; every other read, a sort by
-        // price or by saving included, lists every product, one with no price shown with no price.
+        // sale, a saving or a discount rule filter) lists only the products with a figure for the visitor; every other
+        // read, a sort by price or by saving included, lists every product, one with no price shown with no price.
         if ($sellsOnline) {
-            $this->applyPriceIndexJoin(query: $query, pricedOnly: $hasMin || $hasMax || $onSale || $savingAsked);
+            $this->applyPriceIndexJoin(query: $query, pricedOnly: $hasMin || $hasMax || $onSale || $savingAsked || $discountAsked);
         }
 
         $query->group('a.id');
@@ -4163,6 +4187,7 @@ class ItemsModel extends UrlListModel
             'filter.category',
             'filter.manufacturer',
             'filter.label',
+            'filter.discount',
             'filter.fields',
             'filter.groups',
             'filter.price_min',
