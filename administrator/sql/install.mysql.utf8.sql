@@ -3335,7 +3335,11 @@ CREATE TABLE IF NOT EXISTS `#__alfa_user_info` (
   `city` varchar(100) DEFAULT NULL,
   `postcode` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_email` (`email`)
+  KEY `idx_email` (`email`),
+  -- The column of every place field has a key: deleting a place looks up the addresses that hold it there
+  -- (Service\Place\AddressPlaces). A place field added later gets its key with its column, and the installation
+  -- adds the key to such a column that lacks one.
+  KEY `idx_country` (`country`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --

@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
+use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceSeed;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Joomla\CMS\Factory;
@@ -242,6 +243,11 @@ class PlaceModel extends AlfaAdminModel
      * and the price index's contexts priced at a deleted place, dropped
      * with their rows when the index aligns its contexts.
      *
+     * Refused, with nothing written, while an order or a customer's address
+     * holds a place of the set ({@see AddressPlaces}): the record keeps the
+     * place it was saved with. The refusal names each such place with how
+     * many orders and addresses hold it, and says to unpublish it instead.
+     *
      * Refused, with nothing written, when the set is the last place of a
      * discount or tax rule: with no place left the rule would apply in every
      * place ({@see RuleScopeGuard}). Only the requested places that exist are
@@ -268,8 +274,9 @@ class PlaceModel extends AlfaAdminModel
     {
         $pks = array_map('intval', (array) $pks);
 
-        // Permission first: the refusal below names rules, which a user who may
-        // not delete places must neither trigger nor read.
+        // Permission first: the refusals below name rules and count a place's
+        // orders and addresses, which a user who may not delete places must
+        // neither trigger nor read.
         if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
             $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
             $pks = [];
@@ -279,10 +286,11 @@ class PlaceModel extends AlfaAdminModel
 
         $db = $this->alfaDriver();
 
-        // ONE TRANSACTION: the rule-scope judgement, the rows and every pivot that
-        // names them. The judgement locks the rule pivots it reads, so no rule editor
-        // can empty a scope between it and the delete, and a refusal or a failure
-        // leaves every row where it was.
+        // ONE TRANSACTION: the judgements of the addresses and the rule scopes,
+        // the rows and every pivot that names them. The judgements lock what they
+        // read, so no address takes a place of the set and no rule editor can empty
+        // a scope between them and the delete, and a refusal or a failure leaves
+        // every row where it was.
         $requested = $pks;
 
         // Every delete veto, Alfa's and Joomla's, before the transaction and its locks: no plugin code
@@ -301,6 +309,14 @@ class PlaceModel extends AlfaAdminModel
             $pks = RuleScopeGuard::lockExisting(db: $db, axis: RuleScopeGuard::AXIS_PLACE, ids: $pks);
 
             if ($pks !== []) {
+                // An order or a customer's address keeps the place it was saved with. Judged first: no change elsewhere
+                // lifts this refusal, while the ones below each name what staff change to lift theirs.
+                $holders = AddressPlaces::holdersOf(db: $db, placeIds: $pks);
+
+                if ($holders !== []) {
+                    throw $this->heldRefusal(db: $db, holders: $holders);
+                }
+
                 // The places inside the set that the set does not delete: a delete never leaves a place without the
                 // place above it.
                 $inside = $db->setQuery(
@@ -433,6 +449,43 @@ class PlaceModel extends AlfaAdminModel
         }
 
         return new DeleteRefusedException(implode(' ', $sentences), implode(' ', $plain));
+    }
+
+    /**
+     * The refusal of a delete of places that orders or customers' addresses hold, naming each place with how many.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param array<int, array{addresses: int, orders: int}> $holders By place ({@see AddressPlaces::holdersOf()}).
+     *
+     * @since  2.3.0
+     */
+    private function heldRefusal(DatabaseInterface $db, array $holders): DeleteRefusedException
+    {
+        $names = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'name']))
+                ->from($db->quoteName('#__alfa_places'))
+                ->whereIn($db->quoteName('id'), array_keys($holders)),
+        )->loadAssocList('id', 'name') ?: [];
+
+        $sentences = [];
+        $plain = [];
+
+        foreach ($holders as $place => $held) {
+            $label = '#' . $place . ' ' . ($names[$place] ?? '');
+            $addresses = Text::plural('COM_ALFA_PLACE_USED_ADDRESSES', $held['addresses']);
+            $say = static fn (string $named): string => $held['orders'] > 0
+                ? Text::sprintf('COM_ALFA_PLACE_DELETE_USED_ORDERS', $named, Text::plural('COM_ALFA_PLACE_USED_ORDERS', $held['orders']), $addresses)
+                : Text::sprintf('COM_ALFA_PLACE_DELETE_USED_ADDRESSES', $named, $addresses);
+
+            $plain[] = $say($label);
+            $sentences[] = $say(htmlspecialchars($label, ENT_QUOTES, 'UTF-8'));
+        }
+
+        return new DeleteRefusedException(
+            Text::sprintf('COM_ALFA_PLACE_DELETE_IN_USE', implode(' ', $sentences)),
+            Text::sprintf('COM_ALFA_PLACE_DELETE_IN_USE', implode(' ', $plain)),
+        );
     }
 
     /**

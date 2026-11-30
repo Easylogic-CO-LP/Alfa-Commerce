@@ -1368,6 +1368,44 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
+     * Give the column of every place field of the addresses a key where it has none
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces::ensureKeys()}): deleting a place looks up
+     * the addresses that hold it by that key. The columns are found through their fields, whatever they are named, and
+     * only a column without such a key is changed, so a fresh install, an update and an update run again all go on. A
+     * column left without a key is named in a warning and the maintenance log; deleting a place still reads it, without
+     * the key, and the next installation adds the key.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function keyPlaceColumns(): void
+    {
+        try {
+            $failed = \Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces::ensureKeys(db: Factory::getContainer()->get('DatabaseDriver'));
+        } catch (\Throwable $e) {
+            $failed = ['#__alfa_user_info' => $e->getMessage()];
+        }
+
+        if ($failed === []) {
+            return;
+        }
+
+        $named = [];
+
+        foreach ($failed as $column => $reason) {
+            $named[] = $column . ' (' . $reason . ')';
+        }
+
+        $message = $this->installerText(
+            key:      'COM_ALFA_INSTALL_PLACE_KEYS_FAILED',
+            fallback: 'Alfa Commerce %1$s could not add the key that finds the addresses of a place to these columns: %2$s. Deleting a place still checks those addresses, more slowly; the next installation adds the key.',
+            values:   [$this->packageVersion, implode('; ', $named)],
+        );
+        Factory::getApplication()->enqueueMessage($message, 'warning');
+        self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
+    }
+
+    /**
      * Carry the discounts' sale tag switches into their positions, while the switches are there: a badge switched off on
      * the cards or on the product page has no position there (empty), the one way a badge or a label says it is not
      * shown, and empty becomes the positions' default, as a new discount has no badge. The switches are then columns no
@@ -2145,6 +2183,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->addMissingColumns();
         $this->keyDiscountUnits();
         $this->addMissingKeys();
+        $this->keyPlaceColumns();
         $this->convertPageSections();
         $this->exactPriceValues();
         $this->wideMetaValues();
