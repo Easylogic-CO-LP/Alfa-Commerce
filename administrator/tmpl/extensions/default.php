@@ -9,7 +9,8 @@
 
 /**
  * Tools > Extensions: the Alfa extensions installed apart from Alfa Commerce, one row each (a package with its
- * extensions inside it, each with its own verdict), and the dialogs of the three toolbar actions.
+ * extensions inside it, each with its own verdict), and the dialogs of the three toolbar actions. A plugin the view
+ * marks with settings shows the way to them beside its name (layout extensions.settings).
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Extensions\HtmlView $this
  */
@@ -19,6 +20,7 @@
 use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 
@@ -57,6 +59,12 @@ $verdict = function (array $entry): string {
             . '<div class="small">' . Text::_('COM_ALFA_EXTENSIONS_NOT_STATED_WHY') . '</div>',
     };
 };
+// The way to a plugin's settings, beside its name, when the view marked the plugin with settings for this user.
+$settings = static fn (array $entry): string => empty($entry['settings']) ? '' : LayoutHelper::render(
+    'extensions.settings',
+    ['id' => (int) $entry['extension_id'], 'name' => (string) $entry['label']],
+    JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+);
 $clearData = function (array $entry): string {
     $support = (array) $entry['support'];
     $html = match ($support['status']) {
@@ -98,6 +106,9 @@ $clearData = function (array $entry): string {
                 <div class="alert alert-info" role="alert">
                     <span class="icon-info-circle" aria-hidden="true"></span>
                     <?php echo Text::_('COM_ALFA_EXTENSIONS_NOTE'); ?>
+                    <?php if ($this->showsSettings) : ?>
+                        <?php echo Text::_('COM_ALFA_EXTENSIONS_SETTINGS_NOTE'); ?>
+                    <?php endif; ?>
                 </div>
 
                 <?php if ($this->busy) : ?>
@@ -132,12 +143,14 @@ $clearData = function (array $entry): string {
                             <td class="text-center"><?php echo HTMLHelper::_('grid.id', $i, (int) $row['extension_id']); ?></td>
                             <th scope="row">
                                 <?php echo $this->escape((string) $row['label']); ?>
+                                <?php echo $settings($row); ?>
                                 <div class="small text-muted"><code class="raw-value"><?php echo $this->escape((string) $row['key']); ?></code></div>
                                 <?php if ($row['children'] !== []) : ?>
                                     <ul class="small fw-normal mb-0 mt-1">
                                         <?php foreach ($row['children'] as $child) : ?>
                                             <li>
                                                 <?php echo $this->escape((string) $child['label']); ?>
+                                                <?php echo $settings($child); ?>
                                                 <span class="text-muted">(<?php echo $this->escape($type($child)); ?>)</span>
                                                 <?php echo $verdict($child); ?>
                                                 <?php echo $child['type'] === 'plugin' ? $clearData($child) : ''; ?>
