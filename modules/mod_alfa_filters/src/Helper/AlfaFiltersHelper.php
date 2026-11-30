@@ -86,7 +86,10 @@ class AlfaFiltersHelper
         // Read from header, consistent with X-Dynamic-Filtering
         $moduleId = (int) ($_SERVER['HTTP_X_MODULE_ID'] ?? 0);
 
-        $layout = new FileLayout('default_form_content', JPATH_ROOT . '/modules/mod_alfa_filters/tmpl');
+        // The form's content as the module's page draws it: the template's override of default_form_content
+        // (html/mod_alfa_filters) first, else the module's own, as ModuleHelper::getLayoutPath() finds it.
+        $path = ModuleHelper::getLayoutPath('mod_alfa_filters', 'default_form_content');
+        $layout = new FileLayout(basename($path, '.php'), \dirname($path));
 
         // Read dynamic_filtering from custom header (avoids polluting the URL)
         // JS sends X-Dynamic-Filtering header with the value set by the Dispatcher on page load
