@@ -36,7 +36,6 @@
     every placed one.
 -->
 <menu>
-    <section id="COM_ALFA_MENU_CATALOG"    ordering="50"/>
     <section id="COM_ALFA_MENU_PRODUCT_DATA" ordering="60"/>
     <section id="COM_ALFA_MENU_SALES"      ordering="100"/>
     <section id="COM_ALFA_MENU_PROMOTIONS" ordering="200"/>
@@ -47,9 +46,9 @@
     <section id="COM_ALFA_MENU_SYSTEM"     ordering="900"/>
 
     <item id="dashboard"         section=""                        view="dashboard"         title="COM_ALFA_TITLE_DASHBOARD"         icon="media/com_alfa/images/admin/menu/dashboard.svg"     ordering="50" access="core.manage"/>
-    <item id="items"             section="COM_ALFA_MENU_CATALOG"   view="items"             title="COM_ALFA_TITLE_ITEMS"             icon="media/com_alfa/images/admin/menu/items.svg"         ordering="100"/>
-    <item id="categories"        section="COM_ALFA_MENU_CATALOG"   view="categories"        title="COM_ALFA_TITLE_CATEGORIES"        icon="media/com_alfa/images/admin/menu/categories.svg"    ordering="200"/>
-    <item id="manufacturers"     section="COM_ALFA_MENU_CATALOG"   view="manufacturers"     title="COM_ALFA_TITLE_MANUFACTURERS"     icon="media/com_alfa/images/admin/menu/manufacturers.svg" ordering="300"/>
+    <item id="items"             section=""                        view="items"             title="COM_ALFA_TITLE_ITEMS"             icon="media/com_alfa/images/admin/menu/items.svg"         ordering="100"/>
+    <item id="categories"        section=""                        view="categories"        title="COM_ALFA_TITLE_CATEGORIES"        icon="media/com_alfa/images/admin/menu/categories.svg"    ordering="200"/>
+    <item id="manufacturers"     section=""                        view="manufacturers"     title="COM_ALFA_TITLE_MANUFACTURERS"     icon="media/com_alfa/images/admin/menu/manufacturers.svg" ordering="300"/>
     <item id="labels"            section="COM_ALFA_MENU_PRODUCT_DATA" view="labels"            title="COM_ALFA_TITLE_LABELS"            icon="media/com_alfa/images/admin/menu/tags.svg"          ordering="350"/>
     <item id="pagesections"      section="COM_ALFA_MENU_PRODUCT_DATA" view="pagesections"      title="COM_ALFA_TITLE_PAGESECTIONS"      icon="media/com_alfa/images/admin/menu/pagesections.svg"  ordering="375"/>
     <item id="itemfields"        section="COM_ALFA_MENU_PRODUCT_DATA" view="itemfields"        title="COM_ALFA_TITLE_ITEMFIELDS"        icon="media/com_alfa/images/admin/menu/itemfields.svg"    ordering="400"/>
