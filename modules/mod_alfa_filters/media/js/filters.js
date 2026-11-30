@@ -625,10 +625,13 @@ document.addEventListener('DOMContentLoaded', () => {
             // duplicates like filter[fields][1][]=3&...=2&...=3). Drop every filter[*]/
             // list[*] param, then set them from queryString. This makes the swap a
             // pure function of (html, queryString), so it is safe to cache/replay.
+            // The page goes too (start, limitstart): the results swapped in are the
+            // first page of the new filters, so a reload or the back button opens that
+            // page and not the one the shopper was on before the change.
             const params = new URLSearchParams(location.search);
 
             for (const key of [...params.keys()]) {
-                if (key.startsWith('filter[') || key.startsWith('list[')) {
+                if (key.startsWith('filter[') || key.startsWith('list[') || key === 'start' || key === 'limitstart') {
                     params.delete(key);
                 }
             }
