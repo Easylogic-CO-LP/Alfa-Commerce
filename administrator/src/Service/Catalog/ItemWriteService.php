@@ -143,6 +143,13 @@ final class ItemWriteService
     private array $warnings = [];
 
     /**
+     * The state the writer read the product's own prices in ({@see PricesState}), when it sends one.
+     *
+     * @since  2.3.0
+     */
+    private ?string $pricesState = null;
+
+    /**
      * @param int $id The product changed; 0 for a new one.
      *
      * @since  2.3.0
@@ -318,6 +325,22 @@ final class ItemWriteService
     }
 
     /**
+     * The state the writer read the product's own prices in ({@see PricesState::ofItems()}): the save is refused whole,
+     * with PricesStateChanged, when they no longer have it, so a write made on prices someone else changed meanwhile
+     * never overwrites that change unseen ({@see ItemModel::expectPricesState()}).
+     *
+     * @param string $state The state read.
+     *
+     * @since  2.3.0
+     */
+    public function expectPricesState(string $state): self
+    {
+        $this->pricesState = $state;
+
+        return $this;
+    }
+
+    /**
      * Where the write comes from, recorded by the combinations' event (admin, api or sync) and the stock movements.
      *
      * @param string $origin admin, api or sync.
@@ -350,6 +373,10 @@ final class ItemWriteService
             if ($this->form === null && !$this->prepare(model: $model)) {
                 return new ItemWriteResult(saved: false, id: $this->id, refusals: self::errorsOf(model: $model));
             }
+        }
+
+        if ($this->pricesState !== null) {
+            $model->expectPricesState(state: $this->pricesState);
         }
 
         if ($this->graph !== ['values' => [], 'options' => [], 'informational' => null, 'combinations' => []]) {

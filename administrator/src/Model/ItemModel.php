@@ -1200,6 +1200,18 @@ class ItemModel extends AlfaAdminModel
             return $this->refuseSave(messages: $priceRefusals);
         }
 
+        // The variants' price cells a screen posts with the product's prices, and nothing else of the variants (the
+        // items list's price window): judged by the grid's own rule before anything is written.
+        $priceCells = $pk > 0 ? ItemFieldsAdminHelper::priceCells(payload: \is_array($data['combination_price_cells'] ?? null) ? $data['combination_price_cells'] : []) : [];
+
+        if ($priceCells !== []) {
+            $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $priceCells, deletedCombinationIds: '');
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: array_values($cellRefusals));
+            }
+        }
+
         // The posted quantity rules, parsed exactly and normalised in $data.
         $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form);
 
@@ -1544,6 +1556,9 @@ class ItemModel extends AlfaAdminModel
                     defaultId:              (string) ($data['combinations_default'] ?? ''),
                     deletedCombinationIds:  (string) ($data['deleted_combination_ids'] ?? ''),
                 );
+
+                // The variants' price cells alone, judged before the transaction.
+                ItemFieldsAdminHelper::savePriceCells(itemId: $currentId, payload: $priceCells);
             } catch (RuntimeException $combinationError) {
                 if ($levelLost()) {
                     throw $combinationError;
