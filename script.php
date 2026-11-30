@@ -317,6 +317,10 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_outbound_consumers' => [
             'batch_size' => ["smallint(5) UNSIGNED NOT NULL DEFAULT 100 COMMENT 'The most changes one batch carries, 1 to 100: set on the webhook''s screen, halved by a webhook''s 413 answer'", 'topics'],
             'last_duration_ms' => ["int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds the last attempt or test took; NULL before the first, or when nothing was sent'", 'last_result'],
+            'previous_secret' => ["varchar(255) NOT NULL DEFAULT '' COMMENT 'kind webhook: the secret it replaced, sealed, while it still signs alongside it; empty when none'", 'secret'],
+            'previous_until' => ["datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the replaced secret stops signing: the rotation''s overlap; NULL when none'", 'previous_secret'],
+            'fault_status' => ["smallint(5) UNSIGNED NULL DEFAULT NULL COMMENT 'kind webhook: the 3xx its address answered; nothing is sent until staff save it or a test is taken; NULL when none'", 'last_duration_ms'],
+            'fault_location' => ["varchar(2048) NOT NULL DEFAULT '' COMMENT 'The Location that 3xx named, shown to staff and never followed'", 'fault_status'],
         ],
         '#__alfa_outbound_deliveries' => [
             'rank' => ["tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'pending' THEN 0 WHEN 'dead' THEN 1 ELSE 2 END) STORED COMMENT 'The Background screen''s order: waiting (running while its job runs), given up, finished; indexed with id'", 'dead_at'],

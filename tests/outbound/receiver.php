@@ -5,10 +5,10 @@
  *
  *   php -S 127.0.0.1:<port> receiver.php   (with RECEIVER_DIR naming a folder of the suite's own)
  *
- * Every request is kept in RECEIVER_DIR as request-<n>.json (its method, headers and body exactly as received) and is
- * answered by the first planned answer of RECEIVER_DIR/plan.json, which it takes off the plan: a status, headers and a
- * body; or maxChanges, which answers 413 when the body carries more changes than that and 200 otherwise. With nothing
- * planned it answers 200. It never acts on what it receives.
+ * Every request is kept in RECEIVER_DIR as request-<n>.json (its method, address, headers and body exactly as
+ * received) and is answered by the first planned answer of RECEIVER_DIR/plan.json, which it takes off the plan: a
+ * status, headers and a body; or maxChanges, which answers 413 when the body carries more changes than that and 200
+ * otherwise. With nothing planned it answers 200. It never acts on what it receives.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -31,7 +31,7 @@ $body = (string) file_get_contents('php://input');
 $kept = glob($dir . '/request-*.json') ?: [];
 file_put_contents(
     $dir . '/request-' . (\count($kept) + 1) . '.json',
-    (string) json_encode(['method' => $_SERVER['REQUEST_METHOD'] ?? '', 'headers' => getallheaders(), 'body' => $body], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+    (string) json_encode(['method' => $_SERVER['REQUEST_METHOD'] ?? '', 'uri' => $_SERVER['REQUEST_URI'] ?? '', 'headers' => getallheaders(), 'body' => $body], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
 );
 
 $planFile = $dir . '/plan.json';

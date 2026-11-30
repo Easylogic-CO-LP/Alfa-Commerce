@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSignature;
 use Joomla\CMS\Factory;
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
 /**
@@ -28,7 +29,9 @@ use Joomla\CMS\Language\Text;
  * delivers, and its secret. The secret is made by the shop (32 random bytes as hex) when the webhook is created and
  * whenever staff ask for a new one; it is shown once, in the message after that save, and never again: no read of
  * this model, no list and no REST route returns it. It is kept sealed ({@see WebhookSecretVault}); a save whose new
- * secret cannot be sealed is refused. The form is handed a mask that says only whether one is set.
+ * secret cannot be sealed is refused. A secret replaced keeps signing alongside the new one for the rotation's overlap
+ * ({@see WebhookSignature::OVERLAP_HOURS}). The form is handed a mask that says only whether one is set. A save clears
+ * the redirect fault the address answered, if any: its waiting changes are sent again.
  *
  * @since  2.3.0
  */
@@ -55,7 +58,10 @@ class WebhookModel extends AlfaAdminModel
      *
      * @since  2.3.0
      */
-    private const PROTECTED_COLUMNS = ['kind', 'plugin', 'secret', 'last_attempt_at', 'last_ok', 'last_result', 'last_duration_ms', 'created', 'created_by', 'modified', 'modified_by'];
+    private const PROTECTED_COLUMNS = [
+        'kind', 'plugin', 'secret', 'previous_secret', 'previous_until', 'fault_status', 'fault_location', 'last_attempt_at', 'last_ok', 'last_result',
+        'last_duration_ms', 'created', 'created_by', 'modified', 'modified_by',
+    ];
 
     /**
      * The fields of the form that are not columns: the ask for a new secret, and the mask that stands for the secret.
@@ -109,8 +115,8 @@ class WebhookModel extends AlfaAdminModel
     }
 
     /**
-     * One webhook, its topics as a list, without its secret (a mask stands for it when one is set); a plugin
-     * consumer's row is not a webhook.
+     * One webhook, its topics as a list, without its secret or the one it replaced (a mask stands for it when one is
+     * set, and overlap_until says until when the replaced one still signs); a plugin consumer's row is not a webhook.
      *
      * @param int|null $pk The webhook.
      *
@@ -134,7 +140,9 @@ class WebhookModel extends AlfaAdminModel
 
         $item->topics = OutboundTopics::parse(topics: (string) ($item->topics ?? ''));
         $item->has_secret = (string) ($item->secret ?? '') !== '';
-        unset($item->secret);
+        // When the secret replaced stops signing alongside the new one; '' when none does.
+        $item->overlap_until = OutboundConsumers::overlaps(consumer: $item) ? (string) $item->previous_until : '';
+        unset($item->secret, $item->previous_secret);
         $item->secret_mask = $item->has_secret ? str_repeat("\u{2022}", 16) : '';
         $item->new_secret = 0;
 
@@ -226,19 +234,23 @@ class WebhookModel extends AlfaAdminModel
             OutboundConsumers::discardTopics(id: $id, topics: array_values(array_diff($before, $topics)));
         }
 
+        $saved = (int) $this->getState($this->getName() . '.id');
+
         // The secret is written after the save, sealed, so no listener of the save's events is handed it; the secret
-        // itself is shown once, here.
+        // itself is shown once, here. A secret replaced keeps signing alongside the new one for the overlap.
         if ($secret !== null) {
-            $db = $this->getDatabase();
-            $saved = (int) $this->getState($this->getName() . '.id');
-            $db->setQuery(
-                $db->getQuery(true)->setQuery(
-                    'UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('secret') . ' = :secret WHERE ' . $db->quoteName('id') . ' = ' . $saved,
-                )->bind(':secret', $kept),
-            )->execute();
-            Factory::getApplication()->enqueueMessage(Text::sprintf('COM_ALFA_WEBHOOK_SECRET_ONCE', $secret), 'warning');
+            OutboundConsumers::replaceSecret(id: $saved, kept: $kept, overlap: $id > 0);
+            $until = $id > 0 ? (string) (OutboundConsumers::find(id: $saved)->previous_until ?? '') : '';
+            Factory::getApplication()->enqueueMessage(
+                $until === ''
+                    ? Text::sprintf('COM_ALFA_WEBHOOK_SECRET_ONCE', $secret)
+                    : Text::sprintf('COM_ALFA_WEBHOOK_SECRET_ROTATED', $secret, HTMLHelper::_('date', $until, Text::_('DATE_FORMAT_LC6')), WebhookSignature::OVERLAP_HOURS),
+                'warning',
+            );
         }
 
+        // Saved by staff: a redirect the address answered before is taken as mended, and its waiting changes go again.
+        OutboundConsumers::clearFault(id: $saved);
         OutboundFeed::forget();
 
         return true;
