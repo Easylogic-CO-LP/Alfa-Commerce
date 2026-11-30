@@ -30,7 +30,9 @@
  *        has one rule a column count; read for 1 to 20 tiles at widths from a phone's to the widest screen's; one
  *        column keeps natural heights, two and up equal ones; nothing spans a row; the minified copy in step;
  *   DF12 ★ counts are grouped as the reader's language groups numbers, on a tile's figure and inside its lines
- *        (6,382 in English, 6.382 in Greek where the shop has the Greek pack).
+ *        (6,382 in English, 6.382 in Greek where the shop has the Greek pack);
+ *   DF13 ★ a stored check that runs after the figures shows on its tile at once: the strip is read live, never from the
+ *        Dashboard's cache, which turns with the figures alone.
  *
  * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
  * and after on a second connection: the figures' kept rows and marks and their jobs, counted by their names, since the
@@ -61,6 +63,8 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
+use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
 use Alfa\Component\Alfa\Administrator\Service\Card\AttentionColumns;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
@@ -478,6 +482,34 @@ try {
 
         $check('DF12 ★ grouped as Greek groups numbers for a Greek reader', $greekCount, number_format(6382, 0, $greek->_('DECIMALS_SEPARATOR'), $greek->_('THOUSANDS_SEPARATOR')));
     }
+    // ── DF13 ──────────────────────────────────────────────────────────────────
+    echo "DF13 a stored check after the figures\n";
+    // The Dashboard's top cards as the screen reads them, cached under a scope of the suite's own (no real request
+    // reads it): the Stock tile's sentence.
+    $scope = 'suite.' . bin2hex(random_bytes(4));
+    $stockSentence = static function () use ($scope): ?string {
+        foreach (CardRegistry::forSurface(CardRegistry::SCREEN_DASHBOARD, DashboardSurface::Top, $scope) as $topCard) {
+            foreach ((array) ($topCard['data']['rows'] ?? []) as $row) {
+                if (($row['kind'] ?? '') === Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK')) {
+                    return (string) ($row['text'] ?? '');
+                }
+            }
+        }
+
+        return null;
+    };
+    $keptStock = static function (string $run, string $finishedAt) use ($stockStore, $kindCounts): void {
+        $stockStore->store(summary: ['run' => $run, 'now' => $finishedAt, 'finished_at' => $finishedAt, 'version' => PHP_INT_MAX, 'sections' => array_map(static fn (int $count): array => ['count' => $count], $kindCounts)], rowsBySection: []);
+    };
+    $keptStock('suite-first', $ago(3600));
+    $first = $stockSentence();
+    $keptStock('suite-again', $ago(10));
+    $again = $stockSentence();
+    $check(
+        'DF13 ★ the Stock tile follows a stock check run after the figures, the figures and the cache scope unchanged',
+        [$first, $again],
+        [Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(3600))), Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(10)))],
+    );
 } catch (\Throwable $e) {
     $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {

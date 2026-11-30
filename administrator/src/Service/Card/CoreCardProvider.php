@@ -239,6 +239,10 @@ final class CoreCardProvider
         // merchant should not have to scroll past every chart to find out. It renders
         // NOTHING when both are zero, so the quiet shop still opens on its figures.
         $event->top(self::ID, 'orders.attention', 'COM_ALFA_DASHCARD_ATTENTION')
+            // Live: its tiles read the kept figures and the stored checks (the price, stock and reconciliation checks),
+            // one small read each, and a check runs on its own between two runs of the figures, so the strip is never
+            // served from the Dashboard's cache, which turns with the figures alone.
+            ->live()
             ->ordering(100)
             ->setLayout('card.attention')
             ->width(100)
