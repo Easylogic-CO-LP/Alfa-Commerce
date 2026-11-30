@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One of the shop's page sections (the Page sections screen, PagesectionModel): its title per language, its key, its
-     type, the informational field a field section shows, its body per language for a text section, the categories it
-     applies to and its state. The list's order is the order the product page shows the sections in. -->
+     type, the informational field a field section shows, its body per language for a text section, its placement on the
+     product page, the categories it applies to, its state, its publishing dates and its access level. The list's order
+     is the order the product page shows the sections in, at each place. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset>
         <field name="title" type="MultilingualText"
@@ -34,6 +35,11 @@
                editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText" showon="type:text"
                label="COM_ALFA_FORM_LBL_PAGESECTION_BODY" description="COM_ALFA_FORM_DESC_PAGESECTION_BODY"/>
 
+        <!-- Where the product page shows it (PageSectionPlacement): with the sections under the product, the default, or
+             one of the places an informational field can be shown at, as a small block of its title and its content. -->
+        <field name="placement" type="pagesectionplacement" default="sections" validate="options"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_PLACEMENT" description="COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT"/>
+
         <field name="categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_CATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES"/>
 
@@ -50,6 +56,20 @@
             <option value="2">JARCHIVED</option>
             <option value="-2">JTRASHED</option>
         </field>
+
+        <!-- Joomla's viewing access levels, as a module's or an article's: a visitor whose levels do not include it is
+             not shown the section. A new section starts on the Global Configuration's default access level, which
+             Joomla's table gives every new record with an access column. -->
+        <field name="access" type="accesslevel" filter="UINT" validate="options"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_ACCESS" description="COM_ALFA_FORM_DESC_PAGESECTION_ACCESS"/>
+
+        <!-- Its publishing dates, as an article's: outside them the section is not shown. Stored in UTC, empty is no
+             bound. -->
+        <field name="publish_up" type="calendar" translateformat="true" showtime="true" filter="user_utc"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_PUBLISH_UP" description="COM_ALFA_FORM_DESC_PAGESECTION_PUBLISH_UP"/>
+
+        <field name="publish_down" type="calendar" translateformat="true" showtime="true" filter="user_utc"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_PUBLISH_DOWN" description="COM_ALFA_FORM_DESC_PAGESECTION_PUBLISH_DOWN"/>
 
         <field
                 name="created_by"

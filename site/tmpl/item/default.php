@@ -28,6 +28,10 @@
      *   $this->sectionsMode          how the page sections are drawn: stacked, tabs or accordion (the menu item's
      *                                choice), '' on a buy-form reload. The sections themselves are the layout
      *                                item.sections (PageSections::collect builds them, common/sections.php draws).
+     *                                A section placed elsewhere (its Placement on the product page) is a contribution
+     *                                of that place's slot, the layout item.section_block, drawn where this file prints
+     *                                the slot with Surface::render(): an override that leaves a slot out shows no
+     *                                section placed there.
      *
      * A single field's markup is overridden without touching this file: html/layouts/com_alfa/item/field/<field
      * name>.php, or item/field/<field type>.php for every field of a type (see layouts/item/field.php).

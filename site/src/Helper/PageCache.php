@@ -40,6 +40,13 @@ use Throwable;
 final class PageCache
 {
     /**
+     * The seconds a page is stored after it is drawn, at most: the page cache stores it once it is sent.
+     *
+     * @since  2.3.0
+     */
+    private const DRAWING_SECONDS = 60;
+
+    /**
      * The one answer every call registers.
      *
      * @since  2.2.1
@@ -74,9 +81,35 @@ final class PageCache
     }
 
     /**
+     * Whether Joomla's page cache would still serve a copy of this response stored now at that moment: it serves a
+     * stored page for the Global Configuration's Cache Time (a minute when that is 0, as Joomla's cache storage reads
+     * it), counted from when it is stored, a moment after it is drawn; a minute more covers the drawing. A view whose
+     * page changes at a moment (a section of the product page that begins or ends) asks it, and excludes the response
+     * when it is true, so the page is drawn afresh for every visitor until that moment has passed. False for no moment;
+     * a moment that passed while the page was drawn is true.
+     *
+     * @param string|null $moment The moment, UTC `Y-m-d H:i:s`; null for none.
+     *
+     * @since  2.3.0
+     */
+    public static function wouldServeAt(?string $moment): bool
+    {
+        if ($moment === null || trim($moment) === '') {
+            return false;
+        }
+
+        $at = Factory::getDate($moment, 'UTC')->toUnix();
+        $now = time();
+        $lifetime = (int) Factory::getApplication()->get('cachetime') * 60;
+
+        return $at <= $now + ($lifetime > 0 ? $lifetime : 60) + self::DRAWING_SECONDS;
+    }
+
+    /**
      * Drop every page Joomla's page cache stored for the site (its `page` group), so the next visitor of each page is
-     * served it as the shop is now (online sales switched on or off; a stored guest page would keep its prices
-     * and its buy buttons, or keep showing none). Joomla's own Options save cleans the component records, never the
+     * served it as the shop is now (online sales switched on or off: a stored guest page would keep its prices
+     * and its buy buttons, or keep showing none; a section of the product pages written: a stored page would keep it as
+     * it was). Joomla's own Options save cleans the component records, never the
      * stored pages. The pages are cleaned where System - Page Cache stores them: Joomla's cache folder (the Global
      * Configuration's cache path, administrator/cache when none is set), which the site and the administrator share. A
      * cache that cannot be cleaned is said in the log and expires on its own.

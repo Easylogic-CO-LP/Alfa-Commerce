@@ -1391,11 +1391,12 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
 --
 -- Table structure for table `#__alfa_page_sections`
 --
--- The shop's page sections (the Page sections screen): the sections every product page shows under the gallery and the
--- buy box, after the description and the specifications, in the order of the rows. Each has a key (the page's element
--- id is section-<key>), a type (text, payment-methods, shipment-methods, field), the informational item field a field
--- section shows, and its title and body per language in the language tables. A product's own section replaces one by
--- its id (#__alfa_item_sections).
+-- The shop's page sections (the Page sections screen): the sections the product pages show under the gallery and the
+-- buy box, after the description and the specifications, or at the place of the page their placement names, in the
+-- order of the rows. Each has a key (the page's element id is section-<key>), a type (text, payment-methods,
+-- shipment-methods, field), the informational item field a field section shows, its placement, its publishing dates,
+-- the viewing access level a visitor needs, and its title and body per language in the language tables. A product's
+-- own section replaces one by its id (#__alfa_item_sections).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
@@ -1404,7 +1405,11 @@ CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
   `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: lower-case letters, digits and hyphens; the product page''s element id is section-<key>',
   `type` varchar(20) NOT NULL DEFAULT 'text' COMMENT 'What the section shows: text (its title and body), payment-methods or shipment-methods (that block, out of the buy form), field (the values of an informational item field)',
   `field_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The informational item field (#__alfa_item_fields) a field section shows; 0 for the other types',
+  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content',
   `state` tinyint(1) DEFAULT 1,
+  `publish_up` datetime DEFAULT NULL COMMENT 'UTC: the section is shown from this moment; NULL = no start',
+  `publish_down` datetime DEFAULT NULL COMMENT 'UTC: the section is shown until this moment and not after it; NULL = no end',
+  `access` int(11) UNSIGNED NOT NULL DEFAULT 1 COMMENT 'The Joomla viewing access level (#__viewlevels) a visitor needs to be shown the section; 1 = Public',
   `checked_out` int(11) UNSIGNED DEFAULT NULL,
   `checked_out_time` datetime DEFAULT NULL,
   `created_by` int(11) DEFAULT 0,

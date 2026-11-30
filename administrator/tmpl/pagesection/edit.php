@@ -80,7 +80,11 @@ document.addEventListener('DOMContentLoaded', () => {
             </fieldset>
         </div>
         <div class="col-lg-3">
+            <?php // Beside the content, as a module's position, status and access are: where the page shows it, whether
+                  // it is published, who sees it and which products show it. ?>
+            <?php echo $this->form->renderField('placement'); ?>
             <?php echo $this->form->renderField('state'); ?>
+            <?php echo $this->form->renderField('access'); ?>
             <?php echo $this->form->renderField('categories'); ?>
         </div>
     </div>
@@ -92,6 +96,8 @@ document.addEventListener('DOMContentLoaded', () => {
             <fieldset id="fieldset-publishingdata" class="options-form">
                 <legend><?php echo Text::_('JGLOBAL_FIELDSET_PUBLISHING'); ?></legend>
                 <div>
+                    <?php echo $this->form->renderField('publish_up'); ?>
+                    <?php echo $this->form->renderField('publish_down'); ?>
                     <?php echo $this->form->renderField('created_by'); ?>
                     <?php echo $this->form->renderField('modified_by'); ?>
                     <?php echo $this->form->renderField('modified'); ?>

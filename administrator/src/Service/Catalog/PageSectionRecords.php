@@ -12,19 +12,25 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use Joomla\String\StringHelper;
 
 /**
  * The page sections of the shop (the Page sections screen): rows of `#__alfa_page_sections`, each with a key, a type
- * ({@see PageSectionType}), the informational field a field section shows, its title and body per language in the
+ * ({@see PageSectionType}), the informational field a field section shows, its placement on the product page
+ * ({@see PageSectionPlacement}), its publishing dates, its viewing access level, its title and body per language in the
  * language tables `#__alfa_page_sections_<lang>`, and the categories it applies to in `#__alfa_page_section_categories`
- * (none = every product). The order of the rows is the order the product page shows them in, after the description
- * and the specifications. A product's own section replaces one of them by its id (ItemSections).
+ * (none = every product). The order of the rows is the order the product page shows them in at each place: under the
+ * product after the description and the specifications, or at the place a placement names. A product's own section
+ * replaces one of them by its id (ItemSections).
  *
- * The storefront reads the published ones once per request and language ({@see self::published()}), and picks those
- * a product's categories admit ({@see self::forItem()}).
+ * The storefront reads the published ones once per request and language ({@see self::published()}), whatever their
+ * dates and access level, so the read is the same for every visitor and every moment of the request; it picks those a
+ * product's categories admit, the visitor's access levels include and whose dates hold the moment when it asks
+ * ({@see self::forItem()}), and the next moment one of them begins or ends ({@see self::nextChange()}), which the
+ * product page's caching follows.
  *
  * @since  2.3.0
  */
@@ -75,9 +81,16 @@ final class PageSectionRecords
     public const KEY_LENGTH = 64;
 
     /**
+     * The label of the work a committed write of the sections leaves: the pages Joomla's page cache stored, dropped.
+     *
+     * @since  2.3.0
+     */
+    public const STORED_PAGES_DROPPED = 'the stored pages dropped after a change of the sections';
+
+    /**
      * The published sections read in this request, by language.
      *
-     * @var array<string, list<array{id: int, key: string, type: string, field_id: int, title: string, body: string, categories: list<int>}>>
+     * @var array<string, list<array{id: int, key: string, type: string, field_id: int, placement: string, access: int, publish_up: string|null, publish_down: string|null, title: string, body: string, categories: list<int>}>>
      * @since  2.3.0
      */
     private static array $published = [];
@@ -141,12 +154,13 @@ final class PageSectionRecords
     }
 
     /**
-     * The published page sections, in their order, each with its title and body in the request's language (the
-     * default language where it has none) and the categories it applies to: read once per request and language.
+     * The published page sections, in their order, each with its placement, its publishing dates, its access level, its
+     * title and body in the request's language (the default language where it has none) and the categories it applies
+     * to: read once per request and language, whatever their dates and access level.
      *
      * @param DatabaseInterface $db The database.
      *
-     * @return list<array{id: int, key: string, type: string, field_id: int, title: string, body: string, categories: list<int>}>
+     * @return list<array{id: int, key: string, type: string, field_id: int, placement: string, access: int, publish_up: string|null, publish_down: string|null, title: string, body: string, categories: list<int>}>
      *
      * @since  2.3.0
      */
@@ -159,7 +173,7 @@ final class PageSectionRecords
         }
 
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.section_key', 'a.type', 'a.field_id']))
+            ->select($db->quoteName(['a.id', 'a.section_key', 'a.type', 'a.field_id', 'a.placement', 'a.access', 'a.publish_up', 'a.publish_down']))
             ->from($db->quoteName(self::TABLE, 'a'))
             ->where($db->quoteName('a.state') . ' = 1')
             ->order($db->quoteName('a.ordering') . ' ASC, ' . $db->quoteName('a.id') . ' ASC');
@@ -195,6 +209,10 @@ final class PageSectionRecords
                 'key' => (string) $row->section_key,
                 'type' => (string) $row->type,
                 'field_id' => (int) $row->field_id,
+                'placement' => PageSectionPlacement::of((string) $row->placement)->value,
+                'access' => (int) $row->access,
+                'publish_up' => self::moment($row->publish_up),
+                'publish_down' => self::moment($row->publish_down),
                 'title' => (string) ($row->title ?? ''),
                 'body' => (string) ($row->body ?? ''),
                 'categories' => $categories[(int) $row->id] ?? [],
@@ -205,24 +223,94 @@ final class PageSectionRecords
     }
 
     /**
-     * The published page sections a product shows, in their order: those that name none of the categories, and those
-     * that name one of the product's.
+     * The published page sections a product shows to a visitor now, in their order ({@see self::shownOf()}).
      *
      * @param DatabaseInterface $db The database.
      * @param list<int> $categoryIds The product's categories.
+     * @param list<int> $levels The visitor's viewing access levels (User::getAuthorisedViewLevels()).
+     * @param string|null $now The moment, UTC `Y-m-d H:i:s`; the catalogue's clock when omitted.
      *
-     * @return list<array{id: int, key: string, type: string, field_id: int, title: string, body: string, categories: list<int>}>
+     * @return list<array{id: int, key: string, type: string, field_id: int, placement: string, access: int, publish_up: string|null, publish_down: string|null, title: string, body: string, categories: list<int>}>
      *
      * @since  2.3.0
      */
-    public static function forItem(DatabaseInterface $db, array $categoryIds): array
+    public static function forItem(DatabaseInterface $db, array $categoryIds, array $levels, ?string $now = null): array
     {
-        $categoryIds = array_map('intval', $categoryIds);
+        return self::shownOf(sections: self::published(db: $db), categoryIds: $categoryIds, levels: $levels, now: $now ?? ActiveDateCondition::now());
+    }
 
+    /**
+     * Of these sections, in their order, those a product of these categories shows to a visitor with these access
+     * levels at this moment: a section that names none of the categories or one of the product's, whose access level
+     * is one of the visitor's, and whose publishing dates hold the moment (begun: no start, or a start at or before
+     * it; not ended: no end, or an end at or after it).
+     *
+     * @param list<array> $sections Sections as {@see self::published()} reads them.
+     * @param list<int> $categoryIds The product's categories.
+     * @param list<int> $levels The visitor's viewing access levels.
+     * @param string $now The moment, UTC `Y-m-d H:i:s`.
+     *
+     * @return list<array>
+     *
+     * @since  2.3.0
+     */
+    public static function shownOf(array $sections, array $categoryIds, array $levels, string $now): array
+    {
         return array_values(array_filter(
-            self::published(db: $db),
-            static fn (array $section): bool => $section['categories'] === [] || array_intersect($section['categories'], $categoryIds) !== [],
+            self::reaching(sections: $sections, categoryIds: $categoryIds, levels: $levels),
+            static fn (array $section): bool => ($section['publish_up'] === null || $section['publish_up'] <= $now)
+                && ($section['publish_down'] === null || $section['publish_down'] >= $now),
         ));
+    }
+
+    /**
+     * The next moment after now one of the published sections a product shows to a visitor begins or ends
+     * ({@see self::nextChangeOf()}); null when none does.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param list<int> $categoryIds The product's categories.
+     * @param list<int> $levels The visitor's viewing access levels.
+     * @param string|null $now The moment, UTC `Y-m-d H:i:s`; the catalogue's clock when omitted.
+     *
+     * @return string|null UTC `Y-m-d H:i:s`.
+     *
+     * @since  2.3.0
+     */
+    public static function nextChange(DatabaseInterface $db, array $categoryIds, array $levels, ?string $now = null): ?string
+    {
+        return self::nextChangeOf(sections: self::published(db: $db), categoryIds: $categoryIds, levels: $levels, now: $now ?? ActiveDateCondition::now());
+    }
+
+    /**
+     * Of these sections, those a product of these categories shows to a visitor with these access levels whatever the
+     * moment: the next moment at which one of them begins or ends, a start after this moment or an end at or after it
+     * (a section is shown at its end and not after). Null when none begins or ends after it.
+     *
+     * @param list<array> $sections Sections as {@see self::published()} reads them.
+     * @param list<int> $categoryIds The product's categories.
+     * @param list<int> $levels The visitor's viewing access levels.
+     * @param string $now The moment, UTC `Y-m-d H:i:s`.
+     *
+     * @return string|null UTC `Y-m-d H:i:s`.
+     *
+     * @since  2.3.0
+     */
+    public static function nextChangeOf(array $sections, array $categoryIds, array $levels, string $now): ?string
+    {
+        $next = null;
+
+        foreach (self::reaching(sections: $sections, categoryIds: $categoryIds, levels: $levels) as $section) {
+            $start = $section['publish_up'];
+            $end = $section['publish_down'];
+
+            foreach ([$start !== null && $start > $now ? $start : null, $end !== null && $end >= $now ? $end : null] as $moment) {
+                if ($moment !== null && ($next === null || $moment < $next)) {
+                    $next = $moment;
+                }
+            }
+        }
+
+        return $next;
     }
 
     /**
@@ -233,6 +321,46 @@ final class PageSectionRecords
     public static function forget(): void
     {
         self::$published = [];
+    }
+
+    /**
+     * Of these sections, those a product of these categories shows to a visitor with these access levels, whatever
+     * their dates: a section that names none of the categories or one of the product's, whose access level is one of
+     * the visitor's.
+     *
+     * @param list<array> $sections The sections.
+     * @param list<int> $categoryIds The product's categories.
+     * @param list<int> $levels The visitor's viewing access levels.
+     *
+     * @return list<array>
+     *
+     * @since  2.3.0
+     */
+    private static function reaching(array $sections, array $categoryIds, array $levels): array
+    {
+        $categoryIds = array_map('intval', $categoryIds);
+        $levels = array_map('intval', $levels);
+
+        return array_values(array_filter(
+            $sections,
+            static fn (array $section): bool => ($section['categories'] === [] || array_intersect($section['categories'], $categoryIds) !== [])
+                && \in_array((int) $section['access'], $levels, true),
+        ));
+    }
+
+    /**
+     * A stored publishing date as the sections compare it, UTC `Y-m-d H:i:s`; null for no bound (NULL, or the zero
+     * date of a row written by hand).
+     *
+     * @param mixed $value The stored value.
+     *
+     * @since  2.3.0
+     */
+    private static function moment(mixed $value): ?string
+    {
+        $value = trim((string) $value);
+
+        return $value === '' || (int) $value <= 0 ? null : substr($value, 0, 19);
     }
 
     /**

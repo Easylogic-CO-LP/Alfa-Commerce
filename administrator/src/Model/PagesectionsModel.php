@@ -18,8 +18,8 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
- * The list of the shop's page sections: in their order, the order the product page shows them in, each with the
- * categories it applies to and the field a field section shows.
+ * The list of the shop's page sections: in their order, the order the product page shows them in at each place, each
+ * with the categories it applies to, the field a field section shows and the name of its access level.
  *
  * @since  2.3.0
  */
@@ -169,6 +169,10 @@ class PagesectionsModel extends AlfaListModel
         // Join over the user field 'modified_by'
         $query->select('`modified_by`.name AS `modified_by`');
         $query->join('LEFT', '#__users AS `modified_by` ON `modified_by`.id = a.`modified_by`');
+
+        // The name of the access level (Users > Access Levels), for the rows that restrict who sees the section.
+        $query->select($db->quoteName('ag.title', 'access_level'));
+        $query->join('LEFT', $db->quoteName('#__viewlevels', 'ag'), $db->quoteName('ag.id') . ' = ' . $db->quoteName('a.access'));
 
         // MULTILINGUAL: resolve the title in the active language from the per-language tables (LEFT JOIN + COALESCE
         // keeps untranslated rows).

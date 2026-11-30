@@ -210,9 +210,14 @@ class ItemModel extends BaseItemModel
             // line of it.
             $data->shipment_scope = ItemShipments::forItems($this->getDatabase(), [$pk])[$pk] ?? null;
 
-            // The page sections that apply to the product, read once per request, and its own sections, title and body in
-            // the page's language (PageSections draws them).
-            $data->pageSections = PageSectionRecords::forItem($this->getDatabase(), array_keys($data->categories));
+            // The page sections the visitor is shown on the product's page now: those its categories admit, whose
+            // access level is one of the visitor's and whose publishing dates hold the moment, read once per request
+            // whatever their dates and levels; the next moment one of them begins or ends, which the page's caching
+            // follows; and the product's own sections, title and body in the page's language (PageSections draws them).
+            $levels = array_map('intval', $user->getAuthorisedViewLevels());
+            $moment = Pricing\ActiveDateCondition::now();
+            $data->pageSections = PageSectionRecords::forItem(db: $this->getDatabase(), categoryIds: array_keys($data->categories), levels: $levels, now: $moment);
+            $data->pageSectionsChangeAt = PageSectionRecords::nextChange(db: $this->getDatabase(), categoryIds: array_keys($data->categories), levels: $levels, now: $moment);
             $data->sections = ItemSections::forDisplay($this->getDatabase(), $pk);
 
             // Item gallery: the fallback the variant overlay may replace.
