@@ -46,7 +46,9 @@ use Throwable;
  * starts with Greece published, as its installation always did.
  *
  * WHAT IS RETIRED. A place the list no longer has keeps its row, its names and its state, and is marked with the day
- * the shop learned it (source_retired); one the list has again is no longer marked.
+ * the shop learned it (source_retired); one the list has again is no longer marked. A row an earlier installation wrote
+ * for a place that is no country of the list (EarlierSeed::DROPPED), still exactly as it was written, is such a place:
+ * it takes its own two letters as its key and is marked retired, never counted as the shop's own.
  *
  * NAMES ARE PER LANGUAGE, in the places' language tables. The package carries English and Greek; another content
  * language's names arrive from the CDN in the background ({@see PlaceNamesJob}), and until they do its places carry
@@ -111,11 +113,17 @@ final class PlaceImport
     /**
      * @param DatabaseDriver $db The shop's connection.
      * @param PlaceDataset $dataset The list.
+     * @param array<int, array{0: string, 1: string, 2: string}> $earlierDropped The rows an earlier installation wrote
+     *                                                                           that the list dropped, by id
+     *                                                                           ({@see EarlierSeed::DROPPED}).
      *
      * @since  2.3.0
      */
-    public function __construct(private readonly DatabaseDriver $db, private readonly PlaceDataset $dataset = new PlaceDataset())
-    {
+    public function __construct(
+        private readonly DatabaseDriver $db,
+        private readonly PlaceDataset $dataset = new PlaceDataset(),
+        private readonly array $earlierDropped = EarlierSeed::DROPPED,
+    ) {
     }
 
     /**
@@ -177,6 +185,9 @@ final class PlaceImport
             }
 
             $current = $this->currentNames(ids: array_keys($tops), languages: $languages);
+
+            // The rows an earlier installation wrote that are no country of the list: dropped by it, retired below.
+            $this->linkDropped(rows: $tops, current: $current, countries: $countries, version: $version);
 
             foreach ($countries as $key => $country) {
                 $row = $byKey[$key] ?? null;
@@ -688,6 +699,57 @@ final class PlaceImport
         }
 
         return $linked;
+    }
+
+    /**
+     * Give the rows an earlier installation wrote that are no country of the list ({@see EarlierSeed::DROPPED}) their
+     * two letters as their key, with what that installation gave them, when a row is still exactly so: the same id,
+     * two letters and name (in the places table while that column is there, else in every content language that names
+     * it), its key taken by no other row and by no country of the list. The import then marks it retired, as a place
+     * the list dropped; its names, state and parent stay. A row the shop renamed stays the shop's own.
+     *
+     * @param array<int, object> $rows The shop's countries, by id; the ones linked get their key.
+     * @param array<string, array<int, string>> $current The names stored now, by language and id.
+     * @param array<string, array> $countries The list's countries, by key.
+     * @param string $version The list's version.
+     *
+     * @since  2.3.0
+     */
+    private function linkDropped(array &$rows, array $current, array $countries, string $version): void
+    {
+        $taken = [];
+
+        foreach ($rows as $row) {
+            if ($row->source_key !== null) {
+                $taken[$row->source_key] = true;
+            }
+        }
+
+        foreach ($this->earlierDropped as $id => [$name, $code2, $code3]) {
+            $row = $rows[$id] ?? null;
+
+            if ($row === null || $row->source_key !== null || isset($taken[$code2]) || isset($countries[$code2])
+                || strtoupper(trim((string) $row->code2)) !== $code2) {
+                continue;
+            }
+
+            $named = array_filter(array_map(static fn (array $byId): string => $byId[$id] ?? '', $current), static fn (string $text): bool => $text !== '');
+            $held = isset($row->name) ? [(string) $row->name] : array_values($named);
+
+            if ($held === [] || array_filter($held, static fn (string $text): bool => $text !== $name) !== []) {
+                continue;
+            }
+
+            $record = [
+                'v' => $version,
+                'list' => ['en' => $name, 'el' => $name],
+                'codes' => ['code2' => $code2, 'code3' => $code3],
+                'names' => array_map(static fn (): string => $name, $named),
+            ];
+            $this->update(id: (int) $id, set: ['source_key' => $code2, 'source_record' => json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            $row->source_key = $code2;
+            $taken[$code2] = true;
+        }
     }
 
     /**

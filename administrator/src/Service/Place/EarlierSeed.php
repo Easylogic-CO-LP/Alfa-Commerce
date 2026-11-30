@@ -89,6 +89,24 @@ final class EarlierSeed
     ];
 
     /**
+     * The rows of the earlier seed that are no country of the list, by id: [name, code2, code3] as that seed wrote
+     * them. The Netherlands Antilles were dissolved in 2010; the second East Timor, St. Eustatius and the Canary
+     * Islands as a country of their own were rows of that seed alone. A row still exactly so (its id, its two letters
+     * and its name) is a place the list dropped: it takes its two letters as its key and is marked retired, kept with
+     * its names, state and parent. A row the shop renamed is the shop's own.
+     *
+     * @var array<int, array{0: string, 1: string, 2: string}>
+     *
+     * @since  2.3.0
+     */
+    public const DROPPED = [
+        151 => ['Netherlands Antilles', 'AN', 'ANT'],
+        240 => ['East Timor', 'XE', 'XET'],
+        243 => ['St. Eustatius', 'XU', 'XSE'],
+        244 => ['Canary Islands', 'XC', 'XCA'],
+    ];
+
+    /**
      * The names an installation wrote for a country of the list.
      *
      * @param string $key The country's key.
