@@ -208,8 +208,9 @@ try {
     // language, nothing in the other.
     ItemSections::replace($db, $itemId, [[
         'id' => 0,
-        'section_key' => '',
-        'position' => 5,
+        ItemSections::REPLACES => 0,
+        ItemSections::HIDDEN => 0,
+        'ordering' => 5,
         'title' => [$default => 'Main title', $other => ''],
         'body' => [$default => '<p>Main body</p>', $other => ''],
     ]]);
