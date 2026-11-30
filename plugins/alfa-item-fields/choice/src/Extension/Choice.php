@@ -38,10 +38,11 @@ use LogicException;
  * params (declared by params/value.xml); core stores it opaquely.
  *
  * On the product page an informational field is drawn where the field definition's placement says
- * (FieldPlacement, through $event->placement()): the buy box, a row of the Specifications section (spec-row), a
- * section of its own (spec-values), under the title or the price, beside add to cart, or nowhere by itself. A
- * selector keeps the buy form, except a field placed as Not shown automatically, whose selector goes to the manual
- * slot for a template override to print. A card knows no placement.
+ * (FieldPlacement, through $event->placement()): under the title, the price or the short description, in the
+ * description after its text, beside add to cart, in the buy box, a row of the Specifications section (spec-row), or
+ * nowhere by itself. A selector is always drawn in the buy form: the placement of a field the customer chooses applies
+ * in catalogue-only mode, where core draws its values as a read-only list there (ReadOnlyFields). A card knows no
+ * placement.
  *
  * Frontend rendering / validation / filter handlers land with the site
  * stages; this class stays the single home for them.
@@ -84,8 +85,8 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
      * inputs are named sel[fieldId] so a change re-fetches the item component.
      *
      * Variant and option fields render their selector in the buy form;
-     * informational fields render their values read-only into the
-     * Specifications slot.
+     * informational fields render their values read-only where their
+     * placement puts them.
      *
      * @param ItemViewEvent $event Item view event.
      *
@@ -233,7 +234,7 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
                 return;
             }
 
-            self::selectorSlot($event, $field)
+            $event->buyForm()
                 ->setLayout('item-' . $renderAs)
                 ->variantSelector($fieldId)
                 ->setData([
@@ -299,7 +300,7 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
             }
         }
 
-        self::selectorSlot($event, $field)
+        $event->buyForm()
             ->setLayout('item-' . $renderAs)
             ->optionSelector($fieldId)
             ->setData([
@@ -310,24 +311,6 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
                 'inStock' => $selectable,     // options aren't combination-stock gated
                 'unavailableMode' => self::DEFAULT_UNAVAILABLE_DISPLAY, // inert: options never unavailable
             ]);
-    }
-
-    /**
-     * The slot a selector is drawn in: the buy form, or the manual slot when the shop placed the field as Not
-     * shown automatically on the product page (a template override prints it). A card knows no placement.
-     *
-     * @param ItemViewEvent|ItemListPrepareEvent $event The surface event.
-     * @param object $field The field definition (->placement).
-     *
-     * @since  2.3.0
-     */
-    private static function selectorSlot($event, object $field): SurfaceBuilder
-    {
-        if ($event instanceof ItemViewEvent && FieldPlacement::of($field) === FieldPlacement::Manual) {
-            return $event->manual();
-        }
-
-        return $event->buyForm();
     }
 
     /**
@@ -345,8 +328,7 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
 
     /**
      * The layout an informational field's values are drawn with: the cells of a table row in the Specifications
-     * section, the values alone in a section of its own (the section's heading is the field's name), else the
-     * label and the values in one line.
+     * section, else the label and the values in one line.
      *
      * @param ItemViewEvent|ItemListPrepareEvent $event The surface event.
      * @param object $field The field definition (->placement).
@@ -359,11 +341,7 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
             return 'spec-default';
         }
 
-        return match (FieldPlacement::of($field)) {
-            FieldPlacement::SpecificationsSection => 'spec-row',
-            FieldPlacement::Section => 'spec-values',
-            default => 'spec-default',
-        };
+        return FieldPlacement::of($field) === FieldPlacement::SpecificationsSection ? 'spec-row' : 'spec-default';
     }
 
     /**

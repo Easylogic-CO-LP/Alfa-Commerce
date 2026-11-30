@@ -13,32 +13,39 @@ defined('_JEXEC') or die;
 
 /**
  * Where the product page shows an item field, as the back office stores it on the field definition
- * (#__alfa_item_fields.placement): each case names one product page slot ({@see self::surface()}), so a field
- * plugin asks {@see ItemViewEvent::placement()} for the builder of the slot the shop chose and never maps the
- * stored value itself. A field the buyer answers (a variation or an option) is drawn in the buy form whatever the
- * placement says, except Manual; the placement moves a field that is shown only.
+ * (#__alfa_item_fields.placement): each case is a product page slot of {@see ItemSurface} where a field's values read
+ * well, and its value is that slot's ({@see self::surface()}), so a field plugin asks {@see ItemViewEvent::placement()}
+ * for the builder of the slot the shop chose and never maps the stored value itself. The cases are listed in the order
+ * the item field form offers them.
+ *
+ * An informational field is drawn where its placement says. A field the customer chooses (a variation or an option)
+ * is drawn in the buy form while the shop sells online; its placement applies in catalogue-only mode, where its
+ * read-only list of values is drawn at that place (ReadOnlyFields).
  *
  * @since  2.3.0
  */
 enum FieldPlacement: string
 {
-    /** In the buy box, as a specification: the Specifications slot inside the buy form. The default. */
-    case Specifications = 'specifications';
-
-    /** A row of the Specifications section's table, under the two columns. */
-    case SpecificationsSection = 'specifications-section';
-
-    /** A page section of its own, titled with the field's name. */
-    case Section = 'section';
-
     /** Under the product title. */
     case Title = 'title';
 
     /** Under the price. */
     case Price = 'price';
 
+    /** Under the short description. */
+    case ShortDescription = 'short-description';
+
+    /** In the description section, after the product's text. */
+    case FullDescription = 'full-description';
+
     /** Beside the add to cart button. */
     case NearAddToCart = 'near-add-to-cart';
+
+    /** In the buy box, as a specification: the Specifications slot inside the buy form. The default. */
+    case Specifications = 'specifications';
+
+    /** A row of the Specifications section's table, under the two columns. */
+    case SpecificationsSection = 'specifications-section';
 
     /** Not shown automatically: a template override prints the field where it wants. */
     case Manual = 'manual';
@@ -62,14 +69,27 @@ enum FieldPlacement: string
      */
     public function surface(): ItemSurface
     {
-        return match ($this) {
-            self::Specifications => ItemSurface::Specifications,
-            self::SpecificationsSection => ItemSurface::SpecificationsSection,
-            self::Section => ItemSurface::Sections,
-            self::Title => ItemSurface::Title,
-            self::Price => ItemSurface::Price,
-            self::NearAddToCart => ItemSurface::NearAddToCart,
-            self::Manual => ItemSurface::Manual,
-        };
+        return ItemSurface::from($this->value);
+    }
+
+    /**
+     * Whether the place is in the buy form, where a field the customer chooses is drawn while the shop sells online:
+     * the specifications of the buy box and beside the add to cart button.
+     *
+     * @since  2.3.0
+     */
+    public function inBuyForm(): bool
+    {
+        return $this === self::Specifications || $this === self::NearAddToCart;
+    }
+
+    /**
+     * The language key of the placement's name, for the item field form.
+     *
+     * @since  2.3.0
+     */
+    public function text(): string
+    {
+        return 'COM_ALFA_ITEMFIELD_PLACEMENT_' . strtoupper(str_replace('-', '_', $this->value));
     }
 }
