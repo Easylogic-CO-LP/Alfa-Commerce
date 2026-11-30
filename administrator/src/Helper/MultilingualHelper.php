@@ -1066,9 +1066,9 @@ class MultilingualHelper
     }
 
     /**
-     * A content language by its name alone, as Joomla shows it to staff: its title in the Content Languages manager,
-     * without the tag a title may end with in brackets, else its native title. Never its tag, unless the site has no
-     * content language of that tag. Plain text.
+     * A content language by its name alone, in its own words: its native title in the Content Languages manager
+     * (Ελληνικά), else its title, either without the tag it may end with in brackets. Never its tag, unless the site
+     * has no content language of that tag. Plain text.
      *
      * @param string $langCode The language, lower-snake ("el_gr") or Joomla's form ("el-GR").
      *
@@ -1086,7 +1086,7 @@ class MultilingualHelper
                 ->bind(':tag', $tag),
         )->loadAssoc() ?: [];
 
-        foreach (['title', 'title_native'] as $column) {
+        foreach (['title_native', 'title'] as $column) {
             $title = trim((string) preg_replace('/\s*\(\s*' . preg_quote($tag, '/') . '\s*\)\s*$/i', '', (string) ($row[$column] ?? '')));
 
             if ($title !== '') {
