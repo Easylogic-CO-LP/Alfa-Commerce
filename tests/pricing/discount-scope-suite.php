@@ -29,7 +29,7 @@
  *         by period (none for a product excluded, none for a product whose own sale stands in for the rules), and the
  *         storefront list narrowed to a rule holds exactly the products whose price comes from it now, its count the
  *         same; the REST catalogue reads the same filter.
- *   [SC11] (needs a prepared price index context) ★ a customer whose own prices are not in the index yet (a group a
+ *   [SC12] (needs a prepared price index context) ★ a customer whose own prices are not in the index yet (a group a
  *         rule names that had no context, then one waiting for its preparation) is not ready: the list sorted by price
  *         falls back to its default order, a filter by price or by discount rule lists nothing, each saying so, a
  *         plain list says nothing, and the price range is not given; once the context is live the customer is ready
@@ -581,7 +581,7 @@ try {
         ],
     ];
 
-    // [SC11] A customer whose own prices are not in the index yet: the operator of this run, once a rule names a group
+    // [SC12] A customer whose own prices are not in the index yet: the operator of this run, once a rule names a group
     // of theirs no rule named before (a pricing group, so their set is new and has no context), then while their set's
     // context waits for its preparation, then once it is live. The process's read caches are emptied between the steps.
     $readiness = null;
@@ -759,19 +759,19 @@ if (isset($result['error'])) {
     }
 
     if ($result['readiness'] === null) {
-        echo "  skip [SC11] no prepared context reads as the anonymous visitor's own, or every group of the operator is a guest's or priced already\n";
+        echo "  skip [SC12] no prepared context reads as the anonymous visitor's own, or every group of the operator is a guest's or priced already\n";
     } else {
-        $r11 = $result['readiness'];
+        $r12 = $result['readiness'];
         $four = [$pIn, $pOut, $pSwitch, $pSale];
-        check('[SC11] ★ a customer whose group a rule names now, with no context of their set yet, is not ready', $r11['new']['ready'], false);
-        check('[SC11] ★ their list sorted by price falls back to its default order and says so, every product listed',
-            [$r11['new']['sorted']['pending'], $r11['new']['sorted']['order'] !== 'sort:price:asc', $r11['new']['sorted']['ids']], [true, true, $four]);
-        check('[SC11] ★ a filter by sale and a filter by discount rule list nothing and say so',
-            [[$r11['new']['sale']['ids'], $r11['new']['sale']['pending']], [$r11['new']['rule']['ids'], $r11['new']['rule']['pending']]], [[[], true], [[], true]]);
-        check('[SC11] a plain list says nothing and holds the four; no price range is given', [$r11['new']['plain']['pending'], $r11['new']['plain']['ids'], $r11['new']['range']], [false, $four, ['min' => null, 'max' => null]]);
-        check('[SC11] ★ while their set\'s context waits for its preparation they are still not ready, and the sort still falls back', [$r11['waiting']['ready'], $r11['waiting']['sorted']['pending']], [false, true]);
-        check('[SC11] ★ once it is live they are ready and the list sorts by price again; the guest stays ready',
-            [$r11['live']['ready'], $r11['live']['sorted']['pending'], $r11['live']['sorted']['order'], $r11['live']['guest']], [true, false, 'sort:price:asc', true]);
+        check('[SC12] ★ a customer whose group a rule names now, with no context of their set yet, is not ready', $r12['new']['ready'], false);
+        check('[SC12] ★ their list sorted by price falls back to its default order and says so, every product listed',
+            [$r12['new']['sorted']['pending'], $r12['new']['sorted']['order'] !== 'sort:price:asc', $r12['new']['sorted']['ids']], [true, true, $four]);
+        check('[SC12] ★ a filter by sale and a filter by discount rule list nothing and say so',
+            [[$r12['new']['sale']['ids'], $r12['new']['sale']['pending']], [$r12['new']['rule']['ids'], $r12['new']['rule']['pending']]], [[[], true], [[], true]]);
+        check('[SC12] a plain list says nothing and holds the four; no price range is given', [$r12['new']['plain']['pending'], $r12['new']['plain']['ids'], $r12['new']['range']], [false, $four, ['min' => null, 'max' => null]]);
+        check('[SC12] ★ while their set\'s context waits for its preparation they are still not ready, and the sort still falls back', [$r12['waiting']['ready'], $r12['waiting']['sorted']['pending']], [false, true]);
+        check('[SC12] ★ once it is live they are ready and the list sorts by price again; the guest stays ready',
+            [$r12['live']['ready'], $r12['live']['sorted']['pending'], $r12['live']['sorted']['order'], $r12['live']['guest']], [true, false, 'sort:price:asc', true]);
     }
 
     $catalogue = (string) @file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/CatalogitemsController.php');
