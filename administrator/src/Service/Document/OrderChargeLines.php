@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Alfa\Component\Alfa\Site\Service\Pricing\TaxChain;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingPool;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Joomla\CMS\Factory;
 use LogicException;
 use RuntimeException;
@@ -38,9 +39,11 @@ use RuntimeException;
  * The three charge kinds map onto the line vocabulary the issuer already
  * accepts, each linked to its frozen source row through `id_source`:
  *
- *   LINE_SHIPPING    one per #__alfa_order_shipments row (gross carrier
- *                    charge at its frozen VAT rate; cancelled/returned
- *                    parcels excluded)
+ *   LINE_SHIPPING    one per #__alfa_order_shipments row and VAT rate
+ *                    (gross carrier charge at its frozen VAT rate, or one
+ *                    line per rate part of a charge split over several
+ *                    rates, shipping_tax_parts; cancelled/returned parcels
+ *                    excluded)
  *   LINE_FEE         one per #__alfa_order_contributions row
  *   LINE_ADJUSTMENT  one or more NEGATIVE lines per #__alfa_order_cart_rule
  *                    row (qty stays 1: the issuer forbids qty <= 0, prices
@@ -304,31 +307,47 @@ final class OrderChargeLines
 
         // Shipping: gross carrier charge per live parcel
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'shipment_method_name', 'shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate']))
+            ->select($db->quoteName(['id', 'shipment_method_name', 'shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate', 'shipping_tax_parts']))
             ->from($db->quoteName('#__alfa_order_shipments'))
             ->where($db->quoteName('id_order') . ' = :orderId')
             ->where($db->quoteName('status') . " NOT IN ('cancelled', 'returned')")
             ->bind(':orderId', $orderId);
         $db->setQuery(query: $query);
+        $parcels = $db->loadObjectList() ?: [];
+        // What the sales documents took of each parcel at each rate: a parcel
+        // split over several rates is documented one line per rate.
+        $usedAtRate = $parcels === [] ? [] : self::shippingConsumedByRate(db: $db, orderId: $orderId);
 
-        foreach ($db->loadObjectList() ?: [] as $row) {
+        foreach ($parcels as $row) {
             // The parcel's two costs on their stored digits, and what it has
             // left as the exact decimal texts a document line is handed.
             $incl = Money::of((string) $row->shipping_cost_tax_incl, $currency);
             $excl = Money::of((string) $row->shipping_cost_tax_excl, $currency);
             $used = $consumed[DocumentHelper::LINE_SHIPPING][(int) $row->id] ?? ['incl' => 0.0, 'excl' => 0.0];
+            $leftIncl = self::remainderOf(gross: $incl, used: $used['incl']);
+            $leftExcl = self::remainderOf(gross: $excl, used: $used['excl']);
 
             $shipping[] = (object) [
                 'id' => (int) $row->id,
                 'name' => (string) ($row->shipment_method_name ?: 'Shipping'),
                 // The rate the charge was taxed at, frozen with it: a rate read
                 // back from the rounded amounts is not one (8.06 of 10.00 reads
-                // as 24.069%).
+                // as 24.069%). For a charge split over several rates, its
+                // parts' weighted rate: the lines are its parts'.
                 'tax_rate' => (float) $row->shipping_tax_rate,
                 'amount_incl' => ExactAmount::ofMoney($incl)->text(),
                 'amount_excl' => ExactAmount::ofMoney($excl)->text(),
-                'remaining_incl' => ExactAmount::ofMoney(self::remainderOf(gross: $incl, used: $used['incl']))->text(),
-                'remaining_excl' => ExactAmount::ofMoney(self::remainderOf(gross: $excl, used: $used['excl']))->text(),
+                'remaining_incl' => ExactAmount::ofMoney($leftIncl)->text(),
+                'remaining_excl' => ExactAmount::ofMoney($leftExcl)->text(),
+                'parts' => self::parcelParts(
+                    row: $row,
+                    incl: $incl,
+                    excl: $excl,
+                    leftIncl: $leftIncl,
+                    leftExcl: $leftExcl,
+                    usedAtRate: $usedAtRate[(int) $row->id] ?? [],
+                    currency: $currency,
+                ),
             ];
         }
 
@@ -1024,21 +1043,30 @@ final class OrderChargeLines
                 continue;
             }
 
-            $lines[] = [
-                'line_type' => DocumentHelper::LINE_SHIPPING,
-                'id_order_item' => null,
-                'id_source' => $parcel->id,
-                'name' => $parcel->name,
-                'quantity' => 1,
-                'unit_price_tax_excl' => $parcel->remaining_excl,
-                'unit_price_tax_incl' => $parcel->remaining_incl,
-                'tax_rate' => $parcel->tax_rate,
-                'total_tax_excl' => $parcel->remaining_excl,
-                'total_tax_incl' => $parcel->remaining_incl,
-                // The parcel's figures are the exact texts of its remainder,
-                // and so is their difference.
-                'tax_amount' => ExactAmount::ofMoney(Money::of($parcel->remaining_incl, $currency)->subtract(Money::of($parcel->remaining_excl, $currency)))->text(),
-            ];
+            // One line per rate the parcel's charge carries: one for a charge
+            // at one rate, one per part of a charge split over several, so the
+            // VAT summary of each rate carries its part.
+            foreach ($parcel->parts as $part) {
+                if (!self::isPositive($part->remaining_incl, $currency)) {
+                    continue;
+                }
+
+                $lines[] = [
+                    'line_type' => DocumentHelper::LINE_SHIPPING,
+                    'id_order_item' => null,
+                    'id_source' => $parcel->id,
+                    'name' => $parcel->name,
+                    'quantity' => 1,
+                    'unit_price_tax_excl' => $part->remaining_excl,
+                    'unit_price_tax_incl' => $part->remaining_incl,
+                    'tax_rate' => $part->tax_rate,
+                    'total_tax_excl' => $part->remaining_excl,
+                    'total_tax_incl' => $part->remaining_incl,
+                    // The part's figures are the exact texts of its remainder,
+                    // and so is their difference.
+                    'tax_amount' => ExactAmount::ofMoney(Money::of($part->remaining_incl, $currency)->subtract(Money::of($part->remaining_excl, $currency)))->text(),
+                ];
+            }
 
             $shippingClaimIncl = $shippingClaimIncl->add(Money::of($parcel->remaining_incl, $currency));
             $shippingClaimExcl = $shippingClaimExcl->add(Money::of($parcel->remaining_excl, $currency));
@@ -2920,6 +2948,118 @@ final class OrderChargeLines
             'total_tax_incl' => $incl,
             'tax_amount' => self::difference($incl, $excl, $currency),
         ];
+    }
+
+    /**
+     * A parcel's charge at each VAT rate it carries, with what the sales
+     * documents have left of each: one part for a charge at one rate (its
+     * frozen rate, the parcel's own remainder), and for a charge split over
+     * several rates (shipping_tax_parts) each part less what the documents took
+     * at its rate. The parts never leave more than the parcel has left: a part
+     * takes its remainder, at most what the parts before it left of the
+     * parcel's, so the lines a draft claims add up to the parcel's claim.
+     *
+     * @param object $row The parcel row (id, shipping_tax_rate, shipping_tax_parts).
+     * @param Money $incl The parcel's gross.
+     * @param Money $excl Its net.
+     * @param Money $leftIncl What the sales documents left of its gross.
+     * @param Money $leftExcl What they left of its net.
+     * @param array<string, array{incl: float, excl: float}> $usedAtRate What they took of it at each rate, by rateKey().
+     * @param Currency $currency The order's currency, at its frozen scale.
+     *
+     * @return list<object{tax_rate: float, amount_incl: string, amount_excl: string, remaining_incl: string, remaining_excl: string}>
+     *
+     * @throws RuntimeException When the parcel holds parts that are not its charge's.
+     *
+     * @since  2.3.0
+     */
+    private static function parcelParts(object $row, Money $incl, Money $excl, Money $leftIncl, Money $leftExcl, array $usedAtRate, Currency $currency): array
+    {
+        $stored = ShippingTaxPart::listOf(value: (string) ($row->shipping_tax_parts ?? '[]'), currency: $currency)
+            ?? throw new RuntimeException(sprintf('Parcel #%d holds shipping tax parts that are not a list of its charge\'s parts; no document can state its shipping.', (int) $row->id));
+
+        if ($stored === []) {
+            return [(object) [
+                'tax_rate' => (float) $row->shipping_tax_rate,
+                'amount_incl' => ExactAmount::ofMoney($incl)->text(),
+                'amount_excl' => ExactAmount::ofMoney($excl)->text(),
+                'remaining_incl' => ExactAmount::ofMoney($leftIncl)->text(),
+                'remaining_excl' => ExactAmount::ofMoney($leftExcl)->text(),
+            ]];
+        }
+
+        $parts = [];
+
+        foreach ($stored as $part) {
+            $used = $usedAtRate[self::rateKey((float) $part->rate)] ?? ['incl' => 0.0, 'excl' => 0.0];
+            $partIncl = Money::min(self::remainderOf(gross: $part->gross(), used: $used['incl']), $leftIncl);
+            $partExcl = Money::min(self::remainderOf(gross: $part->net, used: $used['excl']), $leftExcl);
+            $leftIncl = $leftIncl->subtract($partIncl);
+            $leftExcl = $leftExcl->subtract($partExcl);
+
+            $parts[] = (object) [
+                'tax_rate' => (float) $part->rate,
+                'amount_incl' => ExactAmount::ofMoney($part->gross())->text(),
+                'amount_excl' => ExactAmount::ofMoney($part->net)->text(),
+                'remaining_incl' => ExactAmount::ofMoney($partIncl)->text(),
+                'remaining_excl' => ExactAmount::ofMoney($partExcl)->text(),
+            ];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * What the order's issued sales documents took of each parcel at each VAT
+     * rate: the shipping lines summed per parcel and rate, a voided document
+     * releasing its claim, as consumedBySource() sums them per parcel.
+     *
+     * @param object $db Database driver.
+     * @param int $orderId The order id.
+     *
+     * @return array<int, array<string, array{incl: float, excl: float}>> By parcel id, then rateKey().
+     *
+     * @since  2.3.0
+     */
+    private static function shippingConsumedByRate(object $db, int $orderId): array
+    {
+        $salesTypes = DocumentHelper::salesTypes();
+
+        if ($salesTypes === []) {
+            return [];
+        }
+
+        $query = $db->getQuery(true)
+            ->select([
+                $db->quoteName('i.id_source'),
+                $db->quoteName('i.tax_rate'),
+                'SUM(' . $db->quoteName('i.total_tax_incl') . ') AS incl',
+                'SUM(' . $db->quoteName('i.total_tax_excl') . ') AS excl',
+            ])
+            ->from($db->quoteName('#__alfa_document_items', 'i'))
+            ->join('INNER', $db->quoteName('#__alfa_documents', 'd') . ' ON d.id = i.id_document')
+            ->where([
+                $db->quoteName('d.id_order') . ' = :orderId',
+                $db->quoteName('d.status') . ' = ' . DocumentHelper::STATUS_ISSUED,
+                $db->quoteName('d.doc_type') . ' IN (' . implode(',', array_map([$db, 'quote'], $salesTypes)) . ')',
+                $db->quoteName('i.line_type') . ' = ' . $db->quote(DocumentHelper::LINE_SHIPPING),
+                $db->quoteName('i.id_source') . ' IS NOT NULL',
+            ])
+            ->group([$db->quoteName('i.id_source'), $db->quoteName('i.tax_rate')])
+            ->bind(':orderId', $orderId);
+        $db->setQuery(query: $query);
+
+        $map = [];
+
+        foreach ($db->loadObjectList() ?: [] as $row) {
+            // A shipping claim is positive by design: a stray negative line never raises what a part has left.
+            $map[(int) $row->id_source][self::rateKey((float) $row->tax_rate)] = [
+                'incl' => max(0.0, (float) $row->incl),
+                'excl' => max(0.0, (float) $row->excl),
+            ];
+        }
+
+        return $map;
     }
 
     /**

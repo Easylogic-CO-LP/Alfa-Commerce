@@ -190,7 +190,8 @@ final class DueRead
     /**
      * A change owed to a delivering consumer and due now (never tried, or its backoff passed), with no delivery job of
      * that consumer pending or running: a change whose job finished while it waited out a retry, or whose job a hand
-     * deletion removed. The deliveries table is aliased d. A paused consumer owes nothing until it is resumed.
+     * deletion removed. The deliveries table is aliased d. A paused consumer owes nothing until it is resumed, and a
+     * webhook whose address answered a redirect nothing until staff mend it.
      *
      * @param DatabaseDriver $db The connection.
      *
@@ -201,7 +202,7 @@ final class DueRead
         return $db->quoteName('d.state') . ' = ' . $db->quote(self::STATE_PENDING)
             . ' AND (' . $db->quoteName('d.next_attempt_at') . ' IS NULL OR ' . $db->quoteName('d.next_attempt_at') . ' <= UTC_TIMESTAMP(6))'
             . ' AND EXISTS (SELECT 1 FROM ' . $db->quoteName(self::OUTBOUND_CONSUMERS, 'c') . ' WHERE ' . $db->quoteName('c.id') . ' = ' . $db->quoteName('d.consumer_id')
-            . ' AND ' . $db->quoteName('c.state') . ' = 1)'
+            . ' AND ' . $db->quoteName('c.state') . ' = 1 AND ' . $db->quoteName('c.fault_status') . ' IS NULL)'
             . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName(self::TABLE, 't') . ' WHERE ' . $db->quoteName('t.owner') . ' = ' . $db->quote(self::CORE_OWNER)
             . ' AND ' . $db->quoteName('t.active_key') . ' = CONCAT('
             . $db->quote(self::OUTBOUND_DELIVER . ':') . ', CAST(' . $db->quoteName('d.consumer_id') . ' AS CHAR)) COLLATE utf8mb4_unicode_ci)';

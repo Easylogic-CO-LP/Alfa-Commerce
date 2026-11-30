@@ -676,7 +676,7 @@ class PriceDataLoader
             // portability trap that would surface as a fatal on a customer's host.
             // The place of the scope row that matched rides along, for the order (RulePrecedence): a rule that matches
             // through two places of the chain comes twice and is kept once, at its nearest place.
-            ->select('DISTINCT d.id, d.ordering, d.value, d.is_amount, d.behavior, d.apply_before_tax, d.tag_list_show, d.tag_list_slot, d.tag_item_show, d.tag_item_slot, d.tag_bg, d.tag_color, d.tag_class, d.tag_corner, ic.item_id, dp.place_id AS matched_place')
+            ->select('DISTINCT d.id, d.ordering, d.value, d.is_amount, d.behavior, d.apply_before_tax, d.tag_list_slot, d.tag_item_slot, d.tag_bg, d.tag_color, d.tag_class, d.tag_corner, ic.item_id, dp.place_id AS matched_place')
             ->from('#__alfa_discounts AS d')
 
             // Scope 1: Category
@@ -788,8 +788,9 @@ class PriceDataLoader
     /**
      * Fetch active taxes for the given products, matched to the visitor's context.
      *
-     * Scope matching follows the same five-dimension logic as fetchDiscounts().
-     * See that method's doc block for the full explanation.
+     * Scope matching follows the same logic as fetchDiscounts(), products
+     * included; a tax has no exclusions and no new-products choice. See that
+     * method's doc block for the full explanation.
      *
      * @param array $productIds Product IDs
      * @param PriceContext $context Pricing context
@@ -833,6 +834,11 @@ class PriceDataLoader
             ->join('LEFT', $this->manufacturerLinks() . ' AS im ON im.item_id = ic.item_id')
             ->where('(tm.tax_id IS NULL OR tm.manufacturer_id = 0 OR tm.manufacturer_id = im.manufacturer_id)')
 
+            // Scope 6: Product, as for discounts: no row reaches every product the other parts take in; a row names
+            // the one product it reaches.
+            ->join('LEFT', '#__alfa_tax_items AS ti ON ti.tax_id = t.id')
+            ->where('(ti.tax_id IS NULL OR ti.item_id = 0 OR ti.item_id = ic.item_id)')
+
             // Scope 3: Place: the visitor's place or a place above it
             ->join('LEFT', '#__alfa_tax_places AS tp ON tp.tax_id = t.id')
             ->where(self::placeMatch(alias: 'tp', foreignKey: 'tax_id', chain: $chain))
@@ -873,8 +879,9 @@ class PriceDataLoader
 
     /**
      * The condition that a discount rule (alias d) does not leave the product (items alias it) out as new at the
-     * context's moment: the rule reaches new products, or the product is not new within the days the rule names (the
-     * shop's, or its own). A product with no items row (one not saved yet) is reached.
+     * context's moment: the rule reaches new products, or the product does not count as new, by its own choice (always
+     * or never) or else by the days the rule names (the shop's, or its own). A product with no items row (one not saved
+     * yet) is reached.
      *
      * @param PriceContext $context The context, for its moment.
      *

@@ -201,8 +201,6 @@
              against the live user id and group ids. Same fields as item/category. -->
         <field name="allowedUsers" type="scopeusers"
                input_type="list" required="false" multiple="true"
-               layout="joomla.form.field.list-fancy-select"
-               query="SELECT `id`, `name` FROM `#__users`" key_field="id" value_field="name"
                label="COM_ALFA_CARTRULE_ALLOWED_USERS_LBL"
                description="COM_ALFA_CARTRULE_ALLOWED_USERS_DESC"/>
 

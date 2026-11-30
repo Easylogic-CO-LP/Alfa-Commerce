@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Service\Search\ResultAttribution;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
+use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ResultAttributes;
@@ -102,6 +103,12 @@ class HtmlView extends BaseHtmlView
      *             module's status line says it after the module's swap; with no products Joomla's sentence for none.
      */
     protected string $resultsCounter = '';
+
+    /**
+     * @var bool Whether the list could not narrow or sort by a price for this visitor, whose own prices are not in the
+     *           price index yet (ItemsModel::pricesPending()): the template says so above the results.
+     */
+    protected bool $pricesPending = false;
 
     /** @var string Resolved default card sub-template (the "item" slot) for rows without their own */
     protected $cardTpl = 'item';
@@ -277,6 +284,14 @@ class HtmlView extends BaseHtmlView
         // Get items data
         $this->items = $itemsModel->getItems();
 
+        // A sort or a filter by a price the index cannot give this visitor yet: said on the page. A passing state of
+        // one visitor, so the response stays out of the page cache.
+        $this->pricesPending = $itemsModel->pricesPending();
+
+        if ($this->pricesPending) {
+            PageCache::excludeResponse();
+        }
+
         // THE ATTRIBUTION, read AFTER getItems() because that is what runs the search: the
         // provider's handle (or none) and the shown order. With no handle the templates render
         // no attribution metadata at all.
@@ -330,6 +345,12 @@ class HtmlView extends BaseHtmlView
         }
 
         $this->_prepareDocument();
+
+        // The category's description runs the site's content plugins on its page, once in the request, as a product's
+        // texts do on theirs; the page's meta description was made from it as written, above.
+        if ($this->showCategoryDescription && \is_object($this->category)) {
+            $this->category->desc = ContentPrepare::text(text: (string) ($this->category->desc ?? ''), context: ContentPrepare::CATEGORY_CONTEXT);
+        }
 
         // Every rendered result set is announced, from the view and never from a template, so no override can lose it.
         $this->announceResultSet(kind: \in_array(RequestScalar::cmd($input, 'tmpl', ''), ['', 'index', 'offline'], true) ? ResultSetRenderEvent::KIND_PAGE : ResultSetRenderEvent::KIND_FRAGMENT);
@@ -877,18 +898,15 @@ class HtmlView extends BaseHtmlView
             $metaTitle = $metaTitle . ' - ' . $siteName;
         }
 
-        // Meta Description
+        // Meta Description: the category's own, else made from its description as written, the content plugins'
+        // tokens taken out (AlfaHelper::metaDescription()); else the menu item's.
         $metaDescription = $this->params->get('menu-meta_description', '');
+        $fromText = AlfaHelper::metaDescription(text: (string) ($this->category->desc ?? ''));
 
         if (!empty($this->category->meta_desc)) {
             $metaDescription = $this->category->meta_desc;
-        } elseif (!empty($this->category->desc)) {
-            $metaDescription = AlfaHelper::cleanContent(
-                html: $this->category->desc,
-                removeTags: true,
-                removeScripts: true,
-                removeIsolatedPunctuation: false,
-            );
+        } elseif ($fromText !== '') {
+            $metaDescription = $fromText;
         }
 
         $document->setTitle($metaTitle);

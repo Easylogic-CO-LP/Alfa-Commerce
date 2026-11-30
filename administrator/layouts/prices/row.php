@@ -10,6 +10,7 @@
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
 use Joomla\CMS\Language\Text;
 
@@ -213,6 +214,9 @@ if ($mode === 'price' && $value !== '') {
         default => $money(max(0.0, ((float) $value * $calcA) + $calcB), $decimals),
     };
 }
+
+// The account the row holds; 0 for any.
+$rowUser = (int) ($row['user_id'] ?? 0);
 
 $selectHtml = static function (string $name, string $id, array $list, $current, string $anyLabel) use ($esc) {
     $current = (string) (int) $current;
@@ -425,7 +429,13 @@ $calendarForm = PriceRowDates::form(control: $base, row: $row);
             </div>
             <div class="price-inline">
                 <label for="<?php echo $esc($idBase . '_user_id'); ?>"><?php echo Text::_('COM_ALFA_PRICES_USER'); ?></label>
-                <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $options['users'], $row['user_id'] ?? 0, Text::_('COM_ALFA_PRICES_ANY')); ?>
+                <?php // Joomla's fancy select searching the accounts as typed, a page at a time (AccountSearch, users.search),
+                      // never every account of the site; it offers the account the row holds, named. ?>
+                <joomla-field-fancy-select remote-search term-key="like" min-term-length="<?php echo AccountSearch::MIN_TERM; ?>"
+                                           url="<?php echo $esc(AccountSearch::url()); ?>"
+                                           search-placeholder="<?php echo $esc(Text::sprintf('COM_ALFA_PRICES_USER_SEARCH', AccountSearch::MIN_TERM)); ?>">
+                    <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $rowUser > 0 ? [$rowUser => $options['users'][$rowUser] ?? Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $rowUser)] : [], $rowUser, Text::_('COM_ALFA_PRICES_ANY')); ?>
+                </joomla-field-fancy-select>
             </div>
         </div>
     </div>

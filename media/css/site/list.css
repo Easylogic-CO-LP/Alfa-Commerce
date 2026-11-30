@@ -20,6 +20,12 @@
     margin-block-end: 1rem;
 }
 
+/* The notice that the list cannot sort or narrow by price for this visitor yet: informational, in the info colour. */
+:where(#alfa-app) .list-prices-notice {
+    margin: 0 0 1rem;
+    color: var(--alfa-info-color);
+}
+
 :where(#alfa-app) .list-item {
     display: flex;
     flex-direction: column;

@@ -11,11 +11,16 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 use Joomla\Registry\Registry;
 use RuntimeException;
 use Throwable;
@@ -78,6 +83,9 @@ final class ComponentOptions
         // The product page: how many related products it shows (0 = none), where the product, its category and the
         // menu item set no count of their own.
         'item_related_count' => -1,
+
+        // Languages: a text not translated into the page's language shows the default language's text.
+        'missing_text_translation' => 'default',
 
         // Pricing
         'combination_adjust_target' => 'final',
@@ -297,7 +305,7 @@ final class ComponentOptions
         )->execute();
 
         self::forgetCachedRecords();
-        self::followOnlineSales(before: $before, after: $params);
+        self::followStoredPages(before: $before, after: $params);
 
         try {
             ComponentHelper::getComponent('com_alfa')->setParams(new Registry($params));
@@ -307,23 +315,81 @@ final class ComponentOptions
     }
 
     /**
-     * The one rule for online sales switched by a write of the Options: when Online sales changed between the
-     * two, the pages Joomla's page cache stored are dropped ({@see PageCache::forget()}), so no stored guest page keeps
-     * prices and buy buttons the shop no longer shows, or the reverse. Every path that writes the Options asks it: write()
-     * (an install, an update, Clear everything), Reset to default, and a shop's own Options save, which Joomla writes
-     * itself, not through write() (System - Alfa Commerce Sync asks it after that save).
+     * The one rule for the stored guest pages after a write of the Options: when an Option that changes what such a
+     * page shows changed between the two, the pages Joomla's page cache stored are dropped ({@see PageCache::forget()}).
+     * Those Options are Online sales, so no stored page keeps prices and buy buttons the shop no longer shows, or the
+     * reverse, and When a translation is missing in a text, so no stored page keeps the default language's text where
+     * the shop now leaves it out, or the reverse. When the shop sells online again, the operator is also told how many
+     * published fields the customer chooses had a place outside the buy form, which applies in catalogue-only mode
+     * only: they are in the buy form again ({@see self::sayFieldsBackInBuyForm()}). Every path that writes the Options
+     * asks it: write() (an install, an update, Clear everything), Reset to default, and a shop's own Options save, which
+     * Joomla writes itself, not through write() (System - Alfa Commerce Sync asks it after that save).
      *
      * @param array<string, mixed> $before The Options before the write.
      * @param array<string, mixed> $after The Options written.
      *
      * @since  2.3.0
      */
-    public static function followOnlineSales(array $before, array $after): void
+    public static function followStoredPages(array $before, array $after): void
     {
-        $sellsOnline = static fn (array $params): bool => (int) ($params['catalogue_only'] ?? 0) !== 1;
+        // What a stored page shows of each, as the storefront reads it.
+        $shows = static fn (array $params): array => [
+            'sells_online' => (int) ($params['catalogue_only'] ?? 0) !== 1,
+            'missing_text_empty' => (string) ($params[MultilingualHelper::MISSING_TEXT_OPTION] ?? MultilingualHelper::MISSING_TEXT_DEFAULT)
+                === MultilingualHelper::MISSING_TEXT_EMPTY,
+        ];
 
-        if ($sellsOnline($before) !== $sellsOnline($after)) {
-            PageCache::forget();
+        $was = $shows($before);
+        $now = $shows($after);
+
+        if ($was === $now) {
+            return;
+        }
+
+        PageCache::forget();
+
+        if ($now['sells_online'] && !$was['sells_online']) {
+            self::sayFieldsBackInBuyForm();
+        }
+    }
+
+    /**
+     * Tell the operator, when the shop sells online again, how many published fields the customer chooses have a place
+     * outside the buy form ({@see FieldPlacement::inBuyForm()}): their values were shown there in catalogue-only mode,
+     * and their selectors are in the buy form now. The message links to the item fields the customer chooses. Nothing
+     * is said when there are none; a count that cannot be read says nothing either, the switch stands.
+     *
+     * @since  2.3.0
+     */
+    private static function sayFieldsBackInBuyForm(): void
+    {
+        try {
+            $outside = array_values(array_map(
+                static fn (FieldPlacement $placement): string => $placement->value,
+                array_filter(FieldPlacement::cases(), static fn (FieldPlacement $placement): bool => !$placement->inBuyForm()),
+            ));
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $count = (int) $db->setQuery(
+                $db->createQuery()
+                    ->select('COUNT(*)')
+                    ->from($db->quoteName('#__alfa_item_fields'))
+                    ->where($db->quoteName('informational') . ' = 0')
+                    ->where($db->quoteName('state') . ' = 1')
+                    ->whereIn($db->quoteName('placement'), $outside, ParameterType::STRING),
+            )->loadResult();
+
+            if ($count === 0) {
+                return;
+            }
+
+            $app = Factory::getApplication();
+            $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+            $app->enqueueMessage(
+                Text::plural('COM_ALFA_OPTIONS_SELLING_FIELDS_BACK_IN_BUY_FORM', $count, Route::_('index.php?option=com_alfa&view=itemfields&filter[informational]=0', false)),
+                'notice',
+            );
+        } catch (Throwable) {
+            // A message that cannot be said leaves the switch as it is.
         }
     }
 

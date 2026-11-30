@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFulfillment;
@@ -24,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 
 /**
  * API Order model: the admin model with the edit-view enrichment mapped to
@@ -231,8 +233,8 @@ class OrderModel extends AdminOrderModel
 
     /**
      * Project the order's child collections, the same detail the back-office
-     * order screen shows: lines, payments, shipments, contributions, history
-     * and the buyer's addresses.
+     * order screen shows: lines, payments, disputes, coupons, shipments,
+     * contributions, history and the buyer's addresses.
      *
      * Everything is flattened to scalars. The raw rows are unusable on the
      * wire for two separate reasons:
@@ -350,6 +352,22 @@ class OrderModel extends AdminOrderModel
             DisputeLedger::forOrder(orderId: (int) ($item->id ?? 0)),
         );
 
+        // The coupons on the order, each by the id its removal takes (DELETE .../coupons/:couponId): the code, the
+        // rule's name and class, whether it ships free, and what it takes off with and without tax.
+        $item->coupons = array_map(
+            static fn (object $c): array => [
+                'id' => (int) $c->id_order_cart_rule,
+                'id_cart_rule' => (int) $c->id_cart_rule,
+                'code' => (string) $c->code,
+                'name' => (string) $c->name,
+                'discount_class' => (string) $c->discount_class,
+                'free_shipping' => (int) $c->free_shipping === 1,
+                'value_tax_incl' => $amount($c->value_tax_incl),
+                'value_tax_excl' => $amount($c->value_tax_excl),
+            ],
+            OrderCoupons::onOrder(orderId: (int) ($item->id ?? 0))->coupons,
+        );
+
         // Each parcel's lines, read for the order's parcels in one statement.
         $parcelLines = ShipmentLedger::itemQuantitiesOfOrder(orderId: (int) ($item->id ?? 0));
 
@@ -380,6 +398,16 @@ class OrderModel extends AdminOrderModel
                 // charge was calculated with, in the order they apply, each with the name of its rule.
                 'shipping_charge_basis' => $s->shipping_charge_basis ?? null,
                 'shipping_tax_chain' => isset($s->shipping_tax_chain) ? ShipmentLedger::chainEntries(stored: (string) $s->shipping_tax_chain) : null,
+                // How the charge's tax was decided (fixed, proportional or highest), and, for a charge split over several
+                // rates, each part: its rate, the name of its rule, the items' net it was split by, its net and its tax,
+                // as exact decimal texts. [] when the charge is at one rate (its chain says it).
+                'shipping_tax_mode' => $s->shipping_tax_mode ?? null,
+                'shipping_tax_parts' => $currency === null || !isset($s->shipping_tax_parts)
+                    ? null
+                    : array_map(
+                        static fn (ShippingTaxPart $part): array => $part->toArray(),
+                        ShippingTaxPart::listOf(value: (string) $s->shipping_tax_parts, currency: $currency) ?? [],
+                    ),
                 'weight' => isset($s->weight) ? (float) $s->weight : null,
                 // When the parcel was recorded: the row's own time column (the table has no `note` and no
                 // `created`).

@@ -14,16 +14,22 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use Joomla\Database\DatabaseInterface;
+use Throwable;
 
 /**
  * View class for a list of Items.
@@ -64,6 +70,29 @@ class HtmlView extends BaseHtmlView
     public array $reachVariants = [];
 
     /**
+     * The Price column: each product's figure of the page, by product id (ItemListPrices); null when it could not be
+     * computed, and the page then says so once.
+     *
+     * @var array<int, ItemPriceFigure>|null
+     * @since  2.3.0
+     */
+    public ?array $priceFigures = [];
+
+    /**
+     * The code of the shop's default currency, the one the Price column is in; '' when it is not known.
+     *
+     * @since  2.3.0
+     */
+    public string $priceCurrency = '';
+
+    /**
+     * Whether the page holds more products than it prices (ItemListPrices::PAGE_PRODUCTS): the page then says so once.
+     *
+     * @since  2.3.0
+     */
+    public bool $pricesBounded = false;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -88,6 +117,7 @@ class HtmlView extends BaseHtmlView
         if ($this->getLayout() === 'reach') {
             $this->prepareReach();
         } else {
+            $this->preparePrices();
             $this->addToolbar();
         }
 
@@ -97,6 +127,27 @@ class HtmlView extends BaseHtmlView
             ->addControlField('boxchecked', '0');
 
         parent::display($tpl);
+    }
+
+    /**
+     * The Price column of the page's products, in one batch, under the page's work bound (ItemListPrices::forPage()). A
+     * failure of the pricing (its data, its engine) leaves the column empty and says so, never the list unusable.
+     *
+     * @since  2.3.0
+     */
+    private function preparePrices(): void
+    {
+        $itemIds = array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []);
+        $this->pricesBounded = \count($itemIds) > ItemListPrices::PAGE_PRODUCTS;
+
+        try {
+            $this->priceFigures = ItemListPrices::forPage(itemIds: $itemIds);
+            $this->priceCurrency = Currency::getDefault()->getCode();
+        } catch (Throwable $e) {
+            $this->priceFigures = null;
+            Log::add('The Price column of the products list was not computed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.prices');
+            Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_ITEMS_PRICE_FAILED'), 'warning');
+        }
     }
 
     /**
@@ -159,8 +210,8 @@ class HtmlView extends BaseHtmlView
             $toolbar->addNew('item.add');
         }
 
-        // State changes need edit.state; batch and check-in are editing and need edit; the restore
-        // needs core.admin.
+        // State changes, featuring among them, need edit.state; batch and check-in are editing and need
+        // edit; the restore needs core.admin.
         if ($canChange || $canEdit || $canRestore) {
             $dropdown = $toolbar->dropdownButton('status-group')
                 ->text('JTOOLBAR_CHANGE_STATUS')
@@ -174,6 +225,8 @@ class HtmlView extends BaseHtmlView
             if ($canChange) {
                 $childBar->publish('items.publish')->listCheck(true);
                 $childBar->unpublish('items.unpublish')->listCheck(true);
+                $childBar->standardButton('featured', 'COM_ALFA_TOOLBAR_FEATURE', 'items.featured')->listCheck(true);
+                $childBar->standardButton('unfeatured', 'COM_ALFA_TOOLBAR_UNFEATURE', 'items.unfeatured')->listCheck(true);
                 $childBar->archive('items.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {

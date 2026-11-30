@@ -925,6 +925,8 @@ class AlfaHelper
         'manufacturers' => 'manufacturers',
         'label' => 'labels',
         'labels' => 'labels',
+        'pagesection' => 'pagesections',
+        'pagesections' => 'pagesections',
         'itemfield' => 'itemfields',
         'itemfields' => 'itemfields',
         'order' => 'orders',
@@ -1065,7 +1067,7 @@ class AlfaHelper
      * @since  2.0.0
      */
     public const LIST_SCREENS = [
-        'items', 'categories', 'manufacturers', 'labels', 'itemfields',
+        'items', 'categories', 'manufacturers', 'labels', 'pagesections', 'itemfields',
         'orders', 'documents', 'documentseries', 'documenttypes', 'carts',
         'cartrules', 'discounts',
         'locations', 'inventorymovements', 'reservations',
@@ -1084,7 +1086,7 @@ class AlfaHelper
      * @since  2.0.0
      */
     public const FORM_SCREENS = [
-        'item', 'category', 'manufacturer', 'label', 'itemfield',
+        'item', 'category', 'manufacturer', 'label', 'pagesection', 'itemfield',
         'order', 'documenttype', 'series',
         'cartrule', 'discount',
         'location',
@@ -1129,6 +1131,10 @@ class AlfaHelper
         'archive' => 'edit.state',
         'trash' => 'edit.state',
         'report' => 'edit.state',
+        // The featured lists' star and toolbar actions (Controller\Traits\HasFeaturedTasks), as Joomla's lists of
+        // articles and contacts run them.
+        'featured' => 'edit.state',
+        'unfeatured' => 'edit.state',
         'saveorder' => 'edit.state',
         'saveorderajax' => 'edit.state',
         'reorder' => 'edit.state',
@@ -1183,6 +1189,7 @@ class AlfaHelper
         'notifications.panel' => ['notifications', 'view'],
         'webhook.test' => ['webhooks', 'edit'],
         'webhook.newsecret' => ['webhooks', 'edit'],
+        'webhook.endoverlap' => ['webhooks', 'edit'],
     ];
 
     /**

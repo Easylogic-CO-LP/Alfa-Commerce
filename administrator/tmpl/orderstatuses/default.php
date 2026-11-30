@@ -163,6 +163,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                             <?php
                             echo $flagBadge((bool) ($item->is_initial ?? 0),   Text::_('COM_ALFA_ORDERSTATUSES_BADGE_INITIAL'))
                                 . ' ' . $flagBadge((bool) ($item->is_cancelled ?? 0), Text::_('COM_ALFA_ORDERSTATUSES_BADGE_CANCELLED'))
+                                . ' ' . $flagBadge((bool) ($item->is_customer_cancel ?? 0), Text::_('COM_ALFA_ORDERSTATUSES_BADGE_CUSTOMER_CANCEL'))
                                 . ' ' . $flagBadge((bool) ($item->is_completed ?? 0), Text::_('COM_ALFA_ORDERSTATUSES_BADGE_COMPLETED'));
                             ?>
                         </td>

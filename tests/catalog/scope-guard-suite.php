@@ -24,11 +24,20 @@
  *   [SG9] ★ a discount whose customer group and customer no longer exist offers both to its form, marked as
  *         deleted; saved with what its form posts, the two parts are stored as they were, never as every group or
  *         every customer; emptied on purpose, a part is stored as every one.
+ *   [SG10] ★ a users scope field drawn is Joomla's fancy select searching the accounts as typed (users.search, with the
+ *         form's token, from two letters), never every account of the site: it offers the form's own option, the
+ *         accounts the record holds by name and the deleted one marked, both selected, and no other account; the held
+ *         accounts are named with one query.
+ *   [SG11] ★ every users scope field of the forms (products, categories, discounts, taxes, cart rules, payment and
+ *         shipping methods, checkout fields) is one, with no query and no layout of its own, and the search answers
+ *         the sections of those forms.
+ *   [SG12] ★ the search answers whoever may create or edit in one of those sections and nobody else, a visitor neither;
+ *         its endpoint asks the form's token, then that permission, before it answers; each section declares both.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: categories, manufacturers, a place, payment and shipping methods, a customer group, a product with a
- * price row and discounts of this run's own, written inside the fixture transaction and rolled back. The group and
- * the account that "no longer exist" are ids above every existing one, never rows of the shop.
+ * price row, discounts and an account of this run's own, written inside the fixture transaction and rolled back. The
+ * group and the account that "no longer exist" are ids above every existing one, never rows of the shop.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/scope-guard-suite.php
  *
@@ -52,7 +61,10 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Field\ScopeusergroupsField;
+use Alfa\Component\Alfa\Administrator\Field\ScopeusersField;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
@@ -68,6 +80,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -379,6 +392,77 @@ try {
     $saveDiscount(['id' => $orphaned, 'tag' => 'orphaned', 'usergroups' => [], 'users' => $users['posted']]);
     check('[SG9] emptied on purpose, the groups are every group and the customers stay',
         [$rowsOf('alfa_discount_usergroups', 'discount_id', $orphaned, 'usergroup_id'), $rowsOf('alfa_discount_users', 'discount_id', $orphaned, 'user_id')], [[0], [$goneUser]]);
+
+    // [SG10] a discount's users field drawn for the operator's account and the deleted one, beside an account of this
+    // run's own that it must not offer.
+    $db->setQuery(
+        "INSERT INTO `{$p}users` (name, username, email, password, block, registerDate, params, activation, otpKey, otep)"
+        . ' VALUES (' . $db->quote('SG disposable ' . $run) . ', ' . $db->quote('sg-disposable-' . $run) . ', '
+        . $db->quote('sg-disposable-' . $run . '@example.invalid') . ", '', 1, UTC_TIMESTAMP(), '{}', '', '', '')",
+    )->execute();
+    $otherUser = (int) $db->insertid();
+    check('fixture: an account the field must not offer', $otherUser > 0, true);
+    $picker = $factory->createModel('Discount', 'Administrator', ['ignore_request' => true])->getForm([], false)
+        ->getField('users', null, [$operatorId, $goneUser]);
+    $counted = $db->getCount();
+    (new \ReflectionMethod($picker, 'getOptions'))->invoke($picker);
+    $counted = $db->getCount() - $counted;
+    $drawn = (string) $picker->input;
+    preg_match('~<joomla-field-fancy-select\b([^>]*)>~', $drawn, $element);
+    preg_match_all('~<option value="([^"]*)"([^>]*)>([^<]*)</option>~', $drawn, $listed, PREG_SET_ORDER);
+    $offered = [];
+
+    foreach ($listed as [, $value, $attributes, $text]) {
+        $offered[$value] = [html_entity_decode($text, ENT_QUOTES, 'UTF-8'), str_contains($attributes, 'selected')];
+    }
+
+    check('[SG10] ★ a users scope field is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token, from two letters',
+        [$picker instanceof ScopeusersField, (bool) preg_match('~^ remote-search term-key="like" min-term-length="2" url="index\.php\?option=com_alfa&amp;task=users\.search&amp;format=json&amp;[0-9a-f]{32}=1"~', $element[1] ?? '')],
+        [true, true]);
+    check('[SG10] ★ it offers All Users, the account the discount holds by name and the deleted one marked, both selected, and no other account',
+        $offered,
+        [
+            0 => [Text::_('COM_ALFA_FORM_USER_ALL'), false],
+            $operatorId => [AccountSearch::labels(userIds: [$operatorId])[$operatorId] ?? 'missing', true],
+            $goneUser => [Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser), true],
+        ]);
+    check('[SG10] the accounts it holds are named with one query, whatever the number of the site\'s accounts', $counted, 1);
+
+    // [SG12] who may search: a user granted exactly the permissions given on com_alfa.
+    $granted = static fn (array $permissions): User => new class ($permissions) extends User {
+        /**
+         * @param string[] $permissions The permissions granted.
+         */
+        public function __construct(private readonly array $permissions)
+        {
+            parent::__construct();
+        }
+
+        public function authorise($action, $assetname = null)
+        {
+            return $assetname === 'com_alfa' && \in_array($action, $this->permissions, true);
+        }
+    };
+    $searchers = [];
+
+    foreach (AccountSearch::SECTIONS as $section) {
+        $searchers[$section] = [
+            AccountSearch::permitted(user: $granted(['alfa.' . $section . '.edit'])),
+            AccountSearch::permitted(user: $granted(['alfa.' . $section . '.create'])),
+        ];
+    }
+
+    check('[SG12] ★ who may edit or who may create in any one of the sections whose forms pick accounts may search them',
+        $searchers, array_fill_keys(AccountSearch::SECTIONS, [true, true]));
+    check('[SG12] ★ nobody else: a visitor may not, nor a user who only views those sections and edits others (orders, customers)',
+        [
+            AccountSearch::permitted(user: new User(0)),
+            AccountSearch::permitted(user: $granted([
+                ...array_map(static fn (string $section): string => 'alfa.' . $section . '.view', AccountSearch::SECTIONS),
+                'alfa.orders.edit', 'alfa.users.edit', 'alfa.users.create',
+            ])),
+        ],
+        [false, false]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
@@ -386,6 +470,59 @@ try {
     $app->loadIdentity(new User(0));
     $fx->rollback();
 }
+
+// [SG11] every users scope field of the forms, and the sections the search answers.
+$pickers = [];
+$pickerSections = [];
+
+foreach (glob(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/*.xml') ?: [] as $file) {
+    $form = basename($file, '.xml');
+    $xml = simplexml_load_string(SourceFile::read($file));
+
+    if ($xml === false) {
+        $pickers[$form] = 'unreadable';
+
+        continue;
+    }
+
+    foreach ($xml->xpath('//field[@type="scopeusers"]') ?: [] as $field) {
+        $pickers[$form . ':' . $field['name']] = [isset($field['query']), (string) $field['layout']];
+        $pickerSections[AlfaHelper::permissionSection($form)] = true;
+    }
+}
+
+ksort($pickers);
+$pickerSections = array_keys($pickerSections);
+sort($pickerSections);
+$searchedSections = AccountSearch::SECTIONS;
+sort($searchedSections);
+check('[SG11] ★ every users scope field of the forms is the accounts search, with no query and no layout of its own',
+    $pickers,
+    array_fill_keys(['cartrule:allowedUsers', 'category:allowedUsers', 'discount:users', 'formfield:users', 'item:allowedUsers', 'payment:users', 'shipment:users', 'tax:users'], [false, '']));
+check('[SG11] the search answers the sections of those forms, and only them', $pickerSections, $searchedSections);
+
+// [SG12] the endpoint, and the permissions it asks.
+$searchSource = (string) strstr(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/UsersController.php'), 'public function search(): void');
+$asked = [
+    strpos($searchSource, "\$this->checkToken('get');"),
+    strpos($searchSource, 'AccountSearch::permitted(user: $app->getIdentity())'),
+    strpos($searchSource, 'AccountSearch::search('),
+];
+check('[SG12] ★ the endpoint (users.search) asks the form\'s token, then the permission, before it answers',
+    [!\in_array(false, $asked, true), $asked[0] < $asked[1], $asked[1] < $asked[2]], [true, true, true]);
+$actions = [];
+
+foreach (simplexml_load_string(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/access.xml'))->xpath('//action') ?: [] as $action) {
+    $actions[(string) $action['name']] = true;
+}
+
+$declared = [];
+
+foreach (AccountSearch::SECTIONS as $section) {
+    $declared[$section] = [isset($actions['alfa.' . $section . '.create']), isset($actions['alfa.' . $section . '.edit'])];
+}
+
+check('[SG12] each of those sections declares its create and edit permissions (access.xml)', $declared, array_fill_keys(AccountSearch::SECTIONS, [true, true]));
 
 $after = $census();
 $moved = [];

@@ -15,12 +15,14 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
+use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Exception;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -65,6 +67,7 @@ class ItemsModel extends AlfaListModel
         if (empty($config['filter_fields'])) {
             $config['filter_fields'] = [
                 'state', 'a.state',
+                'featured', 'a.featured',
                 'ordering', 'a.ordering',
                 'created_by', 'a.created_by',
                 'modified_by', 'a.modified_by',
@@ -459,6 +462,13 @@ class ItemsModel extends AlfaListModel
             $query->where('(a.state IN (0, 1))');
         }
 
+        // Featured or not: the star of the list (the REST API's filter[featured]).
+        $featured = $this->getState('filter.featured');
+
+        if (is_numeric($featured)) {
+            $query->where($db->quoteName('a.featured') . ' = ' . ((int) $featured === 1 ? 1 : 0));
+        }
+
         // Stock: in, running low, out. The dashboard's stock tiles link here with these
         // filters and must count by the same definitions (see applyStockFilter).
         $stock = (string) $this->getState('filter.stock', '');
@@ -630,6 +640,20 @@ class ItemsModel extends AlfaListModel
             langTableBase:     '#__alfa_manufacturers',
             langPrimaryColumn: 'id_manufacturer',
         );
+
+        // The labels each product carries, shown under its name: one query for the page's ticks, the own labels from
+        // the settings column the rows already hold.
+        $settings = [];
+
+        foreach ($items as $item) {
+            $settings[(int) $item->id] = $item->label_settings ?? null;
+        }
+
+        $chips = ItemLabels::chips(db: $db, settings: $settings, now: ActiveDateCondition::now());
+
+        foreach ($items as $item) {
+            $item->label_chips = $chips[(int) $item->id] ?? [];
+        }
 
         // Derive the inline-editability of the stock cell from the counts the
         // list query already returned; no query here, and the UX mirror only:

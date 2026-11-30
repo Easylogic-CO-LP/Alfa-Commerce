@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaCatalog\Site\Provider;
 
+use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
@@ -34,6 +35,9 @@ use Joomla\Registry\Registry;
  *
  * Product counts are the component's (CategoryHelper::getProductCounts()): one more read for all the categories of
  * the tab together, following the visitor's groups and the stock. Nothing here queries a table.
+ *
+ * A tab set to featured categories only shows the featured ones; a tree, at its first level, its subcategories
+ * being the featured categories' own.
  *
  * A tab shows as many categories as its number says, and all of them when the number is 0: nothing is left out
  * that the operator did not leave out.
@@ -87,6 +91,7 @@ final class CategoriesProvider implements ProviderInterface
             'select' => $select,
             'parent' => $select === 'children' ? max(0, (int) ($row['cat_parent'] ?? 0)) : 0,
             'ids' => $select === 'chosen' ? Providers::ids($row['cat_ids'] ?? []) : [],
+            'featured' => (int) ($row['cat_featured'] ?? 0) === 1,
             'ordering' => Providers::choice($row['cat_ordering'] ?? '', array_keys(self::ORDERING)),
             'limit' => max(0, (int) ($row['cat_limit'] ?? 0)),
             'tree' => $list && $select === 'children',
@@ -134,6 +139,10 @@ final class CategoriesProvider implements ProviderInterface
             $model->setState('filter.parent_id', (int) ($query['parent'] ?? 0));
         }
 
+        if (!empty($query['featured'])) {
+            $model->setState('filter.featured', 1);
+        }
+
         $model->setState('list.ordering', self::ORDERING[Providers::choice($query['ordering'] ?? '', array_keys(self::ORDERING))]);
         $model->setState('list.direction', 'ASC');
         $model->setState('list.start', 0);
@@ -158,7 +167,10 @@ final class CategoriesProvider implements ProviderInterface
                 'image' => (string) ($media->thumbnail_url ?? $media->url ?? ''),
                 // An image always says what it shows: its own description, else the category's name.
                 'alt' => trim((string) ($media->alt ?? '')) ?: $name,
-                'description' => !empty($query['description']) ? trim(strip_tags((string) ($row->desc ?? ''))) : '',
+                // Its description as plain text, its content plugins' tokens taken out: a card never shows one.
+                'description' => !empty($query['description'])
+                    ? trim(strip_tags(AlfaHelper::withoutPluginTokens(html: (string) ($row->desc ?? ''))))
+                    : '',
                 'count' => $counts ? (int) ($productCounts[$id] ?? 0) : null,
                 'current' => $id === $current,
                 'open' => isset($branch[$id]),
@@ -228,7 +240,8 @@ final class CategoriesProvider implements ProviderInterface
      * The tree of a tab: the categories inside its parent, and inside every one of them that is open, down to the
      * levels asked for. A category is open when every branch opens, or when it leads to the visitor's category.
      * Read a level at a time, one statement per level, the categories inside every open category of the level
-     * above together; a level with no open category ends the reading.
+     * above together; a level with no open category ends the reading. A tab of featured categories only reads the
+     * featured ones at the first level.
      *
      * @param array<string, mixed> $query The tab's query.
      * @param int $limit The most categories at the first level; 0 = all.
@@ -245,13 +258,19 @@ final class CategoriesProvider implements ProviderInterface
         $parent = (int) ($query['parent'] ?? 0);
         $openAll = ($query['open'] ?? '') === 'all';
         $byName = ($query['ordering'] ?? '') === 'name';
+        $featured = !empty($query['featured']);
         $branch = self::branch($current);
         $inside = [];
         $ids = [];
         $parents = [$parent];
 
         for ($level = 1; $level <= $levels && $parents !== []; $level++) {
-            $read = CategoryHelper::getChildren(parentIds: $parents, byName: $byName, limit: $level === 1 ? $limit : 0);
+            $read = CategoryHelper::getChildren(
+                parentIds: $parents,
+                byName: $byName,
+                limit: $level === 1 ? $limit : 0,
+                featuredOnly: $level === 1 && $featured,
+            );
             $parents = [];
 
             foreach ($read as $parentId => $rows) {

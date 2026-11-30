@@ -33,13 +33,13 @@ use Throwable;
  * The products of a tab, read through the catalogue's listing model.
  *
  * The provider never queries a table. It declares a state on the component's ItemsModel (a category context or
- * scope, manufacturers, labels, the sale or new filter, an ordering, or a ranked id list for best sellers and
- * recently viewed) and the model answers with fully decorated items (visibility, publish window, stock policy, live
- * prices, variants, field plugins, labels), exactly as the catalogue page reads them.
+ * scope, manufacturers, labels, the featured filter, the sale or new filter, an ordering, or a ranked id list for best
+ * sellers and recently viewed) and the model answers with fully decorated items (visibility, publish window, stock
+ * policy, live prices, variants, field plugins, labels), exactly as the catalogue page reads them.
  *
  * Best sellers are ranked by the model too, AFTER the tab's filters: the best sellers OF the tab's category,
- * manufacturers and labels among the products this visitor is shown, so a tab holds its number of them whenever
- * that many have sold.
+ * manufacturers and labels among the products this visitor is shown, the featured ones only when the tab says so, so
+ * a tab holds its number of them whenever that many have sold.
  *
  * @since  2.3.0
  */
@@ -129,6 +129,7 @@ final class ProductsProvider implements ProviderInterface
             'scope' => \count($visible) > 1 ? $visible : [],
             'manufacturers' => Providers::ids($row['manufacturers'] ?? []),
             'labels' => Providers::ids($row['labels'] ?? []),
+            'featured' => (int) ($row['featured'] ?? 0) === 1,
             'limit' => Providers::bounded($row['limit'] ?? null, 1, self::LIMIT_MAX, self::DEFAULT_LIMIT),
             'ordering' => isset(self::ORDERINGS[$ordering]) ? $ordering : self::DEFAULT_ORDERING,
         ];
@@ -239,7 +240,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @param int $days The period in days, 0 = all time.
      * @param int $limit The tab's number.
-     * @param array<string, mixed> $filters The tab's category context or scope, manufacturers and labels.
+     * @param array<string, mixed> $filters The tab's category context or scope, manufacturers, labels and featured filter.
      *
      * @return int[] Product ids, most sold first, never more than the number.
      *
@@ -270,7 +271,7 @@ final class ProductsProvider implements ProviderInterface
 
     /**
      * A listing model under a tab's filters: its category (one makes the listing a listing OF it, several narrow a
-     * mixed listing), its manufacturers and its labels.
+     * mixed listing), its manufacturers, its labels and, when the tab says so, the featured products only.
      *
      * @param array<string, mixed> $query The tab's query, or its filters alone.
      *
@@ -294,6 +295,10 @@ final class ProductsProvider implements ProviderInterface
             if ($ids !== []) {
                 $model->setState($state, $ids);
             }
+        }
+
+        if (!empty($query['featured'])) {
+            $model->setState('filter.featured', 1);
         }
 
         $model->setState('list.start', 0);
@@ -381,7 +386,7 @@ final class ProductsProvider implements ProviderInterface
     private static function bestSellerIds(array $query, Registry $params, int $limit, bool $stored): array
     {
         $days = max(0, (int) $params->get('bestsellers_days', 90));
-        $filters = array_intersect_key($query, ['context' => 1, 'scope' => 1, 'manufacturers' => 1, 'labels' => 1]);
+        $filters = array_intersect_key($query, ['context' => 1, 'scope' => 1, 'manufacturers' => 1, 'labels' => 1, 'featured' => 1]);
 
         try {
             if (!$stored) {

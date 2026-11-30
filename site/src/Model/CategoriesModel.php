@@ -119,6 +119,11 @@ class CategoriesModel extends UrlListModel
 
         $query->where('a.state = 1');
 
+        // The featured categories only: a catalogue module's tab set to them (state only, no request sets it).
+        if ((bool) $this->getState('filter.featured')) {
+            $query->where($db->quoteName('a.featured') . ' = 1');
+        }
+
         // Per-category "allowed users / user groups" allowlist. These two pivots were
         // written by the admin form and read by nothing at all until now.
         (new CatalogAccessPolicy())->applyToCategories($query, 'a');

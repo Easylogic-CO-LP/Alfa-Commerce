@@ -113,8 +113,6 @@
                     default="0"
                     label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_LBL"
                     description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_DESC"
-                    layout="joomla.form.field.list-fancy-select"
-                    query="SELECT `id`, `name` FROM `#__users`" key_field="id" value_field="name"
             >
                 <option value="0">COM_ALFA_FORM_USER_ALL</option>
             </field>

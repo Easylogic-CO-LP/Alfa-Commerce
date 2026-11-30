@@ -21,6 +21,8 @@
  *
  * The runs take the chunk path of the writer (chunks of 50 under the items' locks), never the generation path, which a
  * caller's open transaction forbids; the loader's cache is emptied before each run, so every run loads its own data.
+ * The writer is measured whole: its work policy (PriceIndexWorkPolicy), which a request is judged by, is given a budget
+ * no run reaches, so every run is written now; the policy's own numbers come from these measures.
  *
  *   [B1]  the index, the contexts and the rebuild marks hold exactly the rows they held, read on a second connection.
  */
@@ -38,6 +40,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
@@ -138,7 +141,7 @@ foreach ([1, 50, 200, 1000] as $asked) {
 
     $units = $unitsOf($ids);
     PriceDataLoader::forgetLoaded();
-    $service = new PriceIndexSyncService();
+    $service = new PriceIndexSyncService(policy: new PriceIndexWorkPolicy(rows: 1_000_000_000, seconds: 3600.0));
     $rows = 0;
     $error = null;
     $db->transactionStart();

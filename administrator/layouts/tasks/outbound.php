@@ -1,11 +1,12 @@
 <?php
 
 /**
- * The Background screen's Outgoing notifications tab: the consumers of the shop's changes (webhooks and plugins) and what each is owed: what waits, what was
- * given up after the last retry or refused, and the last delivery with its answer. Staff put the changes given up back
- * in the queue (Retry), discard them (they are never sent and stop being counted), and pause or resume a consumer
- * (paused, nothing new is queued for it and nothing waiting is sent or lost). Every action is a plain form POST with
- * the form token, answered by OutboundController.
+ * The Background screen's Outgoing notifications tab: the consumers of the shop's changes (webhooks and plugins) and
+ * what each is owed: what waits, what was given up after the last retry or refused, and the last delivery with its
+ * answer and how long it took; a webhook whose address answered a redirect says so, with the Location, until it is
+ * saved or a test is taken. Staff put the changes given up back in the queue (Retry), discard them (they are never sent
+ * and stop being counted), and pause or resume a consumer (paused, nothing new is queued for it and nothing waiting is
+ * sent or lost). Every action is a plain form POST with the form token, answered by OutboundController.
  *
  * Available $displayData:
  *   - rows       (array) OutboundConsumers::cardRows()
@@ -76,6 +77,12 @@ $form = static function (string $task, int $id, string $label, string $class) us
                                     ? Text::sprintf('COM_ALFA_OUTBOUND_KIND_PLUGIN', $e($row['plugin']))
                                     : Text::sprintf('COM_ALFA_OUTBOUND_KIND_WEBHOOK', $e($row['host'])); ?>
                             </div>
+                            <?php if (($row['faultStatus'] ?? null) !== null) : ?>
+                                <div class="small text-danger text-break mt-1">
+                                    <span class="badge bg-danger"><?php echo Text::_('COM_ALFA_OUTBOUND_FAULT_BADGE'); ?></span>
+                                    <?php echo Text::sprintf('COM_ALFA_OUTBOUND_FAULT', (int) $row['faultStatus'], $e($row['faultLocation'] !== '' ? $row['faultLocation'] : '-')); ?>
+                                </div>
+                            <?php endif; ?>
                         </td>
                         <td class="d-none d-md-table-cell">
                             <?php foreach ($row['topics'] as $topic) : ?>
@@ -94,6 +101,9 @@ $form = static function (string $task, int $id, string $label, string $class) us
                             <?php if ($row['lastAttemptAt'] !== '') : ?>
                                 <span class="nowrap"><?php echo HTMLHelper::_('date', (string) $row['lastAttemptAt'], Text::_('DATE_FORMAT_LC6')); ?></span>
                                 <div class="<?php echo $row['lastOk'] === true ? 'text-success' : 'text-danger'; ?> text-break"><?php echo $e($said((string) $row['lastResult'])); ?></div>
+                                <?php if ($row['lastDurationMs'] !== null) : ?>
+                                    <div class="text-muted"><?php echo Text::sprintf('COM_ALFA_OUTBOUND_TOOK_MS', (int) $row['lastDurationMs']); ?></div>
+                                <?php endif; ?>
                             <?php else : ?>
                                 <?php echo Text::_('COM_ALFA_WEBHOOK_NEVER'); ?>
                             <?php endif; ?>

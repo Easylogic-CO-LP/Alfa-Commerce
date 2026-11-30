@@ -9,6 +9,7 @@
     // No direct access
     defined('_JEXEC') or die;
 
+    use Alfa\Component\Alfa\Administrator\Button\FeaturedButton;
     use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
     use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
     use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -29,7 +30,12 @@
         ->usePreset('com_alfa.toast')
         ->useStyle('com_alfa.multilingual-fields')
         ->useStyle('com_alfa.admin.inline-edit')
-        ->useScript('com_alfa.admin.inline-edit');
+        ->useScript('com_alfa.admin.inline-edit')
+        // The Price column opens each product's price window in the shared action frame (Alfa.openActionFrame over
+        // Bootstrap's modal) and takes the product's new figure back from it.
+        ->useScript('bootstrap.modal')
+        ->useScript('com_alfa.actions')
+        ->useScript('com_alfa.admin.price-window');
 
     // Only JS-side strings need registering: the injected pencil's label and a
     // generic fallback for load/network errors. Save success/failure text comes
@@ -71,6 +77,13 @@
                 		<?php echo \Joomla\CMS\Language\Text::_("JGLOBAL_NO_MATCHING_RESULTS"); ?>
                 	</div>
                 <?php else : ?>
+                <?php if ($this->pricesBounded) : ?>
+                    <?php // A page of more products than it prices: the ones past the bound open their prices instead. ?>
+                    <div class="alert alert-info">
+                        <span class="icon-info-circle" aria-hidden="true"></span>
+                        <?php echo Text::sprintf('COM_ALFA_ITEMS_PRICE_PAGE_BOUND', \count($this->items), \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices::PAGE_PRODUCTS); ?>
+                    </div>
+                <?php endif; ?>
                 <div class="table-responsive">
                 <table class="table table-striped" id="itemList">
                     <thead>
@@ -87,6 +100,9 @@
                             </th>
                         <?php endif; ?>
 
+                        <th scope="col" class="w-1 text-center d-none d-md-table-cell">
+                            <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ITEMS_FEATURED', 'a.featured', $listDirn, $listOrder); ?>
+                        </th>
 
                         <th  scope="col" class="w-1 text-center">
                             <?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
@@ -103,6 +119,10 @@
                         </th>
                         <th class='left'>
                             <?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_ITEMS_SKU', 'a.sku', $listDirn, $listOrder); ?>
+                        </th>
+                        <?php // Worked out after the page's query, so not a sort. ?>
+                        <th scope="col" class="left" title="<?php echo $this->escape(Text::sprintf('COM_ALFA_ITEMS_PRICE_HINT', $this->priceCurrency)); ?>">
+                            <?php echo Text::_('COM_ALFA_ITEMS_PRICE'); ?>
                         </th>
                         <th class='left'>
                             <?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_ITEMS_STOCK', 'a.stock', $listDirn, $listOrder); ?>
@@ -150,6 +170,15 @@
                                 </td>
                             <?php endif; ?>
 
+                            <td class="text-center d-none d-md-table-cell">
+                                <?php // The star: a click features the product or takes it off (items.featured,
+                                      // items.unfeatured), for those who may change its state. ?>
+                                <?php echo (new FeaturedButton())->render((int) $item->featured, $i, [
+                                    'task_prefix' => 'items.',
+                                    'disabled'    => !$canChange,
+                                    'id'          => 'featured-' . (int) $item->id,
+                                ]); ?>
+                            </td>
 
                             <td class="text-center">
                                 <?php // An archived product leaves the archive only through the
@@ -171,6 +200,8 @@
                                     'editHref' => Route::_('index.php?option=com_alfa&task=item.edit&id=' . (int) $item->id, false),
                                     'canEdit'  => $canEdit,
                                 ]); ?>
+                                <?php // The labels the product carries, read once for the page (ItemsModel::getItems()). ?>
+                                <?php echo LayoutHelper::render('item.labels', ['labels' => $item->label_chips ?? []]); ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php echo !empty($item->categories)
@@ -213,6 +244,18 @@
                                         'display' => (string) $item->sku,
                                         'canEdit' => $canEdit,
                                     ]); ?>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?php // What a visitor pays, as the product's price card shows it; a click opens its
+                                      // price window, read only while another user holds the product. ?>
+                                <?php if ($this->priceFigures !== null) : ?>
+                                    <?php echo LayoutHelper::render('prices.figure', [
+                                        'id'     => (int) $item->id,
+                                        'figure' => $this->priceFigures[(int) $item->id] ?? null,
+                                        'name'   => (string) $item->name,
+                                        'url'    => $canEdit ? Route::_('index.php?option=com_alfa&view=item&layout=prices&id=' . (int) $item->id, false) : '',
+                                    ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
                                 <?php endif; ?>
                             </td>
                             <td>

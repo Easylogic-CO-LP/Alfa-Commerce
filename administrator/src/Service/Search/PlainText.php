@@ -12,13 +12,18 @@ namespace Alfa\Component\Alfa\Administrator\Service\Search;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
+
 /**
  * Reduces merchant-authored HTML to the words inside it.
  *
  * Exists so the canonical document carries TEXT and never markup. Descriptions are
  * written in an editor, so the stored value is HTML; an engine that indexed it raw
  * would match on tag and attribute names, and a shopper searching "style" would be
- * answered by every product with a styled paragraph.
+ * answered by every product with a styled paragraph. A content plugin's token
+ * ({alfafield colour}, {loadmodule mod_x}) goes too, by the storefront's one rule
+ * ({@see AlfaHelper::withoutPluginTokens()}): it is no word of the text, and a
+ * search for "alfafield" must not find the products whose texts hold one.
  *
  * Extraction happens ONCE, at document build time, rather than in each engine's
  * projection. Three engines stripping the same markup three different ways is three
@@ -62,6 +67,9 @@ final class PlainText
         if (trim($html) === '') {
             return '';
         }
+
+        // A content plugin's tokens are no words of the text.
+        $html = AlfaHelper::withoutPluginTokens(html: $html);
 
         // Cut non-prose elements together with their contents.
         $text = preg_replace(

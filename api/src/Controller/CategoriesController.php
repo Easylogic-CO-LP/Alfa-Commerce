@@ -76,6 +76,13 @@ class CategoriesController extends ApiController
             $this->modelState->set('filter.state', RequestScalar::member($apiFilterInfo, 'state', 'INT', 'filter'));
         }
 
+        // The featured ones (1) or the others (0), as the list's Featured filter.
+        $featured = $this->featuredFilter(filters: $apiFilterInfo);
+
+        if ($featured !== null) {
+            $this->modelState->set('filter.featured', $featured);
+        }
+
         $apiListInfo = $this->input->get('list', [], 'array');
 
         if (\array_key_exists('ordering', $apiListInfo)) {

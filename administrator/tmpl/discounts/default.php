@@ -107,7 +107,7 @@ $periodClass = static fn (object $item): string => match (RulePeriod::status(pub
                     </th>
 
                     <th scope="col" class="left">
-                        <?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_DISCOUNTS_SHOW_TAG', 'a.tag_list_show', $listDirn, $listOrder); ?>
+                        <?php echo Text::_('COM_ALFA_DISCOUNTS_SHOW_TAG'); ?>
                     </th>
 
                     <th scope="col" class="left">
@@ -210,8 +210,8 @@ $periodClass = static fn (object $item): string => match (RulePeriod::status(pub
                             <td>
                                 <?php
                                     $tagContexts = [];
-                                    if ($item->tag_list_show) { $tagContexts[] = Text::_('COM_ALFA_DISCOUNTS_TAG_CARD'); }
-                                    if ($item->tag_item_show) { $tagContexts[] = Text::_('COM_ALFA_DISCOUNTS_TAG_PAGE'); }
+                                    if ((string) $item->tag_list_slot !== '') { $tagContexts[] = Text::_('COM_ALFA_DISCOUNTS_TAG_CARD'); }
+                                    if ((string) $item->tag_item_slot !== '') { $tagContexts[] = Text::_('COM_ALFA_DISCOUNTS_TAG_PAGE'); }
                                     echo $tagContexts ? implode(', ', $tagContexts) : '-';
                                 ?>
                             </td>

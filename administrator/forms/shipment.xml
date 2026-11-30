@@ -120,8 +120,6 @@
                 default="0"
                 label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_LBL"
                 description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_DESC"
-                layout="joomla.form.field.list-fancy-select"
-                query="SELECT `id`, `name` FROM `#__users`" key_field="id" value_field="name"
         >
             <option value="0">COM_ALFA_FORM_USER_ALL</option>
         </field>
@@ -143,9 +141,30 @@
             <option value="tax_excluded">COM_ALFA_SHIPMENT_PRICE_ENTRY_MODE_EXCLUDED</option>
         </field>
 
-        <!-- The tax rules this method's charge is taxed with, several allowed.
-             NO default: an empty list means no shipping tax, never a wildcard
-             and never a shop default. Each rule's places decide where it
+        <!-- How the method's charge is taxed: its own tax rules (fixed), split by
+             the order's goods at each tax rate (proportional), or at the highest
+             rate of the goods. The method's own; a new method starts at
+             proportional, and a save that leaves it out (a REST create) takes
+             that default. -->
+        <field
+                name="shipping_tax_mode"
+                type="radio"
+                label="COM_ALFA_FORM_LBL_SHIPMENT_TAX_MODE"
+                description="COM_ALFA_FORM_DESC_SHIPMENT_TAX_MODE"
+                class="btn-group"
+                default="proportional"
+                required="false"
+                validate="options"
+        >
+            <option value="fixed">COM_ALFA_SHIPMENT_TAX_MODE_FIXED</option>
+            <option value="proportional">COM_ALFA_SHIPMENT_TAX_MODE_PROPORTIONAL</option>
+            <option value="highest">COM_ALFA_SHIPMENT_TAX_MODE_HIGHEST</option>
+        </field>
+
+        <!-- The tax rules this method's charge is taxed with, several allowed,
+             read when its shipping tax is fixed: proportional and highest follow
+             the goods. NO default: an empty list means no shipping tax, never a
+             wildcard and never a shop default. Each rule's places decide where it
              applies. -->
         <field
                 name="taxes" type="model"
@@ -158,6 +177,7 @@
                 label="COM_ALFA_FORM_LBL_SHIPMENT_TAXES"
                 description="COM_ALFA_FORM_DESC_SHIPMENT_TAXES"
                 layout="joomla.form.field.list-fancy-select"
+                showon="shipping_tax_mode:fixed"
         />
 
     </fieldset>

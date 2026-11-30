@@ -241,9 +241,10 @@ class ShipmentModel extends AlfaAdminModel
             ? $this->leavingPublished(ids: [(int) $data['id']], state: (int) $data['state'])
             : ['ids' => [], 'count' => 0];
 
-        // A new method that leaves a colour out takes the one its form offers: the edit form always posts
-        // both, a REST create need not, and neither column has a default of its own.
-        $data = $this->withFormDefaults(data: $data, fields: ['color', 'bg_color']);
+        // A new method that leaves a colour or its Shipping tax out takes the one its form offers: the edit form
+        // always posts them, a REST create need not, and the colours have no default of their own. A method that
+        // exists keeps its stored Shipping tax when a REST PATCH leaves it out.
+        $data = $this->withFormDefaults(data: $data, fields: ['color', 'bg_color', 'shipping_tax_mode']);
 
         // The plugin of an order's method cannot change.
         if (!$this->methodTypeChangeAllowed(data: $data)) {

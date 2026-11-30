@@ -33,19 +33,24 @@ use Joomla\CMS\Log\Log;
  *                    the post-save enforcer.
  *   - is_cancelled - multi-row family (Returned, Refunded, Cancelled).
  *   - is_completed - multi-row family (Delivered, Picked up, Paid).
+ *   - is_customer_cancel - singleton, optional: the status a customer's
+ *                    cancel moves an order to, on a row of the cancelled
+ *                    family only; no holder means customers cannot cancel.
  *
  * Guards read state through OrderStatusHelper::getAll() (request-cached),
  * so checks add one DB roundtrip per request, not per call.
  *
- *   canSaveStatus()      -> Save would not (a) put two roles on one row
- *                           or (b) drop the last published holder of a
- *                           role.
+ *   canSaveStatus()      -> Save would not (a) put two roles on one row,
+ *                           (b) give the customer cancel role to a row
+ *                           outside the cancelled family or (c) drop the
+ *                           last published holder of a role.
  *   removableStatuses()  -> Bulk delete / unpublish: returns the subset
  *                           of submitted PKs that's safe to remove
  *                           (admin sees a warning per skipped row, the
  *                           rest still process).
  *   clearSingletonStatusOnOtherRows() -> post-save side effect that
- *                           keeps is_initial at exactly one holder.
+ *                           keeps is_initial and is_customer_cancel at one
+ *                           holder at most.
  *
  * @since  1.0.0
  */
@@ -91,13 +96,13 @@ class OrderstatusModel extends AlfaAdminModel
     private const EXCLUSIVE_FLAGS = ['is_initial', 'is_cancelled', 'is_completed'];
 
     /**
-     * Subset of EXCLUSIVE_FLAGS that are cross-row singletons.
-     * clearSingletonOnOtherRows() clears these on other rows when this
-     * row claims them.
+     * Role flags at most one row holds. clearSingletonStatusOnOtherRows()
+     * clears each on the other rows when this row claims it, so setting
+     * one on a status takes it from the status that had it.
      *
      * @var string[]
      */
-    private const SINGLETON_FLAGS = ['is_initial'];
+    private const SINGLETON_FLAGS = ['is_initial', 'is_customer_cancel'];
 
     /**
      * Role flag -> language key for the human-readable role name,
@@ -393,7 +398,7 @@ class OrderstatusModel extends AlfaAdminModel
      *
      * Guards run before `parent::save()` so a rejected row never
      * touches the DB. On success: sync the per-language tables, enforce
-     * the singleton, invalidate the helper cache.
+     * the singletons, invalidate the helper cache.
      *
      * @param array $data Submitted form payload.
      *
@@ -670,10 +675,14 @@ class OrderstatusModel extends AlfaAdminModel
     //  Invariant guards: read state via OrderStatusHelper::getAll().
 
     /**
-     * Can this save go through? Combines the two save-time invariants:
+     * Can this save go through? Combines the three save-time invariants:
      *
-     *   1. At most one role flag per row (within-row exclusion).
-     *   2. The save doesn't drop the last published holder of a role
+     *   1. At most one of Initial, Cancellation and Completed per row
+     *      (within-row exclusion).
+     *   2. The customer cancel role only on a row of the cancelled
+     *      family, as the row will be saved: a new row and an existing
+     *      one alike.
+     *   3. The save doesn't drop the last published holder of a role
      *      - checked only when $prev is set (existing rows). Catches
      *      both un-ticking the flag and unpublishing the row via the
      *      Status dropdown.
@@ -706,7 +715,21 @@ class OrderstatusModel extends AlfaAdminModel
             return false;
         }
 
-        // Rule 2: only existing rows can orphan a role.
+        // Rule 2: the customer cancel role belongs to a cancellation status only. A flag the save leaves out keeps
+        // its stored value.
+        $customerCancel = (int) ($data['is_customer_cancel'] ?? $prev?->is_customer_cancel ?? 0) === 1;
+        $cancelled = (int) ($data['is_cancelled'] ?? $prev?->is_cancelled ?? 0) === 1;
+
+        if ($customerCancel && !$cancelled) {
+            Factory::getApplication()->enqueueMessage(
+                Text::_('COM_ALFA_ORDERSTATUS_SAVE_CUSTOMER_CANCEL_NEEDS_CANCELLED'),
+                'warning',
+            );
+
+            return false;
+        }
+
+        // Rule 3: only existing rows can orphan a role.
         if ($prev === null) {
             return true;
         }
@@ -868,8 +891,8 @@ class OrderstatusModel extends AlfaAdminModel
      * Clear singleton role flags on every status OTHER than $currentId.
      *
      * Called after `parent::save()` whenever the saved row claims a
-     * singleton flag, so the "= 1" invariant holds. Multi-row flags
-     * are skipped: multiple statuses may carry them.
+     * singleton flag, so no two rows hold it. Multi-row flags are
+     * skipped: multiple statuses may carry them.
      *
      * @param int $currentId PK of the status just saved.
      * @param array $data Submitted form payload.

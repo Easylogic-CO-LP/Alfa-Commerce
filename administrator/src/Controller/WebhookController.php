@@ -22,8 +22,9 @@ use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Router\Route;
 
 /**
- * A webhook's edit screen; New secret, a save that replaces the signing secret; and its test: one change of topic
- * ping posted to its address, signed as every request, the answer shown.
+ * A webhook's edit screen; New secret, a save that replaces the signing secret (the one replaced keeping on signing for
+ * the overlap or stopped at once, as staff chose); stopping a replaced secret that still signs; and its test: one change
+ * of topic ping posted to its address, signed as every request, the answer shown.
  *
  * @since  2.3.0
  */
@@ -52,6 +53,26 @@ class WebhookController extends FormController
 
         $data = $this->input->post->get('jform', [], 'array');
         $data['new_secret'] = 1;
+        $this->input->post->set('jform', $data);
+
+        // The save reads the task to choose where the screen goes next: Apply keeps it open.
+        $this->task = 'apply';
+
+        return $this->save();
+    }
+
+    /**
+     * Save the webhook as Apply does, stopping the replaced secret that still signs alongside the secret: it may have
+     * leaked after all. The Webhooks edit permission, as every save.
+     *
+     * @since  2.3.0
+     */
+    public function endoverlap(): bool
+    {
+        $this->checkToken();
+
+        $data = $this->input->post->get('jform', [], 'array');
+        $data['end_overlap'] = 1;
         $this->input->post->set('jform', $data);
 
         // The save reads the task to choose where the screen goes next: Apply keeps it open.

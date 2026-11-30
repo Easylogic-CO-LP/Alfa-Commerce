@@ -62,6 +62,7 @@ class CategoriesModel extends AlfaListModel
                 'parent_id', 'a.parent_id',
                 'id', 'a.id',
                 'state', 'a.state',
+                'featured', 'a.featured',
                 // Translatable: resolved via the lang-table COALESCE alias in the query.
                 'name',
                 'alias',
@@ -173,6 +174,13 @@ class CategoriesModel extends AlfaListModel
             $query->where('a.state = ' . (int) $published);
         } elseif (empty($published)) {
             $query->where('(a.state IN (0, 1))');
+        }
+
+        // Featured or not: the star of the list (the REST API's filter[featured]).
+        $featured = $this->getState('filter.featured');
+
+        if (is_numeric($featured)) {
+            $query->where($db->quoteName('a.featured') . ' = ' . ((int) $featured === 1 ? 1 : 0));
         }
 
         // Filter by search in title

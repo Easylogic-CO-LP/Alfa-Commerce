@@ -5,9 +5,11 @@
 <form>
     <fields addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
+        <!-- The tab's title in each language (a {language: text} map); a language left empty shows what the tab
+             shows. -->
         <field
                 name="label"
-                type="text"
+                type="MultilingualText"
                 label="MOD_ALFA_ITEMS_TAB_LABEL_LBL"
                 description="MOD_ALFA_ITEMS_TAB_LABEL_DESC"
                 hint="MOD_ALFA_ITEMS_TAB_LABEL_HINT"

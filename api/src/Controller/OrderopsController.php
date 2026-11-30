@@ -22,10 +22,12 @@ use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
 use Alfa\Component\Alfa\Administrator\Service\Order\LinePricing;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StaffSettleResult;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
+use Alfa\Component\Alfa\Site\Service\CartRules\CouponOutcome;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
@@ -45,7 +47,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Operations on a placed order: lines, payments and shipments.
+ * Operations on a placed order: lines, payments, shipments, card disputes and coupons.
  *
  * These are VERBS on sub-resources, deliberately not a fat PATCH of the order.
  * Everything an order owns is guarded by an invariant that a column write would
@@ -60,6 +62,10 @@ use Throwable;
  *                  same free pool.
  *   - shipments  -> ShipmentLedger owns the per-parcel quantities in
  *                  #__alfa_order_shipment_items.
+ *   - coupons    -> OrderCoupons asks the rules engine as the storefront
+ *                  asks a cart's code and freezes the rule's shares of the
+ *                  lines under the order's row lock (and the rule's, so two
+ *                  redemptions of its last use queue).
  *
  * Every verb answers with the FULL updated order, so a client sees the
  * recomputed totals and payment/fulfilment status without a second request.
@@ -84,7 +90,7 @@ class OrderopsController extends OrdersController
     private const PAYMENT_CHANGES = ['id_payment_method', 'transaction_id', 'note'];
 
     /**
-     * The field a dispute verb refused, answered with its JSON pointer.
+     * The field a verb refused, answered with its JSON pointer.
      *
      * @since  2.3.0
      */
@@ -396,6 +402,14 @@ class OrderopsController extends OrdersController
      * of 8.07 is refused), with tax excluded the net is. How a charge was
      * formed is never an input: a shipping_charge_basis in the body is not read.
      *
+     * A method whose Shipping tax follows the order's items (proportional or
+     * highest) taxes the charge by the order's shipped lines instead of its own
+     * tax rules: send the figure its prices are entered as, and the other cost
+     * and the rate may be left out (they are worked out); a figure sent must be
+     * exactly the one worked out. Under proportional, lines at several rates
+     * split the charge, and the parcel answers its shipping_tax_parts.
+     * shipping_tax_mode and shipping_tax_parts in the body are not read.
+     *
      * @return static
      *
      * @since  2.0.0
@@ -461,7 +475,9 @@ class OrderopsController extends OrdersController
      * froze; a figure sent as 0 is 0, and its rate cannot change. A change of a
      * carrier's stated charge is judged on its method's entry mode, which the
      * parcel then keeps; a PATCH that changes nothing in the charge leaves it
-     * as it stands.
+     * as it stands. A parcel whose charge was split over several rates is split
+     * again as it was (by the items' value each part froze): the cost or rate the
+     * body leaves out is worked out, not kept, and the parcel keeps its rate.
      *
      * Setting status to "cancelled" is how a parcel is cancelled: it fires the
      * shipment method's status_on_cancelled map, which can move the ORDER's
@@ -978,7 +994,7 @@ class OrderopsController extends OrdersController
      */
     public function recordDispute()
     {
-        return $this->disputeVerb(function () {
+        return $this->fieldVerb(function () {
             $orderId = $this->requireOrderId();
             $payment = $this->requireOwnedPayment($orderId);
             $body = $this->disputeBody(fields: ['state', 'amount', 'currency', 'reason', 'reason_text', 'reference', 'evidence_due_by', 'fee', 'fee_currency', 'note'], required: ['state', 'amount']);
@@ -1007,7 +1023,7 @@ class OrderopsController extends OrdersController
      */
     public function changeDispute()
     {
-        return $this->disputeVerb(function () {
+        return $this->fieldVerb(function () {
             $orderId = $this->requireOrderId();
             $dispute = $this->requireOwnedDispute(orderId: $orderId);
             $payment = $this->requireDisputedPayment(dispute: $dispute);
@@ -1048,7 +1064,11 @@ class OrderopsController extends OrdersController
      * Mark the evidence of a dispute sent.
      *
      * POST v1/alfa/orders/:id/disputes/:disputeId/evidence
-     * {sent_at?, note?}: sent_at UTC Y-m-d H:i:s, now when left out.
+     * {sent_at?, note?, reopen?}: sent_at UTC Y-m-d H:i:s, now when left out.
+     *
+     * Evidence on a decided case (won or lost) opens a new round, as Reopen does on the order screen, which offers only
+     * Reopen for it: it is refused (422, /reopen) unless the body asks it with "reopen": true; "reopen" on a case not
+     * decided is refused too.
      *
      * @return static
      *
@@ -1056,10 +1076,25 @@ class OrderopsController extends OrdersController
      */
     public function disputeEvidence()
     {
-        return $this->disputeVerb(function () {
+        return $this->fieldVerb(function () {
             $orderId = $this->requireOrderId();
             $dispute = $this->requireOwnedDispute(orderId: $orderId);
-            $body = $this->disputeBody(fields: ['sent_at', 'note'], required: []);
+            $body = $this->disputeBody(fields: ['sent_at', 'note', 'reopen'], required: []);
+            $decided = \in_array((string) $dispute->state, [DisputeLedger::STATE_WON, DisputeLedger::STATE_LOST], true);
+
+            if (\array_key_exists('reopen', $body) && !\is_bool($body['reopen'])) {
+                $this->refuseField(field: 'reopen', sentence: 'true or false');
+            }
+
+            $reopen = ($body['reopen'] ?? false) === true;
+
+            if ($decided && !$reopen) {
+                $this->refuseField(field: 'reopen', sentence: sprintf('dispute #%d is %s: evidence on a decided case opens a new round; send "reopen": true, or reopen it first', (int) $dispute->id, (string) $dispute->state));
+            }
+
+            if ($reopen && !$decided) {
+                $this->refuseField(field: 'reopen', sentence: sprintf('dispute #%d is %s: only a won or lost case opens again', (int) $dispute->id, (string) $dispute->state));
+            }
 
             return $this->disputeAct(orderId: $orderId, act: 'evidence', payment: $this->requireDisputedPayment(dispute: $dispute), dispute: $dispute, values: [
                 'evidence_sent_at' => $this->utcField(body: $body, field: 'sent_at'),
@@ -1083,7 +1118,7 @@ class OrderopsController extends OrdersController
      */
     public function closeDispute()
     {
-        return $this->disputeVerb(function () {
+        return $this->fieldVerb(function () {
             $orderId = $this->requireOrderId();
             $dispute = $this->requireOwnedDispute(orderId: $orderId);
             $body = $this->disputeBody(fields: ['outcome', 'amount', 'fee_returned', 'note'], required: ['outcome']);
@@ -1098,7 +1133,7 @@ class OrderopsController extends OrdersController
                 }
 
                 if (DisputeLedger::followsProvider(record: $dispute)) {
-                    $this->answerDisputeRefusal(code: DisputeVerdict::CODE_FOLLOWS_PROVIDER, sentence: sprintf('Dispute #%d follows its provider: a loss books the provider\'s amount.', (int) $dispute->id));
+                    $this->answerCodedRefusal(code: DisputeVerdict::CODE_FOLLOWS_PROVIDER, sentence: sprintf('Dispute #%d follows its provider: a loss books the provider\'s amount.', (int) $dispute->id));
 
                     return $this;
                 }
@@ -1125,7 +1160,7 @@ class OrderopsController extends OrdersController
      */
     public function reopenDispute()
     {
-        return $this->disputeVerb(function () {
+        return $this->fieldVerb(function () {
             $orderId = $this->requireOrderId();
             $dispute = $this->requireOwnedDispute(orderId: $orderId);
             $body = $this->disputeBody(fields: ['evidence_due_by', 'note'], required: []);
@@ -1149,7 +1184,7 @@ class OrderopsController extends OrdersController
      */
     public function reconcileDispute()
     {
-        return $this->disputeVerb(function () {
+        return $this->fieldVerb(function () {
             $orderId = $this->requireOrderId();
             $dispute = $this->requireOwnedDispute(orderId: $orderId);
             $body = $this->disputeBody(fields: ['same_as', 'different'], required: []);
@@ -1173,8 +1208,101 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * Run a dispute verb: a field refusal is answered 422 with the sentence led by the field's name and the field's
-     * JSON pointer.
+     * Add a coupon to a placed order, or put it in place of one the order holds.
+     *
+     * POST v1/alfa/orders/:id/coupons
+     * {code, replaces?}: replaces, the id of a coupon in the order's coupons block that the code takes the place of.
+     *
+     * The order screen's Coupons card, with its rules ({@see OrderCoupons::add()}): the code is asked of the rules
+     * engine as the storefront asks a cart's code (the order's customer and customer groups, the rule's window,
+     * targeting, usage limits and conditions on the order's lines). A code the order does not take answers 409, the
+     * order screen's sentence as the title and the reason's stable code in meta.code (not_found, expired,
+     * usage_limit_reached, not_combinable, nothing_off, on_order, shares_not_kept and the others), which a client
+     * branches on. A code put in place of another that is refused leaves the other on the order.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function addCoupon()
+    {
+        return $this->fieldVerb(function () {
+            $orderId = $this->requireOrderId();
+            $body = $this->body();
+
+            foreach (array_keys($body) as $key) {
+                if (!\in_array((string) $key, ['code', 'replaces'], true)) {
+                    $this->refuseField(field: (string) $key, sentence: 'not a field of this request; it takes code, replaces');
+                }
+            }
+
+            if (!\is_string($body['code'] ?? null) || trim($body['code']) === '') {
+                $this->refuseField(field: 'code', sentence: \array_key_exists('code', $body) ? 'a code as text' : 'required');
+            }
+
+            if (\array_key_exists('replaces', $body) && (!\is_int($body['replaces']) || $body['replaces'] <= 0)) {
+                $this->refuseField(field: 'replaces', sentence: 'the id of a coupon on the order, a positive integer');
+            }
+
+            $this->couponLanguage();
+            $result = OrderCoupons::add(orderId: $orderId, code: $body['code'], replaces: (int) ($body['replaces'] ?? 0));
+
+            if ($result->outcome !== CouponOutcome::APPLIED) {
+                $this->answerCodedRefusal(code: $result->outcome, sentence: Text::_(OrderCoupons::refusalKey($result->outcome)));
+
+                return $this;
+            }
+
+            return $this->displayItem($orderId);
+        });
+    }
+
+    /**
+     * Remove a coupon from a placed order.
+     *
+     * DELETE v1/alfa/orders/:id/coupons/:couponId, the id of the coupon in the order's coupons block.
+     *
+     * The order screen's removal ({@see OrderCoupons::remove()}): the coupon's row stays, marked removed, with its
+     * shares, and the rule's usage no longer counts it. A coupon the order does not hold (removed already, or never
+     * there) is not found; one on an order whose coupons may not change answers 409 with meta.code shares_not_kept.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function removeCoupon()
+    {
+        $orderId = $this->requireOrderId();
+        $couponId = $this->requireSubId('couponId');
+        $this->couponLanguage();
+        $outcome = OrderCoupons::remove(orderId: $orderId, orderRuleId: $couponId);
+
+        if ($outcome === OrderCoupons::GONE) {
+            throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
+        }
+
+        if ($outcome !== OrderCoupons::REMOVED) {
+            $this->answerCodedRefusal(code: $outcome, sentence: Text::_(OrderCoupons::refusalKey($outcome)));
+
+            return $this;
+        }
+
+        return $this->displayItem($orderId);
+    }
+
+    /**
+     * The order screen's words for a coupon's refusal: the administrator's language of the component.
+     *
+     * @since  2.3.0
+     */
+    private function couponLanguage(): void
+    {
+        $this->app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR, null, true);
+    }
+
+    /**
+     * Run a verb that reads its body's fields (the dispute and coupon verbs): a field refusal is answered 422 with the
+     * sentence led by the field's name and the field's JSON pointer.
      *
      * @param Closure $verb The verb's body.
      *
@@ -1182,7 +1310,7 @@ class OrderopsController extends OrdersController
      *
      * @since  2.3.0
      */
-    private function disputeVerb(Closure $verb)
+    private function fieldVerb(Closure $verb)
     {
         try {
             return $verb();
@@ -1264,21 +1392,21 @@ class OrderopsController extends OrdersController
             throw new Save($verdict->message, 503);
         }
 
-        $this->answerDisputeRefusal(code: $verdict->code, sentence: $verdict->message);
+        $this->answerCodedRefusal(code: $verdict->code, sentence: $verdict->message);
 
         return $this;
     }
 
     /**
-     * Answer a refused dispute act: 409, the sentence as the error's title and the refusal's stable code in meta.code,
-     * which a client branches on, never on the sentence.
+     * Answer a refused dispute or coupon act: 409, the sentence as the error's title and the refusal's stable code in
+     * meta.code, which a client branches on, never on the sentence.
      *
      * @param string $code The code.
      * @param string $sentence The sentence.
      *
      * @since  2.3.0
      */
-    private function answerDisputeRefusal(string $code, string $sentence): void
+    private function answerCodedRefusal(string $code, string $sentence): void
     {
         $document = $this->app->getDocument();
         $document->setErrors([['title' => $sentence, 'code' => 409]]);
@@ -1424,7 +1552,7 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * Refuse a field: 422, the sentence led by the field's name, with its JSON pointer ({@see self::disputeVerb()}).
+     * Refuse a field: 422, the sentence led by the field's name, with its JSON pointer ({@see self::fieldVerb()}).
      *
      * @param string $field The field.
      * @param string $sentence What is wrong.

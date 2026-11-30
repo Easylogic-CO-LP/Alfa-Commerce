@@ -27,6 +27,7 @@ use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
 use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxBreakdown;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -2426,8 +2427,8 @@ class EmailService
      * @param int $orderId Order PK.
      *
      * @return array<string, mixed> Keys: items, subtotal, shipping,
-     *                              shipping_gross, shipping_free, contributions,
-     *                              cart_rules, discount, tax, total.
+     *                              shipping_gross, shipping_free, shipping_tax_parts,
+     *                              contributions, cart_rules, discount, tax, total.
      *
      * @since  1.0.0
      */
@@ -2534,6 +2535,7 @@ class EmailService
             'shipping' => $breakdown !== null ? $money($breakdown->shipping_tax_incl) : null,
             'shipping_gross' => $shippingGross,
             'shipping_free' => $shippingFree,
+            'shipping_tax_parts' => $breakdown !== null ? self::shippingTaxParts(orderId: $orderId, charged: $money($breakdown->shipping_tax_incl)) : [],
             'contributions' => $breakdown !== null ? $money($breakdown->contributions_tax_incl ?? 0) : null,
             'cart_rules' => $cartRules,
             'discount' => $breakdown !== null ? $money($breakdown->discount_tax_incl) : null,
@@ -2542,6 +2544,61 @@ class EmailService
                 : null,
             'total' => $breakdown !== null ? $money($breakdown->grand_total_tax_incl) : null,
         ];
+    }
+
+    /**
+     * The shipping's tax at each rate, for the rows under the shipping row: when the
+     * order's shipping is charged at several tax rates (a charge split by the goods'
+     * rates, or parcels at different rates), one row a rate, its label naming the rate
+     * and the net charged there and its amount the tax (ShippingTaxBreakdown, from what
+     * the parcels froze). None at one rate. A row the parcels cannot state is left out
+     * and logged: the e-mail is sent without it.
+     *
+     * @param int $orderId The order.
+     * @param mixed $charged The shipping the order charges after its rules, tax included, as Money; null for none.
+     *
+     * @return array<int, object{label: string, amount: \Alfa\Component\Alfa\Site\Service\Pricing\Money}>
+     *
+     * @since  2.3.0
+     */
+    private static function shippingTaxParts(int $orderId, mixed $charged): array
+    {
+        if (!$charged instanceof \Alfa\Component\Alfa\Site\Service\Pricing\Money || $orderId <= 0) {
+            return [];
+        }
+
+        try {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            $parcels = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate', 'shipping_tax_parts']))
+                    ->from($db->quoteName('#__alfa_order_shipments'))
+                    ->where($db->quoteName('id_order') . ' = :orderId')
+                    ->where(OrderTotalHelper::activeShipmentsWhere($db))
+                    ->bind(':orderId', $orderId, ParameterType::INTEGER),
+            )->loadObjectList() ?: [];
+            $byRate = ShippingTaxBreakdown::charged(parcels: $parcels, charged: $charged);
+        } catch (Throwable $e) {
+            Log::add(
+                entry:    'EmailService: the shipping tax per rate of order #' . $orderId . ' was left out: ' . ErrorText::of($e),
+                priority: Log::WARNING,
+                category: 'com_alfa.orderemail',
+            );
+
+            return [];
+        }
+
+        if (\count($byRate) < 2) {
+            return [];
+        }
+
+        return array_map(
+            static fn (array $part): object => (object) [
+                'label' => Text::sprintf('COM_ALFA_ORDEREMAIL_TOTALS_SHIPPING_TAX_PART', AlfaHelper::percentDisplay(value: $part['rate']), $part['net']->format()),
+                'amount' => $part['tax'],
+            ],
+            $byRate,
+        );
     }
 
     /**

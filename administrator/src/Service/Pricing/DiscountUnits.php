@@ -294,6 +294,43 @@ final class DiscountUnits
     }
 
     /**
+     * The rules that name each of some variants, under Products and under Except: products: beside its own price rows
+     * and its switch, what prices a variant apart from its product (PriceIndexSyncService::ownPriceSql()).
+     *
+     * @param DatabaseInterface $db The database.
+     * @param int[] $combinationIds The variants.
+     *
+     * @return array<int, array{items: list<int>, excluded: list<int>}> By variant id, the rules in id order; a variant
+     *                                                                  no rule names has no entry.
+     *
+     * @since  2.3.0
+     */
+    public static function rulesNaming(DatabaseInterface $db, array $combinationIds): array
+    {
+        $combinationIds = array_values(array_unique(array_filter(array_map('intval', $combinationIds), static fn (int $id): bool => $id > 0)));
+        $out = [];
+
+        if ($combinationIds === []) {
+            return $out;
+        }
+
+        foreach (['items' => self::ITEMS, 'excluded' => self::EXCLUDED] as $list => $table) {
+            foreach ($db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['combination_id', 'discount_id']))
+                    ->from($db->quoteName($table))
+                    ->whereIn($db->quoteName('combination_id'), $combinationIds)
+                    ->order($db->quoteName('combination_id') . ' ASC, ' . $db->quoteName('discount_id') . ' ASC'),
+            )->loadObjectList() ?: [] as $row) {
+                $out[(int) $row->combination_id] ??= ['items' => [], 'excluded' => []];
+                $out[(int) $row->combination_id][$list][] = (int) $row->discount_id;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Whether a rule's entry for a product takes in one of its units: a rule row of the pricing engine carries the
      * entry as unit_only (null: every unit) and unit_except.
      *

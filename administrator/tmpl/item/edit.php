@@ -66,6 +66,7 @@
 
             <?php echo $this->form->renderField('manufacturers'); ?>
             <?php echo $this->form->renderField('state'); ?>
+            <?php echo $this->form->renderField('featured'); ?>
             <?php if ($this->state->params->get('save_history', 1)) : ?>
                 <div class="control-group">
                     <div class="control-label"><?php echo $this->form->getLabel('version_note'); ?></div>

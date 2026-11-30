@@ -30,9 +30,9 @@ use RuntimeException;
  *     ({@see ComponentOptions::DEFAULTS}); an Option with no installed value is removed, so it
  *     reads its built-in default, as on a fresh install. Kept as they are: the download store's
  *     path (the store, and every file in it, stays where it is), the shop's structural choices
- *     ({@see self::STRUCTURAL}: the delivery destination the merchant mapped, the status a
- *     customer's cancel moves an order to, and the default currency, which the shop's prices
- *     stored for the default currency are in; kept, set or not), and the records kept among the
+ *     ({@see self::STRUCTURAL}: the delivery destination the merchant mapped and the default
+ *     currency, which the shop's prices stored for the default currency are in; kept, set or
+ *     not), and the records kept among the
  *     Options ({@see ComponentOptions::CARRIED}: which menu items the setup created);
  *   - the price display of every customer group, the setting built from those Options: built
  *     again from the defaults, and each group following the shop's Options again.
@@ -63,15 +63,15 @@ final class ResetToDefault
 
     /**
      * Options that are the shop's structural choices, not defaults: written back as they are stored.
-     * The delivery destination the merchant mapped; the status a customer's cancel moves an order to;
-     * the default currency, which the prices stored for the default currency are in, so a reset never
-     * moves them to another currency, nor names a currency the shop does not publish.
+     * The delivery destination the merchant mapped; the default currency, which the prices stored for
+     * the default currency are in, so a reset never moves them to another currency, nor names a
+     * currency the shop does not publish.
      *
      * @var string[]
      *
      * @since  2.3.0
      */
-    public const STRUCTURAL = ['delivery_place_field', 'customer_cancel_status', 'default_currency'];
+    public const STRUCTURAL = ['delivery_place_field', 'default_currency'];
 
     /**
      * The site's connection.
@@ -236,8 +236,9 @@ final class ResetToDefault
 
         ComponentOptions::forgetCachedRecords();
 
-        // Online sales back to their default: the stored pages follow, as after any write of the Options.
-        ComponentOptions::followOnlineSales(before: $storedBefore, after: $target);
+        // Online sales and the missing translation rule back to their defaults: the stored pages follow, as after any
+        // write of the Options.
+        ComponentOptions::followStoredPages(before: $storedBefore, after: $target);
 
         $groups = $before['groups'] === [] ? 0 : SyncHelper::applyDefaultPricesDisplay(db: $this->db, sourceParams: ComponentOptions::DEFAULTS);
         $rebuild = array_intersect($keys, self::PRICE_INDEX_KEYS) !== [];

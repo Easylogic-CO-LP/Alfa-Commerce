@@ -217,6 +217,36 @@ trait HasApiGuards
     }
 
     /**
+     * The featured filter of a list of records that can be featured (products, categories, manufacturers):
+     * filter[featured]=1 lists the featured ones, 0 the others; absent, both. The list model reads it as its screen's
+     * filter does (filter.featured).
+     *
+     * @param array $filters The request's filter[...] list.
+     *
+     * @return int|null 1 or 0, null when the request names none.
+     *
+     * @throws Save When it is neither 1 nor 0 (400).
+     *
+     * @since  2.3.0
+     */
+    protected function featuredFilter(array $filters): ?int
+    {
+        $value = RequestScalar::member($filters, 'featured', 'STRING', 'filter');
+
+        if ($value === null) {
+            return null;
+        }
+
+        $value = trim((string) $value);
+
+        if ($value !== '0' && $value !== '1') {
+            throw new Save('filter[featured] must be 1 (the featured ones) or 0 (the others).', 400);
+        }
+
+        return (int) $value;
+    }
+
+    /**
      * The access.xml section this controller is gated by.
      *
      *
