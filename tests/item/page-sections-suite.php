@@ -279,7 +279,7 @@ namespace {
 
     // [PS6] The short description.
     $prepare = strpos($view, '$this->item->short_desc = ContentPrepare::text(');
-    $meta = strpos($view, 'html:$this->item->short_desc');
+    $meta = strpos($view, 'AlfaHelper::metaDescription(text: (string) ($this->item->short_desc');
     $document = strpos($view, '$this->_prepareDocument();');
     // _prepareDocument() takes the meta description from the short description; display() calls it, then prepares.
     is_same('[PS6] ★ the product view prepares the short description with the same helper, after the meta description was taken from it as written', [$prepare !== false, $meta !== false, $document !== false && $document < $prepare], [true, true, true]);
