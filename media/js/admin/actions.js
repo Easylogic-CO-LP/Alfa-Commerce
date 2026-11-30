@@ -261,6 +261,7 @@ Alfa.openActionFrame = function (url, title, fields, opts) {
 
             if (href !== 'about:blank') {
                 frameLoader.hidden = true;
+                frame.style.visibility = '';
             }
 
             // A form inside the frame that navigates away from itself (Save & Close, Close, the
@@ -285,6 +286,19 @@ Alfa.openActionFrame = function (url, title, fields, opts) {
             }
         });
     }
+
+    // The page an earlier opening left in the frame stays hidden until the new one
+    // arrives, so the merchant never reads the previous record's figures while
+    // the next one loads; closing the modal empties the frame for the same reason.
+    if (!modalEl.dataset.blankOnClose) {
+        modalEl.dataset.blankOnClose = '1';
+        modalEl.addEventListener('hidden.bs.modal', function () {
+            frame.dataset.lastHref = '';
+            frame.src = 'about:blank';
+        });
+    }
+
+    frame.style.visibility = 'hidden';
 
     if (frameLoader) {
         frameLoader.hidden = false;
