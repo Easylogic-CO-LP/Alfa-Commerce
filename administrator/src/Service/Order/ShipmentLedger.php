@@ -30,6 +30,7 @@
  *    ShipmentLedger::update(5, ['status' => 'shipped', 'tracking_number' => 'T123']);
  *    ShipmentLedger::delete(5, 1);
  *    ShipmentLedger::get(5);
+ *    ShipmentLedger::byReference('T123', 'standard');
  *    ShipmentLedger::getByOrder(1);
  *    ShipmentLedger::assignItems(5, 1, [101, 102]);
  *
@@ -151,6 +152,15 @@ class ShipmentLedger
 
     /** @var string Between the names of the rules of one chain, as the pricing engine joins combined rules */
     private const CHAIN_NAME_JOIN = ' + ';
+
+    /**
+     * The most shipments read for one reference by {@see self::byReference()}: the rows its key finds for it with
+     * letter case set aside, newest first, of which the first holding it exactly answers.
+     *
+     * @var int
+     * @since 2.3.0
+     */
+    private const REFERENCE_CANDIDATES = 20;
 
     /**
      * Nullable integer columns: form sends '', MySQL rejects for int.
@@ -2853,6 +2863,53 @@ class ShipmentLedger
         }
 
         return $shipment;
+    }
+
+    /**
+     * One shipping plugin's shipment holding a reference in its tracking number: the parcel a carrier's message names
+     * by the number its booking recorded.
+     *
+     * Only a shipment recorded as that plugin's own (its shipment_method_type, which stays when its method is changed
+     * or deleted) answers, so a number another carrier also uses never names that carrier's parcel. The tracking
+     * number's key finds the rows, newest first and at most REFERENCE_CANDIDATES of them; the value is then compared
+     * whole and byte for byte, letter case and trailing spaces included. When several of the plugin's shipments hold
+     * it, the newest answers.
+     *
+     * @param string $reference The reference, whole.
+     * @param string $element The plugin's element, as its shipments record it.
+     *
+     * @return object|null The shipment with ->params, as {@see self::get()} loads it; null when no shipment of the
+     *                     plugin holds the reference, or either is empty.
+     *
+     * @since  2.3.0
+     */
+    public static function byReference(string $reference, string $element): ?object
+    {
+        if ($reference === '' || $element === '') {
+            return null;
+        }
+
+        $db = self::db();
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'tracking_number']))
+                ->from($db->quoteName(self::TABLE))
+                ->where($db->quoteName('tracking_number') . ' = :reference')
+                ->where($db->quoteName('shipment_method_type') . ' = :element')
+                ->order($db->quoteName('id') . ' DESC')
+                ->bind(':reference', $reference)
+                ->bind(':element', $element),
+            0,
+            self::REFERENCE_CANDIDATES,
+        )->loadObjectList() ?: [];
+
+        foreach ($rows as $row) {
+            if ((string) $row->tracking_number === $reference) {
+                return self::get((int) $row->id);
+            }
+        }
+
+        return null;
     }
 
     /**

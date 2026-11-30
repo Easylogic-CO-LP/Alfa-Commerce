@@ -109,8 +109,32 @@
  *  READ / DELETE / ITEMS (no builder needed):
  *    $shipment  = $this->getShipment($id);
  *    $shipments = $this->getShipmentsByOrder($orderId);
+ *    $parcel    = $this->shipmentByReference($trackingNumber);   // YOUR shipment holding it, or null
  *    $this->deleteShipment($id, $orderId);
  *    $this->assignShipmentItems($shipmentId, $orderId, [101, 102]);
+ *
+ *  A CARRIER'S MESSAGE (a webhook, a status you poll) names its parcel by the
+ *  number your booking stored with ->trackingNumber(). shipmentByReference()
+ *  answers your own shipment holding that number, matched whole and byte for
+ *  byte (the newest when several of yours hold it), as the canonical reader;
+ *  never another carrier's parcel that uses the same number. Move it with
+ *  shipmentUpdate() and settleAttempt(), so a message delivered twice moves
+ *  it once. The shipment tables are core's: read them through these calls.
+ *
+ *    $parcel = $this->shipmentByReference($parcelId);
+ *    if ($parcel === null) { ... a parcel this shop never booked: log it, act on nothing ... }
+ *    $verdict = $this->settleAttempt($this->shipmentUpdate($parcel->id())->delivered(), $parcel->orderId(), self::STATUS_SHIPPED);
+ *
+ *  ONE BOOKING AT A TIME: run the whole booking of a shipment (is it booked
+ *  yet, ask the carrier, record the parcel) inside the shipment's booking
+ *  lock, so a second tab or a second admin cannot book a second parcel while
+ *  the carrier is still answering the first:
+ *
+ *    $ran = ShipmentBookingLock::run($shipmentId, function () use (...) { ... });
+ *
+ *  false means another request is booking it right now and your work did not
+ *  run: tell the person who clicked, and book nothing. The class is
+ *  Alfa\Component\Alfa\Administrator\Service\Order\ShipmentBookingLock.
  *
  *  THE ORDER'S MONEY AND THE AUDIT LOG:
  *    $collect = $this->amountToCollect($order);                  // Money: what cash on delivery collects, never negative
@@ -163,6 +187,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasTransportUrlsTrait;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Service\Cart\CartLine;
+use Alfa\Component\Alfa\Site\Service\Order\Shipment;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\RulePrecedence;
 use Joomla\CMS\Log\Log;
@@ -415,6 +440,37 @@ abstract class ShipmentsPlugin extends Plugin
     protected function getShipmentsByOrder(int $orderId): array
     {
         return ShipmentLedger::getByOrder($orderId);
+    }
+
+    /**
+     * This carrier's shipment holding a reference in its tracking number: the parcel a carrier's message names by the
+     * number the booking stored (->trackingNumber()).
+     *
+     * Scoped to this plugin: only a shipment recorded as its own (the row's shipment_method_type, which stays when the
+     * method is changed or deleted) answers, never another carrier's that uses the same number. The reference is
+     * matched whole and byte for byte, letter case and trailing spaces included; when several of this plugin's
+     * shipments hold it, the newest answers. One read on the tracking number's key, bounded.
+     *
+     * Usage (a webhook):
+     *   $shipment = $this->shipmentByReference($parcelId);
+     *
+     *   if ($shipment === null) { ... a parcel this shop never booked: log it, act on nothing ... }
+     *
+     * @api READ ONLY: this plugin's shipment holding the reference, matched byte for byte (the newest when several do),
+     *      or null; never another carrier's.
+     *
+     * @param string $reference The reference as the carrier sends it, whole.
+     *
+     * @return Shipment|null The shipment as the canonical reader, its row() loaded as getShipment() loads it (the
+     *                       method's record in ->params); null when none of this plugin's shipments holds it.
+     *
+     * @since  2.3.0
+     */
+    protected function shipmentByReference(string $reference): ?Shipment
+    {
+        $row = ShipmentLedger::byReference(reference: $reference, element: (string) $this->_name);
+
+        return $row === null ? null : Shipment::of($row);
     }
 
     /**
