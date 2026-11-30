@@ -251,13 +251,17 @@
    on the page the way the metric tiles under them do. Every tile has one shape and one
    size, and no tile spans a row, so none leaves a hole beside it.
 
-   The strip's own width decides its columns (the card is its container): one column at
-   a phone's width, each tile as tall as its own content (equal heights there would only
-   add empty space); two at a tablet's; at a desktop's, the rows balanced by the number
-   of tiles the strip carries (data-tiles, set by its layout), so no row is left half
-   empty: up to four in one row, five and six in rows of three, seven and eight in rows
-   of four, nine in three rows of three, more in rows of four. From two columns up every
-   row is as tall as the tallest tile.
+   The strip's own width decides its columns, the card being its container: as many a
+   row as fit at a tile's least width (16.25rem, about 260 pixels, with the gaps
+   between), chosen among the counts that keep the rows balanced for the strip's number
+   of tiles, which its layout gives it (data-columns, AttentionColumns::choices()): one
+   or two a row, every count that fills all rows, half the number rounded up (two rows,
+   the second one tile shorter at most), or all of them in one row. So six tiles go
+   one, two, three or six a row as the strip widens; five go one, two, three (three and
+   two) or five; seven go one, two, four (four and three) or seven; eight go one, two,
+   four or eight; and any other number by the same rule, with no rule of its own here.
+   One column keeps each tile as tall as its own content (equal heights there would only
+   add empty space); from two columns up every row is as tall as the tallest tile.
 
    A tile is a ticket: the kind of trouble (eyebrow), how much (the figure), what it
    means (the sentence), where to deal with it (the verb). The WEIGHT is the tint of
@@ -285,28 +289,97 @@
     gap: var(--alfa-cards-gap, 0.75rem);
 }
 
-@container (min-width: 31rem) {
-    :where(#alfa-app) .attention {
+/* A row of c tiles from the width c tiles take at their least (c times 16.25rem, the gaps between), for a strip
+   whose balanced counts (data-columns) hold c; the widest that fits wins, the blocks being in order. Two columns
+   and up keep every row as tall as the tallest tile. Sixteen a row is the most a screen gives (about 4,350 pixels). */
+@container (min-width: 33.25rem) {
+    :where(#alfa-app) .attention[data-columns~="2"] {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         grid-auto-rows: 1fr;
     }
 }
 
-@container (min-width: 60rem) {
-    :where(#alfa-app) .attention {
+@container (min-width: 50.25rem) {
+    :where(#alfa-app) .attention[data-columns~="3"] {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 67.25rem) {
+    :where(#alfa-app) .attention[data-columns~="4"] {
         grid-template-columns: repeat(4, minmax(0, 1fr));
     }
+}
 
-    :where(#alfa-app) .attention[data-tiles="1"] {
-        grid-template-columns: minmax(0, 1fr);
+@container (min-width: 84.25rem) {
+    :where(#alfa-app) .attention[data-columns~="5"] {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
     }
+}
 
-    :where(#alfa-app) .attention[data-tiles="2"] {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+@container (min-width: 101.25rem) {
+    :where(#alfa-app) .attention[data-columns~="6"] {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
     }
+}
 
-    :where(#alfa-app) .attention:is([data-tiles="3"], [data-tiles="5"], [data-tiles="6"], [data-tiles="9"]) {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+@container (min-width: 118.25rem) {
+    :where(#alfa-app) .attention[data-columns~="7"] {
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 135.25rem) {
+    :where(#alfa-app) .attention[data-columns~="8"] {
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 152.25rem) {
+    :where(#alfa-app) .attention[data-columns~="9"] {
+        grid-template-columns: repeat(9, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 169.25rem) {
+    :where(#alfa-app) .attention[data-columns~="10"] {
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 186.25rem) {
+    :where(#alfa-app) .attention[data-columns~="11"] {
+        grid-template-columns: repeat(11, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 203.25rem) {
+    :where(#alfa-app) .attention[data-columns~="12"] {
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 220.25rem) {
+    :where(#alfa-app) .attention[data-columns~="13"] {
+        grid-template-columns: repeat(13, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 237.25rem) {
+    :where(#alfa-app) .attention[data-columns~="14"] {
+        grid-template-columns: repeat(14, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 254.25rem) {
+    :where(#alfa-app) .attention[data-columns~="15"] {
+        grid-template-columns: repeat(15, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 271.25rem) {
+    :where(#alfa-app) .attention[data-columns~="16"] {
+        grid-template-columns: repeat(16, minmax(0, 1fr));
     }
 }
 
