@@ -90,7 +90,7 @@ final class Alfafields extends CMSPlugin implements SubscriberInterface
         } catch (Throwable $e) {
             AlfaLog::register();
             Log::add(
-                entry: sprintf('plg_editors-xtd_alfafields: the Product field button was left out of an editor: %s', ErrorText::of($e)),
+                entry: sprintf('plg_editors-xtd_alfafields: the Product field button was left out of an editor: %s', ErrorText::of(failure: $e)),
                 priority: Log::WARNING,
                 category: 'com_alfa.admin',
             );
@@ -150,11 +150,11 @@ final class Alfafields extends CMSPlugin implements SubscriberInterface
     private function writesPreparedText(): bool
     {
         $input = $this->getApplication()->getInput();
-        $option = RequestScalar::cmd($input, 'option');
-        $view = RequestScalar::cmd($input, 'view');
+        $option = RequestScalar::cmd(input: $input, name: 'option');
+        $view = RequestScalar::cmd(input: $input, name: 'view');
 
         if ($option === 'com_config') {
-            return $view === 'component' && RequestScalar::cmd($input, 'component') === 'com_alfa';
+            return $view === 'component' && RequestScalar::cmd(input: $input, name: 'component') === 'com_alfa';
         }
 
         return \in_array($option . '.' . $view, self::SCREENS, true);

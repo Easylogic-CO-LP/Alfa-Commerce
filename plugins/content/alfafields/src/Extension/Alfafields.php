@@ -108,7 +108,7 @@ final class Alfafields extends CMSPlugin implements SubscriberInterface
             } catch (Throwable $e) {
                 AlfaLog::register();
                 Log::add(
-                    entry: sprintf('plg_content_alfafields: the field values of a text in %s could not be read, its tokens were removed: %s', $context, ErrorText::of($e)),
+                    entry: sprintf('plg_content_alfafields: the field values of a text in %s could not be read, its tokens were removed: %s', $context, ErrorText::of(failure: $e)),
                     priority: Log::WARNING,
                     category: 'com_alfa.catalog',
                 );
@@ -214,11 +214,11 @@ final class Alfafields extends CMSPlugin implements SubscriberInterface
     {
         $input = $this->getApplication()->getInput();
 
-        if (RequestScalar::cmd($input, 'option') !== 'com_alfa' || RequestScalar::cmd($input, 'view') !== 'item') {
+        if (RequestScalar::cmd(input: $input, name: 'option') !== 'com_alfa' || RequestScalar::cmd(input: $input, name: 'view') !== 'item') {
             return 0;
         }
 
-        return max(0, RequestScalar::int($input, 'id', 0));
+        return max(0, RequestScalar::int(input: $input, name: 'id'));
     }
 
     /**

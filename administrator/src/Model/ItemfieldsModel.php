@@ -74,7 +74,7 @@ class ItemfieldsModel extends AlfaListModel
     {
         parent::populateState($ordering, $direction);
 
-        if (self::isModalRequest() && RequestScalar::cmd(Factory::getApplication()->getInput(), 'layout') === 'modal') {
+        if (self::isModalRequest() && RequestScalar::cmd(input: Factory::getApplication()->getInput(), name: 'layout') === 'modal') {
             $this->setState('filter.informational', 1);
         }
     }

@@ -131,7 +131,7 @@ final class SpecificationValues
      */
     private static function answerPage(int $itemId, array $fieldNames): void
     {
-        $data = ItemFieldsHelper::getDataForItem($itemId);
+        $data = ItemFieldsHelper::getDataForItem(itemId: $itemId);
         $byName = [];
 
         foreach ((array) ($data->fields ?? []) as $field) {
@@ -191,7 +191,7 @@ final class SpecificationValues
             ->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= ' . $now . ')')
             ->order($db->quoteName('iv.item_id') . ' ASC, ' . $db->quoteName('iv.ordering') . ' ASC, ' . $db->quoteName('iv.value_id') . ' ASC');
 
-        (new CatalogAccessPolicy())->applyToItems($query, 'a');
+        (new CatalogAccessPolicy())->applyToItems(query: $query, alias: 'a');
 
         // The value's name in the page's language, else in the default language, in the same statement.
         MultilingualHelper::addMultilingualJoinToQuery(
