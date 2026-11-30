@@ -785,6 +785,9 @@ class ProjectionManager
 
         try {
             self::mark(itemIds: [$itemId]);
+            // Its search words are owed with the change too (a variant's name or code, a value): a search reads the item
+            // live until the rebuild writes them.
+            WordIndex::owe(itemIds: [$itemId]);
         } catch (Throwable $e) {
             $lock->release(itemIds: $held);
 
