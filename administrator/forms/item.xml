@@ -504,6 +504,7 @@
                         label="COM_ALFA_SECTION_BODY_LABEL"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_BODY"
                 />
+                <!-- A section that replaces a general one takes that section's place: the number places a section of its own only. -->
                 <field
                         name="position"
                         type="number"
@@ -512,6 +513,7 @@
                         filter="integer"
                         label="COM_ALFA_SECTION_ORDERING_LABEL"
                         description="COM_ALFA_SECTION_ORDERING_DESC"
+                        showon="section_key:"
                 />
             </form>
         </field>

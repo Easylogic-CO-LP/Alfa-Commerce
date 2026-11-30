@@ -24,8 +24,8 @@ defined('_JEXEC') or die;
  * SpecificationsSection surface as a label and value table), then the general sections of Options, the product's own
  * sections and the fields placed in a section of their own, by their ordering number, then the sections plugins
  * contribute (the Sections surface) in contribution order. A section replaces an earlier one with the same key: a
- * product's section replaces the general section whose key it names (an empty body removes it for that product).
- * A section with nothing inside, or without a title, is not in the collection.
+ * product's section replaces the general section whose key it names and takes its place in the order (an empty body
+ * removes it for that product). A section with nothing inside, or without a title, is not in the collection.
  *
  * Every section has a stable key, from which the page derives its element ids: the general section's key, the
  * field's machine name, description, specifications, own-<id> for a product's section of its own, the plugin's
@@ -87,11 +87,20 @@ final class PageSections
             self::put($sections, $general['key'], $general['title'], $general['body'], $general['ordering'], 'general');
         }
 
-        // The product's own: each replaces the general section it names, or is a section of its own.
+        // The product's own: each replaces the general section it names, in that section's place in the order, or is a
+        // section of its own, placed by its own number.
         foreach ((array) ($item->sections ?? []) as $row) {
             $key = self::key((string) ($row->section_key ?? '')) ?: 'own-' . (int) ($row->id ?? 0);
             $title = trim((string) ($row->title ?? ''));
-            self::put($sections, $key, $title !== '' ? $title : (string) ($sections[$key]['title'] ?? ''), (string) ($row->body ?? ''), (int) ($row->position ?? 0), 'product');
+            $replaced = $sections[$key] ?? null;
+            self::put(
+                $sections,
+                $key,
+                $title !== '' ? $title : (string) ($replaced['title'] ?? ''),
+                (string) ($row->body ?? ''),
+                $replaced !== null ? $replaced['ordering'] : (int) ($row->position ?? 0),
+                'product',
+            );
         }
 
         // The Sections surface: a field placed in a section of its own (by its ordering), a plugin's section (last).
