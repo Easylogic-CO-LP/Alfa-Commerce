@@ -17,6 +17,8 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Plugin\JoomlaPluginLayer;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Task\DueRead;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -24,8 +26,10 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Administrator\Service\Task\WorkDeclarations;
 use DateTimeImmutable;
 use DateTimeZone;
+use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
+use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\ParameterType;
 use Throwable;
@@ -52,6 +56,13 @@ use Throwable;
  * progress), complete, failed (the last run failed after the last complete one, with its reason) or out of date; and
  * when the schedule runs it next. What there is to act on ({@see self::attention()}) is judged from that state alone:
  * the one rule its dashboard tile and its bell notice follow.
+ *
+ * A plugin keeps a result of its own the same way: a subclass names its rows' prefix in key(), beginning with the
+ * plugin's element, its job in handler(), declared in the plugin's onAlfaDeclareWork, and the plugin in owner(); the
+ * job's last step keeps the result with store(). A Dashboard tile reads it
+ * ({@see \Alfa\Component\Alfa\Administrator\Card\AttentionTile::reads()}).
+ *
+ * @api CONTRACT: a plugin extends it to keep a result of its own, which its Dashboard tile reads.
  *
  * @since  2.3.0
  */
@@ -102,11 +113,21 @@ abstract class StoredResult
     abstract public static function key(): string;
 
     /**
-     * The name of the job that computes it, core's, one job for the whole shop.
+     * The name of the job that computes it, one job for the whole shop: core's, or that of the plugin owner() names.
      *
      * @since  2.3.0
      */
     abstract public static function handler(): string;
+
+    /**
+     * Whose job computes it: core's (com_alfa), or the plugin's that keeps the result, as group.element.
+     *
+     * @since  2.3.0
+     */
+    public static function owner(): string
+    {
+        return DueRead::CORE_OWNER;
+    }
 
     /**
      * The sections of finding rows, in the order its page shows them.
@@ -361,22 +382,50 @@ abstract class StoredResult
     }
 
     /**
-     * Owe a run of the job: the job, or the one already waiting or running (a second ask joins it).
+     * Owe a run of the job: the job, or the one already waiting or running (a second ask joins it). A plugin's job is
+     * asked for as the plugin, which must be installed and enabled.
      *
      * @param int $minutes Not before this many minutes from now, so a burst of changes is gathered into one run; 0 for
      *                     now.
+     *
+     * @throws InvalidArgumentException When the plugin that owns the job is not installed and enabled, or does not
+     *                                  declare the job.
      *
      * @since  2.3.0
      */
     public static function owe(int $minutes = 0): Enqueued
     {
-        $request = BackgroundWork::core()->job(static::handler());
+        $request = self::work()->job(static::handler());
 
         if ($minutes > 0) {
             $request->notBefore(new DateTimeImmutable('+' . $minutes . ' minutes', new DateTimeZone('UTC')));
         }
 
         return $request->enqueue();
+    }
+
+    /**
+     * The background work of the job's owner: core's, or the plugin's as Joomla booted it.
+     *
+     * @throws InvalidArgumentException When the owner is not an installed and enabled alfa plugin.
+     *
+     * @since  2.3.0
+     */
+    private static function work(): BackgroundWork
+    {
+        $owner = static::owner();
+
+        if ($owner === DueRead::CORE_OWNER) {
+            return BackgroundWork::core();
+        }
+
+        $plugin = (new JoomlaPluginLayer())->boot(app: Factory::getApplication(), id: PluginId::of($owner));
+
+        if (!$plugin instanceof CMSPlugin) {
+            throw new InvalidArgumentException('The stored result ' . static::key() . ' names the owner ' . $owner . ', which Joomla does not boot as a plugin.');
+        }
+
+        return BackgroundWork::of($plugin);
     }
 
     /**
@@ -407,7 +456,7 @@ abstract class StoredResult
             'SELECT ' . implode(', ', $db->quoteName(['id', 'state', 'created_at', 'finished_at', 'last_error']))
             . ' FROM ' . $db->quoteName(Tasks::TABLE)
             . ' WHERE ' . $db->quoteName('type') . ' = ' . $db->quote(Tasks::TYPE_JOB)
-            . ' AND ' . $db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER)
+            . ' AND ' . $db->quoteName('owner') . ' = ' . $db->quote(static::owner())
             . ' AND ' . $db->quoteName('handler') . ' = ' . $db->quote(static::handler())
             . ' ORDER BY ' . $db->quoteName('id') . ' DESC',
             0,
@@ -443,7 +492,7 @@ abstract class StoredResult
             default => self::STATE_COMPLETE,
         };
 
-        $declaration = WorkDeclarations::find(owner: DueRead::CORE_OWNER, name: static::handler());
+        $declaration = WorkDeclarations::find(owner: static::owner(), name: static::handler());
         $every = (int) ($declaration['every_minutes'] ?? 0);
         $scheduled = $declaration !== null && (int) ($declaration['enabled'] ?? 0) === 1 && $every > 0;
         $next = null;

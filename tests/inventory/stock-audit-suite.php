@@ -56,7 +56,8 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
-use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
+use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
+use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditNotice;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
@@ -291,8 +292,7 @@ try {
     echo "IA8 the bell, IA9 the tile\n";
     $kind = Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK');
     $tile = static function () use ($kind): ?array {
-        $provider = new CoreCardProvider();
-        $card = (new \ReflectionMethod($provider, 'attentionCard'))->invoke($provider);
+        $card = AttentionStrip::rows(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD));
 
         foreach ((array) ($card['rows'] ?? []) as $row) {
             if (($row['kind'] ?? '') === $kind) {
@@ -311,7 +311,7 @@ try {
     $told = ConditionNotice::told(key: StockAuditNotice::KEY);
     $row = $tile();
     $check('IA8 ★ the bell names the categories found', $told, ['ledger_missing', 'physical_mismatch']);
-    $check('IA9 ★ the Stock tile: the total its figure, where the check stands its sentence, a line a category, Check again its secondary action', [$row !== null, $row['value'] ?? null, \count((array) ($row['lines'] ?? [])), (string) ($row['text'] ?? '') !== '', (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 2, true, true]);
+    $check('IA9 ★ the Stock tile: the total its figure, a line a category, where the check stands its when line, Check again its secondary action', [$row !== null, $row['value'] ?? null, \count((array) ($row['lines'] ?? [])), (string) ($row['when'] ?? '') !== '', (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 2, true, true]);
 
     $clean = ['sections' => array_fill_keys($sections, ['count' => 0])] + (array) $store->summary();
     $store->store(summary: $clean, rowsBySection: []);

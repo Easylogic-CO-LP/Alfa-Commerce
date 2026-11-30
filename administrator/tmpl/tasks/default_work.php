@@ -118,6 +118,9 @@ $reasonInput = fn (string $form, int $id): string => '<label class="form-label s
                         , <?php echo $this->escape($item->extension); ?>
                     <?php endif; ?>
                 </div>
+                <?php if ((string) ($item->part ?? '') !== '') : ?>
+                    <div class="small text-muted mt-1"><?php echo $this->escape($item->part); ?></div>
+                <?php endif; ?>
                 <?php if ((string) $item->waits !== '') : ?>
                     <div class="small text-warning-emphasis mt-1"><?php echo $this->escape($item->waits); ?></div>
                 <?php endif; ?>

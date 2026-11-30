@@ -27,7 +27,9 @@ $wa->useStyle('com_alfa.admin')
     ->useScript('bootstrap.modal')
     ->useScript('com_alfa.actions')
     // The setup card's failure notice (Alfa.notify).
-    ->usePreset('com_alfa.toast');
+    ->usePreset('com_alfa.toast')
+    // The follow of the checks the page shows running: the tiles and the top line drawn again in place as each ends.
+    ->useScript('com_alfa.admin.dashboard-follow');
 
 // The endpoints the card JS calls; the card markup itself is the layout's contract.
 $this->getDocument()->addScriptOptions('com_alfa.setup', [
@@ -67,19 +69,8 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
             </button>
         </h1>
         <p class="dash-sub"><?php echo Text::_('COM_ALFA_DASHBOARD_SUB'); ?></p>
-        <?php // How old the figures every card reads are, and their Refresh: the job that computes them, due now. ?>
-        <?php echo LayoutHelper::render('stored.state', [
-            'status' => $this->figuresStatus,
-            'recheck' => Route::_('index.php?option=com_alfa&task=dashboard.refreshFigures', false),
-            'compact' => true,
-            'words' => [
-                'never' => 'COM_ALFA_DASHBOARD_FIGURES_NEVER',
-                'running' => 'COM_ALFA_DASHBOARD_FIGURES_RUNNING',
-                'complete' => 'COM_ALFA_DASHBOARD_FIGURES_AS_OF',
-                'stale' => 'COM_ALFA_DASHBOARD_FIGURES_STALE',
-                'recheck' => 'COM_ALFA_DASHBOARD_FIGURES_REFRESH',
-            ],
-        ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+        <?php // How fresh everything the page shows is, as one moment, and Update all: every check the page reads. ?>
+        <?php echo LayoutHelper::render('dashboard.checks', ['checks' => $this->checks], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
     </header>
 
     <?php echo $this->cardHtml; ?>
@@ -89,8 +80,9 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
           // period control governs none of them, so it is not printed above them.
           // Sitting there it read as broken: a merchant clicked it, the four numbers
           // under it did not move, and the conclusion was that the filter did nothing. ?>
-    <?php echo $this->surfaces[DashboardSurface::Top->value] ?? ''; ?>
-    <?php echo $this->surfaces[DashboardSurface::Metrics->value] ?? ''; ?>
+    <?php // Each surface in a place of its own, which the follow of the checks draws again as a check ends. ?>
+    <div data-dashboard-surface="<?php echo DashboardSurface::Top->value; ?>"><?php echo $this->surfaces[DashboardSurface::Top->value] ?? ''; ?></div>
+    <div data-dashboard-surface="<?php echo DashboardSurface::Metrics->value; ?>"><?php echo $this->surfaces[DashboardSurface::Metrics->value] ?? ''; ?></div>
 
     <?php // Here, immediately above the first card it actually changes. PLAIN LINKS,
           // not a script: the choice is remembered in user state, so a link both answers
@@ -112,6 +104,6 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
     </nav>
 
     <?php foreach ([DashboardSurface::Main, DashboardSurface::Side, DashboardSurface::Bottom] as $surface) : ?>
-        <?php echo $this->surfaces[$surface->value] ?? ''; ?>
+        <div data-dashboard-surface="<?php echo $surface->value; ?>"><?php echo $this->surfaces[$surface->value] ?? ''; ?></div>
     <?php endforeach; ?>
 </div>

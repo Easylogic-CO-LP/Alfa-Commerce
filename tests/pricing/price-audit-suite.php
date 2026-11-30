@@ -91,11 +91,12 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
+use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditNotice;
@@ -547,12 +548,11 @@ try {
     PriceAuditNotice::follow(status: ['state' => PriceAuditStore::STATE_COMPLETE, 'summary' => ['sections' => [], 'index' => ['complete' => true]], 'failure' => '']);
     $toldQuiet = ConditionNotice::told(key: PriceAuditNotice::KEY);
 
-    // [TL1] [TL2] The Prices tile as the card provider builds the attention card for this Super User, and the bell, at
-    // each state the store can be in. A provider each time: it keeps its stats for the request it serves.
+    // [TL1] [TL2] The Prices tile as the Dashboard's strip draws it for this Super User, and the bell, at each state the
+    // store can be in.
     $pricesKind = Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_PRICES');
     $pricesTile = static function () use ($pricesKind): ?array {
-        $provider = new CoreCardProvider();
-        $card = (new \ReflectionMethod($provider, 'attentionCard'))->invoke($provider);
+        $card = AttentionStrip::rows(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD));
 
         foreach ((array) ($card['rows'] ?? []) as $row) {
             if (($row['kind'] ?? '') === $pricesKind) {
@@ -755,12 +755,12 @@ if (isset($result['error'])) {
     $withFindings = $tile['findings'];
     $foundKinds = array_map('strval', array_keys($withFindings['counts']));
     sort($foundKinds, SORT_STRING);
-    check('[TL1] ★ a stored result with findings is a tile: the total its figure, where the check stands its sentence, a line a kind (at most three, then "and N more")',
-        [$withFindings['state'], $withFindings['row'] !== null, $withFindings['row']['value'] ?? null, (string) ($withFindings['row']['text'] ?? '') !== '', \count((array) ($withFindings['row']['lines'] ?? [])), $withFindings['row']['severity'] ?? null],
-        [PriceAuditStore::STATE_COMPLETE, true, number_format(array_sum($withFindings['counts'])), true, min(\count($withFindings['counts']), CoreCardProvider::TILE_LINES) + (\count($withFindings['counts']) > CoreCardProvider::TILE_LINES ? 1 : 0), 'warning']);
+    check('[TL1] ★ a stored result with findings is a tile: the total its figure, where the check stands its when line, a line a kind (at most three, then "and N more")',
+        [$withFindings['state'], $withFindings['row'] !== null, $withFindings['row']['value'] ?? null, (string) ($withFindings['row']['when'] ?? '') !== '', \count((array) ($withFindings['row']['lines'] ?? [])), $withFindings['row']['severity'] ?? null],
+        [PriceAuditStore::STATE_COMPLETE, true, number_format(array_sum($withFindings['counts'])), true, min(\count($withFindings['counts']), AttentionStrip::LINES) + (\count($withFindings['counts']) > AttentionStrip::LINES ? 1 : 0), 'warning']);
     check('[TL1] ★ a clean result is no tile, nothing to act on', [$tile['clean']['state'], $tile['clean']['attention'], $tile['clean']['row']], [PriceAuditStore::STATE_COMPLETE, ['counts' => [], 'failure' => ''], null]);
-    check('[TL1] ★ a failed last run is a tile with no figure, its sentence the reason\'s first line',
-        [$tile['failed']['state'], $tile['failed']['row'] !== null, $tile['failed']['row']['value'] ?? null, $tile['failed']['row']['severity'] ?? null, $tile['failed']['row']['text'] ?? null],
+    check('[TL1] ★ a failed last run is a tile with no figure, its when line the reason\'s first line',
+        [$tile['failed']['state'], $tile['failed']['row'] !== null, $tile['failed']['row']['value'] ?? null, $tile['failed']['row']['severity'] ?? null, $tile['failed']['row']['when'] ?? null],
         [PriceAuditStore::STATE_FAILED, true, '', 'danger', Text::sprintf('COM_ALFA_STORED_STATE_FAILED', "The suite's own failure, its first line")]);
 
     if ($tile['never']['state'] !== PriceAuditStore::STATE_NEVER) {

@@ -483,9 +483,8 @@
     text-decoration-color: var(--alfa-attention-edge);
 }
 
-/* A tile's foot, at the bottom of every tile: the secondary action first where the tile has one (Check again), then
-   the verb with its arrow, last and in the same place on every tile, so every verb in a row is on one line whatever
-   the tile above it says. */
+/* A tile's foot, at the bottom of every tile: when its data was taken, then Check again, then the verb with its arrow,
+   last and in the same place on every tile, so every verb in a row is on one line whatever the tile above it says. */
 :where(#alfa-app) .attention-foot {
     display: flex;
     flex-direction: column;
@@ -497,6 +496,14 @@
 
 :where(#alfa-app) .attention-action {
     margin: 0;
+}
+
+/* When the tile's data was taken: quieter than its sentence, in its own ink. */
+:where(#alfa-app) .attention-when {
+    font-size: 0.78rem;
+    line-height: 1.35;
+    color: var(--alfa-attention-ink);
+    opacity: 0.75;
 }
 
 /* The secondary action is a quiet link in the tile's own ink, as its lines are; the verb under it stays the tile's way

@@ -18,12 +18,13 @@
  *   DF7  ★ the writes the figures read mark them: an admin save the cards watch, an order placed, a status moved, a
  *        payment or a document (through the reconciliation mark);
  *   DF8  ★ Refresh twice queues one job;
- *   DF9  ★ a stored line says its moment plainly: how long ago in whole minutes, hours or days, then when in the short
- *        date format, never Joomla's relative sentence with its full stop; the Dashboard's figures line reads "The
- *        figures were updated 1 minute ago (30/11, 12:39) · Refresh now";
- *   DF10 ★ every attention tile has one shape: the Stock tile of nine kinds is its figure, one sentence (where the
- *        check stands), the three largest kinds and "and 6 more", then its foot, Check again first and its link last
- *        with the arrow every tile's link has; the strip renders no tile wider than another, and every tile's link last;
+ *   DF9  ★ the top line says the oldest moment of the checks the page reads (how long ago in whole minutes, hours or
+ *        days, then when in the short date format), then the changes made since and a check that failed, and Update
+ *        all after a dot, with what it does as its title; a check never computed is not dated; while a check runs it
+ *        counts the checks done, offers nothing and names the runs the page follows;
+ *   DF10 ★ every attention tile has one shape: the Stock tile of nine kinds is its figure, the three largest kinds and
+ *        "and 6 more", then its foot: when its data was taken, its own Check again (back to the Dashboard), and its
+ *        link last with the arrow every tile's link has; the strip renders no tile wider than another;
  *   DF11 ★ the strip's columns are the most that fit its width at a tile's least width (16.25rem and the gaps), chosen
  *        among the counts that keep the rows balanced for its number of tiles (one or two, every count that fills all
  *        rows, half the number rounded up, all of them), for any number: the layout gives the counts, the stylesheet
@@ -32,12 +33,23 @@
  *   DF12 ★ counts are grouped as the reader's language groups numbers, on a tile's figure and inside its lines
  *        (6,382 in English, 6.382 in Greek where the shop has the Greek pack);
  *   DF13 ★ a stored check that runs after the figures shows on its tile at once: the strip is read live, never from the
- *        Dashboard's cache, which turns with the figures alone.
+ *        Dashboard's cache, which turns with the figures alone;
+ *   DF14 ★ core's tiles are declared through the tile API in their places (CoreCardProvider::TILES), and every tile is
+ *        drawn in its place, tiles of one place by contributor, then id;
+ *   DF15 ★ a tile's Check again finds the tile among those the viewer may see and runs the check it reads and no other,
+ *        a second ask joining the run; the tile shows its check running and offers no Check again until it ends;
+ *   DF16 ★ Update all queues every check the Dashboard reads once, a second Update all joins every one; the update is
+ *        kept as one, which the background-work card says as one entry and Background marks on each of its checks;
+ *        the open page's follow says when one of them has ended;
+ *   DF17 ★ a plugin's tile goes through the same API: drawn in its place in core's shape, counted in the strip's balance,
+ *        run by Update all; a tile that fails and a contributor that fails are left out, the strip drawn without them;
+ *   DF18 ★ the Example plugin's tile, when the plugin is installed: its own result, its job run as the plugin.
  *
  * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
- * and after on a second connection: the figures' kept rows and marks and their jobs, counted by their names, since the
- * runner writes the rest of those tables meanwhile (harness BackgroundTables), and the stock command the suite
- * journals. An arm that throws is a failure, and the census still runs.
+ * and after on a second connection: the figures' kept rows and marks (the last Update all among them) and their jobs,
+ * counted by their names, since the runner writes the rest of those tables meanwhile (harness BackgroundTables), the
+ * stock command the suite journals, and the rows of the suite's own stored result. An arm that throws is a failure,
+ * and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/dashboard/dashboard-figures-suite.php
  *
@@ -63,12 +75,16 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
+use Alfa\Component\Alfa\Administrator\Card\AttentionTile;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
+use Alfa\Component\Alfa\Administrator\Event\Card\CollectCardsEvent;
 use Alfa\Component\Alfa\Administrator\Service\Card\AttentionColumns;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFigures;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
@@ -77,9 +93,14 @@ use Alfa\Component\Alfa\Administrator\Service\Stats\StatsCards;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\DashboardFiguresJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAuditJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\TasksPruneJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
@@ -87,6 +108,7 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
@@ -157,6 +179,7 @@ $reached = [
     'the figures\' kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'dashboard\\_figures.%'",
     'their jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(DashboardFiguresJob::NAME),
     'the stock command the suite journals' => "SELECT COUNT(*) FROM `#__alfa_inventory_operations` WHERE operation_id LIKE 'suite-%' AND command = 'suite'",
+    'the suite tile\'s kept rows' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'suite\\_tile.%'",
 ];
 $census = static function () use ($oracle, $reached): array {
     $counts = [];
@@ -168,6 +191,9 @@ $census = static function () use ($oracle, $reached): array {
     return $counts;
 };
 $before = $census();
+
+/** The attention strip's tiles for this viewer, as the Dashboard draws them: every tile declared on the card event. */
+$stripRows = static fn (): array => (array) (AttentionStrip::rows(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD))['rows'] ?? []);
 
 /** A card of core's for the viewer's period, built as the provider builds it. */
 $card = static function (string $method): mixed {
@@ -184,6 +210,35 @@ $numbers = static function (mixed $value) use (&$numbers): mixed {
 
     return \is_float($value) || \is_int($value) ? round((float) $value, 6) : $value;
 };
+
+/**
+ * A stored result as a plugin keeps one for its tile: its own key, the job it names, its own counts. Its job is core's
+ * pruning of old task rows, which nothing on the Dashboard reads, so Update all asking for it is seen alone.
+ */
+final class SuiteTileResult extends StoredResult
+{
+    public static function key(): string
+    {
+        return 'suite_tile';
+    }
+
+    public static function handler(): string
+    {
+        return TasksPruneJob::NAME;
+    }
+
+    public static function sections(): array
+    {
+        return ['found'];
+    }
+
+    public static function counts(array $summary): array
+    {
+        $found = (int) ($summary['sections']['found']['count'] ?? 0);
+
+        return $found > 0 ? ['found' => $found] : [];
+    }
+}
 
 $db->transactionStart();
 
@@ -252,7 +307,7 @@ try {
     $kept['figures']['tiles']['orders_today'] = 98765;
     $kept['figures']['any'] = [['key' => 'unfulfilled', 'count' => 4321, 'money' => 1.0, 'extra' => ['hours' => 48, 'others' => 0, 'noCurrency' => 0]]];
     $store->store(summary: $kept, rowsBySection: []);
-    $attention = (array) ($card('attentionCard')['rows'] ?? []);
+    $attention = $stripRows();
     $unfulfilled = array_values(array_filter($attention, static fn (array $row): bool => ($row['kind'] ?? '') === Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNFULFILLED')));
     $check('DF4 ★ a tile shows the kept figure', $card('tile', 'orders_today'), number_format(98765));
     $check('DF4 ★ the alert strip shows the kept signal', $unfulfilled[0]['value'] ?? null, number_format(4321));
@@ -333,15 +388,55 @@ try {
     );
     $when = StoredMoment::when(utc: $ago(540), now: $now);
     $check('DF9 ★ then when, in the short date format, no stray full stop', [$when, str_contains($when, '.)')], [Text::plural('COM_ALFA_STORED_AGO_MINUTES', 9) . ' (' . HTMLHelper::_('date', $ago(540), Text::_('COM_ALFA_STORED_DATE_FORMAT')) . ')', false]);
-    $figuresLine = LayoutHelper::render('stored.state', [
-        'status' => ['state' => StoredResult::STATE_COMPLETE, 'summary' => ['finished_at' => $ago(60)], 'stale_since' => null, 'job' => null, 'failure' => '', 'scheduled' => false],
-        'recheck' => 'index.php?option=com_alfa&task=dashboard.refreshFigures',
-        'compact' => true,
-        'follow' => false,
-        'words' => ['never' => 'COM_ALFA_DASHBOARD_FIGURES_NEVER', 'running' => 'COM_ALFA_DASHBOARD_FIGURES_RUNNING', 'complete' => 'COM_ALFA_DASHBOARD_FIGURES_AS_OF', 'stale' => 'COM_ALFA_DASHBOARD_FIGURES_STALE', 'recheck' => 'COM_ALFA_DASHBOARD_FIGURES_REFRESH'],
-    ], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
-    $said = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($figuresLine), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-    $check('DF9 ★ the figures line says plainly what it is, then Refresh now', $said, Text::sprintf('COM_ALFA_DASHBOARD_FIGURES_AS_OF', StoredMoment::when(utc: $ago(60))) . ' · ' . Text::_('COM_ALFA_DASHBOARD_FIGURES_REFRESH'));
+    // The Dashboard's top line as its layout draws it from the checks the page reads, read as its words and as its
+    // runs. A check's status as the stores answer it: its state, when its result was kept, its run.
+    $checkOf = static fn (string $label, string $state, ?int $secondsAgo, int $job = 0, string $failure = ''): array => ['label' => $label, 'status' => [
+        'state' => $state,
+        'summary' => $secondsAgo === null ? null : ['finished_at' => $ago($secondsAgo)],
+        'stale_since' => null,
+        'job' => $job > 0 ? ['id' => $job, 'percent' => 40] : null,
+        'failure' => $failure,
+        'scheduled' => false,
+    ]];
+    $topLine = static function (array $checks): array {
+        $html = LayoutHelper::render('dashboard.checks', ['checks' => $checks], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
+        preg_match('/data-running="([^"]*)"/', $html, $running);
+
+        return [trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), $running[1] ?? null];
+    };
+    $updateAll = ' · ' . Text::_('COM_ALFA_DASHBOARD_UPDATE_ALL');
+    $oldest = Text::sprintf('COM_ALFA_DASHBOARD_CHECKS_AS_OF', StoredMoment::when(utc: $ago(3600)));
+    $check(
+        'DF9 ★ the top line: the oldest moment of the checks the page reads, then Update all after a dot',
+        $topLine([$checkOf('Figures', StoredResult::STATE_COMPLETE, 120), $checkOf('Stock', StoredResult::STATE_COMPLETE, 3600)]),
+        [$oldest . $updateAll, ''],
+    );
+    $check(
+        'DF9 ★ changes made since and a check that failed are said after the moment; a check never computed is not dated',
+        [
+            $topLine([$checkOf('Figures', StoredResult::STATE_STALE, 120), $checkOf('Stock', StoredResult::STATE_COMPLETE, 3600)])[0],
+            $topLine([$checkOf('Figures', StoredResult::STATE_COMPLETE, 3600), $checkOf('Stock', StoredResult::STATE_FAILED, 120, 0, 'Suite failure')])[0],
+            $topLine([$checkOf('Figures', StoredResult::STATE_COMPLETE, 120), $checkOf('Prices', StoredResult::STATE_NEVER, null)])[0],
+            $topLine([$checkOf('Figures', StoredResult::STATE_NEVER, null)])[0],
+        ],
+        [
+            $oldest . ' ' . Text::_('COM_ALFA_DASHBOARD_CHECKS_CHANGED') . $updateAll,
+            $oldest . ' ' . Text::sprintf('COM_ALFA_DASHBOARD_CHECKS_FAILED', 'Stock', 'Suite failure') . $updateAll,
+            Text::_('COM_ALFA_DASHBOARD_CHECKS_SOME_NEVER') . $updateAll,
+            Text::_('COM_ALFA_DASHBOARD_CHECKS_NEVER') . $updateAll,
+        ],
+    );
+    $check(
+        'DF9 ★ while a check runs the line counts the checks done, offers nothing and names the runs the page follows; no dot without what follows it',
+        $topLine([$checkOf('Figures', StoredResult::STATE_RUNNING, 120, 901), $checkOf('Stock', StoredResult::STATE_COMPLETE, 3600), $checkOf('Prices', StoredResult::STATE_RUNNING, null, 902)]),
+        [Text::sprintf('COM_ALFA_DASHBOARD_CHECKS_RUNNING', 1, 3), '901 902'],
+    );
+    $layout = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/layouts/dashboard/checks.php');
+    $check(
+        'DF9 ★ Update all says what it does as its title, and posts with the token and the page to return to',
+        [str_contains($layout, 'title="<?php echo $e($help); ?>"'), str_contains($layout, "task=dashboard.updateAll"), str_contains($layout, 'name="return"'), Text::_('COM_ALFA_DASHBOARD_UPDATE_ALL_HELP') !== 'COM_ALFA_DASHBOARD_UPDATE_ALL_HELP'],
+        [true, true, true, true],
+    );
 
     // ── DF10 ──────────────────────────────────────────────────────────────────
     echo "DF10 every attention tile has one shape\n";
@@ -350,8 +445,10 @@ try {
     $kindCounts = array_combine($kinds, [5, 6382, 12, 3, 40, 1, 2, 7, 9]);
     $stockStore = new StockAuditStore(db: $db);
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'stock\\_audit.%'")->execute();
+    // No stock check waiting or running from the shop's own queue: the tile shows its kept result and its Check again.
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND state IN ('pending', 'running') AND handler = " . $db->quote(StockAuditJob::NAME))->execute();
     $stockStore->store(summary: ['run' => 'suite', 'now' => $ago(600), 'finished_at' => $ago(540), 'version' => PHP_INT_MAX, 'sections' => array_map(static fn (int $count): array => ['count' => $count], $kindCounts)], rowsBySection: []);
-    $strip = (array) ($card('attentionCard')['rows'] ?? []);
+    $strip = $stripRows();
     $stockTile = null;
 
     foreach ($strip as $row) {
@@ -364,11 +461,16 @@ try {
     arsort($largest);
     $categoryOf = static fn (string $kind): string => Text::_('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($kind));
     $lineTexts = array_column((array) ($stockTile['lines'] ?? []), 'text');
-    $check('DF10 ★ the Stock tile: its figure and one sentence, where the check stands', [$stockTile['value'] ?? null, $stockTile['text'] ?? null], [StatsCards::count(array_sum($kindCounts)), Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(540)))]);
+    $check('DF10 ★ the Stock tile: its figure, and when its data was taken', [$stockTile['value'] ?? null, $stockTile['when'] ?? null], [StatsCards::count(array_sum($kindCounts)), Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(540)))]);
     $check(
-        'DF10 ★ the three largest kinds, then "and 6 more" to the page; Check again its secondary action',
-        [\count($lineTexts), array_map(static fn (string $text): bool => true, \array_slice($lineTexts, 0, 3)), str_starts_with((string) ($lineTexts[0] ?? ''), $categoryOf((string) array_key_first($largest))), $lineTexts[3] ?? null, (string) ($stockTile['action']['label'] ?? '')],
-        [CoreCardProvider::TILE_LINES + 1, [true, true, true], true, Text::plural('COM_ALFA_DASHCARD_ATTENTION_LINES_MORE', 6), Text::_('COM_ALFA_STORED_RECHECK')],
+        'DF10 ★ the three largest kinds, then "and 6 more" to the page; Check again its own, of its tile, back to the Dashboard',
+        [\count($lineTexts), array_map(static fn (string $text): bool => true, \array_slice($lineTexts, 0, 3)), str_starts_with((string) ($lineTexts[0] ?? ''), $categoryOf((string) array_key_first($largest))), $lineTexts[3] ?? null, (string) ($stockTile['action']['label'] ?? ''), str_contains((string) ($stockTile['action']['url'] ?? ''), 'task=dashboard.recheck&tile=' . rawurlencode(CoreCardProvider::ID . ':stock')), base64_decode((string) ($stockTile['action']['return'] ?? ''))],
+        [AttentionStrip::LINES + 1, [true, true, true], true, Text::plural('COM_ALFA_DASHCARD_ATTENTION_LINES_MORE', 6), Text::_('COM_ALFA_STORED_RECHECK'), true, AttentionStrip::PAGE],
+    );
+    $check(
+        'DF10 ★ every tile says when its data was taken, and has its own Check again while its check is not running',
+        [\count(array_filter($strip, static fn (array $row): bool => (string) ($row['when'] ?? '') !== '')), \count(array_filter($strip, static fn (array $row): bool => (string) ($row['action']['url'] ?? '') !== ''))],
+        [\count($strip), \count(array_filter($strip, static fn (array $row): bool => !str_starts_with((string) ($row['when'] ?? ''), strstr(Text::_('COM_ALFA_STORED_STATE_RUNNING_PERCENT'), '%', true))))],
     );
     $stripHtml = LayoutHelper::render('card.attention', ['title' => 'COM_ALFA_DASHCARD_ATTENTION', 'data' => ['rows' => $strip]], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
     $withAction = \count(array_filter($strip, static fn (array $row): bool => (string) ($row['action']['url'] ?? '') !== ''));
@@ -377,15 +479,17 @@ try {
         [substr_count($stripHtml, 'class="attention-tile"'), substr_count($stripHtml, 'class="attention-figure"'), substr_count($stripHtml, 'class="attention-foot"'), substr_count($stripHtml, 'attention-tile-wide'), substr_count($stripHtml, '<form'), str_contains($stripHtml, 'data-tiles="' . \count($strip) . '" data-columns="' . implode(' ', AttentionColumns::choices(tiles: \count($strip))) . '"')],
         [\count($strip), \count($strip), \count($strip), 0, $withAction, true],
     );
-    // In each foot, the secondary action first and the link last.
+    // In each foot: when its data was taken first, then Check again, then the link last.
     $feet = array_slice(explode('class="attention-foot"', $stripHtml), 1);
-    $lastIsLink = array_map(static function (string $foot): bool {
+    $inOrder = array_map(static function (string $foot): bool {
         $foot = substr($foot, 0, (int) strpos($foot, '</div>'));
+        $when = strpos($foot, 'attention-when');
         $form = strpos($foot, '<form');
+        $go = strrpos($foot, 'attention-go');
 
-        return $form === false || $form < (int) strrpos($foot, 'attention-go');
+        return $when !== false && ($form === false || $form > $when) && ($go === false || $go > (int) $form);
     }, $feet);
-    $check('DF10 ★ every foot: the secondary action first, the link with its arrow last', array_unique($lastIsLink), [true]);
+    $check('DF10 ★ every foot: when its data was taken, then Check again, then the link with its arrow last', array_unique($inOrder), [true]);
 
     // ── DF11 ──────────────────────────────────────────────────────────────────
     echo "DF11 the strip's grid\n";
@@ -485,13 +589,13 @@ try {
     // ── DF13 ──────────────────────────────────────────────────────────────────
     echo "DF13 a stored check after the figures\n";
     // The Dashboard's top cards as the screen reads them, cached under a scope of the suite's own (no real request
-    // reads it): the Stock tile's sentence.
+    // reads it): the Stock tile's when line.
     $scope = 'suite.' . bin2hex(random_bytes(4));
     $stockSentence = static function () use ($scope): ?string {
         foreach (CardRegistry::forSurface(CardRegistry::SCREEN_DASHBOARD, DashboardSurface::Top, $scope) as $topCard) {
             foreach ((array) ($topCard['data']['rows'] ?? []) as $row) {
                 if (($row['kind'] ?? '') === Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK')) {
-                    return (string) ($row['text'] ?? '');
+                    return (string) ($row['when'] ?? '');
                 }
             }
         }
@@ -510,6 +614,162 @@ try {
         [$first, $again],
         [Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(3600))), Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(10)))],
     );
+
+    // ── DF14 ──────────────────────────────────────────────────────────────────
+    echo "DF14 every tile has its place\n";
+    $coreTiles = array_values(array_filter(CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD), static fn (AttentionTile $tile): bool => $tile->owner === CoreCardProvider::ID));
+    $corePlaces = [];
+
+    foreach ($coreTiles as $tile) {
+        $corePlaces[$tile->id] = $tile->place();
+    }
+
+    $check('DF14 ★ core\'s tiles are declared through the tile API, each in its place, a hundred apart', $corePlaces, CoreCardProvider::TILES);
+    $check('DF14 ★ each reads a stored result and says how', array_values(array_unique(array_map(static fn (AttentionTile $tile): bool => $tile->isValid() && $tile->result() instanceof StoredResult, $coreTiles))), [true]);
+    $suiteResult = new SuiteTileResult(db: $db);
+    $suiteResult->store(summary: ['run' => 'suite', 'now' => $ago(60), 'finished_at' => $ago(60), 'sections' => ['found' => ['count' => 3]]], rowsBySection: []);
+    $suiteShows = static function (AttentionTile $tile, array $status): void {
+        $found = SuiteTileResult::counts(summary: (array) ($status['summary'] ?? []))['found'] ?? 0;
+
+        if ($found > 0) {
+            $tile->kind('Suite finding')->figure((string) $found)->sentence('Found by the suite.')->line('The first one')->link('Open', 'index.php?option=com_alfa&view=dashboard');
+        }
+    };
+    $suiteTile = static fn (string $owner, string $id, int $place): AttentionTile => (new AttentionTile(owner: $owner, id: $id))->reads($suiteResult)->ordering($place)->shows($suiteShows);
+    $check(
+        'DF14 ★ the tiles in their places, ascending; tiles of one place by contributor, then id',
+        array_column((array) (AttentionStrip::rows(tiles: [$suiteTile('alfa.suiteb', 'x', 550), $suiteTile(CoreCardProvider::ID, 'suite600', 600), $suiteTile('alfa.suitea', 'y', 550), $suiteTile('alfa.suitea', 'b', 550), $suiteTile(CoreCardProvider::ID, 'suite500', 500)])['rows'] ?? []), 'tile'),
+        [CoreCardProvider::ID . ':suite500', 'alfa.suitea:b', 'alfa.suitea:y', 'alfa.suiteb:x', CoreCardProvider::ID . ':suite600'],
+    );
+
+    // ── DF15 ──────────────────────────────────────────────────────────────────
+    echo "DF15 Check again of one tile\n";
+    // The checks' runs waiting or running, by job, from none: those of the suite's transaction only.
+    $checkJobs = [StockAuditJob::NAME, PriceAuditJob::NAME, ReconciliationJob::NAME, TasksPruneJob::NAME];
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND state IN ('pending', 'running') AND handler IN (" . implode(', ', array_map([$db, 'quote'], $checkJobs)) . ')')->execute();
+    $jobsOf = static fn (string $handler, string $owner = 'com_alfa'): int => (int) $db->setQuery(
+        "SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE type = 'job' AND state IN ('pending', 'running') AND owner = " . $db->quote($owner) . ' AND handler = ' . $db->quote($handler),
+    )->loadResult();
+    $tiles = CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD);
+    $stockDeclared = AttentionStrip::find(tiles: $tiles, key: CoreCardProvider::ID . ':stock');
+    $stockResult = $stockDeclared?->result();
+    $first = $stockResult === null ? null : $stockResult::owe();
+    $check(
+        'DF15 ★ a tile\'s Check again finds its tile and runs the check it reads, and no other',
+        [$stockResult instanceof StockAuditStore, $jobsOf(StockAuditJob::NAME), $jobsOf(PriceAuditJob::NAME), $jobsOf(ReconciliationJob::NAME)],
+        [true, 1, 0, 0],
+    );
+    $second = $stockResult === null ? null : $stockResult::owe();
+    $check('DF15 ★ asked again while it waits, it joins that run', [$second?->id, $second?->joined, $jobsOf(StockAuditJob::NAME)], [$first?->id, true, 1]);
+    $hidden = (new AttentionTile(owner: 'alfa.suitea', id: 'hidden'))->reads($suiteResult)->when(static fn (): bool => false)->shows($suiteShows);
+    $check('DF15 ★ a tile no one declared, or one the viewer may not see, is not found, so not run', [AttentionStrip::find(tiles: $tiles, key: CoreCardProvider::ID . ':nothing'), AttentionStrip::find(tiles: [$hidden], key: 'alfa.suitea:hidden')], [null, null]);
+    $stockRow = array_values(array_filter($stripRows(), static fn (array $row): bool => ($row['tile'] ?? '') === CoreCardProvider::ID . ':stock'))[0] ?? [];
+    $check(
+        'DF15 ★ the tile shows its check running and offers no Check again until it ends',
+        [$stockRow['when'] ?? null, $stockRow['action'] ?? null],
+        [Text::sprintf('COM_ALFA_STORED_STATE_RUNNING_PERCENT', 0), []],
+    );
+    $controller = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Controller/DashboardController.php');
+    $check(
+        'DF15 ★ the action finds the tile among those the viewer may see, runs its result\'s job due now, and goes back to the page it was pressed on',
+        [str_contains($controller, 'AttentionStrip::find(tiles: CardRegistry::tiles('), str_contains($controller, '$result::owe();'), str_contains($controller, 'TaskStaff::dueNow(id: $queued->id);'), str_contains($controller, 'AlfaHelper::returnAddress(input: $this->input)')],
+        [true, true, true, true],
+    );
+
+    // ── DF16 ──────────────────────────────────────────────────────────────────
+    echo "DF16 Update all\n";
+    $sources = DashboardChecks::sources();
+    // Each check's runs waiting or running, under the job's owner: core's, or a plugin's for a plugin's tile.
+    $runsOf = static fn (): array => array_values(array_unique(array_map(static fn (StoredResult $source): int => $jobsOf($source::handler(), $source::owner()), $sources)));
+    $update = DashboardChecks::updateAll();
+    $check(
+        'DF16 ★ every check the Dashboard reads is queued once: its figures and each tile\'s check',
+        [$update['queued'], $update['failed'], $runsOf(), isset($sources[DashboardFiguresStore::class])],
+        [\count($sources), 0, [1], true],
+    );
+    $again = DashboardChecks::updateAll();
+    $check('DF16 ★ Update all again while they wait joins every one, doubling none', [$again['joined'], $runsOf()], [\count($sources), [1]]);
+    $group = (new DashboardFiguresStore(db: $db))->update();
+    $groupJobs = (array) ($group['jobs'] ?? []);
+    $check('DF16 ★ the update is kept as one: its checks, none ended yet', [$group['total'] ?? null, $group['done'] ?? null], [\count($sources), 0]);
+    $entries = (array) (CoreCardProvider::backgroundWork()['jobs'] ?? []);
+    $listedAlone = array_filter($entries, static function (array $entry) use ($groupJobs): bool {
+        foreach ($groupJobs as $id) {
+            if (str_contains((string) ($entry['url'] ?? ''), 'job=' . $id)) {
+                return true;
+            }
+        }
+
+        return false;
+    });
+    $check(
+        'DF16 ★ the background-work card says the update as one entry leading to the Dashboard, its checks not listed again',
+        [$entries[0]['text'] ?? null, $entries[0]['url'] ?? null, \count($listedAlone)],
+        [Text::sprintf('COM_ALFA_DASHCARD_RUNNER_UPDATE', 0, \count($sources)), Route::_(AttentionStrip::PAGE, false), 0],
+    );
+    $groupRows = $groupJobs === [] ? [] : ($db->setQuery("SELECT * FROM `{$p}alfa_tasks` WHERE id IN (" . implode(',', array_map('intval', $groupJobs)) . ')')->loadAssocList() ?: []);
+    $check('DF16 ★ Background lists each of its checks, marked as part of the update', array_values(array_unique(array_column(TaskStaff::describe(rows: $groupRows)['rows'], 'part'))), [Text::_('COM_ALFA_TASKS_PART_OF_UPDATE')]);
+    $check('DF16 ★ the open page\'s follow: no run ended yet', DashboardChecks::ended(jobs: $groupJobs), false);
+    $db->setQuery("UPDATE `{$p}alfa_tasks` SET state = 'done', finished_at = UTC_TIMESTAMP() WHERE id = " . (int) end($groupJobs))->execute();
+    $check('DF16 ★ one ended: the follow says so, and the update counts it', [DashboardChecks::ended(jobs: $groupJobs), (new DashboardFiguresStore(db: $db))->update()['done'] ?? null], [true, 1]);
+
+    // ── DF17 ──────────────────────────────────────────────────────────────────
+    echo "DF17 a plugin's tile, through the same API\n";
+    $contributor = static function (CollectCardsEvent $event) use ($suiteResult, $suiteShows): void {
+        if ($event->screen() !== CardRegistry::SCREEN_DASHBOARD) {
+            return;
+        }
+
+        $event->attention('alfa.suitetile', 'found')->reads($suiteResult)->ordering(550)->shows($suiteShows);
+        $event->attention('alfa.suitetile', 'fails')->reads($suiteResult)->ordering(560)->shows(static function (): void {
+            throw new \RuntimeException('The suite\'s tile that fails.');
+        });
+    };
+    $broken = static function (CollectCardsEvent $event): void {
+        throw new \RuntimeException('The suite\'s contributor that fails.');
+    };
+    $dispatcher = $app->getDispatcher();
+    $dispatcher->addListener(CollectCardsEvent::NAME, $contributor);
+    $dispatcher->addListener(CollectCardsEvent::NAME, $broken);
+
+    try {
+        $rows = $stripRows();
+        $keys = array_column($rows, 'tile');
+        $at = array_search('alfa.suitetile:found', $keys, true);
+        $placeOf = static fn (string $key): int => str_starts_with($key, CoreCardProvider::ID . ':') ? (int) (CoreCardProvider::TILES[substr($key, \strlen(CoreCardProvider::ID) + 1)] ?? 0) : 550;
+        $places = array_map($placeOf, $keys);
+        $sorted = $places;
+        sort($sorted);
+        $check(
+            'DF17 ★ the plugin\'s tile is drawn in its place among core\'s, in core\'s shape: its when line and its own Check again',
+            [$at !== false, $places === $sorted, $at === false ? null : ($rows[$at]['when'] ?? null), str_contains((string) ($at === false ? '' : ($rows[$at]['action']['url'] ?? '')), 'tile=' . rawurlencode('alfa.suitetile:found'))],
+            [true, true, Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(60))), true],
+        );
+        $check('DF17 ★ a tile that fails and a contributor that fails are left out, the strip drawn without them', [\in_array('alfa.suitetile:fails', $keys, true), $rows !== []], [false, true]);
+        $html = LayoutHelper::render('card.attention', ['title' => 'COM_ALFA_DASHCARD_ATTENTION', 'data' => ['rows' => $rows]], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
+        $check('DF17 ★ the strip\'s balance counts the plugin\'s tile', str_contains($html, 'data-tiles="' . \count($rows) . '" data-columns="' . implode(' ', AttentionColumns::choices(tiles: \count($rows))) . '"'), true);
+        $withPlugin = DashboardChecks::updateAll();
+        $check('DF17 ★ Update all runs the plugin\'s tile\'s check too, once', [$withPlugin['failed'], $jobsOf(SuiteTileResult::handler())], [0, 1]);
+    } finally {
+        $dispatcher->removeListener(CollectCardsEvent::NAME, $contributor);
+        $dispatcher->removeListener(CollectCardsEvent::NAME, $broken);
+    }
+
+    // ── DF18 ──────────────────────────────────────────────────────────────────
+    echo "DF18 the Example plugin's tile\n";
+    $exampleTile = AttentionStrip::find(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD), key: 'alfa.example:lowstock');
+
+    if ($exampleTile === null) {
+        echo "  skip  DF18: the Example plugin with its tile is not installed and enabled here\n";
+    } else {
+        $exampleResult = $exampleTile->result();
+        $exampleUpdate = DashboardChecks::updateAll();
+        $check(
+            'DF18 ★ the Example plugin\'s tile reads its own result, and Update all runs its job as the plugin',
+            [$exampleResult::owner(), $exampleUpdate['failed'], $jobsOf($exampleResult::handler(), 'alfa.example')],
+            ['alfa.example', 0, 1],
+        );
+    }
 } catch (\Throwable $e) {
     $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {

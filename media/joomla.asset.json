@@ -717,6 +717,17 @@
       }
     },
     {
+      "name": "com_alfa.admin.dashboard-follow",
+      "type": "script",
+      "uri": "com_alfa/admin/dashboard-follow.min.js",
+      "dependencies": [
+        "core"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.admin.discount-reach",
       "type": "script",
       "uri": "com_alfa/admin/discount-reach.min.js",

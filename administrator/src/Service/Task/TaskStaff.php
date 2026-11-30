@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use DomainException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -245,8 +246,10 @@ final class TaskStaff
      *                                        extension (its name, '' for core), covers (plain text, '' for a task),
      *                                        work, driven, waits (why an extension's job waits, '' when it does not),
      *                                        resultLines, reportLines, percent, history, units (unit => its last
-     *                                        recorded outcome), action (resend, rerun or ''), cancellable and
-     *                                        progressText; and the names of the users the histories name.
+     *                                        recorded outcome), action (resend, rerun or ''), cancellable,
+     *                                        progressText and part (that it is one of the checks of the Dashboard's
+     *                                        last Update all, '' when not); and the names of the users the histories
+     *                                        name.
      *
      * @since  2.3.0
      */
@@ -257,6 +260,12 @@ final class TaskStaff
         $search = Job\SearchRebuildJob::NAME . ':';
         $contextIds = [];
         $userIds = [];
+
+        try {
+            $updateJobs = (new DashboardFiguresStore())->updateJobs();
+        } catch (Throwable) {
+            $updateJobs = [];
+        }
 
         foreach ($rows as &$row) {
             $owner = (string) $row['owner'];
@@ -278,6 +287,8 @@ final class TaskStaff
             $row['report'] = self::report(row: $row);
             $row['reportLines'] = self::reportLines(row: $row);
             $row['progressText'] = $isJob ? self::progressText(row: $row) : '';
+            // One of the checks the Dashboard's last Update all ran: Background lists each, marked as part of it.
+            $row['part'] = \in_array((int) $row['id'], $updateJobs, true) ? Text::_('COM_ALFA_TASKS_PART_OF_UPDATE') : '';
             $row['covers'] = '';
 
             foreach ($row['history'] as $entry) {
