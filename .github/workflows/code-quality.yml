@@ -71,6 +71,13 @@ jobs:
       - name: Run the media forms suite
         run: php scripts/media-forms/media-forms-suite.php .
 
+      # Every file the last release (main) installed is installed by this tree too, or listed in script.php for the
+      # update to remove with the copy it installed (the rules are in the suite's docblock).
+      - name: Run the obsolete files suite
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          php scripts/obsolete-files/obsolete-files-suite.php --base=FETCH_HEAD
+
   phpstan:
     name: PHPStan
     runs-on: ubuntu-latest
