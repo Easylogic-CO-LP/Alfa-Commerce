@@ -348,7 +348,7 @@ class DiscountModel extends AlfaAdminModel
         }
 
         PriceAuditStore::markStale();
-        // What the Reach card counted was of the rule before this save.
+        // The reach check stored was of the rule before this save.
         DiscountReach::forget(discountIds: [(int) $currentId]);
         $this->alfaSayRepriced(outcome: $outcome);
         $this->sayScopeClash(data: $data);

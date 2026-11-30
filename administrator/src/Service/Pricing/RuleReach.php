@@ -34,7 +34,8 @@ use Joomla\Database\DatabaseInterface;
  * a customer reaches nobody and a rule naming a group reaches the guest's groups only.
  *
  * The one builder of these conditions for everything that counts or lists what a rule reaches: the price check, the
- * discount form's Reach card with its stack counts and exclusion counts, and the product list's rule filter. The
+ * discount form's Reach list and its count, its reach check with the stack counts and exclusion counts, and the
+ * product list's rule filter. The
  * engine's loader matches the scope by joins of its own (it also returns the matched place and prices a product not
  * saved yet) and reads the exclusions and the new-products choice from the same builders, excludedSql() and
  * NewProducts::reachedByRuleSql().
