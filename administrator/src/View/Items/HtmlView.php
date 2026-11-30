@@ -14,11 +14,18 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Throwable;
 
 /**
  * View class for a list of Items.
@@ -40,6 +47,22 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
+     * The Price column: each product's figure of the page, by product id (ItemListPrices); null when it could not be
+     * computed, and the page then says so once.
+     *
+     * @var array<int, ItemPriceFigure>|null
+     * @since  2.3.0
+     */
+    public ?array $priceFigures = [];
+
+    /**
+     * The code of the shop's default currency, the one the Price column is in; '' when it is not known.
+     *
+     * @since  2.3.0
+     */
+    public string $priceCurrency = '';
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -59,6 +82,17 @@ class HtmlView extends BaseHtmlView
         $this->state = $model->getState();
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
+
+        // The Price column of the page's products, in one batch. A failure of the pricing (its data, its engine) leaves
+        // the column empty and says so, never the list unusable.
+        try {
+            $this->priceFigures = ItemListPrices::forItems(itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []));
+            $this->priceCurrency = Currency::getDefault()->getCode();
+        } catch (Throwable $e) {
+            $this->priceFigures = null;
+            Log::add('The Price column of the products list was not computed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.prices');
+            Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_ITEMS_PRICE_FAILED'), 'warning');
+        }
 
         $this->addToolbar();
 
