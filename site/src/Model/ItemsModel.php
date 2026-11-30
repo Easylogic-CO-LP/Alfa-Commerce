@@ -92,6 +92,7 @@ use Throwable;
  *   filter.on_sale             bool    Only items with discount_amount > 0
  *   filter.new                 bool    Only the products the shop counts as new (NewProducts: the days and
  *                                      counted-from setting of the Options; no days = nothing)
+ *   filter.featured            bool    Only the featured products (the star of the Items list)
  *   filter.discount_amount_min float   Save at least €X  (e.g. >= 10), the saving on the basis the
  *                                      visitor's card shows it ({@see self::savingExpression()})
  *   filter.discount_percent_min float  Save at least X%  (e.g. >= 20)
@@ -266,6 +267,7 @@ class ItemsModel extends UrlListModel
     private const ORDER_KEYS = [
         'a.ordering' => 'ordering', 'ordering' => 'ordering', 'name' => 'name', 'a.id' => 'id', 'id' => 'id',
         'a.sku' => 'sku', 'sku' => 'sku', 'a.stock' => 'stock', 'stock' => 'stock',
+        'a.featured' => 'featured', 'featured' => 'featured',
         'pf.final_price' => 'price', 'price' => 'price', 'pf.price' => 'price',
         'pf.discount_amount' => 'discount_amount', 'pf.discount_percent' => 'discount_percent',
     ];
@@ -430,6 +432,8 @@ class ItemsModel extends UrlListModel
                 'ordering', 'a.ordering',
                 'sku',      'a.sku',
                 'stock',    'a.stock',
+                // Featured first: the featured products, then the others ({@see self::getListQuery()}).
+                'featured', 'a.featured',
                 // No date column: the items table keeps none, so a request for one reads as the listing's default
                 // order (the newest first, a.id DESC).
                 // Price-index columns: all three must be listed so that
@@ -902,6 +906,13 @@ class ItemsModel extends UrlListModel
             $form->removeField('discount', 'filter');
         } else {
             $form->setFieldAttribute('discount', 'only', implode(',', $discountIds), 'filter');
+        }
+
+        // The featured filter: the bar offers none of its own (a menu item's preset or a module's View all link narrows
+        // the list to the featured products). While the listing holds it the bar shows it, so the visitor sees what
+        // narrows the list and may take it off, and a submit of the bar keeps it.
+        if (!$this->getState('filter.featured')) {
+            $form->removeField('featured', 'filter');
         }
 
         // Catalogue only: no price is read, so the bar offers no price, saving or discount rule filter and no price
@@ -1449,6 +1460,12 @@ class ItemsModel extends UrlListModel
             $query->where($newDays > 0 ? NewProducts::withinSql(itemAlias: 'a', daysSql: (string) $newDays, momentSql: $db->quote(ActiveDateCondition::now())) : '0 = 1');
         }
 
+        // Featured: only the featured products (a menu item's preset, a module's tab, a View all link), read on
+        // idx_featured_state with the published state above.
+        if ((bool) $this->getState('filter.featured')) {
+            $query->where($db->quoteName('a.featured') . ' = 1');
+        }
+
         // Availability
         // The visitor's own "in stock / out of stock", judged by the very sellability
         // rule hide-out-of-stock uses, so the two never disagree about a product.
@@ -1525,6 +1542,12 @@ class ItemsModel extends UrlListModel
                 $query->order($db->quoteName('a.id') . ' ASC');
             } else {
                 $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+
+                // Featured first: the featured products, then the others, each the newest first, so a page is the same
+                // page on every read.
+                if ($orderCol === 'a.featured' || $orderCol === 'featured') {
+                    $query->order($db->quoteName('a.id') . ' DESC');
+                }
             }
         }
 
@@ -4193,6 +4216,7 @@ class ItemsModel extends UrlListModel
             'filter.price_max',
             'filter.on_sale',
             'filter.new',
+            'filter.featured',
             'filter.discount_amount_min',
             'filter.discount_percent_min',
             'filter.stock',
