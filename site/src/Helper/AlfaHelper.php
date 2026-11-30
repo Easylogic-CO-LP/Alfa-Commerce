@@ -29,6 +29,16 @@ defined('_JEXEC') or die;
 class AlfaHelper
 {
     /**
+     * A content plugin's token in a text the shop writes: a word in braces, with what it says after a space or an
+     * equals sign ({alfafield colour item=12}, {loadmodule mod_custom,Title}, {loadmoduleid 5}, {loadposition banner},
+     * {emailcloak=off}), or a closing one ({/gallery}). A non-breaking space, typed or written as an entity, counts as
+     * a space, as the editors leave it.
+     *
+     * @since  2.3.0
+     */
+    private const PLUGIN_TOKEN = '/\{\/?[a-z][a-z0-9_-]*(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/i';
+
+    /**
      * The published, plugin-enabled methods of one kind, read once per request.
      *
      * @var array<string, array>
@@ -343,6 +353,27 @@ class AlfaHelper
                     return false;
                 }
             },
+        );
+    }
+
+    /**
+     * A page's meta description made from a text the shop wrote (a product's short description, a category's or a
+     * manufacturer's description) for a record that has none of its own. It is made from the text as written, never
+     * from what the content plugins make of it, and the plugins' tokens are taken out first, so neither a token nor
+     * what a plugin would print in its place reaches the meta description; then the scripts, styles, comments and
+     * tags go and the spaces are collapsed ({@see self::cleanContent()}). '' when nothing is left.
+     *
+     * @param string $text The text, HTML, as written.
+     *
+     * @since  2.3.0
+     */
+    public static function metaDescription(string $text): string
+    {
+        return self::cleanContent(
+            html: (string) preg_replace(self::PLUGIN_TOKEN, '', $text),
+            removeTags: true,
+            removeScripts: true,
+            removeIsolatedPunctuation: false,
         );
     }
 

@@ -23,12 +23,21 @@
  *         one statement; the same text again reads none.
  *   [AF5] the display limit: the products a text names beyond the first Alfafields::PRODUCTS_PER_TEXT print nothing
  *         and are not read; the page's product is not counted and still shows.
+ *   [AF6] ★ a meta description made from a text (AlfaHelper::metaDescription()) keeps its words and drops every
+ *         plugin token ({alfafield}, {loadmodule}, {loadmoduleid}, {loadposition}, {emailcloak=off}) and the markup;
+ *         the product page with no meta description of its own describes itself that way, before the plugins run, so
+ *         neither a token nor a value it shows reaches it; the category and manufacturer pages use the same helper.
+ *   [AF7] ★ a value of a product named with item= reads exactly as the product's Specifications table names it, in a
+ *         language other than the default: a value named in the default language only shows that name, a value named
+ *         in no language its number, and every value the same in both.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
- * Fixtures: one published category, four products of this run's own (two published, one unpublished, one published
- * and restricted to the Super Users group) and three choice fields scoped to the category, two of them informational,
- * with the specification values the products carry; all written inside the fixture transaction and rolled back.
- * Nothing survives the run and no shop stock is read or moved. The visitor is a guest.
+ * Fixtures: one published category, four products of this run's own (two published, one priced for its page, one
+ * unpublished, one published and restricted to the Super Users group) and four choice fields scoped to the category,
+ * three of them informational, with the specification values the products carry; all written inside the fixture
+ * transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The visitor is a guest.
+ * The category path of the product page is not stored in the categories' cache while the page arm runs (its category
+ * is rolled back). [AF7] reads in a second content language when the site has one, else in the default language.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/alfafields-suite.php
  *
@@ -51,16 +60,21 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\SpecificationValues;
 use Alfa\Plugin\Content\Alfafields\Extension\Alfafields;
 use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
+use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\Monitor\DebugMonitor;
+use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -173,6 +187,7 @@ $fx->begin();
 try {
     $category = $fx->category(state: 1);
     $own = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
+    $fx->price(itemId: $own, combinationId: null, value: 10.0);
     $other = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
     $hidden = $fx->item(columns: ['state' => 0, 'manage_stock' => 0, 'id_category_default' => $category]);
     $restricted = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
@@ -181,12 +196,50 @@ try {
     $colour = $fx->choiceField(values: ['Red', 'Blue'], categoryId: $category);
     $size = $fx->choiceField(values: ['XL & XXL'], categoryId: $category);
     $material = $fx->choiceField(values: ['Wool'], categoryId: $category);
+    $fabric = $fx->choiceField(values: ['Linen', 'Unnamed', 'Elsewhere'], categoryId: $category);
 
-    // Colour and size are specifications; material stays a field the buyer answers.
+    // Colour, size and fabric are specifications; material stays a field the buyer answers.
     $db->setQuery(
         'UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 1'
-        . ' WHERE ' . $db->quoteName('id') . ' IN (' . (int) $colour['field_id'] . ', ' . (int) $size['field_id'] . ')',
+        . ' WHERE ' . $db->quoteName('id') . ' IN (' . (int) $colour['field_id'] . ', ' . (int) $size['field_id'] . ', ' . (int) $fabric['field_id'] . ')',
     )->execute();
+
+    /** The content languages that have a language table of an entity, as lower-snake tags. */
+    $langTags = static function (string $base): array {
+        $tags = [];
+
+        foreach (array_keys(LanguageHelper::getLanguages('lang_code') ?: []) as $code) {
+            $tag = MultilingualHelper::normaliseTag(tag: (string) $code);
+
+            if (MultilingualHelper::hasLanguageTable(tableName: $base, langTag: $tag)) {
+                $tags[] = $tag;
+            }
+        }
+
+        return $tags;
+    };
+
+    // The fabric's names: Linen in the default language only, Unnamed in none, Elsewhere only in a third language when
+    // the site has one (else in none). The language [AF7] reads in: a second one when the site has it.
+    $default = MultilingualHelper::getDefaultLanguageTag();
+    $valueTags = $langTags('#__alfa_item_field_values');
+    $others = array_values(array_diff($valueTags, [$default]));
+    $reading = $others[0] ?? $default;
+    $third = $others[1] ?? '';
+    $names = [
+        (int) $fabric['values']['Linen'] => static fn (string $tag): string => $tag === $default ? 'Linen' : '',
+        (int) $fabric['values']['Unnamed'] => static fn (string $tag): string => '',
+        (int) $fabric['values']['Elsewhere'] => static fn (string $tag): string => $tag === $third ? 'Elsewhere' : '',
+    ];
+
+    foreach ($valueTags as $tag) {
+        foreach ($names as $valueId => $name) {
+            $db->setQuery(
+                'UPDATE ' . $db->quoteName('#__alfa_item_field_values_' . $tag) . ' SET ' . $db->quoteName('name') . ' = ' . $db->quote($name($tag))
+                . ' WHERE ' . $db->quoteName('id_item_field_value') . ' = ' . $valueId,
+            )->execute();
+        }
+    }
 
     $carry = static function (int $itemId, array $valueIds) use ($db): void {
         foreach (array_values($valueIds) as $ordering => $valueId) {
@@ -198,7 +251,7 @@ try {
     };
 
     $carry($own, [$colour['values']['Red'], $colour['values']['Blue'], $size['values']['XL & XXL'], $material['values']['Wool']]);
-    $carry($other, [$colour['values']['Blue']]);
+    $carry($other, [$colour['values']['Blue'], $fabric['values']['Linen'], $fabric['values']['Unnamed'], $fabric['values']['Elsewhere']]);
     $carry($hidden, [$colour['values']['Red']]);
     $carry($restricted, [$colour['values']['Red']]);
 
@@ -208,6 +261,8 @@ try {
     $colourKey = $keyOf($colour);
     $sizeKey = $keyOf($size);
     $materialKey = $keyOf($material);
+    $fabricKey = $keyOf($fabric);
+    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
     $missing = (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) + 1000 FROM ' . $db->quoteName('#__alfa_items'))->loadResult();
 
     // The fields and values exist before any product is read: the catalogue keeps what a product carries per request.
@@ -292,6 +347,96 @@ try {
     [$limited, $limitedReads] = $reads(static fn (): string => $prepare($text . '[{alfafield ' . $colourKey . ' item=' . $other . '}|{alfafield ' . $colourKey . '}]', 'com_alfa.item'));
     check('[AF5] a product named beyond the display limit prints nothing; the page\'s own product still shows', $limited, '[|' . $span('Red, Blue') . ']');
     check('[AF5] the products of the text are still read in one statement', $limitedReads, 1);
+
+    // [AF6] The meta description made from a text.
+    $written = '<p>Soft wool {alfafield ' . $colourKey . '} jumper{alfafield ' . $colourKey . ' item=' . $other . '}.</p>'
+        . '<p>{loadmodule mod_custom,Promo}{loadmoduleid 5} {loadposition banner}{emailcloak=off}</p>';
+    check('[AF6] ★ a meta description made from a text keeps its words and drops every plugin token and the markup', AlfaHelper::metaDescription(text: $written), 'Soft wool jumper.');
+    check('[AF6] a text of tokens only makes none, so the menu item\'s stays', AlfaHelper::metaDescription(text: '<p>{alfafield ' . $colourKey . '}</p>{loadposition banner}'), '');
+
+    // The product page itself: the own product has no meta description of its own, and the tokens in its short
+    // description, in every language.
+    foreach ($langTags('#__alfa_items') as $tag) {
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName('#__alfa_items_' . $tag) . ' SET ' . $db->quoteName('short_desc') . ' = ' . $db->quote($written)
+            . ', ' . $db->quoteName('meta_desc') . " = '' WHERE " . $db->quoteName('id_item') . ' = ' . $own,
+        )->execute();
+    }
+
+    $params = ComponentHelper::getParams('com_alfa');
+    $cacheCategories = $params->get('cache_categories');
+    $params->set('cache_categories', 0);
+
+    try {
+        $onPage('com_alfa', 'item', $own);
+        $page = $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($own);
+        $view = $factory->createView('Item', 'Site', 'Html');
+        $view->setDocument($app->getDocument());
+        (function () use ($page): void {
+            $this->item = $page;
+            $this->params = new Registry();
+            $this->category_id = 0;
+            $this->_prepareDocument();
+        })->call($view);
+        $described = (string) $app->getDocument()->getDescription();
+    } finally {
+        $cacheCategories === null ? $params->remove('cache_categories') : $params->set('cache_categories', $cacheCategories);
+    }
+
+    check(
+        '[AF6] ★ the product page with no meta description of its own describes itself with its short description\'s words: no token, no markup, none of the values a token shows',
+        [$described, str_contains($described, 'Red')],
+        ['Soft wool jumper.', false],
+    );
+
+    $sources = [];
+
+    foreach (['Item', 'Items', 'Manufacturer'] as $name) {
+        $sources[$name] = (string) @file_get_contents(JPATH_SITE . '/components/com_alfa/src/View/' . $name . '/HtmlView.php');
+    }
+
+    check(
+        '[AF6] the product, category and manufacturer pages make their meta description with the one helper',
+        array_map(static fn (string $code): bool => str_contains($code, 'AlfaHelper::metaDescription(text:') && !str_contains($code, 'cleanContent('), $sources),
+        ['Item' => true, 'Items' => true, 'Manufacturer' => true],
+    );
+    check(
+        '[AF6] the product page makes it before the content plugins run on the short description',
+        strpos($sources['Item'], '$this->_prepareDocument();') < strpos($sources['Item'], 'ContentPrepare::text('),
+        true,
+    );
+
+    // [AF7] A value's name, as the Specifications table names it. Each side reads its names afresh.
+    $onPage('com_content', 'article', 1);
+    MultilingualHelper::setContentLanguage($reading);
+
+    try {
+        ItemFieldsHelper::clearCache();
+        $named = $prepare('{alfafield ' . $fabricKey . ' item=' . $other . '}', 'com_content.article');
+        ItemFieldsHelper::clearCache();
+        $fabricId = (int) $fabric['field_id'];
+        $table = array_values(array_map(
+            static fn (object $value): string => (string) $value->display_name,
+            array_filter(
+                (array) ItemFieldsHelper::getDataForItem(itemId: $other)->informational,
+                static fn (object $value): bool => (int) $value->item_field_id === $fabricId,
+            ),
+        ));
+    } finally {
+        MultilingualHelper::setContentLanguage(null);
+        ItemFieldsHelper::clearCache();
+    }
+
+    check(
+        '[AF7] ★ in ' . $reading . ', a value named in the default language only shows that name and a value named in none its number, in the Specifications table',
+        \array_slice($table, 0, 2),
+        ['Linen', '#' . (int) $fabric['values']['Unnamed']],
+    );
+    check(
+        '[AF7] ★ and every value of the token reads exactly as the table names it' . ($third !== '' ? ' (one named only in ' . $third . ')' : ''),
+        $named,
+        $span(htmlspecialchars(implode(', ', $table), ENT_QUOTES, 'UTF-8')),
+    );
 } finally {
     $fx->rollback();
 }

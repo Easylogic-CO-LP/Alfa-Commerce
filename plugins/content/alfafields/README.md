@@ -37,7 +37,9 @@ The editor button that inserts a token is the separate plugin `plg_editors-xtd_a
    the page when the text is a product page's (`pageItemId()`, the product view's own id). It keeps the first 50
    products the text names; the page's product is not counted.
 4. It asks Alfa Commerce once for the whole text: `SpecificationValues::of()` answers the page's product from what its
-   page already read, and every other product in one read, only those the visitor can open.
+   page already read, and every other product in one read of their values, only those the visitor can open. Every
+   value is named by the reader the product's Specifications table uses, so a value reads the same in a text and in
+   the table, in whichever language it has a name.
 5. Each token is replaced by `draw()`, the layout with the names of its values, or by nothing.
 
 If the values cannot be read, the tokens of the text are removed and the reason is written to the Alfa Commerce
