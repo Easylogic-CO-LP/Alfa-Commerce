@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditNotice;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
@@ -186,9 +187,9 @@ final class PriceAuditJob extends StoredResultJob implements TaskSettleListener
         PriceAuditNotice::follow(status: $store->status());
     }
 
-    protected function sentence(array $summary): string
+    protected function sentence(array $summary): ?NotificationText
     {
-        return PriceAudit::sentence(summary: $summary);
+        return PriceAudit::counts(summary: $summary) === [] ? null : NotificationText::of(NotificationText::SENTENCES, PriceAudit::sentence(summary: $summary));
     }
 
     /**
@@ -201,7 +202,6 @@ final class PriceAuditJob extends StoredResultJob implements TaskSettleListener
      */
     public function settled(TaskSettlement $settlement): void
     {
-        self::loadLanguage();
         PriceAuditNotice::follow(status: (new PriceAuditStore())->status());
     }
 }

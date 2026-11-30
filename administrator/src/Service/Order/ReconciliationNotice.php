@@ -54,16 +54,18 @@ final class ReconciliationNotice
     public static function follow(array $status): array
     {
         $attention = ReconciliationStore::attention(status: $status);
+        $failure = ReconciliationStore::failureWords(status: $status);
         $facts = array_keys($attention['counts']);
         $sentences = [];
 
+        // The counts and the failure as keys and parameters: the notice is said in its reader's language.
         if ($attention['counts'] !== []) {
             $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_RECONCILIATION_MSG', ReconciliationStore::sentence(counts: $attention['counts']));
         }
 
-        if ($attention['failure'] !== '') {
+        if ($failure !== '') {
             $facts[] = self::FACT_FAILED;
-            $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_RECONCILIATION_FAILED_MSG', $attention['failure']);
+            $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_RECONCILIATION_FAILED_MSG', $failure instanceof NotificationText ? $failure->parameter() : $failure);
         }
 
         $filter = isset($attention['counts'][ReconciliationStore::SECTION_NEEDS]) || $attention['counts'] === [] ? 'reconciliation' : 'overpaid';

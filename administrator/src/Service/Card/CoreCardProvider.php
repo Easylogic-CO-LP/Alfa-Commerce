@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
@@ -458,7 +459,7 @@ final class CoreCardProvider
                     'value' => number_format($finding['count']),
                     'text' => Text::sprintf(
                         'COM_ALFA_DASHCARD_ATTENTION_BESTSELLER',
-                        (string) $extra['name'],
+                        NotificationText::readParameter($extra['name'] ?? ''),
                         $money,
                     ) . ((int) ($extra['more'] ?? 0) > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_BESTSELLER_MORE', (int) $extra['more']) : ''),
                     'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEM'),
@@ -572,7 +573,7 @@ final class CoreCardProvider
 
         foreach ((array) ($extra['counts'] ?? []) as $key => $count) {
             $lines[] = [
-                'text' => PriceAudit::sentenceOf(counts: [(string) $key => (int) $count], building: $building, share: $share),
+                'text' => NotificationText::readParameter(PriceAudit::sentenceOf(counts: [(string) $key => (int) $count], building: $building, share: $share)),
                 'url' => $page . '#price-audit-' . (string) $key,
             ];
         }
@@ -608,7 +609,7 @@ final class CoreCardProvider
 
         foreach ((array) ($extra['counts'] ?? []) as $category => $count) {
             $lines[] = [
-                'text' => StockAuditStore::sentence(counts: [(string) $category => (int) $count]),
+                'text' => NotificationText::readParameter(StockAuditStore::sentence(counts: [(string) $category => (int) $count])),
                 'url' => $page . '&section=' . (string) $category . '#inventory-audit-section-' . (string) $category,
             ];
         }
@@ -635,7 +636,7 @@ final class CoreCardProvider
 
         foreach ((array) ($extra['counts'] ?? []) as $section => $count) {
             $lines[] = [
-                'text' => ReconciliationStore::sentence(counts: [(string) $section => (int) $count]),
+                'text' => NotificationText::readParameter(ReconciliationStore::sentence(counts: [(string) $section => (int) $count])),
                 'url' => $list('orders', [($section === ReconciliationStore::SECTION_NEEDS ? 'reconciliation' : 'overpaid') => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']),
             ];
         }

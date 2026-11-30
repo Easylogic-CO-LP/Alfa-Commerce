@@ -12,9 +12,9 @@ namespace Alfa\Component\Alfa\Administrator\Service\Pricing;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -23,7 +23,6 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceComputationEngine;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseDriver;
@@ -385,7 +384,7 @@ final class PriceAudit
             ], $rows),
             self::SECTION_RULES_PERIOD => array_map(fn (object $row): array => [
                 'item' => null,
-                'rule' => ['kind' => (string) $row->kind, 'id' => (int) $row->id, 'name' => (string) ($row->name ?? '')],
+                'rule' => ['kind' => (string) $row->kind, 'id' => (int) $row->id],
                 'row_id' => null,
                 'detail' => [
                     'status' => RulePeriod::status(publishUp: $row->publish_up, publishDown: $row->publish_down, now: $this->now),
@@ -562,7 +561,8 @@ final class PriceAudit
                     $found[self::SECTION_SALE_BELOW_RULES][] = $base + ['detail' => [
                         'sale_final_price' => number_format($saleGross, $decimals, '.', ''),
                         'rules_final_price' => number_format($rulesGross, $decimals, '.', ''),
-                        'rules' => implode(', ', array_map(static fn (array $discount): string => (string) $discount['name'], $preview['discounts'])),
+                        // The rules by id, named when the page is read (named()), in its reader's language.
+                        'rule_ids' => array_values(array_map(static fn (array $discount): int => (int) ($discount['id'] ?? 0), $preview['discounts'])),
                     ]];
                 }
             }
@@ -640,14 +640,15 @@ final class PriceAudit
     }
 
     /**
-     * The findings in one sentence: "3 sales above the price, 1 rule published outside its period". Empty when there is
-     * nothing to say.
+     * The findings in one sentence, "3 sales above the price, 1 rule published outside its period", as a parameter of
+     * a core text: its keys and values, said in the language of whoever reads it (NotificationText::readParameter(), a
+     * notice, the job's report). Says nothing when there is nothing to say.
      *
      * @param array $summary The stored summary.
      *
      * @since  2.3.0
      */
-    public static function sentence(array $summary): string
+    public static function sentence(array $summary): array
     {
         return self::sentenceOf(
             counts: self::counts(summary: $summary),
@@ -665,36 +666,44 @@ final class PriceAudit
      *
      * @since  2.3.0
      */
-    public static function sentenceOf(array $counts, bool $building = false, string $share = ''): string
+    public static function sentenceOf(array $counts, bool $building = false, string $share = ''): array
     {
         $parts = [];
-        $share = AlfaHelper::percentDisplay(value: $share === '' ? (string) self::LARGE_SHARE_DEFAULT : $share);
+        // The share as AlfaHelper::percentDisplay() shows it (its exact figure, the reader's decimal point, then %), its
+        // figure said in the reader's language.
+        $exact = ExactAmount::ofNumber($share === '' ? (string) self::LARGE_SHARE_DEFAULT : $share)->text();
+        $point = strpos($exact, '.');
+        $share = NotificationText::join(items: [NotificationText::number((float) $exact, $point === false ? 0 : \strlen($exact) - $point - 1), '%'], separator: '');
 
         foreach ($counts as $key => $count) {
             if ($key === self::SECTION_INDEX) {
-                $parts[] = Text::_($building ? 'COM_ALFA_PRICE_AUDIT_COUNT_INDEX_BUILDING' : 'COM_ALFA_PRICE_AUDIT_COUNT_INDEX');
+                $parts[] = NotificationText::key($building ? 'COM_ALFA_PRICE_AUDIT_COUNT_INDEX_BUILDING' : 'COM_ALFA_PRICE_AUDIT_COUNT_INDEX');
 
                 continue;
             }
 
-            $parts[] = Text::plural('COM_ALFA_PRICE_AUDIT_COUNT_' . strtoupper((string) $key), (int) $count, $share);
+            $parts[] = NotificationText::plural('COM_ALFA_PRICE_AUDIT_COUNT_' . strtoupper((string) $key), (int) $count, $share);
         }
 
-        return implode(', ', $parts);
+        return NotificationText::join(items: $parts, separator: ', ');
     }
 
     /**
-     * The products of a page of findings named: id, name in the user's language and sku, filled into each row's item.
+     * A page of findings named for its reader: each item's id, name in the reader's language and sku, filled into the
+     * row's item; each rule's name filled into the row's rule; and the rules a finding lists by id (rule_ids, kept in
+     * place of their names) said as their names, in that place. The job keeps ids only, so whoever reads the page reads
+     * the names in their own language, whatever the job ran in.
      *
      * @param DatabaseDriver $db The connection.
      * @param list<array> $rows Stored findings.
      *
-     * @return list<array> The same rows, every item named.
+     * @return list<array> The same rows, every item and rule named.
      *
      * @since  2.3.0
      */
     public static function named(DatabaseDriver $db, array $rows): array
     {
+        $rows = self::rulesNamed(db: $db, rows: $rows);
         $ids = [];
 
         foreach ($rows as $row) {
@@ -803,14 +812,14 @@ final class PriceAudit
             case self::SECTION_RULES_PERIOD:
                 $parts = [];
 
-                foreach ([RuleReach::DISCOUNT => ['#__alfa_discounts', 'id_discount'], RuleReach::TAX => ['#__alfa_taxes', 'id_tax']] as $kind => [$table, $langKey]) {
+                // The rules by kind and id: their names are read when the page is (named()), in its reader's language.
+                foreach ([RuleReach::DISCOUNT => '#__alfa_discounts', RuleReach::TAX => '#__alfa_taxes'] as $kind => $table) {
                     $query = $db->getQuery(true)
                         ->select($db->quote($kind) . ' AS kind, ' . implode(', ', $db->quoteName(['a.id', 'a.publish_up', 'a.publish_down'])))
                         ->from($db->quoteName($table, 'a'))
                         ->where($db->quoteName('a.state') . ' = 1')
                         ->where('(' . RulePeriod::sql(status: RulePeriod::EXPIRED, startColumn: 'a.publish_up', endColumn: 'a.publish_down', now: $this->now)
                             . ' OR ' . RulePeriod::sql(status: RulePeriod::UPCOMING, startColumn: 'a.publish_up', endColumn: 'a.publish_down', now: $this->now) . ')');
-                    MultilingualHelper::addMultilingualJoinToQuery(query: $query, mainAlias: 'a', mainPrimaryColumn: 'id', langTableBase: $table, langPrimaryColumn: $langKey, fields: ['name']);
                     $parts[] = (string) $query;
                 }
 
@@ -942,7 +951,8 @@ final class PriceAudit
     }
 
     /**
-     * The stacked section's rows, the rules of each named in the user's language.
+     * The stacked section's rows, the rules of each by id: they are named when the page is read (named()), in its
+     * reader's language.
      *
      * @param list<object> $rows One page, from the set.
      *
@@ -952,15 +962,6 @@ final class PriceAudit
      */
     private function stackedRows(array $rows): array
     {
-        $ruleIds = [];
-
-        foreach ($rows as $row) {
-            foreach (explode(',', (string) $row->rule_ids) as $id) {
-                $ruleIds[(int) $id] = (int) $id;
-            }
-        }
-
-        $names = $this->rules(kind: RuleReach::DISCOUNT, ids: array_values($ruleIds));
         $out = [];
 
         foreach ($rows as $row) {
@@ -970,7 +971,7 @@ final class PriceAudit
                 'rule' => null,
                 'row_id' => null,
                 'detail' => [
-                    'rules' => implode(', ', array_map(static fn (int $id) => (string) ($names[$id]['name'] ?? ('#' . $id)), $ids)),
+                    'rule_ids' => $ids,
                     'rule_count' => \count($ids),
                     'discount_percent' => (string) $row->discount_percent,
                 ],
@@ -1026,35 +1027,95 @@ final class PriceAudit
     }
 
     /**
-     * The rules named: kind, id and name in the user's language, by id.
+     * The rules of a page of findings named in the reader's language: a rule finding's rule gets its name, and a
+     * finding's rule_ids become rules, the names joined, in the same place among its details. A row kept with names
+     * already is left as it is.
      *
-     * @param string $kind RuleReach::DISCOUNT or RuleReach::TAX.
-     * @param int[] $ids The rules.
+     * @param DatabaseDriver $db The connection.
+     * @param list<array> $rows Stored findings.
      *
-     * @return array<int, array{kind: string, id: int, name: string}>
+     * @return list<array>
      *
      * @since  2.3.0
      */
-    private function rules(string $kind, array $ids): array
+    private static function rulesNamed(DatabaseDriver $db, array $rows): array
     {
+        $wanted = [RuleReach::DISCOUNT => [], RuleReach::TAX => []];
+
+        foreach ($rows as $row) {
+            if (\is_array($row['rule'] ?? null) && !\array_key_exists('name', $row['rule']) && isset($wanted[(string) ($row['rule']['kind'] ?? '')])) {
+                $wanted[(string) $row['rule']['kind']][] = (int) $row['rule']['id'];
+            }
+
+            if (\is_array($row['detail']['rule_ids'] ?? null)) {
+                array_push($wanted[RuleReach::DISCOUNT], ...array_map('intval', $row['detail']['rule_ids']));
+            }
+        }
+
+        $names = [
+            RuleReach::DISCOUNT => self::ruleNames(db: $db, kind: RuleReach::DISCOUNT, ids: $wanted[RuleReach::DISCOUNT]),
+            RuleReach::TAX => self::ruleNames(db: $db, kind: RuleReach::TAX, ids: $wanted[RuleReach::TAX]),
+        ];
+
+        foreach ($rows as &$row) {
+            if (\is_array($row['rule'] ?? null) && !\array_key_exists('name', $row['rule'])) {
+                $row['rule']['name'] = $names[(string) ($row['rule']['kind'] ?? '')][(int) $row['rule']['id']] ?? '';
+            }
+
+            if (\is_array($row['detail']['rule_ids'] ?? null)) {
+                $detail = [];
+
+                foreach ($row['detail'] as $name => $value) {
+                    if ($name === 'rule_ids') {
+                        $detail['rules'] = implode(', ', array_map(static fn (int $id): string => $names[RuleReach::DISCOUNT][$id] ?? '#' . $id, array_map('intval', (array) $value)));
+
+                        continue;
+                    }
+
+                    $detail[$name] = $value;
+                }
+
+                $row['detail'] = $detail;
+            }
+        }
+
+        unset($row);
+
+        return $rows;
+    }
+
+    /**
+     * The rules' names in the reader's language, by id.
+     *
+     * @param DatabaseDriver $db The connection.
+     * @param string $kind RuleReach::DISCOUNT or RuleReach::TAX.
+     * @param int[] $ids The rules.
+     *
+     * @return array<int, string>
+     *
+     * @since  2.3.0
+     */
+    private static function ruleNames(DatabaseDriver $db, string $kind, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+
         if ($ids === []) {
             return [];
         }
 
-        $db = $this->db;
         [$table, $langKey] = $kind === RuleReach::TAX ? ['#__alfa_taxes', 'id_tax'] : ['#__alfa_discounts', 'id_discount'];
         $query = $db->getQuery(true)
             ->select($db->quoteName('a.id'))
             ->from($db->quoteName($table, 'a'))
             ->whereIn($db->quoteName('a.id'), $ids);
         MultilingualHelper::addMultilingualJoinToQuery(query: $query, mainAlias: 'a', mainPrimaryColumn: 'id', langTableBase: $table, langPrimaryColumn: $langKey, fields: ['name']);
-        $rules = [];
+        $names = [];
 
         foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
-            $rules[(int) $row->id] = ['kind' => $kind, 'id' => (int) $row->id, 'name' => (string) ($row->name ?? '')];
+            $names[(int) $row->id] = (string) ($row->name ?? '');
         }
 
-        return $rules;
+        return $names;
     }
 
     /**

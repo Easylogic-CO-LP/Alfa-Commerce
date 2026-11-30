@@ -11,16 +11,17 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResultJob;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredStep;
-use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
-use Joomla\CMS\Language\Text;
+use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
+use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
 use Throwable;
 
@@ -39,8 +40,10 @@ use Throwable;
  *
  * It runs under whatever ticks the runner: an administrator page, a storefront page, the REST API or the console. No
  * core step reads the request or the administrator application: each reads the database, the component's and
- * Joomla's configuration, or the media folder (whose rights are those of the process that runs it), and the
- * component's administrator language is loaded for the words a row keeps (StoredResultJob).
+ * Joomla's configuration, or the media folder (whose rights are those of the process that runs it). A row keeps core's
+ * words as keys and parameters, said in the reader's language when the card shows it. A plugin's step writes its
+ * values when it runs, so the component's administrator language is loaded for it, as the administrator page it was
+ * written for had it.
  *
  * @since  2.3.0
  */
@@ -81,6 +84,12 @@ final class SetupChecklistJob extends StoredResultJob
         $ids = (array) $state['ids'];
         $from = (int) $state['index'];
         $to = min(\count($ids), $from + $units);
+
+        // A plugin's step says its values in words when it runs: the component's administrator texts are loaded for it.
+        if ($from < $to) {
+            Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+        }
+
         $checks = $from < $to ? SetupHelper::checks() : [];
         $rows = [];
 
@@ -126,10 +135,10 @@ final class SetupChecklistJob extends StoredResultJob
         SetupHelper::follow();
     }
 
-    protected function sentence(array $summary): string
+    protected function sentence(array $summary): ?NotificationText
     {
         $missing = (int) ($summary['required_missing'] ?? 0);
 
-        return $missing > 0 ? Text::plural('COM_ALFA_SETUP_STORED_REQUIRED_MISSING', $missing) : '';
+        return $missing > 0 ? NotificationText::of(NotificationText::SENTENCES, NotificationText::plural('COM_ALFA_SETUP_STORED_REQUIRED_MISSING', $missing)) : null;
     }
 }

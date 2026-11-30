@@ -32,6 +32,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -195,7 +196,8 @@ $storedLine = match ($storedState) {
                                 <span class="setup-item-tier"><?php echo Text::_('COM_ALFA_SETUP_TIER_' . strtoupper((string) ($row['tier'] ?? ''))); ?></span>
                             <?php endif; ?>
                             <?php if (!$isPass && (string) ($row['reason'] ?? '') !== '') : ?>
-                                <?php $reasonArgs = array_map(static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'), (array) ($row['reason_args'] ?? [])); ?>
+                                <?php // Each value as the job kept it: plain text, or a core text's parameter said in the reader's language. ?>
+                                <?php $reasonArgs = array_map(static fn ($value): string => htmlspecialchars(NotificationText::readParameter($value), ENT_QUOTES, 'UTF-8'), (array) ($row['reason_args'] ?? [])); ?>
                                 <span class="setup-item-reason"><?php echo $reasonArgs === [] ? Text::_((string) $row['reason']) : Text::sprintf((string) $row['reason'], ...$reasonArgs); ?></span>
                             <?php endif; ?>
                             <?php if ((string) ($row['note'] ?? '') !== '') : ?>
@@ -230,7 +232,7 @@ $storedLine = match ($storedState) {
                                                     data-provision-answer="<?php echo htmlspecialchars((string) $choice['name'], ENT_QUOTES, 'UTF-8'); ?>"
                                                     title="<?php echo htmlspecialchars(Text::_((string) $choice['label']), ENT_QUOTES, 'UTF-8'); ?>">
                                                 <?php foreach ($choice['options'] as $value => $text) : ?>
-                                                    <option value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); ?></option>
+                                                    <option value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(NotificationText::readParameter($text), ENT_QUOTES, 'UTF-8'); ?></option>
                                                 <?php endforeach; ?>
                                             </select>
                                         </label>

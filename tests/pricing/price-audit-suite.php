@@ -90,6 +90,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
@@ -464,8 +465,9 @@ try {
     $stateAfter = $store->status()['state'];
     $sections = [];
 
+    // Each section's kept rows as the page reads them: named for the reader (PriceAudit::named()), the job keeping ids.
     foreach (PriceAudit::SECTIONS as $key) {
-        $sections[$key] = ['rows' => $store->rows(section: $key)['rows'], 'count' => (int) ($summary['sections'][$key]['count'] ?? 0), 'available' => (bool) ($summary['sections'][$key]['available'] ?? false)];
+        $sections[$key] = ['rows' => PriceAudit::named(db: $db, rows: $store->rows(section: $key)['rows']), 'count' => (int) ($summary['sections'][$key]['count'] ?? 0), 'available' => (bool) ($summary['sections'][$key]['available'] ?? false)];
     }
 
     $context = $summary['context']['id'];
@@ -647,7 +649,7 @@ try {
         'stacked' => $ofItem($sections[PriceAudit::SECTION_STACKED], $pStacked),
         'available' => [$sections[PriceAudit::SECTION_UNPRICED]['available'], $sections[PriceAudit::SECTION_STACKED]['available']],
         'counts' => PriceAudit::counts(summary: $summary),
-        'sentence' => PriceAudit::sentence(summary: $summary),
+        'sentence' => NotificationText::readParameter(PriceAudit::sentence(summary: $summary)),
         'belowSentence' => $belowSentence,
         'stackedSentence' => $stackedSentence,
         'told' => ['followed' => $followed, 'with' => $toldWith, 'quiet' => $toldQuiet],

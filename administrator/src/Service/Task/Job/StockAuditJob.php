@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditNotice;
@@ -147,9 +148,11 @@ final class StockAuditJob extends StoredResultJob implements TaskSettleListener
         StockAuditNotice::follow(status: $store->status());
     }
 
-    protected function sentence(array $summary): string
+    protected function sentence(array $summary): ?NotificationText
     {
-        return StockAuditStore::sentence(counts: StockAuditStore::counts(summary: $summary));
+        $counts = StockAuditStore::counts(summary: $summary);
+
+        return $counts === [] ? null : NotificationText::of(NotificationText::SENTENCES, StockAuditStore::sentence(counts: $counts));
     }
 
     /**
@@ -161,7 +164,6 @@ final class StockAuditJob extends StoredResultJob implements TaskSettleListener
      */
     public function settled(TaskSettlement $settlement): void
     {
-        self::loadLanguage();
         StockAuditNotice::follow(status: (new StockAuditStore())->status());
     }
 

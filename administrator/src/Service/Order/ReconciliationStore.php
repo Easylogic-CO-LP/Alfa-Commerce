@@ -12,12 +12,12 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseDriver;
 use Throwable;
@@ -82,21 +82,23 @@ final class ReconciliationStore extends StoredResult
     }
 
     /**
-     * The findings in one sentence: "3 orders need reconciliation, 1 order is overpaid". Empty for none.
+     * The findings in one sentence, "3 orders need reconciliation, 1 order is overpaid", as a parameter of a core
+     * text: its keys and values, said in the language of whoever reads it (NotificationText::readParameter(), a
+     * notice, the job's report). Says nothing for none.
      *
      * @param array<string, int> $counts The sections with orders and their counts (counts()).
      *
      * @since  2.3.0
      */
-    public static function sentence(array $counts): string
+    public static function sentence(array $counts): array
     {
         $parts = [];
 
         foreach ($counts as $section => $count) {
-            $parts[] = Text::plural('COM_ALFA_RECONCILIATION_COUNT_' . strtoupper((string) $section), (int) $count);
+            $parts[] = NotificationText::plural('COM_ALFA_RECONCILIATION_COUNT_' . strtoupper((string) $section), (int) $count);
         }
 
-        return implode(', ', $parts);
+        return NotificationText::join(items: $parts, separator: ', ');
     }
 
     /**

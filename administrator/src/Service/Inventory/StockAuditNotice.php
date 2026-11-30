@@ -53,16 +53,18 @@ final class StockAuditNotice
     public static function follow(array $status): array
     {
         $attention = StockAuditStore::attention(status: $status);
+        $failure = StockAuditStore::failureWords(status: $status);
         $facts = array_keys($attention['counts']);
         $sentences = [];
 
+        // The counts and the failure as keys and parameters: the notice is said in its reader's language.
         if ($attention['counts'] !== []) {
             $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_STOCK_AUDIT_MSG', StockAuditStore::sentence(counts: $attention['counts']));
         }
 
-        if ($attention['failure'] !== '') {
+        if ($failure !== '') {
             $facts[] = self::FACT_FAILED;
-            $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_STOCK_AUDIT_FAILED_MSG', $attention['failure']);
+            $sentences[] = NotificationText::key('COM_ALFA_NOTIFY_STOCK_AUDIT_FAILED_MSG', $failure instanceof NotificationText ? $failure->parameter() : $failure);
         }
 
         ConditionNotice::follow(

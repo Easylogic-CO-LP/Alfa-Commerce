@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SignUpHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
@@ -21,7 +22,6 @@ use Alfa\Component\Alfa\Administrator\Setup\MenuProvisioningService;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 
@@ -300,14 +300,29 @@ final class CoreSetupProvider
                     $named = $skuDuplicates();
                     $more = $total - \count($named);
 
-                    return [
-                        (string) $total,
-                        implode('; ', array_map(
-                            static fn (string $sku, array $units): string => SkuIndex::shown(sku: $sku) . ' (' . implode(', ', $units) . ')',
-                            array_map('strval', array_keys($named)),
-                            array_values($named),
-                        )) . ($more > 0 ? Text::sprintf('COM_ALFA_SETUP_CHECK_SKU_UNIQUE_MORE', $more) : ''),
-                    ];
+                    // "SKU (unit, unit); SKU (unit, unit) and N more" as one list of parts, the units named in every
+                    // content language and "and N more" a key: the job keeps it, the card says it for its reader.
+                    $parts = [];
+
+                    foreach ($named as $sku => $units) {
+                        $parts[] = ($parts === [] ? '' : '; ') . SkuIndex::shown(sku: (string) $sku) . ' (';
+
+                        foreach (array_values($units) as $index => $unit) {
+                            if ($index > 0) {
+                                $parts[] = ', ';
+                            }
+
+                            $parts[] = $unit;
+                        }
+
+                        $parts[] = ')';
+                    }
+
+                    if ($more > 0) {
+                        $parts[] = NotificationText::key('COM_ALFA_SETUP_CHECK_SKU_UNIQUE_MORE', $more);
+                    }
+
+                    return [(string) $total, NotificationText::join(items: $parts, separator: '')];
                 },
                 unnamed:   'COM_ALFA_SETUP_CHECK_SKU_UNIQUE_UNNAMED',
             );
@@ -503,29 +518,38 @@ final class CoreSetupProvider
 
     /**
      * The fields as the setup row names them: each field's name with the details it is required in, for example
-     * "phone (billing details, shipping details)".
+     * "phone (billing details, shipping details)", as one list of parts, a parameter of the row's reason: the names as
+     * they are, the details as keys, so the job keeps it and the card says it in its reader's language.
      *
      * @param list<object> $fields From requiredFieldsWithoutPublicPlugin().
      *
+     * @return array A NotificationText parameter.
+     *
      * @since  2.2.1
      */
-    private static function namedFields(array $fields): string
+    private static function namedFields(array $fields): array
     {
-        $named = [];
+        $parts = [];
 
         foreach ($fields as $field) {
-            $sections = [];
+            $parts[] = ($parts === [] ? '' : '; ') . (string) $field->field_name . ' (';
+            $first = true;
 
             foreach (['billing' => 'COM_ALFA_SETUP_FORM_SECTION_BILLING', 'shipping' => 'COM_ALFA_SETUP_FORM_SECTION_SHIPPING', 'registration' => 'COM_ALFA_SETUP_FORM_SECTION_REGISTRATION'] as $column => $key) {
                 if ((int) $field->{$column} === FieldsHelper::LEVEL_REQUIRED) {
-                    $sections[] = Text::_($key);
+                    if (!$first) {
+                        $parts[] = ', ';
+                    }
+
+                    $parts[] = NotificationText::key($key);
+                    $first = false;
                 }
             }
 
-            $named[] = (string) $field->field_name . ' (' . implode(', ', $sections) . ')';
+            $parts[] = ')';
         }
 
-        return implode('; ', $named);
+        return NotificationText::join(items: $parts, separator: '');
     }
 
     /**

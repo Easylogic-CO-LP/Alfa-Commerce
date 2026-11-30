@@ -11,9 +11,9 @@ namespace Alfa\Component\Alfa\Administrator\Service\Inventory;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAuditJob;
-use Joomla\CMS\Language\Text;
 
 /**
  * The stored result of the stock check (the inventory audit): what its job last found ({@see StoredResult}), the only
@@ -69,19 +69,24 @@ final class StockAuditStore extends StoredResult
     }
 
     /**
-     * The findings in one sentence: each category with its count, named as the stock check page names it. Empty for none.
+     * The findings in one sentence, each category with its count named as the stock check page names it, as a
+     * parameter of a core text: its keys and values, said in the language of whoever reads it
+     * (NotificationText::readParameter(), a notice, the job's report). Says nothing for none.
      *
      * @param array<string, int> $counts The categories with findings and their counts (counts()).
      *
      * @since  2.3.0
      */
-    public static function sentence(array $counts): string
+    public static function sentence(array $counts): array
     {
-        return implode(', ', array_map(
-            static fn (string $category, int $count): string => Text::sprintf('COM_ALFA_STOCK_AUDIT_COUNT', Text::_('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($category)), $count),
-            array_map('strval', array_keys($counts)),
-            array_values($counts),
-        ));
+        return NotificationText::join(
+            items: array_map(
+                static fn (string $category, int $count): array => NotificationText::key('COM_ALFA_STOCK_AUDIT_COUNT', NotificationText::key('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($category)), $count),
+                array_map('strval', array_keys($counts)),
+                array_values($counts),
+            ),
+            separator: ', ',
+        );
     }
 
     /**
