@@ -1300,8 +1300,8 @@ class ItemsModel extends UrlListModel
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                // Two-stage: a SearchProviderInterface implementation (indexed
-                // SqlLike, or the name-LIKE fallback while the index is cold)
+                // Two-stage: a SearchProviderInterface implementation (an installed
+                // engine's, or the shop's own word index, WordIndexProvider)
                 // resolves CANDIDATE ids from the search document; the catalog
                 // query then filters them by visibility / price / etc. The factory
                 // hides which provider is in use, so the model never branches on
