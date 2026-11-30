@@ -14,6 +14,9 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Form\Field\ListField;
+use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Router\Route;
+use Joomla\CMS\Session\Session;
 
 /**
  * A picker of places, named in the language of the page, that never reads the whole places table.
@@ -23,8 +26,10 @@ use Joomla\CMS\Form\Field\ListField;
  * published countries down ({@see PlaceTree::offered()}); a place the field already holds stays, named with the state
  * it or a place above it is in ("Crete (unpublished)"), the market rule of CategoryPickerPolicy.
  *
- * THE PARENT PICKER (allStates="true", a place's own parent): every country of the shop, whatever its state, then the
- * offered places, and the parent the place has; never the place itself or a place inside it.
+ * THE PARENT PICKER (allStates="true", a place's own parent): every country of the shop, whatever its state, by name,
+ * and the parent the place has, labelled with the places above it; as staff type, the places of every depth and state
+ * whose name holds the text or whose code begins with it, from the server ({@see PlaceTree::search()}), so the picker
+ * never holds the whole table. Never the place itself or a place inside it.
  *
  * THE COUNTRY PICKER (countries="true", the list's filter by country): every country of the shop, whatever its state,
  * by name.
@@ -61,25 +66,17 @@ class PlacesField extends ListField
         $places = (string) ($this->element['countries'] ?? '') === 'true' ? PlaceTree::countries() : PlaceTree::offered();
 
         if ($parentPicker) {
-            $self = (int) ($this->form?->getValue((string) ($this->element['currentIdField'] ?? 'id')) ?? 0);
-            $countries = PlaceTree::countries();
-            $offeredCountries = [];
+            $self = $this->currentId();
+            // Every country, of any state, by name; a place at any depth comes from the server as staff type.
+            $places = array_values(array_filter(
+                PlaceTree::countries(),
+                static fn (object $place): bool => $self === 0 || !\in_array($self, PlaceTree::placesFor(placeId: (int) $place->id), true),
+            ));
+            $deeper = array_values(array_filter($held, static fn (int $id): bool => \count(PlaceTree::placesFor(placeId: $id)) > 1));
 
-            foreach ($places as $place) {
-                if ($place->depth === 0) {
-                    $offeredCountries[$place->id] = true;
-                }
-            }
-
-            // Every other country, of any state, after the offered places.
-            $unoffered = array_values(array_filter($countries, static fn (object $country): bool => !isset($offeredCountries[$country->id])));
-            $places = [...$places, ...$unoffered];
-
-            if ($self > 0) {
-                $places = array_values(array_filter(
-                    $places,
-                    static fn (object $place): bool => !\in_array($self, PlaceTree::placesFor(placeId: (int) $place->id), true),
-                ));
+            foreach (PlaceTree::labels(placeIds: $deeper) as $id => $label) {
+                $options[] = (object) ['value' => (string) $id, 'text' => $label, 'disable' => false];
+                $listed[$id] = true;
             }
         }
 
@@ -109,5 +106,36 @@ class PlacesField extends ListField
         }
 
         return $options;
+    }
+
+    /**
+     * The field: the parent picker searches the server as staff type (task places.search), the other pickers render
+     * with the layout the form names.
+     *
+     * @return string
+     *
+     * @since  2.3.0
+     */
+    protected function getInput()
+    {
+        if ((string) ($this->element['allStates'] ?? '') !== 'true') {
+            return parent::getInput();
+        }
+
+        $data = $this->getLayoutData();
+        $data['options'] = (array) $this->getOptions();
+        $data['url'] = Route::_('index.php?option=com_alfa&task=places.search&exclude=' . $this->currentId() . '&' . Session::getFormToken() . '=1', false);
+
+        return LayoutHelper::render('places.picker', $data, null, ['component' => 'com_alfa', 'client' => 1]);
+    }
+
+    /**
+     * The id of the place the form edits; 0 for a new one.
+     *
+     * @since  2.3.0
+     */
+    private function currentId(): int
+    {
+        return (int) ($this->form?->getValue((string) ($this->element['currentIdField'] ?? 'id')) ?? 0);
     }
 }

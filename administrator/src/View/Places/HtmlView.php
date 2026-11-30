@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceNamesJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
@@ -69,6 +70,15 @@ class HtmlView extends BaseHtmlView
     public array $countryRows = [];
 
     /**
+     * Whether the list is in the tree order: each country by its name followed by the places inside it, at every depth
+     * (the order the list opens in, once the language's order is built, {@see PlaceOrder}).
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    public bool $treeOrder = false;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -87,6 +97,8 @@ class HtmlView extends BaseHtmlView
         $this->activeFilters = $model->getActiveFilters();
         $this->placesTip = $this->placesTip();
         $this->countryRows = $this->countryRows();
+        $this->treeOrder = (string) $this->state->get('list.ordering') === 'tree'
+            && (new PlaceOrder(db: Factory::getContainer()->get('DatabaseDriver')))->built(suffix: MultilingualHelper::getCurrentLanguageTag());
 
         $this->addToolbar();
 

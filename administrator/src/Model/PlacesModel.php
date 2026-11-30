@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
@@ -56,6 +57,7 @@ class PlacesModel extends AlfaListModel
                 'code3', 'a.code3',
                 'source',
                 'country',
+                'tree',
             ];
         }
 
@@ -75,7 +77,7 @@ class PlacesModel extends AlfaListModel
      * @throws Exception
      * @since  1.0.0
      */
-    protected function populateState($ordering = 'a.id', $direction = 'DESC')
+    protected function populateState($ordering = 'tree', $direction = 'ASC')
     {
         parent::populateState($ordering, $direction);
     }
@@ -118,7 +120,7 @@ class PlacesModel extends AlfaListModel
         $query->select(
             $this->getState(
                 'list.select',
-                'DISTINCT a.id, a.code2, a.code3, a.subdivision_code, a.currency_id, a.parent_id, a.state, a.ordering, a.checked_out,'
+                'a.id, a.code2, a.code3, a.subdivision_code, a.currency_id, a.parent_id, a.state, a.ordering, a.checked_out,'
                 . ' a.checked_out_time, a.created_by, a.modified_by, a.source_key, a.source_retired',
             ),
         );
@@ -170,10 +172,30 @@ class PlacesModel extends AlfaListModel
             $query->where($db->quoteName('a.source_retired') . ' IS NOT NULL');
         }
 
-        // The places inside one country, at every level: what a country row's count of regions opens.
-        $country = (int) $this->getState('filter.country');
+        // The tree order: each country by its name in the language of the request, followed by the places inside it,
+        // at every depth (PlaceOrder). The page is read through the index on language and path, never the whole table;
+        // until the language's order is built, the places come in the order of their ids, as they do for the REST API
+        // unless a client asks for another.
+        $suffix = MultilingualHelper::getCurrentLanguageTag();
+        $defaultOrder = Factory::getApplication()->isClient('api') ? 'id' : 'tree';
+        $order = new PlaceOrder(db: Factory::getContainer()->get('DatabaseDriver'));
+        $tree = (string) $this->state->get('list.ordering', $defaultOrder) === 'tree' && $order->built(suffix: $suffix);
 
-        if ($country > 0) {
+        if ($tree) {
+            $query->join('INNER', $db->quoteName(PlaceOrder::TABLE, 'tree') . ' ON ' . $db->quoteName('tree.id_place') . ' = ' . $db->quoteName('a.id')
+                . ' AND ' . $db->quoteName('tree.language') . ' = ' . $db->quote($suffix));
+            $query->select($db->quoteName('tree.depth', 'tree_depth'));
+        }
+
+        // The places inside one country, at every level: what a country row's count of regions opens. In the tree
+        // order they are one range of its index: the paths between the country's own and the country's own and a 1.
+        $country = (int) $this->getState('filter.country');
+        $countryPath = $tree && $country > 0 ? $order->pathOf(placeId: $country, suffix: $suffix) : null;
+
+        if ($countryPath !== null) {
+            $query->where($db->quoteName('tree.path') . ' >= 0x' . bin2hex($countryPath . "\x00"))
+                ->where($db->quoteName('tree.path') . ' < 0x' . bin2hex($countryPath . "\x01"));
+        } elseif ($country > 0) {
             $query->whereIn($db->quoteName('a.id'), PlaceTree::inside(placeId: $country) ?: [0]);
         }
 
@@ -198,15 +220,17 @@ class PlacesModel extends AlfaListModel
             }
         }
 
-        // Add the list ordering clause.
-        $orderCol = $this->state->get('list.ordering', 'id');
-        $orderDirn = $this->state->get('list.direction', 'ASC');
+        // Add the list ordering clause: the tree's own, or the column chosen after the places' parents.
+        $orderCol = (string) $this->state->get('list.ordering', $defaultOrder);
+        $orderDirn = strtoupper((string) $this->state->get('list.direction', 'ASC')) === 'DESC' ? 'DESC' : 'ASC';
 
-        $query->order('a.parent_id ASC');
-
-        if ($orderCol && $orderDirn) {
-            $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
-            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
+        if ($tree) {
+            $query->order($db->quoteName('tree.path') . ' ' . $orderDirn);
+        } elseif ($orderCol === 'tree' || $orderCol === '') {
+            $query->order('a.parent_id ASC')->order($db->quoteName('a.id') . ' ASC');
+        } else {
+            $query->order('a.parent_id ASC')->order($db->quoteName($orderCol) . ' ' . $orderDirn);
+            $this->orderByKeyLast($query, $orderCol, $orderDirn);
         }
 
         return $query;
@@ -222,7 +246,8 @@ class PlacesModel extends AlfaListModel
     {
         $items = parent::getItems();
 
-        // Depth and path for the grid's indent, from each row's own chain, read for the page's rows only: a row's
+        // Depth for the grid's indent, the tree's own in its order, and the trail of the places above each row (its
+        // country first) for a search or a filter, from each row's own chain, read for the page's rows only: a row's
         // parents sit on other pages as often as not. The API returns the rows as they are.
         if (!empty($items) && !Factory::getApplication()->isClient('api')) {
             $ids = array_map(static fn (object $item): int => (int) $item->id, $items);
@@ -237,8 +262,9 @@ class PlacesModel extends AlfaListModel
 
             foreach ($items as $item) {
                 $chain = $chains[(int) $item->id] ?? [(int) $item->id];
-                $item->depth = max(0, \count($chain) - 1);
+                $item->depth = isset($item->tree_depth) ? (int) $item->tree_depth : max(0, \count($chain) - 1);
                 $item->path = implode(' / ', array_map(static fn (int $place): string => $names[$place] ?? '', $chain));
+                $item->trail = implode(', ', array_map(static fn (int $place): string => $names[$place] ?? '', \array_slice($chain, 0, -1)));
             }
         }
 

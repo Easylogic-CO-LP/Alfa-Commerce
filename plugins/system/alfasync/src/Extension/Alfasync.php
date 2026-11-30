@@ -60,6 +60,7 @@ use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
 use Alfa\Component\Alfa\Administrator\Service\Setup\LanguagePacks;
@@ -1055,8 +1056,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                     // when the languages changed, which its job reads.
                     WordIndex::requestBuild();
                     // The countries and regions are named in a language just added: its names are downloaded once,
-                    // in the background.
+                    // in the background, and its order of the places is made there too.
                     PlaceImport::oweNamesFor(suffixes: $added);
+                    (new PlaceOrder(db: Factory::getContainer()->get('DatabaseDriver')))->oweUnbuilt();
                 } catch (Throwable $e) {
                     $this->logError('handleContentSave', ErrorText::of($e), ['context' => $context]);
                 }

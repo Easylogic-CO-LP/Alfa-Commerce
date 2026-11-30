@@ -732,3 +732,16 @@ ALTER TABLE `#__alfa_places` ADD COLUMN `source_record` mediumtext DEFAULT NULL 
 ALTER TABLE `#__alfa_places` ADD UNIQUE KEY `uq_source_key` (`source_key`) /** CAN FAIL **/;
 ALTER TABLE `#__alfa_places` ADD KEY `idx_parent_state` (`parent_id`, `state`) /** CAN FAIL **/;
 ALTER TABLE `#__alfa_places` DROP KEY `idx_parent_id` /** CAN FAIL **/;
+
+-- The order of the places in each content language (PlaceOrder): the Countries/Regions list pages through it, and the
+-- background job of each content language fills it. The install SQL creates the same table.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_places_tree` (
+  `language` varchar(20) NOT NULL COMMENT 'The content language''s table suffix (el_gr)',
+  `id_place` int(11) UNSIGNED NOT NULL COMMENT 'FK to #__alfa_places.id',
+  `path` varbinary(1024) NOT NULL COMMENT 'The sort key: the parent''s path, a zero byte, then the place''s ordering, the sort key of its name in this language and its id',
+  `depth` tinyint(3) UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 for a country, 1 for a place inside one, and so on',
+  PRIMARY KEY (`language`, `id_place`),
+  KEY `idx_language_path` (`language`, `path`),
+  KEY `idx_place` (`id_place`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
