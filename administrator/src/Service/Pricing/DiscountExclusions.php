@@ -16,9 +16,10 @@ use Joomla\Database\DatabaseInterface;
 /**
  * How many published products a saved discount rule's scope takes in and yet never reaches: the products excluded by
  * the rule itself (its excluded products named whole, its excluded categories, and a product it names only by variants
- * it takes in none of: RuleReach::noUnitSql()), and the products excluded on their own (their discount rules switch
- * off). A product the rule excepts one variant of is still reached. Counted over the
- * catalogue's links by the product side of the rule's scope, as the loader matches it: its categories, its
+ * it takes in none of: RuleReach::noUnitSql()), and the products excluded on their own (no unit of them takes the
+ * rules by the switches, RuleReach::switchedOutSql(): the product's switch off with no variant set to take them, or
+ * each variant the rule names set to excluded). A product the rule excepts one variant of is still reached. Counted
+ * over the catalogue's links by the product side of the rule's scope, as the loader matches it: its categories, its
  * manufacturers and its products; places, customer groups and customers narrow the shoppers, not the products. Every
  * condition is RuleReach's, the builder the reach itself is counted by.
  *
@@ -58,7 +59,7 @@ final class DiscountExclusions
 
         return [
             'by_rule' => (int) $db->setQuery('SELECT COUNT(*)' . $from . ' AND ' . $byRule)->loadResult(),
-            'own' => (int) $db->setQuery('SELECT COUNT(*)' . $from . ' AND NOT ' . $byRule . ' AND ' . RuleReach::switchedOffSql(itemId: $item))->loadResult(),
+            'own' => (int) $db->setQuery('SELECT COUNT(*)' . $from . ' AND NOT ' . $byRule . ' AND ' . RuleReach::switchedOutSql(ruleId: $rule, itemId: $item))->loadResult(),
         ];
     }
 }

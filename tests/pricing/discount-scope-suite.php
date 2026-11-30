@@ -63,11 +63,12 @@
  *         (RuleReach) reads the rule's products: the rule naming one product reaches that one alone, its live Reach
  *         count says one, and the product list filtered to the rule lists it alone.
  *   [RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes.
- *   [RR3] ★ the reach leaves out the product whose own switch takes it out of every rule.
+ *   [RR3] ★ the reach leaves out the product whose own switch takes it out of every rule when no variant of it takes
+ *         them on its own, and counts the one with a variant set to take them, as the engine prices that variant.
  *   [RR4] ★ the reach follows the rule's new-products choice: its own days, and the shop's days at none and at ten;
  *         and the product's own New choice: always new left out, never new reached.
- *   [RR5] ★ for every rule and product of the run the reach says what the engine applied, on the product side alone
- *         and for the anonymous visitor.
+ *   [RR5] ★ for every rule and product of the run the reach says what the engine applied to some unit of the product
+ *         (itself, or a published variant by its own switch), on the product side alone and for the anonymous visitor.
  *   [RR6] the reach check's stack counts name only rules that reach the same product (read when every rule is
  *         compared).
  *   [MG1] ★ a per-language key of a field the form does not translate is not recovered from the post, every other
@@ -347,6 +348,8 @@ try {
     $pExcl = $product('excl', $catA);
     $pCatExcl = $product('catexcl', $catB);
     $pSwitch = $product('switch', $catA, 0);
+    // A product switched out of every rule with no variant: no unit of it takes them.
+    $pOff = $product('off', $catA, 0);
     $pNew = $product('new', $catA);
     $pOld = $product('old', $catA);
     // A product of category A with its own sale: the sale stands in for every rule.
@@ -377,24 +380,30 @@ try {
         'product' => $db->setQuery("SELECT name, alias FROM `{$p}alfa_items_{$defaultKey}` WHERE id_item = {$pIn}")->loadAssoc(),
     ];
 
-    echo "fixture ids: items={$pIn},{$pOut},{$pExcl},{$pCatExcl},{$pSwitch},{$pNew},{$pOld},{$pAlways},{$pNever} variants={$vApply},{$vExcluded} discounts={$d1},{$d2},{$d3},{$d4},{$gStray} (inside the rolled-back transaction)\n";
+    echo "fixture ids: items={$pIn},{$pOut},{$pExcl},{$pCatExcl},{$pSwitch},{$pOff},{$pNew},{$pOld},{$pAlways},{$pNever} variants={$vApply},{$vExcluded} discounts={$d1},{$d2},{$d3},{$d4},{$gStray} (inside the rolled-back transaction)\n";
 
     $context = PriceContext::forIndex(currencyId: Currency::getDefault()->getId(), placeId: 0, usergroupId: 0)->withCustomer(customer: new User());
-    $items = [$pIn, $pOut, $pExcl, $pCatExcl, $pSwitch, $pNew, $pOld, $pAlways, $pNever];
+    $items = [$pIn, $pOut, $pExcl, $pCatExcl, $pSwitch, $pOff, $pNew, $pOld, $pAlways, $pNever];
 
-    /** The rules of this run matched to a product by their scope and exclusions, and after the product's switch. */
-    $matched = static function (int $itemId, array $mine) use ($context, $items): array {
+    /** The rules of this run matched to a product by their scope and exclusions, after the product's switch, and
+     *  applied to some unit of it: itself, or a published variant by its own switch. */
+    $matched = static function (int $itemId, array $mine) use ($context, $items, $db, $p): array {
         PriceDataLoader::forgetLoaded();
         $data = (new PriceDataLoader())->loadBatch($items, $context);
         $ids = static fn (array $rows): array => array_values(array_intersect(array_map(static fn (object $row): int => (int) $row->id, $rows), $mine));
+        $units = $ids($data->getDiscountsFor($itemId));
 
-        return ['rules' => $ids($data->getRuleDiscountsFor($itemId)), 'applied' => $ids($data->getDiscountsFor($itemId)), 'apply' => $data->rulesApplyFor($itemId)];
+        foreach ($db->setQuery("SELECT id, discount_rules FROM `{$p}alfa_item_combinations` WHERE item_id = {$itemId} AND state = 1")->loadObjectList() ?: [] as $variant) {
+            $units = array_merge($units, $ids($data->getUnitDiscountsFor($itemId, $variant->discount_rules === null ? null : (int) $variant->discount_rules, (int) $variant->id)));
+        }
+
+        return ['rules' => $ids($data->getRuleDiscountsFor($itemId)), 'applied' => $ids($data->getDiscountsFor($itemId)), 'apply' => $data->rulesApplyFor($itemId), 'units' => array_values(array_unique($units))];
     };
     $mine = [$d1, $d2, $d3, $d4];
 
     $reach = [];
 
-    foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
+    foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'off' => $pOff, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
         $reach[$name] = $matched($id, $mine);
     }
 
@@ -409,11 +418,11 @@ try {
     $counted = [];
 
     foreach (['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4] as $ruleName => $ruleId) {
-        foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
+        foreach (['in' => $pIn, 'out' => $pOut, 'excl' => $pExcl, 'catexcl' => $pCatExcl, 'switch' => $pSwitch, 'off' => $pOff, 'new' => $pNew, 'old' => $pOld, 'always' => $pAlways, 'never' => $pNever] as $name => $id) {
             $counted[$ruleName][$name] = [
                 'product' => $reaches($ruleId, $id),
                 'visitor' => $reaches($ruleId, $id, true),
-                'engine' => \in_array($ruleId, $reach[$name]['applied'], true),
+                'engine' => \in_array($ruleId, $reach[$name]['units'], true),
             ];
         }
     }
@@ -882,7 +891,8 @@ if (isset($result['error'])) {
     check('[RR1] ★ the product list filtered to the rule lists that product alone', $result['listed'], [$result['ids']['in']]);
     check('[RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes, and keeps the others',
         [$c['d2']['excl']['product'], $c['d2']['catexcl']['product'], $c['d2']['in']['product'], $c['d2']['out']['product']], [false, false, true, true]);
-    check('[RR3] ★ the reach leaves out the product whose own switch takes it out of every rule', [$c['d2']['switch']['product'], $c['d4']['switch']['product']], [false, false]);
+    check('[RR3] ★ the reach leaves out the product whose own switch takes it out of every rule when no variant of it takes them on its own', [$c['d2']['off']['product'], $c['d4']['off']['product']], [false, false]);
+    check('[RR3] ★ and counts the product switched out with a variant set to take them, as the engine prices that variant', [$c['d2']['switch']['product'], $c['d4']['switch']['product'], $c['d2']['switch']['engine'], $c['d4']['switch']['engine']], [true, true, true, true]);
     check('[RR4] ★ a rule leaving new products out for seven days of its own does not reach the product made today and reaches the one made thirty days ago', [$c['d3']['new']['product'], $c['d3']['old']['product']], [false, true]);
     check('[RR4] ★ a rule on the shop\'s days reaches both while the shop counts no product as new', [$c['d4']['new']['product'], $c['d4']['old']['product']], [true, true]);
     check('[RR4] ★ and leaves the product made today out once the shop counts ten days', $result['shopTen']['counted'], [false, true]);
