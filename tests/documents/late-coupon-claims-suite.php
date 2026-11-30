@@ -519,7 +519,7 @@ $itemLinesOf = static fn (int $orderId, array $quantities): array => OrderItemLi
     orderId: $orderId,
     docType: DocumentHelper::TYPE_INVOICE,
     picks: array_map(static fn (int $quantity): array => ['selected' => 1, 'quantity' => $quantity], $quantities),
-    language: 'en-GB',
+    language: DocumentHelper::defaultLanguageTag(),
 );
 
 /** A sales invoice of the given item lines with the charges the sales builder adds; its id, or why it was refused. */
