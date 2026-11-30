@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFulfillment;
@@ -231,8 +232,8 @@ class OrderModel extends AdminOrderModel
 
     /**
      * Project the order's child collections, the same detail the back-office
-     * order screen shows: lines, payments, shipments, contributions, history
-     * and the buyer's addresses.
+     * order screen shows: lines, payments, disputes, coupons, shipments,
+     * contributions, history and the buyer's addresses.
      *
      * Everything is flattened to scalars. The raw rows are unusable on the
      * wire for two separate reasons:
@@ -348,6 +349,22 @@ class OrderModel extends AdminOrderModel
                 'decided_at' => $d->decided_at,
             ],
             DisputeLedger::forOrder(orderId: (int) ($item->id ?? 0)),
+        );
+
+        // The coupons on the order, each by the id its removal takes (DELETE .../coupons/:couponId): the code, the
+        // rule's name and class, whether it ships free, and what it takes off with and without tax.
+        $item->coupons = array_map(
+            static fn (object $c): array => [
+                'id' => (int) $c->id_order_cart_rule,
+                'id_cart_rule' => (int) $c->id_cart_rule,
+                'code' => (string) $c->code,
+                'name' => (string) $c->name,
+                'discount_class' => (string) $c->discount_class,
+                'free_shipping' => (int) $c->free_shipping === 1,
+                'value_tax_incl' => $amount($c->value_tax_incl),
+                'value_tax_excl' => $amount($c->value_tax_excl),
+            ],
+            OrderCoupons::onOrder(orderId: (int) ($item->id ?? 0))->coupons,
         );
 
         // Each parcel's lines, read for the order's parcels in one statement.
