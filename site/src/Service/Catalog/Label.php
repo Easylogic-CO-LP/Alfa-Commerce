@@ -85,8 +85,7 @@ final readonly class Label
 
     /**
      * A label from its stored settings: a row of Options > Labels, the Options' New label, or a product's own label.
-     * The name is a text by language ({@see MultilingualHelper::resolveLangMap()}, a product's own label's through
-     * {@see MultilingualHelper::resolveTextMap()}) or a plain text.
+     * The name is a text by language ({@see MultilingualHelper::resolveLangMap()}) or a plain text.
      *
      * @param string $key The label's key.
      * @param string $kind One of the KIND_ constants.
