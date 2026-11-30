@@ -654,7 +654,8 @@ final class AutoIssuePolicy
      *
      * A discount follows the goods, so a balance larger than the goods still
      * to invoice stays unclaimed (an invoice issued without its
-     * share leaves one, OrderChargeLines::unclaimableDiscounts()). An
+     * share leaves one, and so does a coupon added after some of the goods
+     * were invoiced, OrderChargeLines::unclaimableDiscounts()). An
      * automatic issue then issues the order's invoices without it, and they
      * total more than the order: the documents log and the order's
      * notification name the amount, as the order's document screen does,
