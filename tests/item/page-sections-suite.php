@@ -8,7 +8,8 @@
  * own and the plugins' sections. This suite proves how it orders them and what a product's section that names a
  * general section does to it. PageSections and ItemSections are the component's own; Joomla is not booted and nothing
  * is read from a database: the few CMS classes they call are stand-ins declared here (Text answers the key, Surface
- * and Layout draw a mark per slot), and Joomla's Registry comes from the docroot's vendor folder.
+ * and Layout draw a mark per slot, HTMLHelper's content.prepare records each text and plays two content plugins), and
+ * Joomla's Registry comes from the docroot's vendor folder.
  *
  *   [PS1] the order: the description, the specifications, then the general sections, the product's own and the
  *         fields' sections by their ordering number, the plugins' sections last; a general section a product's
@@ -16,6 +17,11 @@
  *   [PS2] a product's section that replaces a general section keeps that section's place in the order, whatever
  *         number the product's row holds; its body is the product's and its title the general one's when it gives
  *         none; an empty body removes the section; a product's section of its own is placed by its own number.
+ *   [PS3] the texts the shop wrote run the content plugins: the description (its line breaks drawn first) and the
+ *         bodies of the general sections and of the product's own, in the context com_alfa.item; what the plugins
+ *         write is what the page shows, and a text they empty leaves no section; a general section a product's
+ *         replaces is never prepared, nor what a field or a plugin draws; a text is prepared once in a request,
+ *         however often the sections are collected.
  *
  *   php tests/item/page-sections-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-sections-suite.php
@@ -141,6 +147,42 @@ namespace {
     $sections = $collect(product([product_row(6, 'sizes', 12, 'Sizes here', '<p>One size.</p>')]));
     is_same('[PS2] a row naming a general section the product\'s categories do not admit is a section of its own, by its number', [keys_of($sections), $byKey($sections)['sizes']['ordering'] ?? null], [['description', 'delivery', 'sizes', 'warranty', 'returns'], 12]);
 
+    // [PS3] The content plugins.
+    $prepared = static fn (): array => array_column(\Joomla\CMS\HTML\HTMLHelper::$calls, 1);
+
+    // A request of its own: what the earlier arms prepared is forgotten.
+    (new \ReflectionProperty(\Alfa\Component\Alfa\Site\Helper\PageSections::class, 'prepared'))->setValue(null, []);
+    \Joomla\CMS\HTML\HTMLHelper::$calls = [];
+    $sections = $collect(product(
+        [product_row(7, 'returns', 0, '', '<p>Write to {emailcloak shop@example.com}.</p>'), product_row(8, '', 40, 'Video', '<p>{loadmoduleid 5}</p>')],
+        ['sections' => [$plugin]],
+        "First line\nSecond line {loadmoduleid 5}",
+    ));
+    is_same('[PS3] ★ the description and the shown sections\' bodies run the content plugins, each once, in the context com_alfa.item', [
+        array_unique(array_column(\Joomla\CMS\HTML\HTMLHelper::$calls, 0)),
+        array_unique(array_column(\Joomla\CMS\HTML\HTMLHelper::$calls, 2)),
+        $prepared(),
+    ], [
+        ['content.prepare'],
+        ['com_alfa.item'],
+        ["First line<br />\nSecond line {loadmoduleid 5}", '<p>Two days.</p>', '<p>Two years.</p>', '<p>Write to {emailcloak shop@example.com}.</p>', '<p>{loadmoduleid 5}</p>'],
+    ]);
+    is_same('[PS3] the description\'s line breaks are drawn before a plugin puts its markup in', $byKey($sections)['description']['body'], "First line<br />\nSecond line <div class=\"module-5\">\n</div>");
+    is_same('[PS3] what the plugins write is what a section shows', [$byKey($sections)['returns']['body'], $byKey($sections)['own-8']['body']], ['<p>Write to <a class="cloaked">shop@example.com</a>.</p>', '<p><div class="module-5">' . "\n" . '</div></p>']);
+    is_same('[PS3] the general section a product\'s section replaces is never prepared', \in_array('<p>Thirty days.</p>', $prepared(), true), false);
+    is_same('[PS3] what a plugin draws in a section is not prepared', array_filter($prepared(), static fn (string $text): bool => str_contains($text, 'data-layout')), []);
+
+    $calls = \count(\Joomla\CMS\HTML\HTMLHelper::$calls);
+    $again = $collect(product(
+        [product_row(7, 'returns', 0, '', '<p>Write to {emailcloak shop@example.com}.</p>'), product_row(8, '', 40, 'Video', '<p>{loadmoduleid 5}</p>')],
+        ['sections' => [$plugin]],
+        "First line\nSecond line {loadmoduleid 5}",
+    ));
+    is_same('[PS3] ★ collected again in the same request, no text is prepared again, and the sections are the same', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls) - $calls, $again], [0, $sections]);
+
+    $sections = $collect(product([product_row(9, 'delivery', 0, '', '<p>{nothing}</p>'), product_row(10, '', 50, 'Empty', '{nothing}')]));
+    is_same('[PS3] a text the plugins empty leaves no section', [isset($byKey($sections)['own-10']), $byKey($sections)['delivery']['body'] ?? null], [false, '<p></p>']);
+
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 
     exit($fail ? 1 : 0);
@@ -186,6 +228,26 @@ namespace Alfa\Component\Alfa\Administrator\Helper {
         public static function resolveLangMap(mixed $value): string
         {
             return \is_array($value) ? (string) reset($value) : (string) $value;
+        }
+    }
+}
+
+namespace Joomla\CMS\HTML {
+    /** content.prepare: records each call and plays two content plugins, a module loaded by id and an e-mail cloaked. */
+    final class HTMLHelper
+    {
+        /** @var list<array{0: string, 1: string, 2: string}> The key, the text and the context of every call. */
+        public static array $calls = [];
+
+        public static function _(string $key, mixed ...$arguments): string
+        {
+            $text = (string) ($arguments[0] ?? '');
+            self::$calls[] = [$key, $text, (string) ($arguments[2] ?? '')];
+
+            $text = str_replace('{loadmoduleid 5}', '<div class="module-5">' . "\n" . '</div>', $text);
+            $text = str_replace('{nothing}', '', $text);
+
+            return (string) preg_replace('/\{emailcloak ([^}]+)\}/', '<a class="cloaked">$1</a>', $text);
         }
     }
 }

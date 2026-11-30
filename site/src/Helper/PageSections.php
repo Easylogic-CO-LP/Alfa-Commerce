@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
 
@@ -26,6 +27,11 @@ defined('_JEXEC') or die;
  * contribute (the Sections surface) in contribution order. A section replaces an earlier one with the same key: a
  * product's section replaces the general section whose key it names and takes its place in the order (an empty body
  * removes it for that product). A section with nothing inside, or without a title, is not in the collection.
+ *
+ * The texts the shop writes, the description and the bodies of the general sections and of the product's own, run
+ * Joomla's content plugins as an article's text does ({loadmodule}, {loadmoduleid}, email cloaking and the rest), in
+ * the context com_alfa.item: once per text in a request, and never the text of a general section a product's section
+ * replaces. What a field or a plugin draws in a section is markup already and is left as it is.
  *
  * Every section has a stable key, from which the page derives its element ids: the general section's key, the
  * field's machine name, description, specifications, own-<id> for a product's section of its own, the plugin's
@@ -50,6 +56,23 @@ final class PageSections
     public const SPECIFICATIONS = 'specifications';
 
     /**
+     * The context the content plugins are told the texts come from.
+     *
+     * @since  2.3.0
+     */
+    public const CONTEXT = 'com_alfa.item';
+
+    /**
+     * The texts prepared in this request, by the text as the shop wrote it: each is prepared once, however often the
+     * sections are collected.
+     *
+     * @var array<string, string>
+     *
+     * @since  2.3.0
+     */
+    private static array $prepared = [];
+
+    /**
      * The product page's sections, in display order.
      *
      * @param object $item The product (full_desc, categories, sections, fields, surfaces).
@@ -63,9 +86,10 @@ final class PageSections
     {
         $sections = [];
 
-        // The description: the product's text and whatever a plugin adds under it.
+        // The description: the product's text, through the content plugins, and whatever a plugin adds under it. Its line
+        // breaks are the product's own, so they are drawn before a content plugin puts its markup in.
         $text = trim((string) ($item->full_desc ?? ''));
-        $body = ($text !== '' ? nl2br($text) : '') . Surface::render($item, ItemSurface::FullDescription);
+        $body = ($text !== '' ? self::prepare(nl2br($text)) : '') . Surface::render($item, ItemSurface::FullDescription);
         self::put($sections, self::DESCRIPTION, Text::_('COM_ALFA_ITEM_DESCRIPTION'), $body, PHP_INT_MIN, 'core');
 
         // The specifications: the fields placed there, one table row each.
@@ -119,6 +143,14 @@ final class PageSections
             self::put($sections, $key, $title, $body, $isField ? (int) ($field->ordering ?? 0) : PHP_INT_MAX, $isField ? 'field' : 'plugin');
         }
 
+        // The texts the shop wrote, of the sections left once the product's have replaced the general ones, through the
+        // content plugins.
+        foreach ($sections as $key => $section) {
+            if ($section['source'] === 'general' || $section['source'] === 'product') {
+                $sections[$key]['body'] = self::prepare($section['body']);
+            }
+        }
+
         $list = array_values(array_filter(
             $sections,
             static fn (array $section): bool => trim($section['body']) !== '' && $section['title'] !== '',
@@ -153,6 +185,23 @@ final class PageSections
     public static function key(string $key): string
     {
         return ItemSections::key($key);
+    }
+
+    /**
+     * A text the shop wrote as Joomla's content plugins leave it, as an article's text: once per text in a request. A
+     * text with nothing in it is left as it is.
+     *
+     * @param string $text The text, HTML.
+     *
+     * @since  2.3.0
+     */
+    private static function prepare(string $text): string
+    {
+        if (trim($text) === '') {
+            return $text;
+        }
+
+        return self::$prepared[$text] ??= (string) HTMLHelper::_('content.prepare', $text, '', self::CONTEXT);
     }
 
     /**
