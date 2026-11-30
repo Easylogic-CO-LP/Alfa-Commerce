@@ -150,8 +150,10 @@ class ItemController extends FormController
             }
         }
 
-        if (\is_array($validData['prices'] ?? null)) {
-            $validData['prices'] = self::storedPriceRows(rows: $validData['prices']);
+        $prices = self::postedPriceRows(rows: $validData['prices'] ?? null, form: \is_array($raw) ? $raw : []);
+
+        if ($prices !== null) {
+            $validData['prices'] = $prices;
         }
 
         return parent::preSaveHook(model: $model, validData: $validData);
@@ -169,6 +171,28 @@ class ItemController extends FormController
     private static function storedPriceRows(array $rows): array
     {
         return array_map(static fn ($row) => \is_array($row) ? PriceRowDates::stored(row: $row) : $row, $rows);
+    }
+
+    /**
+     * The product's own price rows a form posts, as the save writes them: its rows, their periods stored as UTC; none at
+     * all when its editor was on the page and held no row (the editor's presence marker, prices_posted), so the save
+     * removes every row; null when the form had no editor, so the save keeps them. The product form and the items
+     * list's price window read their post by this one rule; a REST or code write that leaves prices out keeps them.
+     *
+     * @param mixed $rows The rows posted: the validated field's value, or the form's as posted.
+     * @param array $form The form as posted (jform).
+     *
+     * @return array|null The rows to write; null to keep the stored ones.
+     *
+     * @since  2.3.0
+     */
+    private static function postedPriceRows(mixed $rows, array $form): ?array
+    {
+        if (\is_array($rows)) {
+            return self::storedPriceRows(rows: $rows);
+        }
+
+        return (string) ($form['prices_posted'] ?? '') === '1' ? [] : null;
     }
 
     /**
@@ -1652,10 +1676,8 @@ class ItemController extends FormController
      * cells, the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
      * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product another
      * user holds checked out is refused. A save made on prices changed elsewhere since the window read them is refused
-     * (prices_state). A refused save's rows are shown again, as they were typed.
-     *
-     * Rows are posted only while the editor holds one, as on the product form: an editor emptied of every row changes
-     * none of them.
+     * (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row removes
+     * them, as on the product form (postedPriceRows()).
      *
      * @since  2.3.0
      */
@@ -1689,9 +1711,12 @@ class ItemController extends FormController
             ),
         ];
 
-        // The rows' periods typed in the operator's time zone, stored as UTC, as the product form's save stores them.
-        if (\is_array($jform['prices'] ?? null)) {
-            $data['prices'] = self::storedPriceRows(rows: $jform['prices']);
+        // The rows by the product form's own rule: their periods stored as UTC, and an editor emptied of every row
+        // removes them.
+        $prices = self::postedPriceRows(rows: $jform['prices'] ?? null, form: $jform);
+
+        if ($prices !== null) {
+            $data['prices'] = $prices;
         }
 
         $write = ItemWriteService::change(id: $itemId)->with($data);

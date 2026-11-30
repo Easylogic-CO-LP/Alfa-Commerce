@@ -101,6 +101,7 @@ class AlfapricesField extends FormField
             rows: $rows,
             itemId: $itemId,
             storedMemberships: $itemId > 0 ? self::storedMemberships(itemId: $itemId) : null,
+            presence: $this->getName($this->fieldname . '_posted'),
         );
     }
 
@@ -155,12 +156,15 @@ class AlfapricesField extends FormField
      *                                                                                 with its form's.
      * @param int $combinationId The variant whose price rows these are (its Studio); 0 for the product's own. Its rows
      *                           preview under the variant's own discount rules switch.
+     * @param string $presence The name of the editor's presence marker, posted with it whatever rows it holds, so a
+     *                         save tells an editor emptied of every row (remove them) from a form without the editor
+     *                         (keep them); '' for none.
      *
      * @return string HTML
      *
      * @since  2.0.0
      */
-    public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null, int $combinationId = 0): string
+    public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null, int $combinationId = 0, string $presence = ''): string
     {
         Factory::getApplication()->getDocument()->getWebAssetManager()
             ->useStyle('com_alfa.prices')
@@ -193,6 +197,7 @@ class AlfapricesField extends FormField
                 'rules' => (string) ((new PriceDataLoader())->combinationDiscountSwitch($combinationId) ?? ''),
             ] : null,
             'preview' => static fn (array $row): array => self::rowPreview(itemId: $itemId, row: $row, combinationId: $combinationId),
+            'presence' => $presence,
         ]);
     }
 

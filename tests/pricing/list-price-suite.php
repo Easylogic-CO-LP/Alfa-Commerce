@@ -38,6 +38,11 @@
  *   [LW9] ★ a cell that would take a variant's custom discount with it is refused, nothing written.
  *   [LW10] ★ a save over prices changed since the window read them is refused, nothing written.
  *   [LW11] ★ a product another user holds checked out opens read only and its save is refused, nothing written.
+ *   [LE1] the product's price editor posts a presence marker with it; a variant's editor (its Studio) does not.
+ *   [LE2] ★ the product form's save with its editor emptied of every row removes them; a form without the editor
+ *         keeps them.
+ *   [LE3] ★ the window's save with its editor emptied of every row removes them.
+ *   [LE4] ★ a write built in code that leaves prices out keeps them, as a REST write does.
  *   [T1] every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: products of this run's own through the real item model, unpublished and excluded from every discount rule
@@ -71,6 +76,7 @@ use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -212,8 +218,11 @@ $posted = static fn (string $value, string $sale = '', string $saleType = ''): a
     'publish_up' => '', 'publish_down' => '',
 ];
 
+/** What the item screen posts for each disposable product, to save it again as the screen does. */
+$posts = [];
+
 /** A disposable product: unpublished, excluded from every discount rule, with the price rows given. */
-$product = static function (string $tag, array $rows) use ($saveItem, $tags, $run, $category): int {
+$product = static function (string $tag, array $rows) use ($saveItem, $tags, $run, $category, &$posts): int {
     $data = [
         'id' => 0, 'state' => 0, 'discount_rules' => '0',
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
@@ -226,7 +235,10 @@ $product = static function (string $tag, array $rows) use ($saveItem, $tags, $ru
         $data['alias_' . $key] = 'lp-disposable-' . $tag . '-' . $run . '-' . $key;
     }
 
-    return $saveItem($data);
+    $itemId = $saveItem($data);
+    $posts[$itemId] = ['id' => $itemId] + $data;
+
+    return $itemId;
 };
 
 /**
@@ -558,6 +570,36 @@ try {
         'message' => $heldSave['message'],
         'rows' => $rowsOf($pVar) === $rowsBefore,
     ];
+
+    // [LE1] the product's editor posts its presence marker; a variant's editor (its Studio) does not.
+    $pEmpty = $product('empty', [$posted('70'), $posted('71')]);
+    $pKeep = $product('keep', [$posted('80')]);
+    $pWindowEmpty = $product('windowempty', [$posted('90')]);
+    $editorForm = $itemModel->getForm([], false);
+    $editorForm->bind(['id' => $pKeep, 'prices' => []]);
+    $studioEditor = AlfapricesField::renderPrices(controlBase: 'jform[combination_prices][1]', rows: [], showModify: true, itemId: $pKeep);
+    $result['presence'] = [
+        'form' => str_contains((string) $editorForm->getInput('prices'), 'name="jform[prices_posted]" value="1" data-price-presence'),
+        'studio' => str_contains($studioEditor, 'data-price-presence'),
+    ];
+
+    // [LE2] the product form's save with its editor emptied of every row removes them; a form without the editor keeps
+    // them.
+    $emptied = $posts[$pEmpty];
+    unset($emptied['prices']);
+    $saveItem($emptied + ['prices_posted' => '1']);
+    $kept = $posts[$pKeep];
+    unset($kept['prices']);
+    $saveItem($kept);
+    $result['presence']['screen'] = [\count($rowsOf($pEmpty)), \count($rowsOf($pKeep))];
+
+    // [LE3] the window's save with its editor emptied of every row removes them.
+    $windowEmptied = $saveWindow($pWindowEmpty, ['prices_posted' => '1', 'combination_price_cells' => []], PricesState::ofItems([$pWindowEmpty])[$pWindowEmpty]);
+    $result['presence']['window'] = [$windowEmptied['saved'], \count($rowsOf($pWindowEmpty))];
+
+    // [LE4] a write built in code that leaves prices out keeps them.
+    $codeWrite = ItemWriteService::change(id: $pKeep)->with(['sku' => 'LP-' . strtoupper($run)])->save();
+    $result['presence']['code'] = [$codeWrite->saved, \count($rowsOf($pKeep))];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()];
 } finally {
@@ -640,6 +682,14 @@ if (isset($result['error'])) {
     check('[LW11] ★ another user holds the product: the window is read only, the save refused with the list\'s notice, nothing written',
         [$result['held']['editable'], $result['held']['by'], $result['held']['saved'], $result['held']['message'], $result['held']['rows']],
         [false, $super + 100000, false, Text::_('COM_ALFA_INLINE_LOCKED'), true]);
+
+    echo "\nan editor emptied of every row\n";
+    check('[LE1] the product\'s editor posts its presence marker; a variant\'s editor does not',
+        [$result['presence']['form'], $result['presence']['studio']], [true, false]);
+    check('[LE2] ★ the product form\'s save with its editor emptied removes every row; a form without the editor keeps them',
+        $result['presence']['screen'], [0, 1]);
+    check('[LE3] ★ the window\'s save with its editor emptied removes every row', $result['presence']['window'], [true, 0]);
+    check('[LE4] ★ a write built in code that leaves prices out keeps them', $result['presence']['code'], [true, 1]);
 }
 
 echo "\nthe sources\n";
