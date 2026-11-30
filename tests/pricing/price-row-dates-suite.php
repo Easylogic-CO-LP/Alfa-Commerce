@@ -34,7 +34,8 @@
  *   [API] ★ the item form loaded for the REST API keeps Joomla's Date parsing on its publish dates: an ISO UTC
  *         value with seconds, T and Z is stored unchanged, an offset is that moment, text without an offset is read
  *         in the API user's zone, as before; the item screen's own form keeps the operator's language order.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: one unpublished product of this run's own per language, written inside a transaction that is rolled
  * back. It reads one category of the shop and writes nothing that survives the run. The Greek arms need the el-GR
@@ -73,6 +74,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -455,9 +457,15 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$count, $after[$key] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

@@ -45,7 +45,8 @@
  *         its own, the unpublished one and an own label outside its dates marked not shown now.
  *   [LB11] ★ a product saved by code (ItemWriteService::change()) on a site whose time zone is not UTC keeps the dates
  *         it had stored: its publishing dates and its own labels' periods are laid back as UTC and not turned again.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: labels and products of this run's own, the products in a published category of the shop (read, not
  * written). The run needs one; it says so and stops otherwise.
@@ -92,6 +93,7 @@ use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -710,9 +712,15 @@ $after = $census();
 $diff = [];
 
 foreach ($after as $table => $count) {
-    if (($before[$table] ?? null) !== $count) {
+    if (($before[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
         $diff[$table] = [$before[$table] ?? null, $count];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held', $diff, []);

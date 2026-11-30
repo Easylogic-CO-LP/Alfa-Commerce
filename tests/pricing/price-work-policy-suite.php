@@ -38,8 +38,8 @@
  *   [WP6]  ★ a rule's change (syncReach(), the discount's scope): within the budget written now and told so; past it
  *          marked and left, the operator told that the background work follows, as information.
  *   [WP7]  ★ the seconds: a write past its deadline finishes the chunk under way and leaves the next marked and owed.
- *   [T1]   every table holds exactly the rows it held, read on a second connection, and nothing of the run's products
- *          outlived the rollback.
+ *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
+ *          own meanwhile (harness BackgroundTables), and nothing of the run's products outlived the rollback.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-work-policy-suite.php
  */
@@ -71,6 +71,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -419,9 +420,15 @@ check('[T1] ★ nothing of the run outlived the rollback, by the ids it knows (a
 $others = [];
 
 foreach ($moved as $table => $count) {
-    if (($after[$table] ?? null) !== $count) {
+    if (($after[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
         $others[$table] = ['held' => $count, 'holds' => $after[$table] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $others, []);

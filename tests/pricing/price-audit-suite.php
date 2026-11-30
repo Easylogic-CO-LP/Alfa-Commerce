@@ -62,7 +62,8 @@
  *         that sentence live.
  *   [T1]  nothing of the run outlived the rollback, by the ids it knows: a row of its products, rules or tax found on
  *         a second connection is a failure, removed and named; and every table holds exactly the rows it held, a
- *         table that moved with none of the run's rows named with its newest rows (another writer's, on a shared shop).
+ *         table that moved with none of the run's rows named with its newest rows (another writer's, on a shared shop),
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables), which a note names.
  *
  * Fixtures: products, discounts and taxes of this run's own, in two published categories and one published
  * manufacturer of the shop (read, not written). The run needs those three to exist; it says so and stops otherwise.
@@ -117,6 +118,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -832,7 +834,7 @@ $telling = ['id', 'created_at', 'created', 'modified', 'handler', 'origin', 'sub
 $others = [];
 
 foreach ($moved as $table => $count) {
-    if (($after[$table] ?? null) === $count) {
+    if (($after[$table] ?? null) === $count || BackgroundTables::owns(table: $table, prefix: $p)) {
         continue;
     }
 
@@ -844,6 +846,12 @@ foreach ($moved as $table => $count) {
     }
 
     $others[$table] = ['held' => $count, 'holds' => $after[$table] ?? null, 'newest' => $newest];
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $others, []);

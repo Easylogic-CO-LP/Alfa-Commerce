@@ -28,7 +28,8 @@
  *         Online sales does; a write that leaves it as it was, or writes the default where none was stored, keeps
  *         them. The arm stores a page of its own in the page cache and reads whether it is still there; a change drops
  *         the site's stored guest pages too, which are stored again on the next visits.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: one published category and one published product with a price, its texts written in the default language
  * and partly in a second content language, and one page section of its own; all written inside the fixture
@@ -72,6 +73,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 CliSessionRow::watch();
 
@@ -412,9 +414,15 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$count, $after[$key] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

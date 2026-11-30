@@ -36,7 +36,8 @@
  *   [IS13] ★ "only these" with no method chosen is refused by the forms' rule and by the writer; a list is never
  *         written naming a method that does not exist; an unpublished method of a list is offered to its form, marked.
  *   [IS14] the Products list's filters: limited to a method, limited to methods alone.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two published carriers of this run's own, admitted to everyone (the wildcard row on each scope), three
  * published, priced products that do not track stock, one product with three variant rows, and two carts of this
@@ -82,6 +83,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
@@ -537,9 +539,15 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$count, $after[$key] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

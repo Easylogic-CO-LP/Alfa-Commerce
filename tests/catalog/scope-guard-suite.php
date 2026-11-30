@@ -44,7 +44,8 @@
  *         it) is marked in the recipients field, is never sent the order's details: the status e-mail names it first
  *         as not sent to, once, and sends to the staff alone; the order's history says it in one line naming it; the
  *         one definition of "the status tells staff" counts the staff alone.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: categories, manufacturers, a place, payment and shipping methods, a customer group, a product with a
  * price row, discounts and accounts (with their groups) of this run's own, and for SG13 a deny of the administrator
@@ -98,6 +99,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
@@ -765,9 +767,15 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$count, $after[$key] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

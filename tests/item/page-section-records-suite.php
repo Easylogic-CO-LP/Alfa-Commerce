@@ -19,7 +19,8 @@
  *         the list moves on the page, an unpublished one is not read, and a section limited to categories applies to
  *         the products of those only.
  *   [PR6] ★ deleting a section deletes the products' sections written in its place, and its categories.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two categories, an informational choice field and one the customer chooses, a product's section row, and
  * the sections this run saves; all written inside the fixture transaction and rolled back. The language tables of the
@@ -57,6 +58,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 CliSessionRow::watch();
@@ -255,9 +257,15 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $rows) {
-    if (($after[$key] ?? null) !== $rows) {
+    if (($after[$key] ?? null) !== $rows && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$rows, $after[$key] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

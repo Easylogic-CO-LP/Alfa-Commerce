@@ -25,7 +25,8 @@
  *         others' at the category's.
  *   [TX7] (needs no tax of the shop over the run's category) ★ while only the tax naming one product exists, the price
  *         check's finding of products no tax reaches holds the other two and not the named one.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/tax-scope-suite.php
  *
@@ -66,6 +67,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -368,9 +370,15 @@ $after = $census();
 $diff = [];
 
 foreach ($before as $table => $count) {
-    if (($after[$table] ?? null) !== $count) {
+    if (($after[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
         $diff[$table] = ['before' => $count, 'after' => $after[$table] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held', $diff, []);

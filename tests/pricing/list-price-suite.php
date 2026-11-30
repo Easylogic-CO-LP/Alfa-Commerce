@@ -58,7 +58,8 @@
  *         does not work out the others; a page within the bound prices every product.
  *   [LA3] ★ a product past the bound shows a plain Price link into its price window; without the window, a note.
  *   [LA4] the list prices its page under the bound and says once, above the list, why.
- *   [T1] every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1] every table of the schema holds exactly the rows it held, read on a second connection,
+ *        but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: products of this run's own through the real item model, unpublished and excluded from every discount rule
  * (their own switch), so the shop's running discounts never move a figure; their variants and the variants' price rows
@@ -111,6 +112,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -897,9 +899,15 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$count, $after[$key] ?? null];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

@@ -76,7 +76,9 @@
  *   [MG1] ★ a per-language key of a field the form does not translate is not recovered from the post, every other
  *         undeclared key still is; a discount saved with a stray alias_<lang> and foo_<lang> saves its name and
  *         gives its language table no column; a product saves its name and its alias per language.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile (harness BackgroundTables: the runner's queue and rows, the bells, the price
+ *         index, Joomla's logs), where no row of the run's products or rules is left.
  *
  * Fixtures: products and rules of this run's own in two published categories of the shop (read, not written). The run
  * needs those two categories; it says so and stops otherwise.
@@ -127,6 +129,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -290,7 +293,10 @@ $hook = new \ReflectionMethod($itemController, 'preSaveHook');
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
 $now = ActiveDateCondition::now();
 
-$saveItem = static function (array $data) use ($app, $itemModel, $itemController, $hook): int {
+// The ids of the run's products and rules, by the column that names them: what [T1] looks for after the rollback.
+$runIds = ['item_id' => [], 'discount_id' => []];
+
+$saveItem = static function (array $data) use ($app, $itemModel, $itemController, $hook, &$runIds): int {
     $app->getInput()->post->set('jform', $data);
     $form = $itemModel->getForm($data, false);
     $valid = $form ? $itemModel->validate($form, $data) : false;
@@ -305,7 +311,10 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
         throw new \RuntimeException('item save refused: ' . $itemModel->getError());
     }
 
-    return (int) $itemModel->getState('item.id');
+    $id = (int) $itemModel->getState('item.id');
+    $runIds['item_id'][] = $id;
+
+    return $id;
 };
 
 $product = static function (string $tag, int $category, int $rules = 1, string $sale = '', array $more = []) use ($saveItem, $named, $run): int {
@@ -321,7 +330,7 @@ $product = static function (string $tag, int $category, int $rules = 1, string $
     ] + $named('DS disposable ' . $tag . ' ' . $run, 'ds-disposable-' . $tag . '-' . $run));
 };
 
-$saveRule = static function (array $data) use ($app, $factory, $ruleNamed, $run): int {
+$saveRule = static function (array $data) use ($app, $factory, $ruleNamed, $run, &$runIds): int {
     $data += ['id' => 0, 'state' => 1, 'is_amount' => 0, 'behavior' => 1, 'apply_before_tax' => 1, 'manufacturers' => [0], 'places' => [0], 'usergroups' => [0], 'users' => [0]]
         + $ruleNamed('DS disposable rule ' . ($data['tag'] ?? '') . ' ' . $run);
     unset($data['tag']);
@@ -332,7 +341,10 @@ $saveRule = static function (array $data) use ($app, $factory, $ruleNamed, $run)
         throw new \RuntimeException('discount save refused: ' . $model->getError());
     }
 
-    return (int) $model->getState('discount.id');
+    $id = (int) $model->getState('discount.id');
+    $runIds['discount_id'][] = $id;
+
+    return $id;
 };
 
 $params = ComponentHelper::getParams('com_alfa');
@@ -1048,9 +1060,21 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$count, $after[$key] ?? null];
     }
+}
+
+// The tables the shop writes meanwhile are not judged by their count: the run's own products and rules are looked
+// for in them instead.
+foreach (BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds) as $table => $rows) {
+    $moved[$table] = ['rows of the run' => $rows];
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);

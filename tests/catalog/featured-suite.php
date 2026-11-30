@@ -37,7 +37,8 @@
  *         and takes 1 or 0 (the catalogue 1 alone), anything else answering 400; the API's item read states it.
  *   [FE8] ★ the Manufacturers menu item: its display options offer Only featured (a switch, No by default); the
  *         page's options read it, and the page's own model then lists the featured manufacturers alone.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: a category of this run's own with three categories inside it, three manufacturers and four products in it,
  * made inside one transaction that is rolled back; the products through the real product model, the others by SQL with
@@ -88,6 +89,7 @@ use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -798,9 +800,15 @@ $after = $census();
 $moved = [];
 
 foreach ($after as $table => $count) {
-    if (($before[$table] ?? null) !== $count) {
+    if (($before[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
         $moved[$table] = [$before[$table] ?? null, $count];
     }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
