@@ -1030,13 +1030,21 @@ class ItemsModel extends UrlListModel
 
         // The discount rule filter: the bar lists no rules of its own (a menu item's preset or a link narrows the list
         // to a rule's products). While the listing holds such a filter the bar shows those rules alone, so the visitor
-        // sees what narrows the list and may take it off, and a submit of the bar keeps it.
+        // sees what narrows the list and may take it off, and a submit of the bar keeps it. A rule the shop's filters
+        // do not offer (its In the shop's filters switch), or every rule while the Options hide the discount filter, is
+        // not shown: the bar then carries the filter unseen, so a submit still keeps the list the menu item made.
         $discountIds = array_values(array_filter(array_map('intval', (array) $this->getState('filter.discount', []))));
 
         if ($discountIds === []) {
             $form->removeField('discount', 'filter');
-        } else {
+        } elseif (self::discountFilterShown() && $this->offeredDiscounts($discountIds) === $discountIds) {
             $form->setFieldAttribute('discount', 'only', implode(',', $discountIds), 'filter');
+        } else {
+            foreach (['type' => 'hidden', 'layout' => 'joomla.form.field.hidden', 'multiple' => 'false'] as $attribute => $value) {
+                $form->setFieldAttribute('discount', $attribute, $value, 'filter');
+            }
+
+            $form->setValue('discount', 'filter', implode(',', $discountIds));
         }
 
         // The featured filter: the bar offers none of its own (a menu item's preset or a module's View all link narrows
@@ -3174,15 +3182,17 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * The discount rules the filters offer: the published rules that price at least one product of the current result
-     * now, under every other active filter (the discount facet drops its own selection, as the labels facet does), read
-     * as the listing's discount filter reads them: from the rules the price index recorded beside the visitor's own row
+     * The discount rules the filters offer: the published rules set to show in the shop's filters (their In the shop's
+     * filters switch) that price at least one product of the current result now, under every other active filter (the
+     * discount facet drops its own selection, as the labels facet does), read as the listing's discount filter reads
+     * them: from the rules the price index recorded beside the visitor's own row
      * ({@see PriceIndexSyncService::discountedSql()}), so a product whose own sale stands in for the rules counts for
      * none. By id, in the order of the Discounts screen, each with the name the shopper reads (the customer's name when
      * the rule has one): [id => ['id' => 14, 'name' => 'Black Friday', 'count' => 12]]; the count only when asked for.
-     * One grouped read over the result, the same index the listing reads, whatever the number of rules. None with no
-     * price read (catalogue only), while the index is built after an update or while the visitor's own prices are not
-     * in it yet: the listing's discount filter would match nothing then.
+     * One grouped read over the result, the same index the listing reads, whatever the number of rules. None while the
+     * Options hide the discount filter ({@see self::discountFilterShown()}), whatever a filters module says; none with
+     * no price read (catalogue only), while the index is built after an update or while the visitor's own prices are
+     * not in it yet: the listing's discount filter would match nothing then.
      *
      * @param bool $withCounts Whether each rule comes with how many products of the result it prices.
      *
@@ -3192,7 +3202,7 @@ class ItemsModel extends UrlListModel
      */
     public function getAvailableDiscounts(bool $withCounts = false): array
     {
-        if (!ShopMode::sellsOnline() || !$this->pricesReadable() || PriceIndexSyncService::isBuilding()) {
+        if (!self::discountFilterShown() || !ShopMode::sellsOnline() || !$this->pricesReadable() || PriceIndexSyncService::isBuilding()) {
             return [];
         }
 
@@ -3206,7 +3216,7 @@ class ItemsModel extends UrlListModel
             ->clear('order')
             ->clear('group')
             ->join('INNER', $db->quoteName(PriceIndexSyncService::DISCOUNTS_TABLE, 'pd') . ' ON ' . implode(' AND ', array_map($row, ['context_id', 'item_id', 'combination_id', 'valid_from'])))
-            ->join('INNER', $db->quoteName('#__alfa_discounts', 'dr') . ' ON ' . $db->quoteName('dr.id') . ' = ' . $db->quoteName('pd.discount_id') . ' AND ' . $db->quoteName('dr.state') . ' = 1')
+            ->join('INNER', $db->quoteName('#__alfa_discounts', 'dr') . ' ON ' . $db->quoteName('dr.id') . ' = ' . $db->quoteName('pd.discount_id') . ' AND ' . $db->quoteName('dr.state') . ' = 1 AND ' . $db->quoteName('dr.filterable') . ' = 1')
             ->select($db->quoteName('pd.discount_id') . ', COUNT(DISTINCT ' . $db->quoteName('a.id') . ') AS ' . $db->quoteName('cnt'))
             ->group($db->quoteName('pd.discount_id'));
 
@@ -3249,6 +3259,42 @@ class ItemsModel extends UrlListModel
         }
 
         return $out;
+    }
+
+    /**
+     * Whether the shop shows the discount rule filter at all (Options > General > Catalog, Discount filter). Hidden, no
+     * filter of the shop shows a rule: the filters modules' Discount section and the listing's bar alike, whatever a
+     * module or a rule says. A menu item's preset still lists its rules' products.
+     *
+     * @since  2.3.0
+     */
+    private static function discountFilterShown(): bool
+    {
+        return (int) ComponentHelper::getParams('com_alfa')->get('discount_filter', 1) === 1;
+    }
+
+    /**
+     * Of these discount rules, the ones the shop's filters offer (their In the shop's filters switch), in the order
+     * given: one read by id.
+     *
+     * @param int[] $ids The rules.
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    private function offeredDiscounts(array $ids): array
+    {
+        $db = $this->getDatabase();
+        $offered = array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__alfa_discounts'))
+                ->whereIn($db->quoteName('id'), $ids)
+                ->where($db->quoteName('filterable') . ' = 1'),
+        )->loadColumn() ?: []);
+
+        return array_values(array_intersect($ids, $offered));
     }
 
     /**

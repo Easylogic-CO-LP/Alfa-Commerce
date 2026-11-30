@@ -323,6 +323,22 @@
             description=""
     />
 
+    <!-- In the shop's filters: the shoppers see the rule as a choice in the filters (the Discount section of a filters
+         panel), as an item field's Filterable switch does for a field. Options > Catalog hides the discount filter
+         everywhere, whatever a rule says. -->
+    <field
+            name="filterable"
+            type="radio"
+            layout="joomla.form.field.radio.switcher"
+            default="1"
+            filter="integer"
+            label="COM_ALFA_FORM_LBL_DISCOUNT_FILTERABLE"
+            description="COM_ALFA_FORM_DESC_DISCOUNT_FILTERABLE"
+    >
+      <option value="0">JNO</option>
+      <option value="1">JYES</option>
+    </field>
+
     <field
             name="state"
             type="list"

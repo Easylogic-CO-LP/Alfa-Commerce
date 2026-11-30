@@ -61,6 +61,8 @@ if ($this->reachOf > 0) {
 
                 <?php echo $this->form->renderField('publish_up'); ?>
                 <?php echo $this->form->renderField('publish_down'); ?>
+
+                <?php echo $this->form->renderField('filterable'); ?>
             </fieldset>
 
             <?php // What the rule applies to: each kind with its exception right under it (an exception always wins),
