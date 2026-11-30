@@ -891,18 +891,15 @@ class HtmlView extends BaseHtmlView
             $metaTitle = $metaTitle . ' - ' . $siteName;
         }
 
-        // Meta Description
+        // Meta Description: the category's own, else made from its description as written, the content plugins'
+        // tokens taken out (AlfaHelper::metaDescription()); else the menu item's.
         $metaDescription = $this->params->get('menu-meta_description', '');
+        $fromText = AlfaHelper::metaDescription(text: (string) ($this->category->desc ?? ''));
 
         if (!empty($this->category->meta_desc)) {
             $metaDescription = $this->category->meta_desc;
-        } elseif (!empty($this->category->desc)) {
-            $metaDescription = AlfaHelper::cleanContent(
-                html: $this->category->desc,
-                removeTags: true,
-                removeScripts: true,
-                removeIsolatedPunctuation: false,
-            );
+        } elseif ($fromText !== '') {
+            $metaDescription = $fromText;
         }
 
         $document->setTitle($metaTitle);
