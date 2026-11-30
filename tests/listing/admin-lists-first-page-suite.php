@@ -61,6 +61,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginSettings;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Session\Session;
@@ -79,14 +80,27 @@ $container->alias('session', 'session.cli')
 $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
-$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+// English, whatever the site's administrator language: FP5 reads the button's words from the component's own strings.
+$english = Language::getInstance('en-GB');
+Factory::$language = $english;
+$app->loadLanguage($english);
+$english->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 $app->loadIdentity(new User(0));
 
-// The administrator's template pinned by hand, as a page render would set it: the layout of FP5 renders without asking.
-(new ReflectionProperty(CMSApplication::class, 'template'))
-    ->setValue($app, (object) ['template' => 'atum', 'params' => new Registry(), 'parent' => '', 'inheritable' => 0]);
-$app->set('themeInherits', '');
+// The document an administrator page has, as the application's dispatch gives every page.
+$app->loadDocument();
+
+// The layout of FP5 renders as a page draws it, asking the application for its template; a suite runs from the site
+// docroot, where the administrator's template is not among the installed templates, so an installed one is pinned, as
+// the suites that already draw the administrator's layouts do.
+$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
+
+if ($installedTemplates !== []) {
+    (new ReflectionProperty(CMSApplication::class, 'template'))
+        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new Registry(), 'parent' => '']);
+    $app->set('themeInherits', '');
+}
 
 $db = $container->get('DatabaseDriver');
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
