@@ -196,10 +196,13 @@ $db->transactionStart();
 
 try {
     // The sections: one in the default language only, one in both.
+    // Two sections of the product's own (they replace no page section), as the product's Sections tab writes them.
     $sectionsTable = $db->replacePrefix(ItemSections::TABLE);
-    $db->setQuery('INSERT INTO ' . $db->quoteName($sectionsTable) . " (item_id, section_key, position) VALUES ({$itemId}, '', 0)")->execute();
+    $sectionRowOf = 'INSERT INTO ' . $db->quoteName($sectionsTable) . ' (' . implode(', ', $db->quoteName(['item_id', ItemSections::REPLACES, 'ordering'])) . ')'
+        . " VALUES ({$itemId}, 0, 0)";
+    $db->setQuery($sectionRowOf)->execute();
     $sOnly = (int) $db->insertid();
-    $db->setQuery('INSERT INTO ' . $db->quoteName($sectionsTable) . " (item_id, section_key, position) VALUES ({$itemId}, '', 0)")->execute();
+    $db->setQuery($sectionRowOf)->execute();
     $sBoth = (int) $db->insertid();
     $sectionRow = static fn (string $tag, int $id, string $title, string $body): string => 'INSERT INTO ' . $db->quoteName($db->replacePrefix(ItemSections::TABLE . '_' . $tag))
         . ' (' . ItemSections::LANG_PK . ', title, body) VALUES (' . $id . ', ' . $db->quote($title) . ', ' . $db->quote($body) . ')';
