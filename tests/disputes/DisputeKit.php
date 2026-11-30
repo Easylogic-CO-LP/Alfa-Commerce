@@ -8,7 +8,8 @@
  * Every row a suite makes hangs off disposable orders and methods it creates; all are removed by their ids on every exit
  * path (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, one-time keys), and the
  * census of the tables the suites touch must read the same before and after; of the queue, the bells and the action
- * log, which the shop writes meanwhile, none of the run's own rows may be left. No shop stock is used: orders are placed
+ * log, which the shop writes meanwhile, none of the run's own rows may be left, nor a delayed run of the shop's checks
+ * its writes owed (DelayedRuns), which the teardown withdraws. No shop stock is used: orders are placed
  * with deduct_stock off.
  *
  * The REST suites that share the kit also need harness/ApiCall.php and harness/ApiCallWorker.php, and an active Super
@@ -42,6 +43,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
@@ -117,6 +119,9 @@ final class DisputeKit
 
     private bool $torn = false;
 
+    /** When the run began, by the database's clock: the delayed runs its writes owe are withdrawn from then. */
+    private string $since = '';
+
     private const TABLES = [
         'alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_disputes', 'alfa_order_activity_log',
         'alfa_notifications', 'alfa_tasks', 'alfa_payments', 'alfa_user_info', 'action_logs',
@@ -150,6 +155,7 @@ final class DisputeKit
         )->loadResult();
         $this->before = $this->census();
         $this->lastIds = $this->lastIds();
+        $this->since = DelayedRuns::since(db: $this->db);
         $this->attentionBefore = (int) $this->db->setQuery("SELECT COUNT(*) FROM `{$this->p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
         register_shutdown_function(fn () => $this->teardown());
 
@@ -194,6 +200,8 @@ final class DisputeKit
         $this->check('[census] every table holds what it held before the run', $judged($after), $judged($this->before));
         $left = $this->leftOfRun();
         $this->check('[census] nothing of the run is left in the queue, the bells or the action log', $left, []);
+        // A payment, parcel or dispute row committed by the run owes the reconciliation check a delayed, shop-wide run.
+        $this->check('[census] no delayed run of the shop\'s checks owed by the run is left in the queue', $this->since === '' ? [] : DelayedRuns::left(db: $this->db, since: $this->since), []);
 
         if ($left !== []) {
             // What the run left: rows of the two queues written after the run began, read only, so the cause is named.
@@ -544,6 +552,11 @@ final class DisputeKit
 
         foreach ($this->owned['once'] as [$userId, $hash]) {
             $exec("DELETE FROM `{$p}alfa_action_once` WHERE id_user = " . (int) $userId . ' AND key_hash = ' . $db->quote($hash));
+        }
+
+        // The delayed runs of the shop's checks the run's writes owed and that have not started.
+        if ($this->since !== '') {
+            DelayedRuns::withdraw(db: $db, since: $this->since);
         }
     }
 }
