@@ -21,12 +21,14 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardStatsService;
 use Alfa\Component\Alfa\Administrator\Service\Stats\StatsCards;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerHealth;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
@@ -385,7 +387,7 @@ final class CoreCardProvider
             if (
                 (\in_array($finding['key'], ['outofstock', 'bestseller'], true) && !$canSeeItems)
                 || ($finding['key'] === 'promo' && !$canSeeCartrules)
-                || ($finding['key'] === 'prices' && !$canAdmin)
+                || (\in_array($finding['key'], ['prices', 'stock'], true) && !$canAdmin)
             ) {
                 continue;
             }
@@ -500,6 +502,19 @@ final class CoreCardProvider
                     'url' => Route::_('index.php?option=com_alfa&view=priceaudit', false),
                     'action' => ['url' => Route::_('index.php?option=com_alfa&task=priceaudit.recheck', false), 'label' => Text::_('COM_ALFA_PRICE_AUDIT_RECHECK')],
                 ],
+                // The stock check as its job last kept it, by the same rule: the inconsistencies as the figure, a line a
+                // category leading to its section of the stock check, where the check stands last, and the same job
+                // queued again as the action.
+                'stock' => [
+                    'severity' => (string) ($extra['state'] ?? '') === StockAuditStore::STATE_FAILED ? 'danger' : 'warning',
+                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK'),
+                    'value' => $finding['count'] > 0 ? number_format($finding['count']) : '',
+                    'text' => '',
+                    'lines' => $this->stockLines(extra: $extra),
+                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_STOCK'),
+                    'url' => Route::_('index.php?option=com_alfa&view=inventoryaudit', false),
+                    'action' => ['url' => Route::_('index.php?option=com_alfa&task=inventoryaudit.recheck', false), 'label' => Text::_('COM_ALFA_STORED_RECHECK')],
+                ],
                 default => null,
             };
         }
@@ -550,6 +565,54 @@ final class CoreCardProvider
         ];
 
         return $lines;
+    }
+
+    /**
+     * The Stock tile's lines: one a category of inconsistency, with its count, each leading to that section of the stock
+     * check; last, where the check stands, leading to the page. A check never run has no tile, so no line for it.
+     *
+     * @param array $extra The signal's extra: counts, state, finished_at, stale_since, failure (its short form), percent.
+     *
+     * @return list<array{text: string, url: string}>
+     *
+     * @since  2.3.0
+     */
+    private function stockLines(array $extra): array
+    {
+        $page = Route::_('index.php?option=com_alfa&view=inventoryaudit', false);
+        $lines = [];
+
+        foreach ((array) ($extra['counts'] ?? []) as $category => $count) {
+            $lines[] = [
+                'text' => StockAuditStore::sentence(counts: [(string) $category => (int) $count]),
+                'url' => $page . '&section=' . (string) $category . '#inventory-audit-section-' . (string) $category,
+            ];
+        }
+
+        $lines[] = ['text' => self::storedStateLine(extra: $extra, staleKey: 'COM_ALFA_STOCK_AUDIT_STATE_STALE'), 'url' => $page];
+
+        return $lines;
+    }
+
+    /**
+     * Where a stored result stands, as a tile's last line: running with how far, failed with the reason in short, out of
+     * date since a change, or checked at a moment.
+     *
+     * @param array $extra The signal's extra: state, finished_at, stale_since, failure, percent.
+     * @param string $staleKey The words of the out of date state, which name what changed.
+     *
+     * @since  2.3.0
+     */
+    private static function storedStateLine(array $extra, string $staleKey): string
+    {
+        $date = static fn (string $utc): string => $utc === '' ? '-' : HTMLHelper::_('date', $utc, Text::_('DATE_FORMAT_LC5'));
+
+        return match ((string) ($extra['state'] ?? '')) {
+            StoredResult::STATE_RUNNING => Text::sprintf('COM_ALFA_STORED_STATE_RUNNING_PERCENT', (int) ($extra['percent'] ?? 0)),
+            StoredResult::STATE_FAILED => Text::sprintf('COM_ALFA_STORED_STATE_FAILED', (string) ($extra['failure'] ?? '')),
+            StoredResult::STATE_STALE => Text::sprintf($staleKey, $date((string) ($extra['stale_since'] ?? ''))),
+            default => Text::sprintf('COM_ALFA_STORED_CHECKED', $date((string) ($extra['finished_at'] ?? '')), (string) ($extra['finished_at'] ?? '') === '' ? '' : HTMLHelper::_('date.relative', (string) $extra['finished_at'])),
+        };
     }
 
     /**

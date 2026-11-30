@@ -15,6 +15,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stats;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
@@ -718,6 +719,7 @@ final class DashboardStatsService
             fn (): ?array => $this->promoBleed(),
             fn (): ?array => $this->refundsUp(),
             fn (): ?array => $this->prices(),
+            fn (): ?array => $this->stockCheck(),
         ] as $signal) {
             try {
                 $finding = $signal();
@@ -1612,6 +1614,48 @@ final class DashboardStatsService
                 'share' => (string) ($summary['options']['large_share'] ?? PriceAudit::LARGE_SHARE_DEFAULT),
                 'state' => $status['state'],
                 'finished_at' => (string) ($summary['finished_at'] ?? ''),
+                'stale_since' => (string) ($status['stale_since'] ?? ''),
+                'failure' => $attention['failure'],
+                'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),
+            ],
+        ];
+    }
+
+    /**
+     * THE STOCK CHECK, as its job last kept it: the inconsistencies of the stock figures against the stock records.
+     *
+     * Like the prices finding it is there only when there is something to act on (StockAuditStore::attention()): a kept
+     * result with at least one inconsistency, or a last run that failed, its reason in short. A check never run, a run
+     * on with no earlier result, or a result that found nothing has no tile. Read from the store alone: one read.
+     *
+     * @return array{key: string, count: int, money: float, extra: array}|null Null when there is nothing to act on,
+     *                                                                        or for a viewer who may not open the
+     *                                                                        check.
+     *
+     * @since  2.3.0
+     */
+    private function stockCheck(): ?array
+    {
+        if (!(bool) Factory::getApplication()->getIdentity()?->authorise('core.admin', 'com_alfa')) {
+            return null;
+        }
+
+        $status = (new StockAuditStore())->status();
+        $attention = StockAuditStore::attention(status: $status);
+        $counts = $attention['counts'];
+
+        if ($counts === [] && $attention['failure'] === '') {
+            return null;
+        }
+
+        return [
+            'key' => 'stock',
+            'count' => (int) array_sum($counts),
+            'money' => 0.0,
+            'extra' => [
+                'counts' => $counts,
+                'state' => $status['state'],
+                'finished_at' => (string) ($status['summary']['finished_at'] ?? ''),
                 'stale_since' => (string) ($status['stale_since'] ?? ''),
                 'failure' => $attention['failure'],
                 'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),
