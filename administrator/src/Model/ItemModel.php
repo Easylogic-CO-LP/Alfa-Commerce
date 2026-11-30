@@ -215,6 +215,35 @@ class ItemModel extends AlfaAdminModel
     ];
 
     /**
+     * Where the batch puts the labels it adds: a corner and a place of the product page, NULL each for the label's own
+     * (ItemLabels::choice()); read from the batch's label_place before its commands run.
+     *
+     * @var array{corner: string|null, item_slot: string|null}
+     * @since  2.3.0
+     */
+    private array $batchLabelPlace = ['corner' => null, 'item_slot' => null];
+
+    /**
+     * Run the Products list's batch, with the place it gives the labels it adds: label_place is not a command of its
+     * own but the corner and the product page's place of label_add.
+     *
+     * @param array $commands The batch's values, by command.
+     * @param array $pks The item ids being processed.
+     * @param array $contexts The context for each item.
+     *
+     * @return bool True on success.
+     *
+     * @since  2.3.0
+     */
+    public function batch($commands, $pks, $contexts)
+    {
+        $place = \is_array($commands['label_place'] ?? null) ? $commands['label_place'] : [];
+        $this->batchLabelPlace = ItemLabels::choice(corner: $place['corner'] ?? null, itemSlot: $place['item_slot'] ?? null);
+
+        return parent::batch($commands, $pks, $contexts);
+    }
+
+    /**
      * Batch command: set the allowed users for each selected item in the
      * #__alfa_items_users join table.
      *
@@ -334,8 +363,9 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
-     * Batch command: give the selected products these labels (the Products list's batch), in each label's own corner; a
-     * product that already ticks one keeps its row and its corner.
+     * Batch command: give the selected products these labels (the Products list's batch), in the corner and at the
+     * place of the product page the batch chose, each else the label's own. A product that already ticks one keeps its
+     * row, and takes the corner or the place the batch chose; what the batch left as the label's stays its own choice.
      *
      * @param array $value The label ids to add (a single empty value = no change).
      * @param array $pks The item ids being processed.
@@ -353,7 +383,20 @@ class ItemModel extends AlfaAdminModel
             return true;
         }
 
-        ItemLabels::add(db: $this->alfaDriver(), itemIds: array_map('intval', $pks), rows: array_fill_keys($labelIds, null));
+        $itemIds = array_map('intval', $pks);
+        $db = $this->alfaDriver();
+        $db->transactionStart(asSavepoint: true);
+
+        try {
+            ItemLabels::add(db: $db, itemIds: $itemIds, rows: array_fill_keys($labelIds, $this->batchLabelPlace));
+            ItemLabels::place(db: $db, itemIds: $itemIds, labelIds: $labelIds, corner: $this->batchLabelPlace['corner'], itemSlot: $this->batchLabelPlace['item_slot']);
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
         Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_ITEMS_LABELS_ADDED'), 'info');
 
         return true;

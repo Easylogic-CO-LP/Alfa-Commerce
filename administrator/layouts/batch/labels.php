@@ -7,12 +7,16 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * The Products list's batch of labels: the labels to give the checked products and the labels to take off them, two
- * pickers of the shop's labels (the Labels screen), as the manufacturers picker beside them.
+ * pickers of the shop's labels (the Labels screen), as the manufacturers picker beside them, and where the labels to
+ * give sit on these products: a place on the product page and a corner of the image, each "as the label" unless chosen
+ * (ItemModel::batch(), ItemLabels::place()).
  */
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Service\Catalog\LabelCorner;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
+use Alfa\Component\Alfa\Site\Service\Catalog\LabelSlots;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -21,6 +25,18 @@ $options = [];
 
 foreach (Labels::all() as $id => $record) {
     $options[] = HTMLHelper::_('select.option', (int) $id, $record->label->name . ($record->state === 1 ? '' : ' (' . Text::_('JUNPUBLISHED') . ')'));
+}
+
+$slots = [HTMLHelper::_('select.option', '', Text::_('COM_ALFA_LABEL_CORNER_AS_LABEL'))];
+
+foreach (LabelSlots::of(isListing: false) as $slot => $text) {
+    $slots[] = HTMLHelper::_('select.option', $slot, Text::_($text));
+}
+
+$corners = [HTMLHelper::_('select.option', '', Text::_('COM_ALFA_LABEL_CORNER_AS_LABEL'))];
+
+foreach (LabelCorner::cases() as $corner) {
+    $corners[] = HTMLHelper::_('select.option', $corner->value, Text::_($corner->text()));
 }
 
 Factory::getApplication()->getDocument()->getWebAssetManager()
@@ -45,4 +61,26 @@ foreach (['label_add' => 'COM_ALFA_BATCH_LABEL_ADD_LABEL', 'label_remove' => 'CO
             ); ?>
         </joomla-field-fancy-select>
     </div>
+    <?php if ($command === 'label_add') : ?>
+        <div class="row mb-3">
+            <?php foreach (['item_slot' => ['COM_ALFA_BATCH_LABEL_SLOT_LABEL', $slots], 'corner' => ['COM_ALFA_BATCH_LABEL_CORNER_LABEL', $corners]] as $place => [$placeLabel, $choices]) : ?>
+                <div class="col-sm-6">
+                    <label for="batch-label-place-<?php echo $place; ?>"><?php echo Text::_($placeLabel); ?></label>
+                    <?php echo HTMLHelper::_(
+                        'select.genericlist',
+                        $choices,
+                        'batch[label_place][' . $place . ']',
+                        [
+                            'id' => 'batch-label-place-' . $place,
+                            'list.attr' => 'class="form-select" aria-describedby="batch-label-place-desc"',
+                            'list.select' => '',
+                        ],
+                    ); ?>
+                </div>
+            <?php endforeach; ?>
+            <div class="col-12">
+                <small class="form-text" id="batch-label-place-desc"><?php echo Text::_('COM_ALFA_BATCH_LABEL_PLACE_DESC'); ?></small>
+            </div>
+        </div>
+    <?php endif; ?>
 <?php endforeach;
