@@ -16,9 +16,10 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskPolicy;
 /**
  * order.placement_email: the e-mail of an order's placement, for the status it was placed in.
  *
- * The status e-mail of the status the order was placed in, as a single of its own: written with the order, sent once
- * the placement's own work after its commit (the gateway hooks) is done, recovered when the request dies. The same
- * outcomes and staff actions as a status e-mail.
+ * The status e-mail of the status the order was placed in, as a single of its own: written with the order, left by the
+ * checkout to the background once the placement's own work after its commit (the gateway hooks) is done, and sent by
+ * the runner's next tick ({@see \Alfa\Component\Alfa\Administrator\Service\Task\Tasks::mailInBackground()}); recovered
+ * when the request dies. The same outcomes and staff actions as a status e-mail.
  *
  * @since  2.1.4
  */
@@ -45,6 +46,7 @@ final class OrderPlacementEmail extends OrderStatusEmail
             staffAction: TaskPolicy::ACTION_RESEND,
             attention: 'danger',
             sequence: self::SEQUENCE,
+            sendsMail: true,
         );
     }
 

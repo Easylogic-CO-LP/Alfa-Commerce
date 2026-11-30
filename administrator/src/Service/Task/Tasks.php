@@ -62,7 +62,9 @@ use WeakMap;
  * outermost commit and the release of Alfa's named locks ({@see PostCommit}); its notices (the notice journal,
  * {@see self::notice()}) are written at that commit itself, even while a named lock is held. A request that ends
  * first leaves them here, and recovery runs them later ({@see self::sweepSingles()}: the notification bell's background
- * refresh and Background). Recovery is never the normal path, and a single is never scheduled.
+ * refresh and Background). Recovery is never the normal path, and a single is never scheduled. The one kind of single
+ * its request does not run is an e-mail of a request a customer waits for (an order's placement): it is left to the
+ * background, due for the runner at once ({@see self::mailInBackground()}).
  *
  * Each task is claimed by one worker at a time, through a conditional UPDATE whose affected row count is the answer,
  * and settled only by the claim that ran it. A known failure is retried with backoff when the handler allows it. An
@@ -308,6 +310,14 @@ final class Tasks
      * @since  2.2.0
      */
     private static array $requestNotes = [];
+
+    /**
+     * How many runs of {@see self::mailInBackground()} are open in this request: while one is, a run leaves the
+     * e-mails it meets to the background.
+     *
+     * @since  2.3.0
+     */
+    private static int $mailInBackground = 0;
 
     /**
      * Owe one of core's own things after the commit of the change being made: the engine's write behind
@@ -1059,6 +1069,35 @@ final class Tasks
         $op = json_decode((string) $payload, true);
 
         return \is_array($op) ? (string) ($op['key'] ?? '') : '';
+    }
+
+    /**
+     * Run work during which the e-mails a run of singles meets are left to the background instead of sent: what a
+     * request a customer waits for does (an order's placement), so the customer never waits for a mail server.
+     *
+     * A single whose handler sends mail ({@see TaskPolicy::$sendsMail}) is not run then: it stays pending, its
+     * reservation released, marked as left to the background, which makes it due for recovery at once rather than after
+     * the grace that keeps a single for its own request ({@see DueRead::singleDue()}). The next tick of the runner sends
+     * it, from whatever triggers one (the page the customer lands on, any storefront page, the web cron, an
+     * administrator page), with everything a single has: its recipients recorded as they are sent and never sent
+     * again, its retries, its hold for staff, its record on the order's history. The singles around it run as before,
+     * in id order; an e-mail that waits in its sequence waits for the one before it as before.
+     *
+     * @param callable(): mixed $work The work, e.g. the release of the hold that keeps what a commit owes.
+     *
+     * @return mixed What the work returns.
+     *
+     * @since  2.3.0
+     */
+    public static function mailInBackground(callable $work): mixed
+    {
+        self::$mailInBackground++;
+
+        try {
+            return $work();
+        } finally {
+            self::$mailInBackground--;
+        }
     }
 
     /**
@@ -1906,6 +1945,14 @@ final class Tasks
                     break;
                 }
 
+                // A run its customer waits for sends no e-mail: the e-mail is left to the background, due for the
+                // runner at once.
+                if (self::$mailInBackground > 0 && self::sendsMail(single: $single)) {
+                    self::leaveToBackground(db: $db, id: (int) $single['id'], lease: $lease);
+
+                    continue;
+                }
+
                 // An order's e-mail waits while an earlier one of its order is pending or running: it stays pending,
                 // and recovery runs it after that one.
                 if (self::waitsInSequence(db: $db, single: $single)) {
@@ -2189,6 +2236,48 @@ final class Tasks
         }
 
         return self::owned(db: $db, id: $id, lease: $lease);
+    }
+
+    /**
+     * Whether a single's handler sends mail ({@see TaskPolicy::$sendsMail}).
+     *
+     * @param array<string, mixed> $single Its handler and owner.
+     *
+     * @since  2.3.0
+     */
+    private static function sendsMail(array $single): bool
+    {
+        return self::handler(name: (string) $single['handler'], owner: (string) $single['owner'])?->policy()->sendsMail ?? false;
+    }
+
+    /**
+     * Leave a reserved single to the background ({@see self::mailInBackground()}): still pending, its reservation
+     * released, marked so recovery takes it at once. Only under this run's reservation; a single the run no longer
+     * holds is left as it is.
+     *
+     * @param DatabaseDriver $db The connection.
+     * @param int $id The single.
+     * @param string $lease The run's claim.
+     *
+     * @since  2.3.0
+     */
+    private static function leaveToBackground(DatabaseDriver $db, int $id, string $lease): void
+    {
+        self::changed(
+            db: $db,
+            query: $db->getQuery(true)
+                ->update($db->quoteName(self::TABLE))
+                ->set($db->quoteName('background') . ' = 1')
+                ->set($db->quoteName('lease_owner') . ' = NULL')
+                ->set($db->quoteName('lease_until') . ' = NULL')
+                ->set($db->quoteName('updated_at') . ' = UTC_TIMESTAMP(3)')
+                ->where($db->quoteName('id') . ' = :id')
+                ->where($db->quoteName('type') . ' = ' . $db->quote(self::TYPE_SINGLE))
+                ->where($db->quoteName('state') . ' = ' . $db->quote(self::STATE_PENDING))
+                ->where($db->quoteName('lease_owner') . ' = :lease')
+                ->bind(':id', $id, ParameterType::INTEGER)
+                ->bind(':lease', $lease),
+        );
     }
 
     /**

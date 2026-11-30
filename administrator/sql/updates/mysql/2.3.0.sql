@@ -543,3 +543,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   PRIMARY KEY (`id`),
   KEY `idx_item_position` (`item_id`, `position`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='A product page''s own sections; title and body in #__alfa_item_sections_<langtag>';
+
+-- An order's e-mails at its placement: the request a customer waits for leaves them to the background, due for the
+-- runner at once.
+ALTER TABLE `#__alfa_tasks` ADD COLUMN `background` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: 1 = the request that wrote it left it to the background instead of running it (an order''s e-mails at its placement): due for the runner at once, not after the grace' AFTER `cancel_requested` /** CAN FAIL **/;
