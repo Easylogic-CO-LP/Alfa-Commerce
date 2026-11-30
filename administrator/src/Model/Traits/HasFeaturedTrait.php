@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Model\Traits;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\ParameterType;
 use Throwable;
@@ -25,7 +26,8 @@ use Throwable;
  *
  * Featuring is a change of state: it asks the entity's edit.state permission, as publishing does (canEditState()). The
  * records not at the value yet are read and written in one transaction, which the model's own work of the change shares
- * ({@see self::featuredChanged()}); a record already at the value is not written again.
+ * ({@see self::featuredChanged()}); a record already at the value is not written again. A change moves the catalogue
+ * revision after its commit ({@see CatalogueRevision}), as a save through the model does.
  *
  * Used by a record model of the component (an AlfaAdminModel) whose table has the featured column.
  *
@@ -84,6 +86,10 @@ trait HasFeaturedTrait
                 )->execute();
 
                 $this->featuredChanged(ids: $changing);
+
+                // The storefront's lists read the flag (a featured-only list, its filters' counts): their stored
+                // figures are current no more once this commits.
+                CatalogueRevision::changedFor(entity: $this->alfaEntity, db: $db);
             }
 
             TransactionState::commitLevel(db: $db);

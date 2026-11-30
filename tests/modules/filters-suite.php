@@ -28,7 +28,8 @@
  *         catalogue revision or the inventory version moving, the entry's age passing MAX_AGE, another state, other
  *         settings that change what is counted: counted again; an entry is served only to its own key; the store never
  *         holds more than SLOTS entries; with the shop's caching off nothing is stored; the key and the stamp are the
- *         items model's, and the catalogue revision moves at every change point of the catalogue.
+ *         items model's, every filter it applies is a facet state, and the catalogue revision moves at every change
+ *         point of the catalogue, the Featured actions included.
  *   [FS8] the Discount option: off by default and then neither counted nor drawn; on, its section stands after On
  *         sale, the rules are read once with their counts when counts are shown, and stored with the rest; never in
  *         catalogue-only mode; the rules are ticked as filter[discount][] (several read as OR), reset with the others,
@@ -434,6 +435,18 @@ namespace {
         substr_count($core('administrator/src/Service/Projection/ProjectionManager.php', 'administrator/components/com_alfa/src/Service/Projection/ProjectionManager.php'), 'CatalogueRevision::moved();'),
         str_contains($revisionFile, "PostCommit::defer(db: \$db, label: 'the catalogue revision moved'") && str_contains($revisionFile, " ON DUPLICATE KEY UPDATE ' . \$db->quoteName('value') . ' = CAST(' . \$db->quoteName('value') . ' AS UNSIGNED) + 1'"),
     ], [3, true, true, 1, 1, 2, true]);
+
+    // Every filter state the items model reads is one its facets are read under, and so one the key holds.
+    preg_match('/public const FACET_STATES = \[(.*?)\];/s', $model, $declared);
+    preg_match_all("/'((?:filter|search)\.[a-z_]+)'/", $declared[1] ?? '', $facetStates);
+    preg_match_all("/getState\('(filter\.[a-z_]+)'/", $model, $read);
+    is_same('[FS7] ★ every filter the items model applies is a facet state, so the stored counts and the facet sub-models follow it (Only featured included)', [array_values(array_diff(array_unique($read[1]), $facetStates[1])), \in_array('filter.featured', $facetStates[1], true)], [[], true]);
+
+    $featuredTrait = $core('administrator/src/Model/Traits/HasFeaturedTrait.php', 'administrator/components/com_alfa/src/Model/Traits/HasFeaturedTrait.php');
+    is_same('[FS7] ★ the Featured and Unfeatured actions (and the star) move the catalogue revision after their commit, in the transaction that writes the flag, only when a record changed', [
+        (bool) preg_match('/if \(\$changing !== \[\]\) \{.*?\$this->featuredChanged\(ids: \$changing\);\s*(?:\/\/[^\n]*\n\s*)*CatalogueRevision::changedFor\(entity: \$this->alfaEntity, db: \$db\);\s*\}\s*TransactionState::commitLevel\(db: \$db\);/s', $featuredTrait),
+        str_contains($revisionFile, 'public static function changedFor(string $entity, ?DatabaseDriver $db = null): void'),
+    ], [true, true]);
 
     // [FS8] The Discount option.
     $request();

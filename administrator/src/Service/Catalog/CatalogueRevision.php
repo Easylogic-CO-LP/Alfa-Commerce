@@ -92,25 +92,28 @@ final class CatalogueRevision
      * of that entity; any other entity moves nothing.
      *
      * @param string $entity The administrator's entity (AlfaAdminModel's alfaEntity).
+     * @param DatabaseDriver|null $db The connection the change is written on, when it is the caller's own.
      *
      * @since  2.3.0
      */
-    public static function changedFor(string $entity): void
+    public static function changedFor(string $entity, ?DatabaseDriver $db = null): void
     {
         if (\in_array($entity, self::ENTITIES, true)) {
-            self::moved();
+            self::moved(db: $db);
         }
     }
 
     /**
      * Move the number once the change being written has committed, at once when no transaction is open.
      *
+     * @param DatabaseDriver|null $db The connection the change is written on; Joomla's when none is given.
+     *
      * @since  2.3.0
      */
-    public static function moved(): void
+    public static function moved(?DatabaseDriver $db = null): void
     {
         try {
-            $db = TransactionState::driver(db: Factory::getContainer()->get(DatabaseInterface::class));
+            $db ??= TransactionState::driver(db: Factory::getContainer()->get(DatabaseInterface::class));
 
             PostCommit::defer(db: $db, label: 'the catalogue revision moved', work: static function () use ($db): void {
                 self::write(db: $db);
