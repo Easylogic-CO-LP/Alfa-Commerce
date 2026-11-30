@@ -25,7 +25,8 @@ use Joomla\CMS\Session\Session;
  * than turning it into the whole product. When the row's product changes, the cell is drawn again by the server
  * (DiscountController::variantCell(), at the cell's data-url) and swapped in by discount-variants.js.
  *
- * Drawn by form.field.discountvariant, which a template overrides at html/layouts/com_alfa/form/field/discountvariant.php.
+ * Drawn by form.field.discountvariant, which a template overrides at
+ * html/layouts/com_alfa/form/field/discountvariant.php.
  * It posts the combination id, or '' for the whole product.
  *
  * @since  2.3.0

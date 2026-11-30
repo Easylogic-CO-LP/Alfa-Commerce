@@ -379,8 +379,8 @@ class AlfapricesField extends FormField
      * unit (PriceDataCollection::getUnitDiscountsFor()), the rules even while
      * the product is excluded, none, or the product's when it follows the
      * product; of those, the rules that take in the variant (a rule naming
-     * other variants does not, nor one whose exception names it). The switch is the choice its Studio holds now when given, else
-     * the one it stores.
+     * other variants does not, nor one whose exception names it). The switch
+     * is the choice its Studio holds now when given, else the one it stores.
      *
      * @param int $itemId The item id (0 = a product not saved yet).
      * @param array $row The price row values.

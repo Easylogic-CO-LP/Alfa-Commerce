@@ -32,9 +32,9 @@ use Joomla\Database\DatabaseInterface;
  *
  * A discount's Products and Except: products name a product whole or one of its variants (DiscountUnits). The product
  * is reached when the rule reaches a unit of it: named whole (or not named, the rule naming no product), or named by a
- * published variant the rule's exceptions do not leave out and whose own switch does not take it out of every rule. An exception
- * naming the product whole leaves it out; one naming a variant leaves that variant out and keeps the product. Which
- * units a price takes the rule on is the engine's (PriceDataLoader, DiscountUnits::reaches()).
+ * published variant the rule's exceptions do not leave out and whose own switch does not take it out of every rule. An
+ * exception naming the product whole leaves it out; one naming a variant leaves that variant out and keeps the product.
+ * Which units a price takes the rule on is the engine's (PriceDataLoader, DiscountUnits::reaches()).
  *
  * The shopper side is the place, the customer groups and the customer: here the shopper is the anonymous visitor with
  * no place, the one the price index's default context and the catalogue listing price for, so a rule naming a place or
@@ -310,9 +310,10 @@ final class RuleReach
     }
 
     /**
-     * The condition that a discount rule names a product only by variants and its exceptions leave every one of them
-     * out: what it names of the product it takes away again, so it reaches none of it (its save warns of it). Counted
-     * with the rule's own exclusions (DiscountExclusions).
+     * The condition that a discount rule takes in no unit of a product its scope takes in: it names the product only by
+     * variants, and each of them is excepted by the rule, unpublished, switched out of every rule or not the product's
+     * (the save warns of the first). The opposite of the unit condition the reach counts by, so the reach and the rule's
+     * own exclusions (DiscountExclusions) never count one product twice or not at all.
      *
      * @param string $ruleId The rule's id as SQL.
      * @param string $itemId The product's id as SQL.
@@ -321,16 +322,9 @@ final class RuleReach
      *
      * @since  2.3.0
      */
-    public static function unitsExceptedSql(string $ruleId, string $itemId): string
+    public static function noUnitSql(string $ruleId, string $itemId): string
     {
-        $db = self::db();
-
-        return '(NOT ' . self::itselfSql(ruleId: $ruleId, itemId: $itemId)
-            . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_items', 'ue')
-            . ' WHERE ' . $db->quoteName('ue.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('ue.item_id') . ' = ' . $itemId
-            . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discount_excluded_items', 'uex')
-            . ' WHERE ' . $db->quoteName('uex.discount_id') . ' = ' . $ruleId . ' AND ' . $db->quoteName('uex.item_id') . ' = ' . $itemId
-            . ' AND ' . $db->quoteName('uex.combination_id') . ' = ' . $db->quoteName('ue.combination_id') . ')))';
+        return '(NOT ' . self::unitSql(ruleId: $ruleId, itemId: $itemId) . ')';
     }
 
     /**

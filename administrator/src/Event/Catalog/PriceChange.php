@@ -19,9 +19,10 @@ namespace Alfa\Component\Alfa\Administrator\Event\Catalog;
  * row); no new price: the row is removed, or has no valid price now. A price of 0 is a price (the product is free).
  *
  * The index keeps a row for the product (combination 0) and for each combination priced apart from it: one with price
- * rows of its own, or one a discount rule names under Products or Except: products; any other combination is priced as
- * the product is. So a change of combination 0 is the change of the product and of every combination of it without a
- * row of its own, and a combination gaining or losing a row of its own shows as its row new or removed.
+ * rows of its own, one whose own Discount rules switch is set, or one a discount rule names under Products or Except:
+ * products; any other combination is priced as the product is. So a change of combination 0 is the change of the
+ * product and of every combination of it without a row of its own, and a combination gaining or losing a row of its
+ * own shows as its row new or removed.
  *
  * @since  2.2.0
  */

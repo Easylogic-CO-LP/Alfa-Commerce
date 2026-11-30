@@ -59,14 +59,14 @@ use Throwable;
  * The index (#__alfa_items_price_index) holds one row per pricing context, product, combination and period: what the
  * engine charges an anonymous customer of that context for one piece of the unit at the product's opening quantity
  * (its minimum, PricingIntent::catalog). The units of a product are the product itself (combination_id 0), always, and
- * each published combination priced apart from it ({@see self::ownPriceSql()}): one with price rows of its own, or one a
- * discount rule names under Products or Except: products; any other combination is priced as the product is, so the
- * product's row is its price as well. Every unit has a row in every prepared context for every period; a
- * unit with no valid price there (no price row applies) has a row whose figures are NULL, so a sort places it last in
- * either direction and every price filter leaves it out by its own comparison. An explicit price of 0 is a price: the
- * product is free and its row holds 0. The listing reads the row whose price the product's card shows, kept on the
- * product as #__alfa_items.price_combination_id: the combination the card opens on when it is priced apart, else 0
- * ({@see OpeningCombination}); a stock change that moves it moves no price row.
+ * each published combination priced apart from it ({@see self::ownPriceSql()}): one with price rows of its own, one
+ * whose own Discount rules switch is set, or one a discount rule names under Products or Except: products; any other
+ * combination is priced as the product is, so the product's row is its price as well. Every unit has a row in every
+ * prepared context for every period; a unit with no valid price there (no price row applies) has a row whose figures
+ * are NULL, so a sort places it last in either direction and every price filter leaves it out by its own comparison.
+ * An explicit price of 0 is a price: the product is free and its row holds 0. The listing reads the row whose price
+ * the product's card shows, kept on the product as #__alfa_items.price_combination_id: the combination the card opens
+ * on when it is priced apart, else 0 ({@see OpeningCombination}); a stock change that moves it moves no price row.
  *
  * Column naming. The figure columns use the names of the com_alfa price settings:
  *
@@ -4558,10 +4558,11 @@ class PriceIndexSyncService
 
     /**
      * Whether a combination is priced apart from its product, the condition of its own row in the index and of its being
-     * the product's price combination: it has price rows of its own (a published price or adjust row), or a discount
-     * rule names it under Products or Except: products, so the rules it takes are not its product's (DiscountUnits).
-     * Any rule that names it counts, whatever its state and dates, so the units change only when a rule's lists or the
-     * product are saved, and both rewrite the product's rows.
+     * the product's price combination: it has price rows of its own (a published price or adjust row); or the rules it
+     * takes are not its product's: its own Discount rules switch is set (to apply or to excluded, not as the product),
+     * or a discount rule names it under Products or Except: products (DiscountUnits). Any rule that names it counts,
+     * whatever its state and dates, so the units change only when a rule's lists, the combination or the product are
+     * saved, and each of those rewrites the product's rows.
      *
      * @param string $combinationAlias The alias of #__alfa_item_combinations in the caller's statement.
      *
@@ -4578,6 +4579,7 @@ class PriceIndexSyncService
 
         return '(EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_items_prices') . ' AS own WHERE own.combination_id = ' . $combinationAlias . '.id'
             . ' AND own.item_id = ' . $combinationAlias . '.item_id AND own.state = 1)'
+            . ' OR ' . $combinationAlias . '.' . $db->quoteName('discount_rules') . ' IS NOT NULL'
             . $named(DiscountUnits::ITEMS) . $named(DiscountUnits::EXCLUDED) . ')';
     }
 
