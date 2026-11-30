@@ -163,7 +163,8 @@ class HtmlView extends FormView
             ->url(DiscountReach::listUrl(discountId: (int) $this->item->id))
             ->icon('icon-search')
             ->buttonClass('btn btn-action')
-            ->attributes(['data-action-frame-link' => '', 'data-frame-title' => Text::_('COM_ALFA_DISCOUNT_REACH')]);
+            // The toolbar writes attribute values as given, so the title is escaped here.
+            ->attributes(['data-action-frame-link' => '', 'data-frame-title' => htmlspecialchars(Text::_('COM_ALFA_DISCOUNT_REACH'), ENT_QUOTES, 'UTF-8')]);
 
         if ($canCheck) {
             $bar->basicButton('reach-check', 'COM_ALFA_DISCOUNT_REACH_CHECK_AGAIN')

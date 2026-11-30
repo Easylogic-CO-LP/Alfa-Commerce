@@ -393,7 +393,7 @@ class DiscountModel extends AlfaAdminModel
 
     /**
      * The names of products or categories in the administrator's language, else the shop's default language; one
-     * without a name in either is named by its id.
+     * without a name in either is named by its id. Escaped: the message they go into is shown as markup.
      *
      * @param string $table The records' table.
      * @param string $langKey The key column of its language tables.
@@ -413,7 +413,10 @@ class DiscountModel extends AlfaAdminModel
         MultilingualHelper::addMultilingualJoinToQuery(query: $query, mainAlias: 'a', mainPrimaryColumn: 'id', langTableBase: $table, langPrimaryColumn: $langKey, fields: ['name']);
         $names = $db->setQuery($query)->loadAssocList('id', 'name') ?: [];
 
-        return array_map(static fn (int $id): string => trim((string) ($names[$id] ?? '')) !== '' ? (string) $names[$id] : '#' . $id, $ids);
+        return array_map(
+            static fn (int $id): string => trim((string) ($names[$id] ?? '')) !== '' ? htmlspecialchars((string) $names[$id], ENT_QUOTES, 'UTF-8') : '#' . $id,
+            $ids,
+        );
     }
 
     /**

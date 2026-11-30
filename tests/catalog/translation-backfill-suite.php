@@ -128,7 +128,7 @@ check('[TB1] ★ the forms\' tables are filled from the first language with a te
 check('[TB1] a field value\'s alias is copied as an alias, unique within its field', [$schema['#__alfa_item_field_values']['aliasFields'] ?? null, $schema['#__alfa_item_field_values']['aliasScope'] ?? null], [['alias'], ['item_field_id']]);
 
 // The two languages: the default and another published one with the three tables' language tables.
-$default = MultilingualHelper::getDefaultLanguageTag();
+$default = MultilingualHelper::normaliseTag(tag: MultilingualHelper::getDefaultLanguageTag());
 $other = '';
 
 foreach (MultilingualHelper::getLanguageTags() as $tag) {

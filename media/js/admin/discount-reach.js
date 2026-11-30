@@ -71,7 +71,8 @@
                     }
 
                     if (reply.data.state === 'working') {
-                        working.textContent = (card.getAttribute('data-working') || '').replace('%d', String(Number(reply.data.percent) || 0));
+                        // The text is a language string with sprintf's placeholders: %d is the percent, %% a percent sign.
+                        working.textContent = (card.getAttribute('data-working') || '').replace('%d', String(Number(reply.data.percent) || 0)).replace('%%', '%');
                         working.hidden = false;
                         const delay = Math.max(1000 * (Number(reply.data.retry_after) || 0), 1000 - (Date.now() - started));
                         window.setTimeout(ask, Math.max(0, delay));

@@ -220,9 +220,10 @@ class HtmlView extends FormView
         $childBar->linkButton('preview-window', 'COM_ALFA_PREVIEW_IN_WINDOW')
             ->url($url)
             ->icon('icon-eye')
+            // The toolbar writes attribute values as given, so the title is escaped here.
             ->attributes([
                 'data-action-frame-link' => '',
-                'data-frame-title' => Text::_('JGLOBAL_PREVIEW'),
+                'data-frame-title' => htmlspecialchars(Text::_('JGLOBAL_PREVIEW'), ENT_QUOTES, 'UTF-8'),
                 'data-frame-height' => '90vh',
                 'data-frame-plain' => '',
             ]);

@@ -25,9 +25,9 @@
  *   [SC6] the product list field reads ids, rows and JSON alike; the saved rule answers ids for every list.
  *   [SC7] ★ deleting the only product a rule names is refused, naming the rule.
  *   [SC8] (needs a prepared price index context) the product's index periods end where the rule's days end.
- *   [SC9] ★ a rule naming a product under Products and under Except: products, and a category under Categories and
- *         under Except: categories, is saved, with a warning a list that names them and says the exception wins; the
- *         reach leaves them out and keeps the rest.
+ *   [SC9] ★ a rule naming a product under Products and under Except: products, and a rule naming a category under
+ *         Categories and under Except: categories, are saved, each with the one warning that names it and says the
+ *         exception wins; the reach leaves out the product, and the products of the category, and keeps the rest.
  *   [RR1] ★ the reach the Reach list, the reach check, the price check and the product list's rule filter count by
  *         (RuleReach) reads the rule's products: the rule naming one product reaches that one alone, its live Reach
  *         count says one, and the product list filtered to the rule lists it alone.
@@ -393,21 +393,31 @@ try {
         $listed = ['error' => \get_class($e) . ': ' . $e->getMessage()];
     }
 
-    // [SC9] a product and a category named in both lists of their kind: saved, warned by name, the exception wins.
-    // Saved after the card and the list above are read, so the rule is not among the ones they count.
-    $app->getMessageQueue(true);
-    $d5 = $saveRule(['tag' => 'D5', 'value' => '3', 'categories' => [$catA, $catB], 'excluded_categories' => [$catB], 'items' => [$pIn, $pOut], 'excluded_items' => [$pOut]]);
-    $warnings = array_values(array_map(
-        static fn (array $message): string => (string) $message['message'],
-        array_filter($app->getMessageQueue(true), static fn (array $message): bool => ($message['type'] ?? '') === 'warning'),
-    ));
-    $warned = static fn (string $key): array => array_values(array_filter($warnings, static fn (string $warning): bool => str_starts_with($warning, (string) strstr(\Joomla\CMS\Language\Text::_($key), '%s', true))));
+    // [SC9] a product named in both lists of its kind, and a category named in both lists of its kind, each on a rule
+    // of its own: saved, warned by name, the exception wins. The category's rule names no products, so what it reaches
+    // is its categories' products alone. Saved after the card and the list above are read, so neither is among the
+    // rules they count.
+    $warningsOf = static function (array $rule) use ($app, $saveRule): array {
+        $app->getMessageQueue(true);
+        $id = $saveRule($rule);
+
+        return ['id' => $id, 'warnings' => array_values(array_map(
+            static fn (array $message): string => (string) $message['message'],
+            array_filter($app->getMessageQueue(true), static fn (array $message): bool => ($message['type'] ?? '') === 'warning'),
+        ))];
+    };
+    $warned = static fn (array $warnings, string $key): array => array_values(array_filter($warnings, static fn (string $warning): bool => str_starts_with($warning, (string) strstr(\Joomla\CMS\Language\Text::_($key), '%s', true))));
+    $byProducts = $warningsOf(['tag' => 'D5', 'value' => '3', 'categories' => [$catA], 'items' => [$pIn, $pOut], 'excluded_items' => [$pOut]]);
+    $byCategories = $warningsOf(['tag' => 'D6', 'value' => '3', 'categories' => [$catA, $catB], 'excluded_categories' => [$catB]]);
     $clash = [
-        'saved' => $d5 > 0,
-        'products' => $warned('COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS'),
-        'categories' => $warned('COM_ALFA_DISCOUNT_SCOPE_CLASH_CATEGORIES'),
-        'category' => MultilingualHelper::getTranslatedValue(id: $catB, tableName: '#__alfa_categories', primaryColumnName: 'id_category', field: 'name'),
-        'reach' => [$reaches($d5, $pIn), $reaches($d5, $pOut), $reaches($d5, $pCatExcl)],
+        'saved' => [$byProducts['id'] > 0, $byCategories['id'] > 0],
+        'products' => $warned($byProducts['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS'),
+        'categories' => $warned($byCategories['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_CATEGORIES'),
+        'unwarned' => [\count($warned($byProducts['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_CATEGORIES')), \count($warned($byCategories['warnings'], 'COM_ALFA_DISCOUNT_SCOPE_CLASH_PRODUCTS'))],
+        // The warning is markup: a name is in it as HTML text.
+        'category' => htmlspecialchars(MultilingualHelper::getTranslatedValue(id: $catB, tableName: '#__alfa_categories', primaryColumnName: 'id_category', field: 'name'), ENT_QUOTES, 'UTF-8'),
+        'reachProducts' => [$reaches($byProducts['id'], $pIn), $reaches($byProducts['id'], $pOut)],
+        'reachCategories' => [$reaches($byCategories['id'], $pIn), $reaches($byCategories['id'], $pCatExcl)],
     ];
 
     // The shop's days: ten, then none.
@@ -513,10 +523,11 @@ if (isset($result['error'])) {
     $clash = $result['clash'];
     $productWarning = $clash['products'][0] ?? '';
     $categoryWarning = $clash['categories'][0] ?? '';
-    check('[SC9] ★ the rule is saved, with one warning for the products and one for the categories', [$clash['saved'], \count($clash['products']), \count($clash['categories'])], [true, 1, 1]);
+    check('[SC9] ★ both rules are saved, each with the one warning of its kind', [$clash['saved'], \count($clash['products']), \count($clash['categories']), $clash['unwarned']], [[true, true], 1, 1, [0, 0]]);
     check('[SC9] ★ the products warning names the product in both lists and not the one only under Products', [str_contains($productWarning, 'DS disposable out ' . $result['run']), str_contains($productWarning, 'DS disposable in ' . $result['run'])], [true, false]);
     check('[SC9] ★ the categories warning names the category in both lists', $clash['category'] !== '' && str_contains($categoryWarning, $clash['category']), true);
-    check('[SC9] ★ the exception wins: the reach keeps the product only under Products and leaves out the product in both lists and the product of the category in both lists', $clash['reach'], [true, false, false]);
+    check('[SC9] ★ the product exception wins: the rule reaches the product only under Products and not the product in both lists', $clash['reachProducts'], [true, false]);
+    check('[SC9] ★ the category exception wins: the rule reaches a product of the category only under Categories and not a product of the category in both lists', $clash['reachCategories'], [true, false]);
 
     echo "\nthe saved rule\n";
     check('[SC6] the saved rule answers ids for its products, its excluded products and its excluded categories, and its new-products choice', $result['saved'], ['items' => [], 'excluded_items' => [$pExcl], 'excluded_categories' => [$catB], 'new' => [0, 0]]);
