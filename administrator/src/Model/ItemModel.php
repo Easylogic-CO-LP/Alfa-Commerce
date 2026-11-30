@@ -41,6 +41,8 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
@@ -905,6 +907,26 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
+     * The state of the product's stock the writer read, when it sent one ({@see self::expectStockState()}).
+     *
+     * @since  2.3.0
+     */
+    private ?string $expectedStockState = null;
+
+    /**
+     * Refuse the next save when the product's stock no longer has the state the writer read it in
+     * ({@see StockState::assertUnchanged()}): the save then throws StockStateChanged, rolled back whole.
+     *
+     * @param string $state The state the writer read.
+     *
+     * @since  2.3.0
+     */
+    public function expectStockState(string $state): void
+    {
+        $this->expectedStockState = $state;
+    }
+
+    /**
      * The item screen's and the REST API's save: the request read into the item write (ItemWriteService), the one way
      * a product is saved; its refusals stay the model's errors and its warnings are queued as messages.
      *
@@ -1231,6 +1253,18 @@ class ItemModel extends AlfaAdminModel
             }
         }
 
+        // The variants' stock cells a screen posts alone (the items list's stock window): judged by the grid's own rule
+        // before anything is written.
+        $stockCells = $pk > 0 ? ItemFieldsAdminHelper::stockCells(payload: \is_array($data['combination_stock_cells'] ?? null) ? $data['combination_stock_cells'] : []) : [];
+
+        if ($stockCells !== []) {
+            $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $stockCells, deletedCombinationIds: '');
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: array_values($cellRefusals));
+            }
+        }
+
         // The posted quantity rules, parsed exactly and normalised in $data.
         $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form);
 
@@ -1481,6 +1515,11 @@ class ItemModel extends AlfaAdminModel
                 PricesState::assertUnchanged(db: $db, itemId: $pk, expected: $this->expectedPricesState);
             }
 
+            // Stock that moved since the writer read it is refused, under a lock on its records until the commit.
+            if ($this->expectedStockState !== null && $pk > 0) {
+                StockState::assertUnchanged(db: $db, itemId: $pk, expected: $this->expectedStockState);
+            }
+
             $this->setPrices($currentId, $data['prices'] ?? null);
 
             if (\is_array($data['prices'] ?? null)) {
@@ -1581,6 +1620,9 @@ class ItemModel extends AlfaAdminModel
 
                 // The variants' price cells alone, judged before the transaction.
                 ItemFieldsAdminHelper::savePriceCells(itemId: $currentId, payload: $priceCells);
+
+                // The variants' stock cells alone, judged before the transaction, through the stock ledger.
+                ItemFieldsAdminHelper::saveStockCells(itemId: $currentId, payload: $stockCells);
             } catch (RuntimeException $combinationError) {
                 if ($levelLost()) {
                     throw $combinationError;
@@ -1782,8 +1824,8 @@ class ItemModel extends AlfaAdminModel
                 return false;
             }
 
-            // Prices changed since they were read: the writer is told so, by the refusal itself.
-            if ($e instanceof PricesStateChanged) {
+            // Prices or stock changed since they were read: the writer is told so, by the refusal itself.
+            if ($e instanceof PricesStateChanged || $e instanceof StockStateChanged) {
                 throw $e;
             }
 

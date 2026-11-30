@@ -13,12 +13,14 @@ namespace Alfa\Component\Alfa\Administrator\View\Item;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -59,6 +61,22 @@ class HtmlView extends FormView
     public ?ItemPriceFigure $priceFigure = null;
 
     /**
+     * What the items list's stock window shows (layout stock); null on the item's other layouts.
+     *
+     * @since  2.3.0
+     */
+    public ?StockWindow $stockWindow = null;
+
+    /**
+     * The product's cells as the items list draws them, after the stock window saved it (the cell's name => its
+     * markup): sent to the list behind the window. Empty otherwise.
+     *
+     * @var array<string, string>
+     * @since  2.3.0
+     */
+    public array $stockCells = [];
+
+    /**
      * Render the edit form view.
      *
      * @param string|null $tpl The name of the template file to parse
@@ -84,6 +102,13 @@ class HtmlView extends FormView
         // The items list's price window draws the product's prices only: nothing else of the item form is loaded.
         if ($this->getLayout() === 'prices') {
             $this->initializePriceWindow();
+
+            return;
+        }
+
+        // The items list's stock window draws the product's stock only, likewise.
+        if ($this->getLayout() === 'stock') {
+            $this->initializeStockWindow();
 
             return;
         }
@@ -193,6 +218,45 @@ class HtmlView extends FormView
     }
 
     /**
+     * The items list's stock window (layout stock): the product's own stock in the item form's own stock field, as the
+     * product form draws it (the total of its variants for a product with variants); its variants as StockWindow gives
+     * them; the page shown in the shared action frame (actions.js).
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    private function initializeStockWindow(): void
+    {
+        /** @var \Alfa\Component\Alfa\Administrator\Model\ItemModel $model */
+        $model = $this->getModel();
+        $this->state = $model->getState();
+
+        $itemId = (int) $this->state->get($model->getName() . '.id');
+        $this->stockWindow = StockWindow::open(itemId: $itemId, userId: (int) $this->getCurrentUser()->id);
+        $this->item = (object) ['id' => $this->stockWindow->itemId, 'name' => $this->stockWindow->name];
+
+        $this->form = $model->getForm(data: [], loadData: false);
+        $this->form->bind(['id' => $itemId]);
+
+        // The field is shown whatever the product's tracking: the window draws no tracking switch for its showon to read.
+        $this->form->setFieldAttribute('stock', 'showon', '');
+
+        // Back from a save: the product's Stock (a product with variants: the cell that opened the window) and
+        // Available cells as the list draws them now.
+        if ($this->stockWindow->exists && RequestScalar::int(Factory::getApplication()->getInput(), 'saved') === 1) {
+            if ($this->stockWindow->variants !== StockWindow::VARIANTS_NONE) {
+                $this->stockCells['stock'] = ItemListCells::stock(
+                    itemId: $itemId,
+                    canEdit: AlfaHelper::can(section: 'items', action: 'edit', user: $this->getCurrentUser()),
+                );
+            }
+
+            $this->stockCells['availability'] = ItemListCells::availability(itemId: $itemId);
+        }
+    }
+
+    /**
      * Build the edit toolbar: lock the main menu and add Apply/Save, Save & New,
      * Save as Copy and Cancel buttons according to the current user permissions.
      *
@@ -213,6 +277,12 @@ class HtmlView extends FormView
 
         if ($this->getLayout() === 'prices') {
             $this->addPriceWindowToolbar();
+
+            return;
+        }
+
+        if ($this->getLayout() === 'stock') {
+            $this->addStockWindowToolbar();
 
             return;
         }
@@ -325,7 +395,7 @@ class HtmlView extends FormView
 
     /**
      * The price window's toolbar: Save writes the prices through the item save (item.savePrices) and keeps the window
-     * open; Open in the product leaves the list for the product form; Close closes the window (price-window.js). A
+     * open; Open in the product leaves the list for the product form; Close closes the window (item-window.js). A
      * window shown read only (another user holds the product) has no Save.
      *
      * @since  2.3.0
@@ -357,7 +427,44 @@ class HtmlView extends FormView
         $toolbar->standardButton('price-window-close', 'JTOOLBAR_CLOSE')
             ->icon('icon-times')
             ->buttonClass('btn btn-danger')
-            ->attributes(['data-price-window-close' => Route::_('index.php?option=com_alfa&view=items', false)]);
+            ->attributes(['data-item-window-close' => Route::_('index.php?option=com_alfa&view=items', false)]);
+    }
+
+    /**
+     * The stock window's toolbar: Save writes the stock through the item save (item.saveStock) and keeps the window
+     * open; Open in the product leaves the list for the product form; Close closes the window (item-window.js). A
+     * window shown read only (another user holds the product) has no Save.
+     *
+     * @since  2.3.0
+     */
+    private function addStockWindowToolbar(): void
+    {
+        $toolbar = $this->getDocument()->getToolbar();
+        $window = $this->stockWindow;
+
+        // The title is printed as markup: the product's name is text.
+        ToolbarHelper::title(Text::sprintf('COM_ALFA_STOCK_WINDOW_TITLE', $this->escape($window->name)), 'generic');
+
+        // Changing the stock is editing the product.
+        if ($window->editable() && AlfaHelper::can(section: 'items', action: 'edit', user: $this->getCurrentUser())) {
+            $toolbar->save('item.saveStock', 'JTOOLBAR_SAVE');
+        }
+
+        if ($window->exists) {
+            $toolbar->linkButton('stock-window-product', 'COM_ALFA_STOCK_WINDOW_OPEN_PRODUCT')
+                ->url(Route::_(AlfaHelper::withReturn(
+                    url: 'index.php?option=com_alfa&task=item.edit&id=' . $window->itemId,
+                    return: base64_encode('index.php?option=com_alfa&view=items'),
+                ), false))
+                ->icon('icon-edit')
+                ->target('_top');
+        }
+
+        // Outside the frame (the page opened on its own) Close goes back to the products.
+        $toolbar->standardButton('stock-window-close', 'JTOOLBAR_CLOSE')
+            ->icon('icon-times')
+            ->buttonClass('btn btn-danger')
+            ->attributes(['data-item-window-close' => Route::_('index.php?option=com_alfa&view=items', false)]);
     }
 
     /**

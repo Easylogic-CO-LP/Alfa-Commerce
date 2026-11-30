@@ -10,7 +10,6 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -23,7 +22,8 @@ use Joomla\CMS\Router\Route;
 // figure can express its stock (one enabled location, stock held nowhere else);
 // the input posts back with the figure it was rendered with, so an untouched
 // figure moves nothing on save. Otherwise the cell is a read-only summary that
-// opens the Studio, where stock is edited per location.
+// opens the Studio, where stock is edited per location. Each row's cell is drawn
+// by the layout combinations.quickstock, as the items list's stock window draws it.
 $stockDb = Factory::getContainer()->get('DatabaseDriver');
 $stockByCombination = ItemFieldsAdminHelper::combinationStockByLocation(itemId: (int) $this->item->id);
 $enabledLocationIds = LocationPolicy::enabledIds(db: $stockDb);
@@ -336,6 +336,9 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
 
 // Each row's price cell: the layout the items list's price window draws its cells with too.
 $quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+
+// Each row's stock cell: the layout the items list's stock window draws its cells with too.
+$quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
 ?>
 
 <div class="row">
@@ -498,61 +501,15 @@ $quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice',
                                                    placeholder="<?php echo $this->escape(($this->item->sku ?? '') !== '' ? $this->item->sku : '-'); ?>">
                                         </td>
                                         <td>
-                                            <?php
-                                            // The combination's own tracking setting when it has one,
-                                            // else the product's; no setting at all means not tracked.
-                                            $unitStock = $stockByCombination[$combinationId] ?? [];
-                                            $tracksStock = (int) ($combination->manage_stock ?? $itemStockTracking ?? 0) === 1;
-                                            $gridLocationId = $tracksStock
-                                                ? ItemFieldsAdminHelper::gridStockLocation(unitRows: $unitStock, enabledLocationIds: $enabledLocationIds)
-                                                : null;
-                                            ?>
-                                            <?php if (!$tracksStock) : ?>
-                                                <!-- No stock is counted for this variant; tracking is switched
-                                                     on in its Edit, together with the quantity on hand. -->
-                                                <span class="chip" data-open-edit role="button" tabindex="0"><?php echo Text::_('COM_ALFA_COMBI_STOCK_NOT_TRACKED'); ?></span>
-                                            <?php elseif ($gridLocationId !== null) : ?>
-                                                <?php $gridFigure = InventoryAvailabilityService::formatQuantity(value: (float) ($unitStock[$gridLocationId]['physical'] ?? 0.0)); ?>
-                                                <input type="number" step="any" class="form-control form-control-sm" name="<?php echo $base; ?>[stock]"
-                                                       value="<?php echo $this->escape($gridFigure); ?>">
-                                                <input type="hidden" name="<?php echo $base; ?>[stock_baseline]"
-                                                       value="<?php echo $this->escape($gridFigure); ?>">
-                                            <?php else : ?>
-                                                <?php
-                                                // Stock at several locations: the quantities live in the
-                                                // Studio; the cell shows the totals (physical / available /
-                                                // reserved) and the per-location split rides the tooltip.
-                                                $chipPhysical = 0.0;
-                                                $chipAvailable = 0.0;
-                                                $chipReserved = 0.0;
-                                                $parts = [];
-
-                                                foreach ($unitStock as $locId => $figures) {
-                                                    $chipPhysical += $figures['physical'];
-                                                    $chipReserved += $figures['reserved'];
-
-                                                    if (\in_array((int) $locId, $enabledLocationIds, true)) {
-                                                        $chipAvailable += $figures['physical'] - $figures['reserved'];
-                                                    }
-                                                }
-
-                                                foreach (array_unique(array_merge($enabledLocationIds, array_keys($unitStock))) as $locId) {
-                                                    $parts[] = ($stockLocationTitles[$locId] ?? ('#' . $locId)) . ': '
-                                                        . InventoryAvailabilityService::formatQuantity(value: (float) ($unitStock[$locId]['physical'] ?? 0.0));
-                                                }
-                                                ?>
-                                                <!-- Per-location quantities: the grid must not clobber them;
-                                                     the chip opens this row's Edit (same doctrine as price). -->
-                                                <span class="quick-adjust is-locked" data-open-edit role="button" tabindex="0"
-                                                      title="<?php echo $this->escape(implode(' - ', $parts) . ' - ' . Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK_LOCKED_DESC')); ?>">
-                                                    <span class="icon-lock" aria-hidden="true"></span>
-                                                    <strong><?php echo $this->escape(InventoryAvailabilityService::formatQuantity(value: $chipPhysical)); ?></strong>
-                                                    <small class="text-muted">
-                                                        <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_AVAILABLE'); ?> <?php echo $this->escape(InventoryAvailabilityService::formatQuantity(value: $chipAvailable)); ?>
-                                                        - <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_RESERVED'); ?> <?php echo $this->escape(InventoryAvailabilityService::formatQuantity(value: $chipReserved)); ?>
-                                                    </small>
-                                                </span>
-                                            <?php endif; ?>
+                                            <?php echo $quickStockLayout->render([
+                                                'combination'        => $combination,
+                                                'itemTracking'       => $itemStockTracking,
+                                                'unitStock'          => $stockByCombination[$combinationId] ?? [],
+                                                'enabledLocationIds' => $enabledLocationIds,
+                                                'locationTitles'     => $stockLocationTitles,
+                                                'base'               => $base,
+                                                'openEdit'           => true,
+                                            ]); ?>
                                         </td>
                                         <td>
                                             <?php echo $quickPriceLayout->render([

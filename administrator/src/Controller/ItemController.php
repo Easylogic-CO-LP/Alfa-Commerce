@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -34,6 +35,8 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -588,7 +591,7 @@ class ItemController extends FormController
                 // stale the moment stock moves. Ship the re-rendered cell with
                 // every outcome, including a refusal, where the row must fall
                 // back to what the product's figures say now, as the list does.
-                $refresh = ['availability' => $this->renderAvailabilityCell(itemId: $id)];
+                $refresh = ['availability' => ItemListCells::availability(itemId: $id)];
 
                 if ($refusals !== []) {
                     $this->sendInlineJson(
@@ -659,104 +662,6 @@ class ItemController extends FormController
         );
 
         return LayoutHelper::render('inline.editor', ['inner' => $inner], $base);
-    }
-
-    /**
-     * Re-render the row's Available cell through the SAME layout the list uses,
-     * so a quick stock edit does not leave a derived figure contradicting the
-     * one just saved.
-     *
-     * Server-rendered rather than assembled in JS: the cell's badge rules are
-     * policy (low / backorder / out of stock / missing stock records / safety
-     * stock), and a second implementation in the browser is a second place for
-     * them to go wrong. The row facts are selected with the same expressions the
-     * items list uses, so the refreshed cell and the listed one agree: the figure
-     * is the product's salable projection, only combinations still in the
-     * catalogue make it a product with combinations (an archived one is kept only
-     * as the stock identity of order history), and a plain product's figure is
-     * judged against the smallest quantity its quantity rules let the cart sell.
-     *
-     * @param int $itemId The product.
-     *
-     * @return string The cell markup.
-     *
-     * @since  2.0.0
-     */
-    private function renderAvailabilityCell(int $itemId): string
-    {
-        $db = Factory::getContainer()->get('DatabaseDriver');
-
-        $row = $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName([
-                    'a.manage_stock', 'a.available_quantity', 'a.stock_low', 'a.min_qty', 'a.backorder',
-                    'a.quantity_min', 'a.quantity_step', 'a.quantity_max',
-                ]))
-                ->select(InventoryAvailabilityService::ledgerMissingSql(alias: 'a') . ' AS ' . $db->quoteName('ledger_missing'))
-                ->select(
-                    '(SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_item_combinations', 'cc')
-                    . ' WHERE ' . $db->quoteName('cc.item_id') . ' = ' . $db->quoteName('a.id')
-                    . ' AND ' . CombinationState::currentSql(column: $db->quoteName('cc.state'))
-                    . ') AS ' . $db->quoteName('combination_count'),
-                )
-                ->select(
-                    '(SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_item_combinations', 'tu')
-                    . ' WHERE ' . $db->quoteName('tu.item_id') . ' = ' . $db->quoteName('a.id')
-                    . ' AND ' . CombinationState::currentSql(column: $db->quoteName('tu.state'))
-                    . ' AND COALESCE(' . $db->quoteName('tu.manage_stock') . ', ' . $db->quoteName('a.manage_stock')
-                    . ', 0) = 1) AS ' . $db->quoteName('tracked_units'),
-                )
-                ->from($db->quoteName(self::INLINE_TABLE, 'a'))
-                ->where($db->quoteName('a.id') . ' = :id')
-                ->bind(':id', $itemId, ParameterType::INTEGER),
-        )->loadObject();
-
-        $hasVariants = (int) ($row->combination_count ?? 0) > 0;
-
-        // The smallest quantity the cart sells of a plain product, each rule resolved
-        // as the cart resolves it: the figure is out of stock while it cannot reach
-        // that quantity, and null means the rules accept no quantity at all. A product
-        // with combinations is judged against one unit, as the list judges it; its
-        // combinations carry their own rules.
-        $quantityPolicy = \Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy::class;
-        $saleMinimum = $hasVariants ? 1 : $quantityPolicy::saleMinimum(
-            min:  $quantityPolicy::ruleValue(combination: null, item: $row->quantity_min ?? null),
-            step: $quantityPolicy::ruleValue(combination: null, item: $row->quantity_step ?? null),
-            max:  $quantityPolicy::ruleValue(combination: null, item: $row->quantity_max ?? null),
-        );
-
-        // The component and client are named rather than read from the request, so
-        // the layout resolves from the back-end layouts in any caller, and an
-        // administrator template override applies here exactly as it does to the
-        // list's own cell.
-        return LayoutHelper::render(layoutFile: 'inventory.availability', displayData: [
-            'id' => $itemId,
-            // A product with combinations tracks stock when any of its units does.
-            'manageStock' => $hasVariants
-                ? (int) ($row->tracked_units ?? 0) > 0
-                : (int) ($row->manage_stock ?? 0) === 1,
-            'hasVariants' => $hasVariants,
-            // The same column the list passes (items.available_quantity).
-            'available' => (float) ($row->available_quantity ?? 0),
-            // Also set while the product is held unavailable until its stock figures
-            // are repaired, so the hold itself is not passed a second time.
-            'ledgerMissing' => (bool) ($row->ledger_missing ?? false),
-            'integrityHold' => false,
-            'saleMinimum' => $saleMinimum,
-            // The EFFECTIVE threshold, not the raw column: a product left on
-            // "Use Global" has one, and passing null here meant the list never
-            // badged it as low. Same chain the notification and the dashboard
-            // card resolve.
-            'stockLow' => InventoryAvailabilityService::lowStockThreshold(
-                combination: null,
-                item: ($row->stock_low ?? null) === null ? null : (float) $row->stock_low,
-            ) ?: null,
-            'minQty' => (float) ($row->min_qty ?? 0),
-            'backorder' => (string) ($row->backorder ?? ''),
-        ], options: [
-            'component' => 'com_alfa',
-            'client' => 1,
-        ]);
     }
 
     /**
@@ -1753,6 +1658,90 @@ class ItemController extends FormController
         }
 
         $this->setRedirect(Route::_($back . '&saved=1', false), Text::_('COM_ALFA_PRICE_WINDOW_SAVED'));
+    }
+
+    /**
+     * The items list's stock window, Save: the product's own stock as the product form's stock field posts it (the
+     * plain figure, or the figure of each location, with the figures they were drawn with) and its variants' stock
+     * cells, written by the item save (ItemWriteService, the product form's model path: the stock adapter for the
+     * product's own stock, the grid's writer for the cells, one transaction). Every change is a stock instruction to the
+     * stock ledger (an adjustment converged to the figure typed), never a write of a stock column; a figure posted back
+     * as it was drawn moves nothing. The checks are the product form's and the grid's. The window holds no check-out of
+     * its own, as the list's other quick edits: a product another user holds checked out is refused. A save made on
+     * stock that moved since the window read it is refused whole (stock_state). Then back to the window, which sends the
+     * list the product's Stock and Available cells.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    public function saveStock(): void
+    {
+        $this->checkToken();
+
+        $app = Factory::getApplication();
+        $itemId = RequestScalar::int($this->input, 'id');
+        $back = 'index.php?option=com_alfa&view=item&layout=stock&id=' . $itemId;
+
+        // Changing the stock is editing the product.
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
+            $this->setRedirect(Route::_($back, false), Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
+
+            return;
+        }
+
+        try {
+            $this->assertRecordUnlocked(id: $itemId, table: self::INLINE_TABLE);
+        } catch (RuntimeException $held) {
+            $this->setRedirect(Route::_($back, false), $held->getMessage(), 'error');
+
+            return;
+        }
+
+        $jform = $this->input->post->get('jform', [], 'array');
+        $data = [
+            'combination_stock_cells' => ItemFieldsAdminHelper::stockCells(
+                payload: \is_array($jform['combination_stock_cells'] ?? null) ? $jform['combination_stock_cells'] : [],
+            ),
+        ];
+
+        // The product's own stock, as the product form's stock field posts it.
+        foreach (self::STOCK_EDITOR_KEYS as $key) {
+            if (\array_key_exists($key, $jform)) {
+                $data[$key] = $jform[$key];
+            }
+        }
+
+        $write = ItemWriteService::change(id: $itemId)->with($data);
+        $state = RequestScalar::string($this->input, 'stock_state');
+
+        if (preg_match(StockState::PATTERN, $state) === 1) {
+            $write->expectStockState(state: $state);
+        }
+
+        try {
+            $result = $write->save();
+        } catch (StockStateChanged) {
+            $this->setRedirect(Route::_($back, false), Text::_('COM_ALFA_STOCK_WINDOW_CHANGED'), 'error');
+
+            return;
+        }
+
+        if (!$result->saved) {
+            foreach ($result->refusals as $refusal) {
+                $app->enqueueMessage($refusal, 'error');
+            }
+
+            $this->setRedirect(Route::_($back, false));
+
+            return;
+        }
+
+        foreach ($result->warnings as $warning) {
+            $app->enqueueMessage($warning['message'], $warning['type']);
+        }
+
+        $this->setRedirect(Route::_($back . '&saved=1', false), Text::_('COM_ALFA_STOCK_WINDOW_SAVED'));
     }
 
     /**

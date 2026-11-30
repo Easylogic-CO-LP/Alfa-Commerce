@@ -35,7 +35,7 @@
         // Bootstrap's modal) and takes the product's new figure back from it.
         ->useScript('bootstrap.modal')
         ->useScript('com_alfa.actions')
-        ->useScript('com_alfa.admin.price-window');
+        ->useScript('com_alfa.admin.item-window');
 
     // Only JS-side strings need registering: the injected pencil's label and a
     // generic fallback for load/network errors. Save success/failure text comes
@@ -260,16 +260,20 @@
                             </td>
                             <td>
                                 <?php // Variants BEFORE manage_stock: a variant product with the flag
-                                      // off is stocked per variant, not untracked. No visible
-                                      // qualifier: the SKU cell on this row already says
-                                      // "N variants", and the location breakdown is what the editor
-                                      // opens with. The tooltip and the absent pencil carry it.
-                                      // A tracked product whose stock is not edited inline (an
+                                      // off is stocked per variant, not untracked. Its total says how
+                                      // many variants hold it, and a click opens its stock window, where
+                                      // the variants' stock is changed (read only while another user
+                                      // holds the product). A product without variants keeps the inline
+                                      // editor; a tracked one whose stock is not edited inline (an
                                       // archived one) shows its figure without the pencil. ?>
                                 <?php if ($hasVariants) : ?>
-                                    <span class="text-muted" title="<?php echo $this->escape(Text::_('COM_ALFA_ITEMS_STOCK_PER_VARIANT_HINT')); ?>">
-                                        <?php echo $this->escape($stockShown); ?>
-                                    </span>
+                                    <?php echo LayoutHelper::render('inventory.stock', [
+                                        'id'       => (int) $item->id,
+                                        'name'     => (string) $item->name,
+                                        'stock'    => $stockShown,
+                                        'variants' => (int) $item->combination_count,
+                                        'url'      => $canEdit ? Route::_('index.php?option=com_alfa&view=item&layout=stock&id=' . (int) $item->id, false) : '',
+                                    ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
                                 <?php elseif ((int) ($item->manage_stock ?? 0) !== 1) : ?>
                                     <span class="text-muted"><?php echo Text::_('COM_ALFA_ITEMS_STOCK_NOT_TRACKED'); ?></span>
                                 <?php else : ?>

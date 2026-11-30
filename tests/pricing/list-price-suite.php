@@ -36,7 +36,8 @@
  *   [LW5] past 20, the variants listed with the price a visitor pays for each, at most PriceWindow::LISTED_VARIANTS.
  *   [LW6] ★ Save writes the product's rows and the changed variant cell, nothing else of the variants or the product,
  *         and the list's figure follows.
- *   [LW7] the window sends the list the saved product's figure, taken only from the frame the list opened.
+ *   [LW7] the window sends the list the saved product's figure as its price cell, taken only from the frame the list
+ *         opened (item-window.js, the list's windows' one script).
  *   [LW8] ★ a variant price the column cannot store is refused with the grid's own sentence, nothing written, and the
  *         typed rows are kept for the window.
  *   [LW9] ★ a cell that would take a variant's custom discount with it is refused, nothing written.
@@ -913,13 +914,14 @@ if (isset($result['error'])) {
 echo "\nthe sources\n";
 $listTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/items/default.php');
 $gridTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/edit_combinations.php');
-$windowScript = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/price-window.js');
+$windowScript = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/item-window.js');
+$windowPage = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices.php');
 check('[LP9] the list draws its Price cell with the figure layout and the window\'s address, and loads the frame and the window\'s script',
     [
         str_contains($listTemplate, "LayoutHelper::render('prices.figure'"),
         str_contains($listTemplate, "view=item&layout=prices&id="),
         str_contains($listTemplate, "->useScript('com_alfa.actions')"),
-        str_contains($listTemplate, "->useScript('com_alfa.admin.price-window')"),
+        str_contains($listTemplate, "->useScript('com_alfa.admin.item-window')"),
     ],
     [true, true, true, true]);
 $windowTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices_variants.php');
@@ -929,9 +931,14 @@ check('[LW3] the product form\'s grid and the window draw the price cell with th
         str_contains($gridTemplate, 'AlfapricesField::gridCoefficients('), str_contains($windowTemplate, 'AlfapricesField::gridCoefficients('),
     ],
     [true, true, true, true]);
-check('[LW7] the window sends the list the figure of the product saved, and the list takes it only from the frame it opened',
-    [str_contains($windowScript, "'alfa:item-price'"), str_contains($windowScript, 'event.source !== frame.contentWindow'), str_contains($windowScript, '[data-inline-cell="price"]')],
-    [true, true, true]);
+check('[LW7] the window sends the list the figure of the product saved as its price cell, and the list takes it only from the frame it opened',
+    [
+        str_contains($windowPage, '<template data-item-window-cell="price"'),
+        str_contains($windowScript, "'alfa:item-cells'"),
+        str_contains($windowScript, 'event.source !== frame.contentWindow'),
+        str_contains($windowScript, "'[data-inline-cell=\"' + name + '\"][data-id=\"' + id + '\"]'"),
+    ],
+    [true, true, true, true]);
 $usersSource = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/UsersController.php');
 $pricesScript = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/prices.js');
 $accountSearch = (string) strstr($usersSource, 'public function search(): void');

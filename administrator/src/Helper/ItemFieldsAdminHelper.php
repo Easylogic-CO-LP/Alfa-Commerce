@@ -2895,6 +2895,112 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * The grid's stock cells alone, as a screen that changes the variants' stock and nothing else of them posts them (the
+     * items list's stock window): each variant's figure (stock) and the figure its cell was drawn with
+     * (stock_baseline), any other key dropped. combinationSaveRefusals() judges them as it judges the grid's.
+     *
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @return array<int, array{stock: string, stock_baseline?: string}> By combination id.
+     *
+     * @since  2.3.0
+     */
+    public static function stockCells(array $payload): array
+    {
+        $cells = [];
+
+        foreach ($payload as $combinationId => $row) {
+            $combinationId = (int) $combinationId;
+
+            if ($combinationId <= 0 || !\is_array($row) || !\array_key_exists('stock', $row) || !\is_scalar($row['stock'])) {
+                continue;
+            }
+
+            $cells[$combinationId] = ['stock' => (string) $row['stock']];
+
+            if (\array_key_exists('stock_baseline', $row) && \is_scalar($row['stock_baseline'])) {
+                $cells[$combinationId]['stock_baseline'] = (string) $row['stock_baseline'];
+            }
+        }
+
+        return $cells;
+    }
+
+    /**
+     * Write the grid's stock cells alone (stockCells()): each current combination's changed figure converged to through
+     * the stock ledger by the writer the grid's save uses for it (applyCombinationStockEdit()), so a figure posted back
+     * as it was drawn moves nothing, and nothing else of a variant (its SKU, name, prices, state, order, default) is
+     * touched. Under the product's stock-record lock, in one transaction: a refusal rolls every cell back and is thrown
+     * with its sentence. A figure for a variant that does not track stock, or went, is passed over and said, as the
+     * grid's save says it.
+     *
+     * @param int $itemId The product.
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @throws RuntimeException When a figure is refused; nothing is written.
+     *
+     * @since  2.3.0
+     */
+    public static function saveStockCells(int $itemId, array $payload): void
+    {
+        $cells = self::stockCells(payload: $payload);
+
+        if ($itemId <= 0 || $cells === []) {
+            return;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $existing = self::loadCombinationRows(itemId: $itemId);
+        $edits = self::gridStockEdits(itemId: $itemId, existing: $existing, payload: $cells, deletedIds: []);
+        $changed = false;
+
+        foreach ($edits as $edit) {
+            $changed = $changed || self::gridFigureChanged(posted: $edit['posted'], baseline: $edit['baseline']);
+        }
+
+        if (!$changed) {
+            return;
+        }
+
+        $warnings = [];
+        $labels = null;
+
+        $db->transactionStart(true);
+
+        try {
+            (new InventoryService())->lockItemStock(itemId: $itemId);
+
+            foreach ($edits as $combinationId => $edit) {
+                $reason = self::applyCombinationStockEdit(
+                    itemId: $itemId,
+                    combinationId: $combinationId,
+                    posted: $edit['posted'],
+                    baseline: $edit['baseline'],
+                );
+
+                if ($reason !== null) {
+                    $labels ??= self::combinationLabels(itemId: $itemId);
+                    $warnings[] = Text::sprintf(
+                        'COM_ALFA_COMBI_STOCK_NOT_APPLIED',
+                        self::escapedText(text: $labels[$combinationId] ?? ('#' . $combinationId)),
+                        $reason,
+                    );
+                }
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        foreach ($warnings as $warning) {
+            Factory::getApplication()->enqueueMessage($warning, 'warning');
+        }
+    }
+
+    /**
      * The inventory half of a grid deletion, inside the caller's transaction
      * and after its stock-record lock. The product's own stock must be clear,
      * its figures must agree with its stock records and every deleted
