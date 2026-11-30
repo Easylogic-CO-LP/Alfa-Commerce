@@ -1226,8 +1226,8 @@ class ShipmentLedger
      *
      * The charge is derived again from its input under the entry mode it is
      * entered on, through the ordered rates it is taxed with, by the
-     * calculation that makes every shipping charge
-     * (ShippingCharge::fromEntered()), and compared exactly: tax included, the
+     * calculation that makes every shipping charge (ShippingTaxSplit, under a
+     * Fixed shipping tax), and compared exactly: tax included, the
      * gross is the input, the net is the gross over the chain's factor rounded
      * once, and the VAT is what remains; tax excluded, the net is the input and
      * each rate charges once, rounded, on the exact running amount. Never the
@@ -1247,12 +1247,12 @@ class ShipmentLedger
         $currency = OrderCurrency::of(orderId: $orderId);
         $gross = Money::of((string) $data['shipping_cost_tax_incl'], $currency);
         $net = Money::of((string) $data['shipping_cost_tax_excl'], $currency);
-        $applied = self::applied(chain: $chain);
-        $expected = ShippingCharge::fromEntered(
+        $expected = ShippingTaxSplit::charge(
             entered: $mode === ShippingPriceEntryMode::TaxIncluded ? $gross : $net,
-            mode: $mode,
-            chain: $applied,
-            rate: PriceComputationEngine::chainRate(appliedTaxes: $applied),
+            entry: $mode,
+            mode: ShippingTaxMode::Fixed,
+            chain: self::applied(chain: $chain),
+            goods: [],
         );
 
         if ($expected->taxExcl->equals($net) && $expected->taxIncl->equals($gross)) {
