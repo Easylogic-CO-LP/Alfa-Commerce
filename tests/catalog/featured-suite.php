@@ -35,6 +35,8 @@
  *   [FE7] ★ the REST API: a product's, a category's and a manufacturer's record and list row carry featured, the
  *         catalogue's too; filter[featured] is read by the products', categories', manufacturers' and catalogue's lists
  *         and takes 1 or 0 (the catalogue 1 alone), anything else answering 400; the API's item read states it.
+ *   [FE8] ★ the Manufacturers menu item: its display options offer Only featured (a switch, No by default); the
+ *         page's options read it, and the page's own model then lists the featured manufacturers alone.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
  *
  * Fixtures: a category of this run's own with three categories inside it, three manufacturers and four products in it,
@@ -72,6 +74,7 @@ use Alfa\Component\Alfa\Site\Model\CategoriesModel as SiteCategoriesModel;
 use Alfa\Component\Alfa\Site\Model\ItemsModel as SiteItemsModel;
 use Alfa\Component\Alfa\Site\Model\ManufacturersModel as SiteManufacturersModel;
 use Alfa\Component\Alfa\Site\Service\Facet\FilterKeyWhitelist;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Language;
@@ -616,10 +619,60 @@ try {
         Factory::$application = $app;
     }
 
+    // [FE8] The Manufacturers menu item's Only featured.
+    $menu = ['error' => null];
+
+    try {
+        $menuXml = simplexml_load_file(JPATH_SITE . '/components/com_alfa/tmpl/manufacturers/default.xml');
+        $option = $menuXml ? ($menuXml->xpath('//fields[@name="params"]/fieldset[@name="basic"]/field[@name="' . SiteManufacturersModel::FEATURED_PARAM . '"]')[0] ?? null) : null;
+        $menu['field'] = $option === null ? null : [
+            (string) $option['type'], (string) $option['layout'], (string) $option['default'],
+            array_map(static fn ($node): string => (string) $node['value'], $option->xpath('option')),
+        ];
+        $menu['reads'] = [
+            SiteManufacturersModel::menuFeaturedOnly(params: new Registry([SiteManufacturersModel::FEATURED_PARAM => '1'])),
+            SiteManufacturersModel::menuFeaturedOnly(params: new Registry([SiteManufacturersModel::FEATURED_PARAM => '0'])),
+            SiteManufacturersModel::menuFeaturedOnly(params: new Registry([])),
+        ];
+
+        // The page itself, on the storefront's application: its options are the active menu item's merged over the
+        // component's, so the option set on the component's options reaches the page as the menu item's would. The
+        // application keeps the first options it reads for the process, and none were read before this.
+        $siteApp = $container->get(\Joomla\CMS\Application\SiteApplication::class);
+        $componentParams = ComponentHelper::getParams('com_alfa');
+        $keptOption = $componentParams->get(SiteManufacturersModel::FEATURED_PARAM);
+        $componentParams->set(SiteManufacturersModel::FEATURED_PARAM, '1');
+
+        try {
+            Factory::$application = $siteApp;
+            $siteApp->loadLanguage($english);
+            $siteApp->loadIdentity($operator);
+            $page = $siteApp->bootComponent('com_alfa')->getMVCFactory()->createModel('Manufacturers', 'Site', []);
+            // The first read of the state populates it from the request and the page's options.
+            $featuredState = $page->getState('filter.featured');
+            $page->setState('filter.manufacturers', [$m1, $m2, $m3]);
+            $page->setState('list.limit', 0);
+            $page->setState('list.start', 0);
+            $page->setState('list.ordering', 'a.id');
+            $page->setState('list.direction', 'ASC');
+            $menu['page'] = [$featuredState, array_values(array_map(static fn (object $row): int => (int) $row->id, $page->getItems() ?: []))];
+        } finally {
+            Factory::$application = $app;
+
+            if ($keptOption === null) {
+                $componentParams->remove(SiteManufacturersModel::FEATURED_PARAM);
+            } else {
+                $componentParams->set(SiteManufacturersModel::FEATURED_PARAM, $keptOption);
+            }
+        }
+    } catch (\Throwable $e) {
+        $menu['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
+    }
+
     $result = [
         'ids' => compact('p1', 'p2', 'p3', 'p4', 'c0', 'c1', 'c2', 'c3', 'm1', 'm2', 'm3'),
         'saved' => $saved, 'toggles' => $toggles, 'records' => $records, 'lists' => $lists, 'site' => $site, 'module' => $module,
-        'star' => $star, 'rest' => $rest,
+        'star' => $star, 'rest' => $rest, 'menu' => $menu,
     ];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
@@ -724,6 +777,19 @@ if (isset($result['error'])) {
         check('[FE7] filter[featured] reads 1, 0 (trimmed) and nothing; a word is refused 400 and a list is refused as a request value',
             $rest['read'], [1, 0, null, Save::class . ':400', true]);
         check('[FE7] ★ the API\'s product read and the category record state featured', $rest['item'], [1, 1]);
+    }
+
+    echo "\nthe Manufacturers menu item\n";
+    $menu = $result['menu'];
+
+    if ($menu['error'] !== null) {
+        check('[FE8] ★ the Manufacturers page runs in this process', $menu['error'], null);
+    } else {
+        check('[FE8] ★ the menu item\'s display options offer Only featured: a Joomla switch, No by default',
+            $menu['field'], ['radio', 'joomla.form.field.radio.switcher', '0', ['0', '1']]);
+        check('[FE8] the page\'s options read Yes as featured only, No and nothing as every manufacturer', $menu['reads'], [true, false, false]);
+        check('[FE8] ★ with the option on, the page\'s model holds the featured filter and lists the featured manufacturer alone',
+            $menu['page'], [1, [$m2]]);
     }
 }
 
