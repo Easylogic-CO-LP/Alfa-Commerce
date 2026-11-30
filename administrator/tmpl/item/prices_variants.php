@@ -49,7 +49,7 @@ $unpublished = static fn (object $combination): bool => (int) ($combination->sta
 
     $quickPriceLayout = new FileLayout('combinations.quickprice', $layouts);
     ?>
-    <p class="text-muted small"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_ANYCONTEXT_DESC'); ?></p>
+    <p class="text-muted small"><?php echo Text::_('COM_ALFA_PRICE_WINDOW_VARIANTS_HINT'); ?></p>
     <div class="table-responsive">
         <table class="table table-sm align-middle mb-0 combinations">
             <thead>
