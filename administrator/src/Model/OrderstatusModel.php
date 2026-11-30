@@ -196,8 +196,9 @@ class OrderstatusModel extends AlfaAdminModel
     /**
      * Pull the form-submitted admin recipient ids into a clean int list.
      *
-     * The `sql` multi-select can submit the value as an array, a single
-     * scalar, or empty. Normalises to int[] dropping zero / negative.
+     * The recipients picker (a multi-select) can submit the value as an
+     * array, a single scalar, or empty. Normalises to int[] dropping zero /
+     * negative.
      *
      * @param array $data Submitted form payload.
      *

@@ -43,10 +43,11 @@ class UsersController extends AdminController
 
     /**
      * The search of an account picker, as typed (Joomla's fancy select with remote search, the like term): the accounts
-     * whose name, username or e-mail holds the term, by name, at most a page of them, as the JSON list of {value, text}
-     * the picker takes ({@see AccountSearch}). The pickers are a price row's User and every users scope field, so the
-     * search is answered to whoever may create or edit in a section whose forms pick accounts (AccountSearch::SECTIONS),
-     * with the form's token.
+     * of the picker's kind (audience: every account, or the staff) whose name, username or e-mail holds the term, by
+     * name, at most a page of them, as the JSON list of {value, text} the picker takes ({@see AccountSearch}). Every
+     * account is searched by a price row's User and the users scope fields, the staff by an order status's
+     * administrator recipients; each kind is answered to whoever may create or edit in a section whose forms pick it
+     * (AccountSearch::SECTIONS), with the form's token.
      *
      * @return void Emits JSON and closes the application.
      *
@@ -57,14 +58,15 @@ class UsersController extends AdminController
         $this->checkToken('get');
 
         $app = Factory::getApplication();
+        $audience = RequestScalar::cmd($this->input, 'audience', AccountSearch::ALL);
 
-        if (!AccountSearch::permitted(user: $app->getIdentity())) {
+        if (!AccountSearch::permitted(audience: $audience, user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
         }
 
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
         $app->sendHeaders();
-        echo json_encode(AccountSearch::search(term: RequestScalar::string($this->input, 'like')));
+        echo json_encode(AccountSearch::search(term: RequestScalar::string($this->input, 'like'), audience: $audience));
         $app->close();
     }
 }

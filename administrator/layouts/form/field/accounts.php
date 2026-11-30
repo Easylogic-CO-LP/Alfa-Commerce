@@ -8,14 +8,15 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
- * The accounts a record is for (ScopeusersField): Joomla's fancy select searching the accounts as typed, from
+ * An account picker (ScopeusersField, StaffusersField): Joomla's fancy select searching the accounts as typed, from
  * minTermLength letters, through url (Joomla's remote search adds the typed text as like), never listing every account
  * of the site. Its select holds the form's own options and the accounts the record holds; an account the search finds
  * joins it when picked. A read only field shows the held ones and posts them unchanged. A template overrides this
- * layout at html/layouts/com_alfa/form/field/scopeusers.php.
+ * layout at html/layouts/com_alfa/form/field/accounts.php.
  *
  * Receives Joomla's list field layout data (as joomla.form.field.list-fancy-select) and: url (the search's address,
- * with the form's token), minTermLength (the letters a search starts from).
+ * with the form's token), minTermLength (the letters a search starts from), searchHint (the search box's words, when
+ * the field has no hint of its own).
  */
 
 \defined('_JEXEC') or die;
@@ -34,7 +35,7 @@ $readonly = (bool) $displayData['readonly'];
 $required = (bool) $displayData['required'];
 $class = (string) $displayData['class'];
 $minTermLength = (int) $displayData['minTermLength'];
-$hint = (string) $displayData['hint'] ?: Text::sprintf('COM_ALFA_SCOPE_USERS_SEARCH', $minTermLength);
+$hint = (string) $displayData['hint'] ?: (string) $displayData['searchHint'];
 
 $attr = (!empty($displayData['size']) ? ' size="' . (int) $displayData['size'] . '"' : '')
     . ($multiple ? ' multiple' : '')
