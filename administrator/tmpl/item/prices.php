@@ -20,7 +20,7 @@ use Joomla\CMS\Router\Route;
  * The items list's price window: a product's prices changed without opening the product, in the shared action frame
  * the list opens it in (actions.js). On top the product's own price rows in the item form's own field, below them its
  * variants (prices_variants.php). Save posts to item.savePrices, which writes through the item save and comes back
- * here; the list's figure of the product is then sent to the list behind the window (price-window.js).
+ * here; the list's figure of the product is then sent to the list behind the window (item-window.js).
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Item\HtmlView $this
  */
@@ -32,7 +32,7 @@ $this->getDocument()->getWebAssetManager()
     ->useScript('form.validate')
     ->useScript('com_alfa.validate.engine')
     ->useStyle('com_alfa.validate')
-    ->useScript('com_alfa.admin.price-window');
+    ->useScript('com_alfa.admin.item-window');
 ?>
 <?php if (!$window->exists) : ?>
     <div class="alert alert-warning"><?php echo Text::_('COM_ALFA_PRICE_WINDOW_MISSING'); ?></div>
@@ -41,7 +41,7 @@ $this->getDocument()->getWebAssetManager()
 
 <?php if ($this->priceFigure !== null) : ?>
     <?php // The product's price as the list shows it now, for the list behind the window. ?>
-    <template data-price-window-figure data-id="<?php echo $window->itemId; ?>"><?php echo LayoutHelper::render('prices.figure', [
+    <template data-item-window-cell="price" data-id="<?php echo $window->itemId; ?>"><?php echo LayoutHelper::render('prices.figure', [
         'id'     => $window->itemId,
         'figure' => $this->priceFigure,
         'name'   => $window->name,

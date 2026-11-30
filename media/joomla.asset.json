@@ -303,9 +303,9 @@
       "uri": "com_alfa/admin/inline-edit.min.css"
     },
     {
-      "name": "com_alfa.admin.price-window",
+      "name": "com_alfa.admin.item-window",
       "type": "script",
-      "uri": "com_alfa/admin/price-window.min.js",
+      "uri": "com_alfa/admin/item-window.min.js",
       "dependencies": [
         "core"
       ],

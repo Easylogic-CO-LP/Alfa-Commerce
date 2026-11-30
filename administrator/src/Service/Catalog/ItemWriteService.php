@@ -150,6 +150,13 @@ final class ItemWriteService
     private ?string $pricesState = null;
 
     /**
+     * The state the writer read the product's stock in, when it sent one ({@see StockState}).
+     *
+     * @since  2.3.0
+     */
+    private ?string $stockState = null;
+
+    /**
      * @param int $id The product changed; 0 for a new one.
      *
      * @since  2.3.0
@@ -341,6 +348,22 @@ final class ItemWriteService
     }
 
     /**
+     * The state the writer read the product's stock in ({@see StockState::of()}): the save is refused whole, with
+     * StockStateChanged, when the stock no longer has it, so a figure typed over stock that moved meanwhile (a sale, a
+     * return, another screen's change) never undoes that move unseen ({@see ItemModel::expectStockState()}).
+     *
+     * @param string $state The state read.
+     *
+     * @since  2.3.0
+     */
+    public function expectStockState(string $state): self
+    {
+        $this->stockState = $state;
+
+        return $this;
+    }
+
+    /**
      * Where the write comes from, recorded by the combinations' event (admin, api or sync) and the stock movements.
      *
      * @param string $origin admin, api or sync.
@@ -377,6 +400,10 @@ final class ItemWriteService
 
         if ($this->pricesState !== null) {
             $model->expectPricesState(state: $this->pricesState);
+        }
+
+        if ($this->stockState !== null) {
+            $model->expectStockState(state: $this->stockState);
         }
 
         if ($this->graph !== ['values' => [], 'options' => [], 'informational' => null, 'combinations' => []]) {
