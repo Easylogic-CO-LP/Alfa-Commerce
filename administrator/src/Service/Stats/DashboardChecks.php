@@ -89,8 +89,9 @@ final class DashboardChecks
 
     /**
      * Update all: run every check the Dashboard reads, due now, each joining a run of its kind already waiting or
-     * running rather than doubling it, and keep them as the Dashboard's last update, which the background-work card
-     * says as one entry. A check that cannot be asked for is logged and counted; the others run.
+     * running rather than doubling it (a run already under way checks once more from the start when it ends), and keep
+     * them as the Dashboard's last update, which the background-work card says as one entry. A check that cannot be asked
+     * for is logged and counted; the others run.
      *
      * @return array{queued: int, joined: int, failed: int}
      *

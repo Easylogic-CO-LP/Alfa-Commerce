@@ -27,7 +27,8 @@ use Joomla\Database\DatabaseDriver;
  * Compute the Dashboard's figures: the four tiles, and for each period the switcher offers (DashboardPeriod::OPTIONS)
  * the takings chart's series and every signal of the alert strip, kept (DashboardFiguresStore) for core's cards, which
  * read nothing else. Owed every hour (the span of its policy), by a Dashboard opened on figures out of date
- * (DashboardFiguresStore::owedOnOpening()), and by its Refresh.
+ * (DashboardFiguresStore::owedOnOpening()), and by its Refresh; one job, a second ask joining the one waiting, and one
+ * made once it has started running it once more from the start when it ends.
  *
  * One figure a step, the runner sizing how many a chunk computes by the time the last took: each step is one or two
  * statements of DashboardFigures or DashboardStatsService, so no figure waits for another inside one long piece. The
@@ -58,7 +59,7 @@ final class DashboardFiguresJob extends StoredResultJob
 
     public function policy(): JobPolicy
     {
-        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_DASHBOARD_FIGURES', weight: JobPolicy::LIGHT, priority: 6, initialUnits: 1, rerunOnMerge: false, everyMinutes: 60);
+        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_DASHBOARD_FIGURES', weight: JobPolicy::LIGHT, priority: 6, initialUnits: 1, rerunOnMerge: true, everyMinutes: 60);
     }
 
     public function total(JobRun $run): int

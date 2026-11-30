@@ -31,7 +31,9 @@ use Joomla\Database\DatabaseDriver;
  * Check the orders' reconciliation: every order walked by id a batch at a time, the orders the facts call broken and
  * the orders holding more than they ask kept (ReconciliationStore) for the orders list's two attention filters, the
  * Dashboard tile and the bell, which read nothing else. Owed once a day (the span of its policy), a few minutes after a
- * write that can change an order's facts, by "Check again" on the list and the tile; one job, a second ask joining it.
+ * write that can change an order's facts, by "Check again" on the list and the tile; one job, a second ask joining the
+ * one waiting, and one made once it has started (a change during the run) running it once more from the start when it
+ * ends, so the result kept last has the change in it.
  *
  * Each step reads the next orders by id after a cursor, the runner sizing the batch by the time the last one took; of
  * those, the ones that can carry a verdict (an issued document, or a completed payment) are judged by the same class
@@ -69,7 +71,7 @@ final class ReconciliationJob extends StoredResultJob implements TaskSettleListe
 
     public function policy(): JobPolicy
     {
-        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_ORDER_RECONCILIATION', weight: JobPolicy::LIGHT, priority: 5, initialUnits: self::FIRST_BATCH, rerunOnMerge: false, everyMinutes: 1440);
+        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_ORDER_RECONCILIATION', weight: JobPolicy::LIGHT, priority: 5, initialUnits: self::FIRST_BATCH, rerunOnMerge: true, everyMinutes: 1440);
     }
 
     public function total(JobRun $run): int
@@ -150,13 +152,6 @@ final class ReconciliationJob extends StoredResultJob implements TaskSettleListe
     protected function kept(StoredResult $store, array $summary): void
     {
         ReconciliationNotice::follow(status: $store->status());
-
-        // A change made while the run was on is not in what it kept: the next run is owed.
-        $stale = $store->staleSince();
-
-        if ($stale !== null && $stale >= (string) $summary['now']) {
-            ReconciliationStore::owe(minutes: ReconciliationStore::CHANGE_MINUTES);
-        }
     }
 
     protected function sentence(array $summary): ?NotificationText

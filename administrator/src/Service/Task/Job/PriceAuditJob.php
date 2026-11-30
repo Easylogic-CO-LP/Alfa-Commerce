@@ -30,7 +30,8 @@ use Joomla\Database\DatabaseDriver;
  * Check the prices: the whole price check computed in bounded steps from a checkpoint, its result stored
  * (PriceAuditStore) for the price check page, the dashboard tile and the bell, which read nothing else. Owed by the
  * runner once a day (the span of its policy), queued by "Check again" on the page and the tile (one job: a second ask
- * joins the one waiting or running), and runnable from Tools > Tasks; every trigger runs this same handler.
+ * joins the one waiting, and one made once it has started runs it once more from the start when it ends), and runnable
+ * from Background; every trigger runs this same handler.
  *
  * The steps, in order: each section read as a set, its count in one statement with its first page, then its rows a page
  * at a time in a fixed order, each page after the last row of the one before (one unit a section); then the sale rows,
@@ -74,7 +75,7 @@ final class PriceAuditJob extends StoredResultJob implements TaskSettleListener
 
     public function policy(): JobPolicy
     {
-        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_PRICE_AUDIT', weight: JobPolicy::LIGHT, priority: 5, initialUnits: self::FIRST_BATCH, rerunOnMerge: false, ownTransactions: true, everyMinutes: 1440);
+        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_PRICE_AUDIT', weight: JobPolicy::LIGHT, priority: 5, initialUnits: self::FIRST_BATCH, rerunOnMerge: true, ownTransactions: true, everyMinutes: 1440);
     }
 
     public function total(JobRun $run): int
