@@ -34,15 +34,15 @@ class HtmlView extends FormView
     protected string $alfaEntity = 'discount';
 
     /**
-     * The saved rule the form's Reach card counts for on demand (DiscountController::reach()); 0 for a new rule, which
-     * has nothing to count and no card.
+     * The saved rule the form's Reach button lists and checks (DiscountReach); 0 for a new rule, which has nothing to
+     * reach yet, no Reach button and no reach check card.
      *
      * @since  2.3.0
      */
     public int $reachOf = 0;
 
     /**
-     * The rule's reach as last counted and stored (DiscountReach::stored()), for the card to show with its moment;
+     * The rule's reach check as last done and stored (DiscountReach::stored()), for the card to show with its moment;
      * null when none is stored.
      *
      * @since  2.3.0
@@ -78,7 +78,7 @@ class HtmlView extends FormView
         $this->form
             ->addControlField('task', '');
 
-        // The Reach card counts from the saved rule when asked; a rule not saved yet has no card.
+        // The Reach button and the reach check card are of the saved rule; a rule not saved yet has neither.
         $this->reachOf = (int) ($this->item->id ?? 0);
 
         if ($this->reachOf > 0) {
@@ -127,6 +127,48 @@ class HtmlView extends FormView
             ToolbarHelper::custom('discount.save2copy', 'save-copy.png', 'save-copy_f2.png', 'JTOOLBAR_SAVE_AS_COPY', false);
         }
 
+        if (!$isNew) {
+            $this->addReachButton(canCheck: $canEdit);
+        }
+
         ToolbarHelper::cancel('discount.cancel', 'JTOOLBAR_CANCEL');
+    }
+
+    /**
+     * Reach: one split button. Its face opens the products list's Reach layout in the shared modal (Alfa.openActionFrame,
+     * through the link's data-action-frame-link): the published products the saved rule reaches, live, under their
+     * bounded count. Its menu holds Check again, which does the stored reach check the form's card shows (the
+     * comparison with the other rules, the products its scope leaves out), for a user who may edit discounts: the
+     * check's action asks that. Without it the face stands alone.
+     *
+     * @param bool $canCheck Whether the user may ask for the check.
+     *
+     * @since  2.3.0
+     */
+    private function addReachButton(bool $canCheck): void
+    {
+        $toolbar = $this->getDocument()->getToolbar();
+        $bar = $toolbar;
+
+        if ($canCheck) {
+            $bar = $toolbar->dropdownButton('reach')
+                ->text('COM_ALFA_DISCOUNT_REACH')
+                ->toggleSplit(true)
+                ->icon('icon-search')
+                ->buttonClass('btn btn-action')
+                ->getChildToolbar();
+        }
+
+        $bar->linkButton('reach-list', 'COM_ALFA_DISCOUNT_REACH')
+            ->url(DiscountReach::listUrl(discountId: (int) $this->item->id))
+            ->icon('icon-search')
+            ->buttonClass('btn btn-action')
+            ->attributes(['data-action-frame-link' => '', 'data-frame-title' => Text::_('COM_ALFA_DISCOUNT_REACH')]);
+
+        if ($canCheck) {
+            $bar->basicButton('reach-check', 'COM_ALFA_DISCOUNT_REACH_CHECK_AGAIN')
+                ->icon('icon-refresh')
+                ->attributes(['data-discount-reach-ask' => '']);
+        }
     }
 }

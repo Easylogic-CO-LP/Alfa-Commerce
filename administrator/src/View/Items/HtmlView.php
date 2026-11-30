@@ -15,10 +15,14 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * View class for a list of Items.
@@ -38,6 +42,16 @@ class HtmlView extends BaseHtmlView
     public $filterForm;
 
     public $activeFilters;
+
+    /**
+     * The Reach layout's heading: the rule, its standing (DiscountReach::standing()) and the bounded live count of the
+     * published products it reaches (DiscountReach::reached()); null on every other layout, and for a rule that does
+     * not exist.
+     *
+     * @var array{id: int, standing: array{published: bool, period: string}, count: array{count: int, more: bool}}|null
+     * @since  2.3.0
+     */
+    public ?array $reach = null;
 
     /**
      * Display the view
@@ -60,7 +74,12 @@ class HtmlView extends BaseHtmlView
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
 
-        $this->addToolbar();
+        // The Reach layout is alone in its document, in the shared modal: it has a heading of its own and no toolbar.
+        if ($this->getLayout() === 'reach') {
+            $this->prepareReach();
+        } else {
+            $this->addToolbar();
+        }
 
         // Add form control fields
         $this->filterForm
@@ -68,6 +87,32 @@ class HtmlView extends BaseHtmlView
             ->addControlField('boxchecked', '0');
 
         parent::display($tpl);
+    }
+
+    /**
+     * The Reach layout: the published products a discount rule reaches, which the model's state is narrowed to
+     * (ItemsModel::populateState()), under the rule's standing and their bounded live count. The rule and the published
+     * state are not the visitor's to change, so their filters leave the filter bar and do not open it.
+     *
+     * @since  2.3.0
+     */
+    private function prepareReach(): void
+    {
+        $discountId = ItemsModel::reachRequest();
+        $this->filterForm->removeField('discount', 'filter');
+        $this->filterForm->removeField('state', 'filter');
+        unset($this->activeFilters['discount'], $this->activeFilters['state']);
+
+        if ($discountId <= 0) {
+            return;
+        }
+
+        $reach = new DiscountReach(db: Factory::getContainer()->get(DatabaseInterface::class));
+        $standing = $reach->standing(discountId: $discountId);
+
+        if ($standing !== null) {
+            $this->reach = ['id' => $discountId, 'standing' => $standing, 'count' => $reach->reached(discountId: $discountId)];
+        }
     }
 
     /**

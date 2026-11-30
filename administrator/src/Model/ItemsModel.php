@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -118,7 +119,36 @@ class ItemsModel extends AlfaListModel
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')
     {
+        // A discount rule's Reach list keeps its search, filters, ordering and page apart, per rule: the products screen
+        // and the product picker never read them, nor one rule's list another's.
+        $reach = self::reachRequest();
+
+        if ($reach > 0) {
+            $this->context .= '.reach.' . $reach;
+        }
+
         parent::populateState($ordering, $direction);
+
+        // The Reach list is the published products the rule reaches, whatever the request's filters say.
+        if ($reach > 0) {
+            $this->setState('filter.discount', $reach);
+            $this->setState('filter.state', '1');
+        }
+    }
+
+    /**
+     * The discount rule whose Reach list this request asks for: the products list's Reach layout names the rule in
+     * its own parameter (DiscountReach::listUrl()).
+     *
+     * @return int The rule, 0 when the request is not a Reach list.
+     *
+     * @since  2.3.0
+     */
+    public static function reachRequest(): int
+    {
+        $input = Factory::getApplication()->getInput();
+
+        return RequestScalar::cmd($input, 'layout') === 'reach' ? max(0, RequestScalar::int($input, 'discount')) : 0;
     }
 
     /**
@@ -504,8 +534,8 @@ class ItemsModel extends AlfaListModel
             $query->where($shipmentList);
         }
 
-        // The products one discount rule reaches today (the rule form's Reach card links here), by the reach's own
-        // condition, so the list and the card's count are the same set.
+        // The products one discount rule reaches today (the rule form's Reach list, and this screen's own filter), by
+        // the reach's own condition, so the list and the Reach count are the same set.
         $discount = (int) $this->getState('filter.discount');
 
         if ($discount > 0) {

@@ -45,11 +45,11 @@ class DiscountController extends FormController
     protected $view_list = 'discounts';
 
     /**
-     * The Reach card of a saved rule, asked for by the form on demand, as JSON. The estimate decides (DiscountReach::
-     * estimate()): within the threshold the reach is counted now and the answer is {state: done, html}; above it the
-     * rule's job is queued, due now, and stepped here the way the Background screen steps a job (one tick on it), the
-     * answer {state: working, percent, retry_after} until it ends, then {state: done, html} from the stored reach. A
-     * POST with the form token, by a user who may edit discounts.
+     * The reach check of a saved rule, asked for by the form's Reach button (Check again), as JSON. The estimate decides
+     * (DiscountReach::estimate()): within the threshold the check is done now and the answer is {state: done, html};
+     * above it the rule's job is queued, due now, and stepped here the way the Background screen steps a job (one tick
+     * on it), the answer {state: working, percent, retry_after} until it ends, then {state: done, html} from the stored
+     * check. A POST with the form token, by a user who may edit discounts.
      *
      * @since  2.3.0
      */
@@ -102,7 +102,7 @@ class DiscountController extends FormController
             echo new JsonResponse($this->reachStep(id: $id, jobId: $queued->id, reach: $reach, counts: $counts));
             $this->app->close();
         } catch (Throwable $e) {
-            Log::add('Discount #' . $id . ': the Reach card could not be counted: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+            Log::add('Discount #' . $id . ': the reach check could not be done: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
             echo new JsonResponse(null, Text::_('COM_ALFA_DISCOUNT_REACH_FAILED'), true);
             $this->app->close();
         }

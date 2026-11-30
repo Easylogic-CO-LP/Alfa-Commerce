@@ -28,15 +28,16 @@
  *   [SC9] ★ a rule naming a product under Products and under Except: products, and a category under Categories and
  *         under Except: categories, is saved, with a warning a list that names them and says the exception wins; the
  *         reach leaves them out and keeps the rest.
- *   [RR1] ★ the reach the Reach card, the price check and the product list's rule filter count by (RuleReach) reads
- *         the rule's products: the rule naming one product reaches that one alone, its card says one, and the product
- *         list filtered to the rule lists it alone.
+ *   [RR1] ★ the reach the Reach list, the reach check, the price check and the product list's rule filter count by
+ *         (RuleReach) reads the rule's products: the rule naming one product reaches that one alone, its live Reach
+ *         count says one, and the product list filtered to the rule lists it alone.
  *   [RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes.
  *   [RR3] ★ the reach leaves out the product whose own switch takes it out of every rule.
  *   [RR4] ★ the reach follows the rule's new-products choice: its own days, and the shop's days at none and at ten.
  *   [RR5] ★ for every rule and product of the run the reach says what the engine applied, on the product side alone
  *         and for the anonymous visitor.
- *   [RR6] the card's stack counts name only rules that reach the same product (read when every rule is compared).
+ *   [RR6] the reach check's stack counts name only rules that reach the same product (read when every rule is
+ *         compared).
  *   [MG1] ★ a per-language key of a field the form does not translate is not recovered from the post, every other
  *         undeclared key still is; a discount saved with a stray alias_<lang> and foo_<lang> saves its name and
  *         gives its language table no column; a product saves its name and its alias per language.
@@ -366,11 +367,14 @@ try {
         }
     }
 
-    // The card of the rule naming one product, and the product list narrowed to that rule: each read on its own, so
-    // one that cannot be read in a command-line run says so and the other arms still stand.
+    // The live Reach count and the reach check of the rule naming one product, and the product list narrowed to that
+    // rule: each read on its own, so one that cannot be read in a command-line run says so and the other arms still
+    // stand.
     try {
-        $card = (new DiscountReach(db: $db))->of($d1);
-        $card = ['reaches' => $card['reaches'] ?? null, 'more' => $card['more'] ?? null, 'exclusions' => $card['exclusions'] ?? null,
+        $reachService = new DiscountReach(db: $db);
+        $reached = $reachService->reached($d1);
+        $card = $reachService->of($d1);
+        $card = ['reaches' => $reached['count'], 'more' => $card['more'] ?? null, 'exclusions' => $card['exclusions'] ?? null,
             'stacks' => array_column(array_values(array_filter($card['stacks'] ?? [], static fn (array $stack): bool => \in_array((int) $stack['id'], $mine, true))), 'count', 'id')];
     } catch (\Throwable $e) {
         $card = ['error' => \get_class($e) . ': ' . $e->getMessage()];
@@ -483,7 +487,7 @@ if (isset($result['error'])) {
     $c = $result['counted'];
     $side = static fn (string $rule, string $key): array => array_map(static fn (array $row): bool => $row[$key], $c[$rule]);
     check('[RR1] ★ the rule naming one product reaches that product and no other of its category', [$c['d1']['in']['product'], $c['d1']['out']['product']], [true, false]);
-    check('[RR1] ★ its card says one published product, with none excluded', [$result['card']['reaches'] ?? $result['card'], $result['card']['exclusions'] ?? null], [1, ['by_rule' => 0, 'own' => 0]]);
+    check('[RR1] ★ its live Reach count says one published product, and its reach check none excluded', [$result['card']['reaches'] ?? $result['card'], $result['card']['exclusions'] ?? null], [1, ['by_rule' => 0, 'own' => 0]]);
     check('[RR1] ★ the product list filtered to the rule lists that product alone', $result['listed'], [$result['ids']['in']]);
     check('[RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes, and keeps the others',
         [$c['d2']['excl']['product'], $c['d2']['catexcl']['product'], $c['d2']['in']['product'], $c['d2']['out']['product']], [false, false, true, true]);

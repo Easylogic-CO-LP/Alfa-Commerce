@@ -9,8 +9,8 @@
  * the products no tax reaches, the products two rules stack on above half, the price rows whose period sits on the
  * wrong row, and the products without a price. The same report feeds the Dashboard's Prices card (one sentence of
  * counts) and the daily job's bell notice. Beside it, the discounts list says where each rule's period stands, the
- * discount form's Reach card counts what the rule takes in and what it stacks with, and the product's price row says
- * which rules apply or that its sale replaces them.
+ * discount form's Reach lists what the rule takes in, live, and its reach check counts what it stacks with, and the
+ * product's price row says which rules apply or that its sale replaces them.
  *
  * Every arm runs on disposable fixtures of this run's own, written through the real models (products as the item
  * screen saves them, discounts and taxes through their models, one sale row set above its price by SQL, as a row saved
@@ -23,9 +23,10 @@
  *         start equal to the clock has begun, empty and null dates are open ends.
  *   [PE2] the discounts list filter (filter.period) narrows to the expired and the not started rules through the
  *         engine's own conditions; Joomla's status icon of a published rule with such dates is expired or pending.
- *   [RE1] ★ the Reach card counts the rule's products (its link opening the Products list by the rule filter, whose set
- *         is the reach's own), the products its categories leave out, and the rules it stacks
- *         with; a rule set to only this stacks with none.
+ *   [RE1] ★ the Reach list is the rule's published products, live (the Products list's Reach layout, whose set is the
+ *         reach's own and whose rule and state a request cannot change), under their count bounded by the display
+ *         bound; the reach check counts the products its categories leave out and the rules it stacks with; a rule set
+ *         to only this stacks with none.
  *   [PA1] ★ a sale above the price it replaces is a finding naming its row; a sale below half is one; a sale without
  *         an end date is one by option.
  *   [PA2] ★ a discount published after its end and a tax published before its start are findings with their status.
@@ -390,20 +391,32 @@ try {
         'plain' => !str_contains((string) HTMLHelper::_('jgrid.published', 1, 0, 'discounts.', true, 'cb', $days(-5), $days(10)), 'expired'),
     ];
 
-    // [RE1] the Reach card.
+    // [RE1] the Reach list and the reach check.
     $reach = new DiscountReach(db: $db);
     $reach1 = $reach->of($d1);
     $reach3 = $reach->of($d3);
+    $reached1 = $reach->reached($d1);
+    $standing1 = $reach->standing($d1);
+    $standing3 = $reach->standing($d3);
     $stacksWith = static fn (array $reach, int $id): ?int => array_values(array_filter($reach['stacks'], static fn (array $s): bool => $s['id'] === $id))[0]['count'] ?? null;
 
-    // The product list the card's link opens (the Products list's rule filter), against the reach's own set.
-    $itemsModel = $factory->createModel('Items', 'Administrator', ['ignore_request' => true]);
-    $itemsModel->setState('filter.discount', $d1);
-    $itemsModel->setState('filter.state', 1);
+    // The Reach list as the Reach button opens it (the Products list's Reach layout), asked with filters of its own
+    // for another rule and another state, which it does not follow; against the reach's own set.
+    $input = $app->getInput();
+    $input->set('layout', 'reach');
+    $input->set('discount', $d1);
+    $input->set('filter', ['discount' => $d3, 'state' => '0']);
+    $itemsModel = $factory->createModel('Items', 'Administrator');
+    $itemsModel->getState();
     $itemsModel->setState('list.ordering', 'a.id');
     $itemsModel->setState('list.direction', 'ASC');
+    $itemsModel->setState('list.start', 0);
     $itemsModel->setState('list.limit', 0);
     $listedByFilter = array_map(static fn (object $row): int => (int) $row->id, $itemsModel->getItems() ?: []);
+    $reachListState = [(int) $itemsModel->getState('filter.discount'), (string) $itemsModel->getState('filter.state')];
+    $input->set('layout', '');
+    $input->set('discount', '');
+    $input->set('filter', null);
     sort($listedByFilter);
     $reachSet = array_map('intval', $db->setQuery(
         "SELECT a.id FROM `{$p}alfa_items` a WHERE a.state = 1 AND " . RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $d1, itemId: 'a.id') . ' ORDER BY a.id',
@@ -578,10 +591,17 @@ try {
         'icons' => $icons,
         'reach1' => $reach1,
         'reach3' => $reach3,
+        'reached1' => $reached1,
+        'standing' => [$standing1, $standing3],
         'stacks12' => $stacksWith($reach1, $d2),
         'stacks13' => $stacksWith($reach1, $d3),
-        'reachLink' => [str_contains($reach1['url'], 'filter%5Bdiscount%5D=' . $d1), str_contains($reach1['url'], 'filter%5Bstate%5D=1')],
-        'reachList' => ['same' => $listedByFilter === $reachSet, 'counted' => \count($reachSet) === (int) $reach1['reaches'], 'holds' => \in_array($pBelow, $listedByFilter, true) && \in_array($pStacked, $listedByFilter, true)],
+        'reachLink' => [str_contains(DiscountReach::listUrl($d1), 'layout=reach'), str_contains(DiscountReach::listUrl($d1), 'discount=' . $d1), str_contains(DiscountReach::listUrl($d1), 'tmpl=component')],
+        'reachListState' => $reachListState,
+        'reachList' => [
+            'same' => $listedByFilter === $reachSet,
+            'counted' => $reached1['count'] === min(\count($reachSet), DiscountReach::DISPLAY_BOUND) && $reached1['more'] === \count($reachSet) > DiscountReach::DISPLAY_BOUND,
+            'holds' => \in_array($pBelow, $listedByFilter, true) && \in_array($pStacked, $listedByFilter, true),
+        ],
         'context' => $context,
         'engine' => $report['engine'],
         'saleRows' => $saleRows,
@@ -637,16 +657,18 @@ if (isset($result['error'])) {
     check('[PE2] the period filter keeps the rules in their period and no other', $result['periodFilter']['active'], [true, true, false, false]);
     check('[PE2] a published rule with such dates shows the expired or the pending icon, never the plain check', $result['icons'], ['expired' => true, 'pending' => true, 'plain' => true]);
 
-    echo "\nthe Reach card\n";
+    echo "\nthe Reach list and the reach check\n";
     $reach1 = $result['reach1'];
-    check('[RE1] ★ the rule reaches at least its two products of the category and the manufacturer', $reach1['reaches'] >= 2, true);
-    check('[RE1] ★ the product list it opens is the Products list narrowed by the rule filter, published only', $result['reachLink'], [true, true]);
-    check('[RE1] ★ the list that filter opens is the reach\'s own set: the same products, the count the card shows, the rule\'s two products among them', $result['reachList'], ['same' => true, 'counted' => true, 'holds' => true]);
+    check('[RE1] ★ the rule reaches at least its two products of the category and the manufacturer, counted live', $result['reached1']['count'] >= 2, true);
+    check('[RE1] ★ the Reach button opens the Products list\'s Reach layout for the rule, alone in its document', $result['reachLink'], [true, true, true]);
+    check('[RE1] ★ the Reach list keeps to its rule and to the published products, whatever filters the request carries', $result['reachListState'], [$result['d'][0], '1']);
+    check('[RE1] ★ the Reach list is the reach\'s own set: the same products, the bounded count its heading shows, the rule\'s two products among them', $result['reachList'], ['same' => true, 'counted' => true, 'holds' => true]);
     check('[RE1] ★ at least one product of its manufacturer stays out for not being in its category', $reach1['outside'] >= 1, true);
     check('[RE1] ★ it stacks with the compounding rule on at least its two products', ($result['stacks12'] ?? 0) >= 2, true);
     check('[RE1] ★ it does not stack with the rule set to only this', $result['stacks13'], null);
-    check('[RE1] the rule set to only this stacks with none and says so', [$result['reach3']['behavior'], $result['reach3']['stacks'], $result['reach3']['period']], [0, [], RulePeriod::UPCOMING]);
-    check('[RE1] the rule in its period is read as such, compared with every other combining rule', [$reach1['period'], $reach1['published'], $reach1['compared'] >= 1], [RulePeriod::ACTIVE, true, true]);
+    check('[RE1] the rule set to only this stacks with none and says so', [$result['reach3']['behavior'], $result['reach3']['stacks'], $result['standing'][1]['period'] ?? null], [0, [], RulePeriod::UPCOMING]);
+    check('[RE1] the rule in its period is read as such, compared with every other combining rule', [$result['standing'][0]['period'] ?? null, $result['standing'][0]['published'] ?? null, $reach1['compared'] >= 1], [RulePeriod::ACTIVE, true, true]);
+    check('[RE1] the reach check keeps no count of the products reached: the Reach list counts them live', [\array_key_exists('reaches', $reach1), \array_key_exists('url', $reach1), isset($reach1['computed_at'])], [false, false, true]);
 
     echo "\nthe price check\n";
     $above = $result['above'];
