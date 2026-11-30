@@ -19,12 +19,8 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentRefundFlip;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceIndexTidyJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\SearchRebuildJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockEffectsDrainJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\TasksPruneJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\ThumbnailsRecreateJob;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\ParameterType;
@@ -41,12 +37,13 @@ use Joomla\Database\QueryInterface;
  * - resolved and cancelled: KEEP_DAYS after the act (finished_at);
  * - done singles: SHORT_DAYS for those whose effect the order itself shows (stock, entitlements, documents, payment
  *   and shipment automation, the refund flip), KEEP_DAYS for every other (the e-mails, the plugin reactions);
- * - done jobs: KEEP_DAYS, except the newest done job of each shop-wide scope (SHOP_WIDE_JOBS), kept for the last run;
- *   a price set's job follows the plain KEEP_DAYS, its set row carrying prepared_at.
+ * - done jobs: KEEP_DAYS, except the newest done job of each shop-wide scope, kept however old for its last run (when
+ *   it ran, what it reported): a job whose scope is its name (one job for the whole shop, of any owner), and each scope
+ *   of SHOP_WIDE_JOBS; a price set's job follows the plain KEEP_DAYS, its set row carrying prepared_at.
  *
- * A task or job of an extension (an owner other than com_alfa): done ones KEEP_DAYS and no newest kept, the rest as
- * above; the two lists below name core's handlers, read with core's owner only, so an extension's work of the same
- * name is held to the KEEP_DAYS rule.
+ * A task or job of an extension (an owner other than com_alfa): done ones KEEP_DAYS, but the newest of a job whose
+ * scope is its name, the rest as above; the two lists below name core's handlers, read with core's owner only, so an
+ * extension's work of the same name is held to the rule of its own scope.
  *
  * Anything that must outlive a task is written to the order's timeline before the task may go (the order.email_sent
  * record, OrderStatusEmail).
@@ -89,18 +86,13 @@ final class TaskRetention
     ];
 
     /**
-     * The jobs of a shop-wide scope: the newest done job of each scope is kept beyond KEEP_DAYS.
+     * Core's jobs whose scope names a part that is itself shop-wide (the search index of one engine): the newest done
+     * job of each of their scopes is kept beyond KEEP_DAYS, as the newest of every job whose scope is its name is.
      *
      * @since  2.2.0
      */
     public const SHOP_WIDE_JOBS = [
-        StockEffectsDrainJob::NAME,
-        CatalogueRebuildJob::NAME,
         SearchRebuildJob::NAME,
-        TasksPruneJob::NAME,
-        PriceIndexTidyJob::NAME,
-        // Its last run's report.
-        ThumbnailsRecreateJob::NAME,
     ];
 
     /**
@@ -277,8 +269,9 @@ final class TaskRetention
     }
 
     /**
-     * The newest done job of each shop-wide scope: one id per scope_key (a scope's jobs run one after the other, so
-     * the highest id is the last to finish).
+     * The newest done job of each shop-wide scope: one id per owner and scope_key (a scope's jobs run one after the
+     * other, so the highest id is the last to finish), of every job whose scope is its name and of core's
+     * SHOP_WIDE_JOBS.
      *
      * @param DatabaseDriver $db The connection.
      *
@@ -290,16 +283,17 @@ final class TaskRetention
     {
         $type = Tasks::TYPE_JOB;
         $done = Tasks::STATE_DONE;
+        $listed = implode(', ', array_map([$db, 'quote'], self::SHOP_WIDE_JOBS));
 
         return array_map('intval', $db->setQuery(
             $db->getQuery(true)
                 ->select('MAX(' . $db->quoteName('id') . ')')
                 ->from($db->quoteName(Tasks::TABLE))
-                ->where($db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER))
-                ->whereIn($db->quoteName('handler'), self::SHOP_WIDE_JOBS, ParameterType::STRING)
                 ->where($db->quoteName('state') . ' = :done')
                 ->where($db->quoteName('type') . ' = :type')
-                ->group($db->quoteName('scope_key'))
+                ->where('(' . $db->quoteName('scope_key') . ' = ' . $db->quoteName('handler')
+                    . ' OR (' . $db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER) . ' AND ' . $db->quoteName('handler') . ' IN (' . $listed . ')))')
+                ->group([$db->quoteName('owner'), $db->quoteName('scope_key')])
                 ->bind(':done', $done)
                 ->bind(':type', $type),
         )->loadColumn() ?: []);

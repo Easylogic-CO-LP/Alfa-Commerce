@@ -4075,8 +4075,15 @@ class PaymentLedger
         try {
             $db->setQuery($query);
             $db->execute();
+            $changed = (int) $db->getAffectedRows();
 
-            return (int) $db->getAffectedRows();
+            // A payment's status moved: the order's reconciliation facts may have; the kept check is out of date once
+            // this commits.
+            if ($changed > 0) {
+                ReconciliationStore::changed(db: $db);
+            }
+
+            return $changed;
         } catch (Exception $e) {
             if (TransactionState::endedBy($db, $e)) {
                 throw $e;
@@ -4659,7 +4666,13 @@ class PaymentLedger
                 ->where($db->quoteName('transaction_status') . ' = ' . $db->quote(self::STATUS_REFUNDED)),
         )->execute();
 
-        return (int) $db->getAffectedRows() === 1 ? $payment : null;
+        if ((int) $db->getAffectedRows() !== 1) {
+            return null;
+        }
+
+        ReconciliationStore::changed(db: $db);
+
+        return $payment;
     }
 
     /**

@@ -16,33 +16,36 @@ use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditNotice;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
-use Alfa\Component\Alfa\Administrator\Service\Task\JobChunk;
-use Alfa\Component\Alfa\Administrator\Service\Task\JobHandler;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResultJob;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredStep;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettleListener;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
-use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseDriver;
 
 /**
- * Check the prices: the whole price check computed in bounded pieces from a checkpoint, its result stored
+ * Check the prices: the whole price check computed in bounded steps from a checkpoint, its result stored
  * (PriceAuditStore) for the price check page, the dashboard tile and the bell, which read nothing else. Owed by the
  * runner once a day (the span of its policy), queued by "Check again" on the page and the tile (one job: a second ask
  * joins the one waiting or running), and runnable from Tools > Tasks; every trigger runs this same handler.
  *
- * The pieces, in order: each section read as a set, its count in one statement, then its rows a page at a time in a
- * fixed order (one unit a section); then the sale rows, read by id after a cursor and judged by the engine a batch at a
- * time, every one of them (one unit a row), the runner sizing the batches by the time the last one took; last the price
- * index counters, the result stored in one transaction and the bell notice brought in line. The findings gather in
- * the checkpoint until then, so the previous complete result stays readable while a run is in progress, and a run that
- * stops goes on from its checkpoint. Light: it reads and prices, it writes the result only.
+ * The steps, in order: each section read as a set, its count in one statement with its first page, then its rows a page
+ * at a time in a fixed order, each page after the last row of the one before (one unit a section); then the sale rows,
+ * read by id after a cursor and judged by the engine a batch at a time, every one of them (one unit a row), the runner
+ * sizing the batches by the time the last one took; last the price index counters, with which the result is kept whole
+ * and the bell notice brought in line. Each step's findings are gathered beside the kept result as they are found
+ * ({@see StoredResultJob}), so the checkpoint holds where the check is and never its findings, the previous complete
+ * result stays readable while a run is in progress, and a run that stops goes on from its checkpoint. The sale rows
+ * are counted once, when the run begins. Light: it reads and prices, it writes the result only.
  *
  * It hears how its runs end (TaskSettleListener): a run that failed for good, and a failed one staff marked resolved,
- * bring the bell in line with where the check then stands, as the last piece does with a stored result.
+ * bring the bell in line with where the check then stands, as the last step does with a stored result.
  *
  * @since  2.3.0
  */
-final class PriceAuditJob implements JobHandler, TaskSettleListener
+final class PriceAuditJob extends StoredResultJob implements TaskSettleListener
 {
     /**
      * The handler's name, and its one scope.
@@ -75,112 +78,117 @@ final class PriceAuditJob implements JobHandler, TaskSettleListener
 
     public function total(JobRun $run): int
     {
-        $state = $run->checkpoint;
-        $audit = \is_array($state) && isset($state['now']) ? PriceAudit::resume(db: Factory::getContainer()->get('DatabaseDriver'), state: $state) : PriceAudit::begin();
+        $state = self::stateOf(run: $run);
 
-        // One unit a set section, one a sale row, one the index.
-        return \count(PriceAudit::SET_SECTIONS) + $audit->saleCount() + 1;
+        // One unit a set section, one a sale row, one the index; the sale rows as the run counted them when it began.
+        return \count(PriceAudit::SET_SECTIONS) + ($state === null ? PriceAudit::begin()->saleCount() : (int) ($state['sales'] ?? 0)) + 1;
     }
 
-    public function chunk(JobRun $run, int $units): JobChunk
+    protected function store(DatabaseDriver $db): StoredResult
     {
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $state = $run->checkpoint;
-        $units = max(1, $units);
+        return new PriceAuditStore(db: $db);
+    }
 
-        if (!\is_array($state) || !isset($state['now'])) {
-            $audit = PriceAudit::begin(db: $db);
-            $state = [
-                'now' => $audit->now(),
-                'context' => $audit->context(),
-                'options' => $audit->optionsUsed(),
-                'phase' => 'sets',
-                'section' => 0,
-                'offset' => 0,
-                'after' => 0,
-                'engine' => ['runs' => 0, 'unchecked' => 0],
-                'sections' => [],
-                'rows' => [],
-            ];
-        } else {
-            $audit = PriceAudit::resume(db: $db, state: $state);
-        }
+    protected function begin(DatabaseDriver $db): array
+    {
+        $audit = PriceAudit::begin(db: $db);
+
+        return [
+            'now' => $audit->now(),
+            'context' => $audit->context(),
+            'options' => $audit->optionsUsed(),
+            'phase' => 'sets',
+            'section' => 0,
+            'page' => 0,
+            'after' => null,
+            'sale' => 0,
+            'sales' => $audit->saleCount(),
+            'engine' => ['runs' => 0, 'unchecked' => 0],
+        ];
+    }
+
+    protected function step(DatabaseDriver $db, array $state, int $units): StoredStep
+    {
+        $audit = PriceAudit::resume(db: $db, state: $state);
 
         if ($state['phase'] === 'sets') {
             $key = PriceAudit::SET_SECTIONS[(int) $state['section']];
+            $facts = [];
+            $page = ['rows' => [], 'after' => null];
+            $sectionDone = false;
 
-            if (!isset($state['sections'][$key])) {
+            // The section's first page: its count, in one statement; a section that counts none is not paged.
+            if ((int) $state['page'] === 0) {
                 $count = $audit->count(section: $key);
-                $state['sections'][$key] = ['count' => (int) $count['count'], 'available' => $audit->available(section: $key)] + (isset($count['taxes']) ? ['taxes' => (int) $count['taxes']] : []);
-                $state['rows'][$key] = [];
-                $state['offset'] = 0;
+                $facts[$key] = ['count' => (int) $count['count'], 'available' => $audit->available(section: $key)] + (isset($count['taxes']) ? ['taxes' => (int) $count['taxes']] : []);
+                $sectionDone = (int) $count['count'] === 0;
             }
 
-            $page = $audit->rows(section: $key, offset: (int) $state['offset'], limit: $units);
-            $state['rows'][$key] = array_merge((array) $state['rows'][$key], $page);
-            $state['offset'] = (int) $state['offset'] + \count($page);
-            $sectionDone = \count($page) < $units || (int) $state['offset'] >= (int) $state['sections'][$key]['count'];
+            if (!$sectionDone) {
+                $page = $audit->page(section: $key, after: \is_array($state['after']) ? $state['after'] : null, limit: $units);
+                $sectionDone = \count($page['rows']) < $units;
+            }
+
+            $state['page'] = (int) $state['page'] + 1;
+            $state['after'] = $page['after'] ?? $state['after'];
 
             if ($sectionDone) {
                 $state['section'] = (int) $state['section'] + 1;
-                $state['offset'] = 0;
+                $state['page'] = 0;
+                $state['after'] = null;
 
                 if ((int) $state['section'] >= \count(PriceAudit::SET_SECTIONS)) {
                     $state['phase'] = 'sales';
                 }
             }
 
-            return new JobChunk(units: $sectionDone ? 1 : 0, checkpoint: $state, finished: false);
+            return new StoredStep(state: $state, units: $sectionDone ? 1 : 0, rows: $page['rows'] === [] ? [] : [$key => $page['rows']], sections: $facts);
         }
 
         if ($state['phase'] === 'sales') {
-            $rows = $audit->saleRows(after: (int) $state['after'], limit: $units);
+            $rows = $audit->saleRows(after: (int) $state['sale'], limit: $units);
             $judged = $audit->judgeSales(rows: $rows);
-
-            foreach ($judged['sections'] as $section => $found) {
-                $state['rows'][$section] = array_merge((array) ($state['rows'][$section] ?? []), $found);
-            }
-
             $state['engine']['runs'] = (int) $state['engine']['runs'] + (int) $judged['runs'];
             $state['engine']['unchecked'] = (int) $state['engine']['unchecked'] + (int) $judged['unchecked'];
+            $facts = [];
 
             if ($rows !== []) {
-                $state['after'] = (int) end($rows)->id;
+                $state['sale'] = (int) end($rows)->id;
             }
 
             if (\count($rows) < $units) {
                 $state['phase'] = 'index';
-
-                foreach (PriceAudit::SALE_SECTIONS as $section) {
-                    $state['sections'][$section] = ['count' => \count((array) ($state['rows'][$section] ?? [])), 'available' => true];
-                }
+                // The sale sections are counted by the rows they found.
+                $facts = array_fill_keys(PriceAudit::SALE_SECTIONS, ['available' => true]);
             }
 
-            return new JobChunk(units: \count($rows), checkpoint: $state, finished: false);
+            return new StoredStep(state: $state, units: \count($rows), rows: array_filter((array) $judged['sections']), sections: $facts);
         }
 
-        // The last piece: the index counters, then the result stored whole and the bell brought in line with it.
-        $summary = [
-            'now' => $state['now'],
-            'finished_at' => gmdate('Y-m-d H:i:s'),
+        // The last step: the index counters, then the result kept whole and the bell brought in line with it.
+        $state['index'] = $audit->index();
+
+        return new StoredStep(state: $state, units: 1, done: true);
+    }
+
+    protected function describe(DatabaseDriver $db, array $state): array
+    {
+        return [
             'context' => $state['context'],
             'options' => $state['options'],
             'engine' => $state['engine'],
-            'sections' => $state['sections'],
-            'index' => $audit->index(),
+            'index' => $state['index'] ?? [],
         ];
-        $store = new PriceAuditStore(db: $db);
-        $store->store(summary: $summary, rowsBySection: (array) $state['rows']);
-        $counts = PriceAudit::counts(summary: $summary);
-        $sentence = PriceAudit::sentence(summary: $summary);
-        PriceAuditNotice::follow(status: $store->status());
+    }
 
-        return new JobChunk(
-            units: 1,
-            checkpoint: null,
-            finished: true,
-            result: json_encode(['counts' => $counts, 'sentence' => $sentence], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        );
+    protected function kept(StoredResult $store, array $summary): void
+    {
+        PriceAuditNotice::follow(status: $store->status());
+    }
+
+    protected function sentence(array $summary): string
+    {
+        return PriceAudit::sentence(summary: $summary);
     }
 
     /**
@@ -193,6 +201,7 @@ final class PriceAuditJob implements JobHandler, TaskSettleListener
      */
     public function settled(TaskSettlement $settlement): void
     {
+        self::loadLanguage();
         PriceAuditNotice::follow(status: (new PriceAuditStore())->status());
     }
 }

@@ -61,6 +61,8 @@ final class EntityChangeNotifier
             return;
         }
 
+        CatalogueRevision::moved();
+
         try {
             $plugins = AlfaPluginHelper::get();
 

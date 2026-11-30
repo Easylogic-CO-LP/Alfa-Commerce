@@ -44,6 +44,7 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasDateRangeFilterTrait;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
@@ -51,6 +52,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFulfillment;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardStatsService;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Exception;
@@ -115,7 +117,7 @@ class OrdersModel extends AlfaListModel
     }
 
     /**
-     * Order ids whose CANONICAL facts match the fact filters.
+     * Order ids the reconciliation check's kept result lists for the fact filters.
      *
      * Why this is not a WHERE clause
      *
@@ -123,88 +125,60 @@ class OrdersModel extends AlfaListModel
      * snapshots. Expressing it in SQL would mean writing the derivation a
      * second time, and the two would disagree the first time either moved:
      * the list calling an order broken while the order screen called it fine.
-     * So the list asks the SAME class the screen asks.
+     * So the list asks the SAME class the screen asks, through the check's job.
      *
-     * And why it is still bounded
+     * And why it is read, never computed here
      *
-     * Not every order is a candidate. An order with no ISSUED document has
-     * claimed nothing, so it can carry no over-claim, no negative remaining and
-     * no semantic mismatch: the three things that set the verdict. An order
-     * with no completed payment cannot be overpaid. Those two EXISTS tests are
-     * provable supersets of the answer, not approximations of it: the facts
-     * still decide, they only decide about fewer rows.
-     *
-     * The survivors are evaluated in CHUNKS, so the work is bounded by memory
-     * rather than by the candidate count, and the query cost never follows the
-     * PAGE size, which is the property the list contract actually needs.
+     * Judging the facts of every order that can carry a verdict grows with the
+     * shop's orders, so no request does it: the check's job (ReconciliationJob)
+     * walks the orders a batch at a time and keeps the ones it found
+     * (ReconciliationStore), and this reads what it kept. The list says when
+     * the check ran and whether it is out of date, beside the filter; each row
+     * still shows its own facts, read live for the page.
      *
      * An order that names no currency has no facts at all. It is listed with
-     * the orders that need reconciliation, read by one statement of its own.
+     * the orders that need reconciliation.
      *
      * @param bool $needsReconciliation Keep only orders the facts call broken,
      *                                  and the orders that name no currency.
      * @param bool $overpaid Keep only orders holding more than they ask.
      *
-     * @return int[] Matching order ids.
+     * @return int[] Matching order ids, as the check kept them.
      *
      * @since  2.0.0
      */
     private function factFilteredIds(bool $needsReconciliation, bool $overpaid): array
     {
-        $db = $this->getDatabase();
-        $conditions = [];
+        $store = new ReconciliationStore(db: TransactionState::driver(db: $this->getDatabase()));
+        $matching = [];
 
         if ($needsReconciliation) {
-            $conditions[] = 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_documents', 'fd')
-                . ' WHERE ' . $db->quoteName('fd.id_order') . ' = ' . $db->quoteName('fa.id')
-                . ' AND ' . $db->quoteName('fd.status') . ' = ' . DocumentHelper::STATUS_ISSUED . ')';
+            $matching = $store->orderIds(section: ReconciliationStore::SECTION_NEEDS);
         }
 
         if ($overpaid) {
-            $conditions[] = 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_order_payments', 'fp')
-                . ' WHERE ' . $db->quoteName('fp.id_order') . ' = ' . $db->quoteName('fa.id')
-                . ' AND ' . $db->quoteName('fp.payment_type') . ' = ' . $db->quote('payment')
-                . ' AND ' . $db->quoteName('fp.transaction_status') . ' = ' . $db->quote('completed') . ')';
-        }
-
-        $candidates = array_map('intval', $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName('fa.id'))
-                ->from($db->quoteName('#__alfa_orders', 'fa'))
-                ->where('(' . implode(' OR ', $conditions) . ')'),
-        )->loadColumn() ?: []);
-
-        $matching = [];
-
-        // An order that names no currency has no facts to be judged by, and
-        // it is the one that needs repair before anything else can be done
-        // with it: "needs reconciliation" lists it too. One statement, read
-        // only while that filter is on.
-        if ($needsReconciliation) {
-            $matching = array_map('intval', $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName('fa.id'))
-                    ->from($db->quoteName('#__alfa_orders', 'fa'))
-                    ->where('NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_currencies', 'fc')
-                        . ' WHERE ' . $db->quoteName('fc.id') . ' = ' . $db->quoteName('fa.id_currency') . ')'),
-            )->loadColumn() ?: []);
-        }
-
-        foreach (array_chunk($candidates, 500) as $chunk) {
-            foreach (ReconciliationFacts::forOrders($chunk) as $orderId => $facts) {
-                if ($needsReconciliation && $facts->needs_reconciliation) {
-                    $matching[] = (int) $orderId;
-
-                    continue;
-                }
-
-                if ($overpaid && $facts->overpaid) {
-                    $matching[] = (int) $orderId;
-                }
-            }
+            $matching = [...$matching, ...$store->orderIds(section: ReconciliationStore::SECTION_OVERPAID)];
         }
 
         return array_values(array_unique($matching));
+    }
+
+    /**
+     * Where the reconciliation check stands, for the note the list shows while one of its filters is on.
+     *
+     * @return array|null See ReconciliationStore::status(); null while neither filter is on.
+     *
+     * @since  2.3.0
+     */
+    public function getReconciliationStatus(): ?array
+    {
+        $on = static fn ($value): bool => \in_array(strtolower(trim((string) $value)), ['1', 'true'], true);
+
+        if (!$on($this->getState('filter.reconciliation', '')) && !$on($this->getState('filter.overpaid', ''))) {
+            return null;
+        }
+
+        return (new ReconciliationStore(db: TransactionState::driver(db: $this->getDatabase())))->status();
     }
 
     /**

@@ -12,17 +12,20 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Joomla\CMS\Access\Access;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Helper\UserGroupsHelper;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * The accounts an account picker offers: a price row's User, and every users scope field (the accounts a product, a
- * category, a discount, a tax, a cart rule, a payment or a shipping method, a checkout field is for). Never every
- * account of the site, which grows with the shop's customers: the accounts the record holds, named with one query, and
- * the accounts a search finds as typed, a page at a time, through UsersController::search() (Joomla's fancy select
- * with remote search).
+ * The accounts an account picker offers: a price row's User and every users scope field (the accounts a product, a
+ * category, a discount, a tax, a cart rule, a payment or a shipping method, a checkout field is for) pick among every
+ * account; an order status's administrator recipients among the staff. Never every account of the site, which grows
+ * with the shop's customers: the accounts the record holds, named with one query, and the accounts a search finds as
+ * typed, a page at a time, through UsersController::search() (Joomla's fancy select with remote search).
  *
  * @since  2.3.0
  */
@@ -44,22 +47,43 @@ final class AccountSearch
     public const MIN_TERM = 2;
 
     /**
-     * The sections whose forms pick accounts. Who may create or edit in one of them may search the accounts.
+     * Every account of the site.
      *
      * @since  2.3.0
      */
-    public const SECTIONS = ['items', 'categories', 'discounts', 'taxes', 'cartrules', 'payments', 'shipments', 'formfields'];
+    public const ALL = 'all';
 
     /**
-     * Whether the user may search the accounts: one who may create or edit in a section whose forms pick them.
+     * The staff: the accounts not blocked that can log in to the administrator, as Joomla decides it (a Super User, or
+     * an account whose groups allow the administrator login and none denies it).
      *
+     * @since  2.3.0
+     */
+    public const STAFF = 'staff';
+
+    /**
+     * The sections whose forms pick accounts, by the accounts they pick. Who may create or edit in one of a kind's
+     * sections may search that kind.
+     *
+     * @since  2.3.0
+     */
+    public const SECTIONS = [
+        self::ALL => ['items', 'categories', 'discounts', 'taxes', 'cartrules', 'payments', 'shipments', 'formfields'],
+        self::STAFF => ['orderstatuses'],
+    ];
+
+    /**
+     * Whether the user may search these accounts: one who may create or edit in a section whose forms pick them. Nobody
+     * may search a kind no form picks.
+     *
+     * @param string $audience self::ALL or self::STAFF.
      * @param User|null $user The user, or null for the current identity.
      *
      * @since  2.3.0
      */
-    public static function permitted(?User $user = null): bool
+    public static function permitted(string $audience, ?User $user = null): bool
     {
-        foreach (self::SECTIONS as $section) {
+        foreach (self::SECTIONS[$audience] ?? [] as $section) {
             if (AlfaHelper::can(section: $section, action: 'edit', user: $user) || AlfaHelper::can(section: $section, action: 'create', user: $user)) {
                 return true;
             }
@@ -72,24 +96,29 @@ final class AccountSearch
      * The search's address as an account picker takes it (Joomla's fancy select adds the typed text as like), with the
      * form's token the search asks.
      *
+     * @param string $audience self::ALL or self::STAFF.
+     *
      * @since  2.3.0
      */
-    public static function url(): string
+    public static function url(string $audience = self::ALL): string
     {
-        return 'index.php?option=com_alfa&task=users.search&format=json&' . Session::getFormToken() . '=1';
+        return 'index.php?option=com_alfa&task=users.search' . ($audience === self::ALL ? '' : '&audience=' . rawurlencode($audience))
+            . '&format=json&' . Session::getFormToken() . '=1';
     }
 
     /**
-     * The name each account is shown by in a picker: its name, then its username. An account that no longer exists is
+     * The name each account is shown by in a picker: its name, then its username; for the staff its e-mail too, where
+     * their mail goes, and a blocked account marked, since nothing is sent to it. An account that no longer exists is
      * not answered.
      *
      * @param int[] $userIds The accounts.
+     * @param string $audience self::ALL or self::STAFF: the picker's.
      *
      * @return array<int, string> By account id.
      *
      * @since  2.3.0
      */
-    public static function labels(array $userIds): array
+    public static function labels(array $userIds, string $audience = self::ALL): array
     {
         $userIds = array_values(array_unique(array_filter(array_map('intval', $userIds), static fn (int $id): bool => $id > 0)));
 
@@ -102,11 +131,12 @@ final class AccountSearch
 
         foreach ($db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'name', 'username']))
+                ->select($db->quoteName(['id', 'name', 'username', 'email', 'block']))
                 ->from($db->quoteName('#__users'))
                 ->whereIn($db->quoteName('id'), $userIds),
         )->loadObjectList() ?: [] as $user) {
-            $labels[(int) $user->id] = self::label(name: (string) $user->name, username: (string) $user->username);
+            $label = self::label(user: $user, audience: $audience);
+            $labels[(int) $user->id] = $audience === self::STAFF && (int) $user->block !== 0 ? Text::sprintf('COM_ALFA_STAFF_USERS_BLOCKED', $label) : $label;
         }
 
         return $labels;
@@ -114,55 +144,109 @@ final class AccountSearch
 
     /**
      * The accounts whose name, username or e-mail holds the term, by name, at most a page of them; none for a term
-     * shorter than MIN_TERM.
+     * shorter than MIN_TERM, none of a kind no form picks.
      *
      * @param string $term What was typed.
+     * @param string $audience self::ALL or self::STAFF.
      *
      * @return list<array{value: string, text: string}> As Joomla's fancy select takes its remote choices.
      *
      * @since  2.3.0
      */
-    public static function search(string $term): array
+    public static function search(string $term, string $audience = self::ALL): array
     {
         $term = trim($term);
 
-        if (mb_strlen($term) < self::MIN_TERM) {
+        if (mb_strlen($term) < self::MIN_TERM || !isset(self::SECTIONS[$audience])) {
             return [];
         }
 
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $like = '%' . $db->escape($term, true) . '%';
+        $query = $db->getQuery(true)
+            ->select($db->quoteName(['u.id', 'u.name', 'u.username', 'u.email']))
+            ->from($db->quoteName('#__users', 'u'))
+            ->where('(' . $db->quoteName('u.name') . ' LIKE :name OR ' . $db->quoteName('u.username') . ' LIKE :username OR '
+                . $db->quoteName('u.email') . ' LIKE :email)')
+            ->bind(':name', $like)
+            ->bind(':username', $like)
+            ->bind(':email', $like)
+            ->order($db->quoteName('u.name') . ' ASC, ' . $db->quoteName('u.id') . ' ASC');
+
+        if ($audience === self::STAFF) {
+            $query->where($db->quoteName('u.block') . ' = 0')
+                ->where(self::staffSql(db: $db));
+        }
+
         $found = [];
 
-        foreach ($db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName(['id', 'name', 'username']))
-                ->from($db->quoteName('#__users'))
-                ->where('(' . $db->quoteName('name') . ' LIKE :name OR ' . $db->quoteName('username') . ' LIKE :username OR '
-                    . $db->quoteName('email') . ' LIKE :email)')
-                ->bind(':name', $like)
-                ->bind(':username', $like)
-                ->bind(':email', $like)
-                ->order($db->quoteName('name') . ' ASC, ' . $db->quoteName('id') . ' ASC'),
-            0,
-            self::PAGE,
-        )->loadObjectList() ?: [] as $user) {
-            $found[] = ['value' => (string) (int) $user->id, 'text' => self::label(name: (string) $user->name, username: (string) $user->username)];
+        foreach ($db->setQuery($query, 0, self::PAGE)->loadObjectList() ?: [] as $user) {
+            $found[] = ['value' => (string) (int) $user->id, 'text' => self::label(user: $user, audience: $audience)];
         }
 
         return $found;
     }
 
     /**
-     * An account as a picker names it.
+     * Whether the account of the query (u) can log in to the administrator, as an SQL condition: Joomla's own reading
+     * of the root's core.admin (a Super User) and core.login.admin, where one of an account's groups (with the groups
+     * above it) that allows an action lets it in, unless one of them denies it (Rule::allow(), as Access::check() and
+     * User::authorise() read them). Each group is read once, by Joomla's cached rules: the work is the site's groups,
+     * never its accounts.
      *
-     * @param string $name Its name.
-     * @param string $username Its username.
+     * @param DatabaseInterface $db The database.
      *
      * @since  2.3.0
      */
-    private static function label(string $name, string $username): string
+    private static function staffSql(DatabaseInterface $db): string
     {
-        return $username === '' || $username === $name ? $name : $name . ' (' . $username . ')';
+        $member = static fn (string $alias, array $groups): string => 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__user_usergroup_map', $alias)
+            . ' WHERE ' . $db->quoteName($alias . '.user_id') . ' = ' . $db->quoteName('u.id')
+            . ' AND ' . $db->quoteName($alias . '.group_id') . ' IN (' . implode(',', $groups) . '))';
+        $rules = Access::getAssetRules(1);
+        $groups = UserGroupsHelper::getInstance()->getAll();
+        $either = [];
+
+        foreach (['core.admin', 'core.login.admin'] as $action) {
+            $allow = [];
+            $deny = [];
+
+            foreach ($groups as $groupId => $group) {
+                // The group with the groups above it (its path), as Joomla reads a group: true allowed; false denied,
+                // whatever the account's other groups allow; null neither.
+                $verdict = $rules->allow($action, (array) ($group->path ?? [$groupId]));
+
+                if ($verdict === true) {
+                    $allow[] = (int) $groupId;
+                } elseif ($verdict === false) {
+                    $deny[] = (int) $groupId;
+                }
+            }
+
+            if ($allow === []) {
+                continue;
+            }
+
+            $either[] = '(' . $member('ga', $allow) . ($deny !== [] ? ' AND NOT ' . $member('gd', $deny) : '') . ')';
+        }
+
+        return $either === [] ? '0 = 1' : '(' . implode(' OR ', $either) . ')';
+    }
+
+    /**
+     * An account as a picker names it.
+     *
+     * @param object $user The account's id, name, username and e-mail.
+     * @param string $audience The picker's.
+     *
+     * @since  2.3.0
+     */
+    private static function label(object $user, string $audience): string
+    {
+        $name = (string) $user->name;
+        $username = (string) $user->username;
+        $label = $username === '' || $username === $name ? $name : $name . ' (' . $username . ')';
+
+        return $audience === self::STAFF && (string) $user->email !== '' ? $label . ', ' . $user->email : $label;
     }
 }

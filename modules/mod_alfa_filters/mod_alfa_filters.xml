@@ -311,6 +311,20 @@
                        label="MOD_ALFAFILTERS_SECTIONS_NOTE"
                        class="alert alert-info" />
 
+                <!-- The discount rules the list's products are priced by now, as a section of the panel. -->
+                <field
+                        name="show_discount"
+                        type="radio"
+                        label="MOD_ALFAFILTERS_SHOW_DISCOUNT_LABEL"
+                        description="MOD_ALFAFILTERS_SHOW_DISCOUNT_DESC"
+                        layout="joomla.form.field.radio.switcher"
+                        default="0"
+                        filter="boolean"
+                >
+                    <option value="0">MOD_ALFAFILTERS_NO_OPTION</option>
+                    <option value="1">MOD_ALFAFILTERS_YES_OPTION</option>
+                </field>
+
                 <!-- The panel composer. Empty means "no override": the panel follows the
                      item fields' own backend ordering, and keeps following it as fields
                      are added. Anything stored here is a PREFERENCE reconciled against

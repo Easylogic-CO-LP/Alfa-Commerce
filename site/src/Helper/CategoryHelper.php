@@ -38,8 +38,12 @@ defined('_JEXEC') or die;
  * - Memory: ~4MB for 20K products (integer pairs only, not full rows)
  *
  * Depth strategy:
- * - Tree is always built at TREE_MAX_DEPTH internally (one cache entry)
- * - Callers requesting less depth get a trimmed copy (no extra queries)
+ * - Tree is always built at every level internally (one cache entry), so no
+ *   category is left out of its parent's descendants, counts or listing however
+ *   deep it sits; the walk follows each parent's children until there are none,
+ *   a category met twice (a cycle in the stored parents) walked once
+ * - Callers asking for fewer levels (a module's display depth) get a trimmed
+ *   copy (no extra queries)
  * - Avoids duplicate cache entries for depth=3, depth=5, depth=10 etc.
  *
  * @since  1.0.0
@@ -47,12 +51,12 @@ defined('_JEXEC') or die;
 class CategoryHelper
 {
     /**
-     * Internal max depth for all tree builds.
-     * Templates control how deep they render, not how deep we cache.
+     * The depth every tree is built at: every level. Templates and modules control how deep they render (a display
+     * depth, trimmed from the built tree), never how deep the tree is read.
      *
      * @since  1.0.0
      */
-    private const TREE_MAX_DEPTH = 10;
+    private const TREE_ALL_LEVELS = PHP_INT_MAX;
 
     /**
      * Longest time, in seconds, a stored tree WITH product counts is served.
@@ -458,8 +462,8 @@ class CategoryHelper
     /**
      * Get category tree (hierarchical structure)
      *
-     * Always builds at TREE_MAX_DEPTH internally (one cache entry).
-     * If maxDepth is less, returns a trimmed copy without modifying cache.
+     * Always builds every level internally (one cache entry).
+     * With a display depth, returns a trimmed copy without modifying cache.
      *
      * When includeCount is true, each category node will have:
      * - direct_product_count: items assigned directly to this category only
@@ -481,17 +485,17 @@ class CategoryHelper
      * the inventory service. Trees without counts are cached as before.
      *
      * @param int $parentId Parent category ID (0 for root)
-     * @param int $maxDepth Maximum depth to return (default: 10)
+     * @param int $maxDepth The levels to return, a display depth; 0 (the default) for every level
      * @param bool $includeCount Include product count (default: false)
      *
      * @return array Nested category tree
      * @since  1.0.0
      */
-    public static function getCategoryTree(int $parentId = 0, int $maxDepth = 10, bool $includeCount = false): array
+    public static function getCategoryTree(int $parentId = 0, int $maxDepth = 0, bool $includeCount = false): array
     {
-        // Build at max of constant and requested depth: one cache entry
-        // serves all smaller depth requests, larger requests get their own
-        $buildDepth = max(self::TREE_MAX_DEPTH, $maxDepth);
+        // Built at every level: one cache entry serves every display depth, and no category is cut off.
+        $buildDepth = self::TREE_ALL_LEVELS;
+        $maxDepth = $maxDepth > 0 ? $maxDepth : self::TREE_ALL_LEVELS;
 
         // The visitor is ALWAYS part of the key. It used to be included only when
         // counts were requested, on the reasoning that "category structure is the
@@ -639,7 +643,7 @@ class CategoryHelper
             }
         };
 
-        $walk(self::getCategoryTree(parentId: 0, maxDepth: self::TREE_MAX_DEPTH, includeCount: true));
+        $walk(self::getCategoryTree(parentId: 0, includeCount: true));
 
         return $counts;
     }
@@ -936,15 +940,17 @@ class CategoryHelper
     /**
      * Get all descendant category IDs for a given parent
      *
-     * Uses getCategoryTree() which is already cached at both levels.
+     * Uses getCategoryTree() which is already cached at both levels. Every level by
+     * default: a category's products include those of its subcategories however deep
+     * they sit.
      *
      * @param int $parentId Parent category ID
-     * @param int $maxDepth Maximum depth (default: 10)
+     * @param int $maxDepth The levels to read, a display depth; 0 (the default) for every level
      *
      * @return array Flat array of descendant category IDs (does NOT include parent)
      * @since  1.0.0
      */
-    public static function getDescendantIds(int $parentId, int $maxDepth = 10): array
+    public static function getDescendantIds(int $parentId, int $maxDepth = 0): array
     {
         $tree = self::getCategoryTree($parentId, $maxDepth, false);
         $ids = [];

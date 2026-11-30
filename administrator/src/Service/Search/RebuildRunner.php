@@ -169,7 +169,7 @@ final class RebuildRunner
     }
 
     /**
-     * Wait for durability, then promote the generation.
+     * Wait for durability, then promote the generation: reconcile(), settle() and activate() in one call.
      *
      * Refuses to activate an incomplete rebuild. Serving a generation with known
      * missing documents is worse than serving the previous one: the old index is
@@ -191,6 +191,39 @@ final class RebuildRunner
      */
     public function finish(RebuildProgress $progress, float $timeoutSeconds = 30.0, array $reconcile = []): RebuildProgress
     {
+        $reconciled = $this->reconcile(progress: $progress, records: $reconcile);
+
+        if (!$this->settle(progress: $progress, timeoutSeconds: $timeoutSeconds)) {
+            throw new RuntimeException(sprintf('Refusing to activate: the engine did not settle within %.1f seconds.', $timeoutSeconds));
+        }
+
+        return $this->activate(progress: $progress, reconciled: $reconciled);
+    }
+
+    /**
+     * The first part of the finish: refuse an incomplete rebuild, then rewrite into the generation the records the
+     * live path wrote while the walk ran.
+     *
+     * RECONCILE BEFORE ACTIVATING. Documents are built a batch at a time and
+     * written afterwards, so a record saved inside that window is written
+     * correctly by the live path and then overwritten by the batch's older
+     * snapshot. The engine's hash guard does not catch it (the two documents
+     * genuinely differ, so the stale one wins) and after activation the record
+     * answers to its old wording permanently, with the rebuild reporting success.
+     * Re-reading exactly the records that were written live repairs that, and
+     * costs nothing on the overwhelmingly common rebuild where nothing was saved.
+     *
+     * @param RebuildProgress $progress The checkpoint to finish.
+     * @param int[] $records The records written live while the walk ran.
+     *
+     * @return int The documents rewritten.
+     *
+     * @throws RuntimeException When the rebuild is incomplete or a document could not be rewritten.
+     *
+     * @since  2.3.0
+     */
+    public function reconcile(RebuildProgress $progress, array $records): int
+    {
         if (!$progress->enumerated) {
             throw new RuntimeException('Refusing to activate: the rebuild has not finished enumerating.');
         }
@@ -205,18 +238,9 @@ final class RebuildRunner
         }
 
         $generation = new IndexGeneration($progress->generation);
-
-        // RECONCILE BEFORE ACTIVATING. Documents are built a batch at a time and
-        // written afterwards, so a record saved inside that window is written
-        // correctly by the live path and then overwritten by the batch's older
-        // snapshot. The engine's hash guard does not catch it (the two documents
-        // genuinely differ, so the stale one wins) and after activation the record
-        // answers to its old wording permanently, with the rebuild reporting success.
-        // Re-reading exactly the records that were written live repairs that, and
-        // costs nothing on the overwhelmingly common rebuild where nothing was saved.
         $reconciled = 0;
 
-        foreach ($this->source->documentsFor($reconcile) as $documents) {
+        foreach ($this->source->documentsFor($records) as $documents) {
             if ($documents === []) {
                 continue;
             }
@@ -234,15 +258,35 @@ final class RebuildRunner
             }
         }
 
-        // Waited for AFTER reconciliation, never before: reconciliation writes, and an
-        // engine that acknowledges before applying would otherwise be asked to settle
-        // for work that had not yet been handed to it.
-        $settled = $this->indexer->await($generation, $timeoutSeconds);
+        return $reconciled;
+    }
 
-        // THE SECOND GATE, and the one that protects asynchronous engines. A batch
-        // accepted with 202 and rejected minutes later is invisible to write(); it
-        // surfaces only here. Checking failures once, before awaiting, would leave the
-        // whole refusal rule inert for exactly the engines it exists to protect.
+    /**
+     * The second part: wait, at most the time given, for the engine to have applied what it acknowledged. Asked after
+     * reconcile(), never before: reconciliation writes, and an engine that acknowledges before applying would otherwise
+     * be asked to settle for work that had not yet been handed to it. A caller with a budget of its own asks again
+     * after an answer of false, until its own deadline.
+     *
+     * @param RebuildProgress $progress The checkpoint to finish.
+     * @param float $timeoutSeconds At most this long.
+     *
+     * @return bool True when the engine settled clean; false when it did not settle within the time given.
+     *
+     * @throws RuntimeException When the engine rejected documents after acknowledging them: THE SECOND GATE, the one
+     *                          that protects asynchronous engines, whose batch accepted with 202 and rejected minutes
+     *                          later is invisible to write().
+     *
+     * @since  2.3.0
+     */
+    public function settle(RebuildProgress $progress, float $timeoutSeconds): bool
+    {
+        try {
+            $settled = $this->indexer->await(new IndexGeneration($progress->generation), max(0.0, $timeoutSeconds));
+        } catch (RuntimeException) {
+            // Unknown is not clean: not settled yet, and never reported as success.
+            return false;
+        }
+
         if ($settled->failures !== []) {
             throw new RuntimeException(
                 sprintf(
@@ -252,7 +296,20 @@ final class RebuildRunner
             );
         }
 
-        $this->indexer->activateGeneration($generation);
+        return true;
+    }
+
+    /**
+     * The last part: promote the generation, then sweep the one it supersedes.
+     *
+     * @param RebuildProgress $progress The checkpoint to finish.
+     * @param int $reconciled The documents reconcile() rewrote, counted with the written ones.
+     *
+     * @since  2.3.0
+     */
+    public function activate(RebuildProgress $progress, int $reconciled = 0): RebuildProgress
+    {
+        $this->indexer->activateGeneration(new IndexGeneration($progress->generation));
 
         // Sweep only AFTER a successful activation, and never let a failed sweep undo
         // one: the new index is already serving, so leftover storage is a cost, while

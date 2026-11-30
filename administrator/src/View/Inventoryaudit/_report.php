@@ -41,26 +41,42 @@
  * Nothing here changes data; every action is a controller task that checks the permission
  * itself.
  *
+ * What is shown is the stock check as its job last kept it (StockAuditStore): first where the
+ * check stands (never run, running and followed on the page, checked at a moment, failed with its
+ * reason, or out of date since the stock changed) with "Check again", which queues the same job;
+ * then each category with findings shows its count and the first page of its rows, and the
+ * category asked for (&section=) the page asked for (&limitstart=), walked by Joomla's pager. A
+ * repair of the whole section names how many products the section lists, from the kept summary.
+ *
  * @var \Alfa\Component\Alfa\Administrator\View\Inventoryaudit\HtmlView $this
  */
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Model\InventoryauditModel;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Pagination\Pagination;
 use Joomla\CMS\Router\Route;
 
 \defined('_JEXEC') or die;
 
-$scanned = $this->report['scanned'];
+$status = $this->status;
+$summary = $status['summary'];
+$auditPage = Route::_(url: 'index.php?option=com_alfa&view=inventoryaudit', xhtml: false);
+
+// A section's count as the check kept it.
+$sectionCount = static fn (string $category): int => (int) ($summary['sections'][$category]['count'] ?? 0);
 
 // The inconsistencies, then the classifications; only the first make the catalogue unclean.
-$groups = ['defects' => $this->report['findings'], 'classifications' => $this->report['classifications']];
-$total = array_sum(array_map('count', $groups['defects']));
-$classified = array_sum(array_map('count', $groups['classifications']));
+$groups = ['defects' => InventoryIntegrityReader::CATEGORIES, 'classifications' => InventoryIntegrityReader::CLASSIFICATIONS];
+$total = $summary === null ? 0 : array_sum(array_map($sectionCount, $groups['defects']));
+$classified = $summary === null ? 0 : array_sum(array_map($sectionCount, $groups['classifications']));
+$scanned = (array) ($summary['scanned'] ?? ['units' => 0, 'rows' => 0]);
 
 $reconcileUrl = Route::_(url: 'index.php?option=com_alfa&task=inventoryaudit.reconcile');
 $reconcileAllUrl = Route::_(url: 'index.php?option=com_alfa&task=inventoryaudit.reconcileAll');
@@ -160,6 +176,16 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
 };
 ?>
 <div class="inventory-audit audit-report">
+    <?php // Where the check stands, and the one action: the same job, queued again. ?>
+    <?php echo LayoutHelper::render('stored.state', [
+        'status' => $status,
+        'recheck' => Route::_(url: 'index.php?option=com_alfa&task=inventoryaudit.recheck'),
+        'words' => ['never' => 'COM_ALFA_STOCK_AUDIT_STATE_NEVER', 'stale' => 'COM_ALFA_STOCK_AUDIT_STATE_STALE'],
+    ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+
+    <?php if ($summary === null) : ?>
+</div>
+<?php return; endif; ?>
     <p class="text-muted">
         <?php echo Text::sprintf('COM_ALFA_INVENTORY_AUDIT_SCANNED', (int) $scanned['units'], (int) $scanned['rows']); ?>
     </p>
@@ -176,13 +202,16 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
         <h2 class="h3 mt-4 mb-3" id="inventory-audit-classifications"><?php echo Text::_('COM_ALFA_INVENTORY_AUDIT_CLASSIFICATIONS'); ?></h2>
     <?php endif; ?>
 
-    <?php foreach ($categories as $category => $rows) : ?>
+    <?php foreach ($categories as $category) : ?>
         <?php
-        if ($rows === []) {
+        if ($sectionCount($category) === 0) {
             continue;
         }
 
         $category = (string) $category;
+        $pageOf = $this->pages[$category] ?? ['rows' => [], 'total' => 0, 'start' => 0, 'limit' => 1];
+        $rows = (array) $pageOf['rows'];
+        $open = $category === $this->section;
         $action = $this->rowAction(category: $category);
         $offered = [];
         $langKey = 'COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($category);
@@ -211,32 +240,22 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
         }
         ?>
         <?php
-        // The products a repair of the whole section names: each once, in the order listed.
-        $repairAll = [];
-
-        if ($action === 'reconcile') {
-            foreach ($rows as $finding) {
-                if ((int) $finding['item_id'] > 0) {
-                    $repairAll[(int) $finding['item_id']] = true;
-                }
-            }
-
-            $repairAll = array_keys($repairAll);
-        }
+        // The products a repair of the whole section names, as the check counted them: the job walks them itself.
+        $repairAll = $action === 'reconcile' ? (int) ($summary['sections'][$category]['products'] ?? 0) : 0;
         ?>
-        <details class="card mb-4 audit-section" data-audit-category="<?php echo $this->escape(var: $category); ?>">
+        <details class="card mb-4 audit-section" id="inventory-audit-section-<?php echo $this->escape(var: $category); ?>" data-audit-category="<?php echo $this->escape(var: $category); ?>"<?php echo $open ? ' open' : ''; ?>>
             <summary class="card-header">
                 <?php // The card header is a flex row; one block inside it keeps the description under the title. ?>
                 <div class="audit-summary">
                     <h2 class="h4 mb-1">
                         <span class="audit-caret icon-chevron-down" aria-hidden="true"></span>
-                        <?php echo Text::_($langKey); ?> <span class="badge <?php echo $group === 'classifications' ? 'text-bg-info' : 'bg-danger'; ?>"><?php echo \count($rows); ?></span>
+                        <?php echo Text::_($langKey); ?> <span class="badge <?php echo $group === 'classifications' ? 'text-bg-info' : 'bg-danger'; ?>"><?php echo $sectionCount($category); ?></span>
                     </h2>
                     <span class="d-block small text-muted"><?php echo Text::_($langKey . '_DESC'); ?></span>
                 </div>
             </summary>
             <div class="card-body p-0">
-                <?php if (\count($repairAll) > 1) : ?>
+                <?php if ($repairAll > 1) : ?>
                     <?php $dialogId = 'joomla-dialog-repair-all-' . $this->escape(var: $category); ?>
                     <div class="p-3 border-bottom" data-repair-all="<?php echo $this->escape(var: $category); ?>">
                         <button type="button" class="btn btn-sm btn-primary"
@@ -247,13 +266,13 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
                                     'width' => '600px',
                                     'height' => 'fit-content',
                                 ], JSON_UNESCAPED_SLASHES)); ?>">
-                            <?php echo Text::sprintf('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_BTN', \count($repairAll)); ?>
+                            <?php echo Text::sprintf('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_BTN', $repairAll); ?>
                         </button>
                         <div class="form-text"><?php echo Text::_('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_HINT'); ?></div>
                     </div>
                     <template id="<?php echo $dialogId; ?>">
                         <div class="p-4">
-                            <p class="mb-0"><?php echo Text::sprintf('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_CONFIRM', \count($repairAll)); ?></p>
+                            <p class="mb-0"><?php echo Text::sprintf('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_CONFIRM', $repairAll); ?></p>
                             <?php // The whole section runs in the background, by the same rule: the job walks the products itself. ?>
                             <p class="mb-0 mt-2"><?php echo Text::_('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_BACKGROUND'); ?></p>
                         </div>
@@ -266,10 +285,18 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
                             <form action="<?php echo $reconcileAllUrl; ?>" method="post" class="m-0 ms-auto">
                                 <input type="hidden" name="section" value="<?php echo $this->escape(var: $category); ?>">
                                 <?php echo HTMLHelper::_('form.token'); ?>
-                                <button type="submit" class="btn btn-primary"><?php echo Text::sprintf('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_BTN', \count($repairAll)); ?></button>
+                                <button type="submit" class="btn btn-primary"><?php echo Text::sprintf('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_BTN', $repairAll); ?></button>
                             </form>
                         </div>
                     </template>
+                <?php endif; ?>
+                <?php if ((int) $pageOf['total'] > \count($rows)) : ?>
+                    <p class="p-3 mb-0 small text-muted border-bottom">
+                        <?php echo Text::sprintf('COM_ALFA_STORED_LISTED', (int) $pageOf['start'] + 1, (int) $pageOf['start'] + \count($rows), (int) $pageOf['total']); ?>
+                        <?php if (!$open) : ?>
+                            <a href="<?php echo $auditPage . '&section=' . $this->escape(var: $category) . '#inventory-audit-section-' . $this->escape(var: $category); ?>"><?php echo Text::_('COM_ALFA_STORED_PAGES'); ?></a>
+                        <?php endif; ?>
+                    </p>
                 <?php endif; ?>
                 <table class="table table-striped mb-0" id="inventory-audit-<?php echo $this->escape(var: $category); ?>">
                     <thead>
@@ -578,6 +605,12 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                <?php if ($open && (int) $pageOf['total'] > (int) $pageOf['limit']) : ?>
+                    <?php // The pager of the section walked: Joomla's, over the stored rows, by limitstart. ?>
+                    <div class="p-3 border-top">
+                        <?php echo (new Pagination((int) $pageOf['total'], (int) $pageOf['start'], (int) $pageOf['limit']))->getPagesLinks(); ?>
+                    </div>
+                <?php endif; ?>
             </div>
         </details>
     <?php endforeach; ?>

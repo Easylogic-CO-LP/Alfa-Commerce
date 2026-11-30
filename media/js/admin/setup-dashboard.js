@@ -45,6 +45,15 @@
      */
     var FRAME_MODAL_ID = 'action-frame-modal';
 
+    /**
+     * While the checklist's job runs, the card asks for itself again this often, and at most this many times; a
+     * page left open longer shows the card of its last answer, and the next page load the kept checklist.
+     */
+    var FOLLOW_MS = 2500;
+    var FOLLOW_MOST = 120;
+    var followed = 0;
+    var followTimer = null;
+
     var opts; // resolved script options (cardUrl, stateUrl, token)
 
     /**
@@ -106,6 +115,31 @@
         if (fresh && stale) {
             stale.replaceWith(fresh);
         }
+
+        follow();
+    }
+
+    /**
+     * While the card says the checklist's job is running, ask for the card again (the kept checklist, no new run),
+     * so the steps tick themselves off when the run ends.
+     */
+    function follow() {
+        var node = root();
+
+        if (followTimer !== null) {
+            window.clearTimeout(followTimer);
+            followTimer = null;
+        }
+
+        if (!node || node.getAttribute('data-checking') !== '1' || followed >= FOLLOW_MOST) {
+            return;
+        }
+
+        followTimer = window.setTimeout(function () {
+            followTimer = null;
+            followed++;
+            requestCard(opts.cardUrl + '&follow=1', null);
+        }, FOLLOW_MS);
     }
 
     /**
@@ -174,9 +208,11 @@
     }
 
     /**
-     * Re-fetch the card (fresh evaluation server-side) and swap the node in place.
+     * Ask for the checklist to be checked again (a run of its job, due now) and swap the card in place; the card then
+     * follows the run.
      */
     function refresh(trigger) {
+        followed = 0;
         requestCard(opts.cardUrl, null, trigger);
     }
 
@@ -238,6 +274,7 @@
                     provisionBody.set('answer[' + field.getAttribute('data-provision-answer') + ']', field.value || '');
                 });
             }
+            followed = 0;
             requestCard(opts.provisionUrl, provisionBody, provision);
 
             return;
@@ -272,6 +309,9 @@
         }
 
         document.addEventListener('click', onClick);
+
+        // A card printed while the checklist's job runs follows it from the start.
+        follow();
 
         // Whatever happened inside the iframe modal, the truth may have changed:
         // re-evaluate when it closes so the row ticks itself off immediately.

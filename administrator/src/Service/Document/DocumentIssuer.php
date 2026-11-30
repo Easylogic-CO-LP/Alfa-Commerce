@@ -30,6 +30,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
@@ -1036,6 +1037,9 @@ final class DocumentIssuer
             $void->modified = $void->voided_at;
             $void->modified_by = $actorId;
             $db->updateObject('#__alfa_documents', $void, 'id');
+            // A document voided changes what its order's documents claimed: the kept reconciliation check is out of
+            // date once this commits.
+            ReconciliationStore::changed(db: $db);
 
             self::logAction(
                 db:       $db,
@@ -1517,6 +1521,8 @@ final class DocumentIssuer
                     values:  [(string) self::load(db: $db, documentId: $sourceId)->number_formatted],
                 );
             }
+
+            ReconciliationStore::changed(db: $db);
 
             $draft = $draftBuilder();
 
@@ -3731,6 +3737,8 @@ final class DocumentIssuer
         $doc->modified_by = $actorId;
 
         $db->insertObject('#__alfa_documents', $doc, 'id');
+        // A document issued claims against its order: the kept reconciliation check is out of date once this commits.
+        ReconciliationStore::changed(db: $db);
 
         return (int) $doc->id;
     }

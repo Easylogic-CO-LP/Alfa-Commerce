@@ -1,0 +1,340 @@
+<?php
+
+/**
+ * THE ORDERS' RECONCILIATION FILTERS READ A STORED RESULT: ITS JOB JUDGES EVERY ORDER IN BATCHES WITH THE CLASS THE
+ * ORDER SCREEN ASKS, THE LIST, THE TILE AND THE BELL READ WHAT IT KEPT, AND A WRITE OF AN ORDER'S FACTS MARKS IT.
+ *
+ *   RC1  ★ the job is core's, under its name, light, once a day, labelled for staff;
+ *   RC2  ★ never run: no result, nothing to act on, the filters list nothing and the list says the orders have not
+ *        been checked;
+ *   RC3  ★ the job, run chunk by chunk in this process (seven orders a chunk), keeps exactly the orders the facts call
+ *        broken (and those that name no currency) and the overpaid ones, as ReconciliationFacts judges every order
+ *        that can carry a verdict when asked in one go; its own result is the counts and a sentence;
+ *   RC4  ★ the orders list's two filters list the kept orders (the trashed ones only under show trashed), and say
+ *        where the check stands; with neither filter on the list says nothing of it;
+ *   RC5  ★ out of date after a change marked; every write of an order's facts marks it after its commit (a payment
+ *        or shipment row, a payment's status, a document issued, voided or replaced, an order's lines and coupons);
+ *   RC6  ★ running while a job waits; "Check again" twice queues one job;
+ *   RC7  ★ failed after the kept result: failed with its reason; the bell raised with the failure;
+ *   RC8  ★ the bell follows the kept result: its facts are the kinds found; a clean result withdraws them;
+ *   RC9  ★ the Dashboard's Reconciliation tile is there only with orders listed (danger when an order needs
+ *        reconciliation), none for a clean result;
+ *   RC10 ★ the REST orders list reads the same model, so its two filters answer from the kept result too, and its
+ *        meta.reconciliation says where the check stands and when it finished; without either filter it says nothing.
+ *
+ * Everything runs inside one transaction that is rolled back; a census of the touched tables is taken before and
+ * after on a second connection.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/orders/reconciliation-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+\defined('JDEBUG') or \define('JDEBUG', false);
+define('JPATH_BASE', \dirname(__DIR__, 5));
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['HTTPS'] = 'on';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationNotice;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ConditionNotice;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
+use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
+use Joomla\CMS\Access\Access;
+use Alfa\Component\Alfa\Api\View\Orders\JsonapiView as OrdersApiView;
+use Joomla\CMS\Application\AdministratorApplication;
+use Joomla\CMS\Document\JsonapiDocument;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Session\SessionInterface;
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->createExtensionNamespaceMap();
+
+\define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+
+$db = $container->get('DatabaseDriver');
+$p = $db->getPrefix();
+
+$superGroups = array_values(array_filter(
+    array_map('intval', $db->setQuery("SELECT id FROM `{$p}usergroups`")->loadColumn() ?: []),
+    static fn (int $groupId): bool => (bool) Access::checkGroup($groupId, 'core.admin'),
+));
+$superId = $superGroups === [] ? 0 : (int) $db->setQuery(
+    "SELECT m.user_id FROM `{$p}user_usergroup_map` m JOIN `{$p}users` u ON u.id = m.user_id
+      WHERE u.block = 0 AND m.group_id IN (" . implode(',', $superGroups) . ') ORDER BY m.user_id',
+    0,
+    1,
+)->loadResult();
+$app->loadIdentity(new User($superId));
+$mvc = $app->bootComponent('com_alfa')->getMVCFactory();
+
+$pass = 0;
+$fail = 0;
+$check = static function (string $what, $got, $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+        echo "  ok    {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
+};
+
+$config = $app->getConfig();
+$oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
+    'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
+    'database' => $config->get('db'), 'prefix' => $p,
+]);
+$tables = ['#__alfa_meta', '#__alfa_tasks', '#__alfa_notifications'];
+$census = static function () use ($oracle, $tables): array {
+    $counts = [];
+
+    foreach ($tables as $table) {
+        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
+    }
+
+    return $counts;
+};
+$before = $census();
+
+/** The orders list, as the screen asks it, with these filters on: its order ids. */
+$listed = static function (array $filters) use ($mvc): array {
+    $model = $mvc->createModel('Orders', 'Administrator', ['ignore_request' => true]);
+    $model->setState('list.limit', 0);
+    $model->setState('list.start', 0);
+    $model->setState('list.ordering', 'a.id');
+    $model->setState('list.direction', 'ASC');
+
+    foreach ($filters as $name => $value) {
+        $model->setState('filter.' . $name, $value);
+    }
+
+    $ids = array_map(static fn (object $row): int => (int) $row->id, $model->getItems() ?: []);
+    sort($ids);
+
+    return ['ids' => $ids, 'status' => $model->getReconciliationStatus()];
+};
+
+$db->transactionStart();
+
+try {
+    $store = new ReconciliationStore(db: $db);
+    $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'order\\_reconciliation.%'")->execute();
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(ReconciliationJob::NAME))->execute();
+
+    // ── RC1 ───────────────────────────────────────────────────────────────────
+    echo "RC1 the job\n";
+    $policy = Runner::handler(name: ReconciliationJob::NAME)?->policy();
+    $check('RC1 ★ the handler is core\'s, under its name, declared', [Runner::handler(name: ReconciliationJob::NAME) instanceof ReconciliationJob, \in_array(ReconciliationJob::NAME, Runner::coreHandlerNames(), true)], [true, true]);
+    $check('RC1 ★ light, once a day, labelled, one run for asks that come while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 1440, 'COM_ALFA_TASKS_HANDLER_ORDER_RECONCILIATION', false]);
+
+    // ── RC2 ───────────────────────────────────────────────────────────────────
+    echo "RC2 never run\n";
+    $never = $store->status();
+    $neverList = $listed(['reconciliation' => '1']);
+    $check('RC2 ★ never: nothing kept, nothing to act on', [$never['state'], ReconciliationStore::attention(status: $never)], [StoredResult::STATE_NEVER, ['counts' => [], 'failure' => '']]);
+    $check('RC2 ★ the filter lists nothing and says the orders were not checked', [$neverList['ids'], $neverList['status']['state'] ?? null], [[], StoredResult::STATE_NEVER]);
+
+    // ── RC3 ───────────────────────────────────────────────────────────────────
+    echo "RC3 the job keeps what the facts say\n";
+    // What the facts say of every order, asked in one go here (a suite may; a request no longer does).
+    $candidates = array_map('intval', $db->setQuery(
+        "SELECT o.id FROM `{$p}alfa_orders` o WHERE EXISTS (SELECT 1 FROM `{$p}alfa_documents` d WHERE d.id_order = o.id AND d.status = " . DocumentHelper::STATUS_ISSUED . ')'
+        . " OR EXISTS (SELECT 1 FROM `{$p}alfa_order_payments` p WHERE p.id_order = o.id AND p.payment_type = 'payment' AND p.transaction_status = 'completed') ORDER BY o.id",
+    )->loadColumn() ?: []);
+    $wantNeeds = array_map('intval', $db->setQuery(
+        "SELECT o.id FROM `{$p}alfa_orders` o WHERE NOT EXISTS (SELECT 1 FROM `{$p}alfa_currencies` c WHERE c.id = o.id_currency)",
+    )->loadColumn() ?: []);
+    $wantOverpaid = [];
+
+    foreach (array_chunk($candidates, 500) as $chunk) {
+        foreach (ReconciliationFacts::forOrders($chunk) as $orderId => $facts) {
+            if ($facts->needs_reconciliation) {
+                $wantNeeds[] = (int) $orderId;
+            }
+
+            if ($facts->overpaid) {
+                $wantOverpaid[] = (int) $orderId;
+            }
+        }
+    }
+
+    $wantNeeds = array_values(array_unique($wantNeeds));
+    sort($wantNeeds);
+    sort($wantOverpaid);
+
+    $job = new ReconciliationJob();
+    $run = new JobRun(id: 0, handler: ReconciliationJob::NAME, scopeKey: ReconciliationJob::NAME, payload: [], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite');
+    $chunks = 0;
+
+    do {
+        $chunk = $job->chunk($run, 7);
+        $chunks++;
+        $run = $run->at(checkpoint: $chunk->checkpoint, doneUnits: $run->doneUnits + $chunk->units, totalUnits: $run->totalUnits);
+    } while (!$chunk->finished && $chunks < 1000000);
+
+    $keptNeeds = $store->orderIds(section: ReconciliationStore::SECTION_NEEDS);
+    $keptOverpaid = $store->orderIds(section: ReconciliationStore::SECTION_OVERPAID);
+    $result = json_decode((string) $chunk->result, true);
+    $check('RC3 ★ the orders that need reconciliation, as the facts say', $keptNeeds, $wantNeeds);
+    $check('RC3 ★ the overpaid orders, as the facts say', $keptOverpaid, $wantOverpaid);
+    $check('RC3 ★ complete; the result the counts and a sentence', [$store->status()['state'], array_keys((array) $result)], [StoredResult::STATE_COMPLETE, ['counts', 'sentence']]);
+
+    // ── RC4 ───────────────────────────────────────────────────────────────────
+    echo "RC4 the list's filters\n";
+    $notTrashed = static fn (array $ids): array => $ids === [] ? [] : array_map('intval', $db->setQuery(
+        "SELECT id FROM `{$p}alfa_orders` WHERE state != -2 AND id IN (" . implode(',', $ids) . ') ORDER BY id',
+    )->loadColumn() ?: []);
+    $needsList = $listed(['reconciliation' => '1']);
+    $overpaidList = $listed(['overpaid' => '1']);
+    $both = array_values(array_unique([...$keptNeeds, ...$keptOverpaid]));
+    sort($both);
+    $check('RC4 ★ Needs reconciliation lists the kept orders, and says where the check stands', [$needsList['ids'], $needsList['status']['state'] ?? null], [$notTrashed($keptNeeds), StoredResult::STATE_COMPLETE]);
+    $check('RC4 ★ Overpaid lists the kept overpaid orders', $overpaidList['ids'], $notTrashed($keptOverpaid));
+    $check('RC4 ★ both filters list either', $listed(['reconciliation' => '1', 'overpaid' => '1'])['ids'], $notTrashed($both));
+    $check('RC4 ★ with neither filter on the list says nothing of the check', $listed([])['status'], null);
+
+    // ── RC5 ───────────────────────────────────────────────────────────────────
+    echo "RC5 out of date\n";
+    sleep(1);
+    ReconciliationStore::markStale(db: $db);
+    $check('RC5 ★ a change marked after the check leaves it out of date', $store->status()['state'], StoredResult::STATE_STALE);
+    $sources = [
+        'LedgerSupport (a payment or shipment row written or deleted)' => ['src/Service/Order/LedgerSupport.php', 2],
+        'PaymentLedger (a payment\'s status moved, a refunded payment reopened)' => ['src/Service/Order/PaymentLedger.php', 2],
+        'DocumentIssuer (issued, voided, replaced)' => ['src/Service/Document/DocumentIssuer.php', 3],
+        'OrderModel (a line saved or deleted)' => ['src/Model/OrderModel.php', 2],
+        'OrderCoupons (a coupon added or removed)' => ['src/Service/Order/OrderCoupons.php', 2],
+    ];
+
+    foreach ($sources as $what => [$file, $at]) {
+        $check('RC5 ★ marked by ' . $what, substr_count((string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/' . $file), 'ReconciliationStore::changed(db: $db)'), $at);
+    }
+
+    // ── RC6 ───────────────────────────────────────────────────────────────────
+    echo "RC6 running, one job\n";
+    $first = ReconciliationJob::enqueue();
+    $second = ReconciliationJob::enqueue();
+    $check('RC6 ★ running while a job waits; a second ask joins it', [$store->status()['state'], $second->id, $second->joined], [StoredResult::STATE_RUNNING, $first->id, true]);
+
+    // ── RC7 ───────────────────────────────────────────────────────────────────
+    echo "RC7 failed\n";
+    $reason = "The suite's own failure, its first line\nand its second line";
+    $db->setQuery(
+        "UPDATE `{$p}alfa_tasks` SET state = 'failed', last_error = " . $db->quote($reason) . ', finished_at = UTC_TIMESTAMP(3), lease_owner = NULL, lease_until = NULL WHERE id = ' . (int) $first->id,
+    )->execute();
+    $failedRow = $db->setQuery("SELECT id, type, handler, owner, state, subject_type, subject_id, payload, history FROM `{$p}alfa_tasks` WHERE id = " . (int) $first->id)->loadAssoc();
+    $failed = $store->status();
+    $check('RC7 ★ failed after the kept result, with its reason in short', [$failed['state'], ReconciliationStore::attention(status: $failed)['failure']], [StoredResult::STATE_FAILED, "The suite's own failure, its first line"]);
+    Tasks::notifySettled(row: $failedRow, event: TaskSettlement::RUN, state: Tasks::STATE_FAILED, history: [], error: $reason);
+    $check('RC7 ★ the bell is raised with the failure', \in_array(ReconciliationNotice::FACT_FAILED, (array) (ConditionNotice::told(key: ReconciliationNotice::KEY) ?? []), true), true);
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id = " . (int) $first->id)->execute();
+
+    // ── RC8, RC9 ──────────────────────────────────────────────────────────────
+    echo "RC8 the bell, RC9 the tile\n";
+    $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(ReconciliationStore::key() . '.stale'))->execute();
+    $kind = Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_RECONCILIATION');
+    $tile = static function () use ($kind): ?array {
+        $provider = new CoreCardProvider();
+        $card = (new \ReflectionMethod($provider, 'attentionCard'))->invoke($provider);
+
+        foreach ((array) ($card['rows'] ?? []) as $row) {
+            if (($row['kind'] ?? '') === $kind) {
+                return $row;
+            }
+        }
+
+        return null;
+    };
+    $summary = (array) $store->summary();
+    $store->store(
+        summary: ['sections' => [ReconciliationStore::SECTION_NEEDS => ['count' => 2], ReconciliationStore::SECTION_OVERPAID => ['count' => 1]]] + $summary,
+        rowsBySection: [ReconciliationStore::SECTION_NEEDS => [['id' => 1], ['id' => 2]], ReconciliationStore::SECTION_OVERPAID => [['id' => 3]]],
+    );
+    $withOrders = $store->status();
+    ReconciliationNotice::follow(status: $withOrders);
+    $row = $tile();
+    $check('RC8 ★ the bell names the kinds found', ConditionNotice::told(key: ReconciliationNotice::KEY), [ReconciliationStore::SECTION_NEEDS, ReconciliationStore::SECTION_OVERPAID]);
+    $check('RC9 ★ the tile: the orders listed its figure, danger, a line a kind and the state\'s, the check again action', [$row !== null, $row['value'] ?? null, $row['severity'] ?? null, \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 'danger', 3, true]);
+    $store->store(summary: ['sections' => [ReconciliationStore::SECTION_NEEDS => ['count' => 0], ReconciliationStore::SECTION_OVERPAID => ['count' => 0]]] + $summary, rowsBySection: []);
+    ReconciliationNotice::follow(status: $store->status());
+    $check('RC8 ★ a clean result withdraws the bell', ConditionNotice::told(key: ReconciliationNotice::KEY), null);
+    $check('RC9 ★ a clean result is no tile', $tile(), null);
+
+    // ── RC10 ──────────────────────────────────────────────────────────────────
+    echo "RC10 the REST list\n";
+    $apiModel = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Model/OrdersModel.php');
+    $check('RC10 the REST orders list is the same model, its filters answered from the kept result', [str_contains($apiModel, 'extends AdminOrdersModel'), str_contains($apiModel, 'factFilteredIds')], [true, false]);
+
+    // The meta of a REST page of orders under these filters, as the view answers it (no rows asked: only the meta).
+    $restMeta = static function (array $filters) use ($mvc): array {
+        $model = $mvc->createModel('Orders', 'Api', ['ignore_request' => true]);
+        $model->setState('list.limit', 1);
+        $model->setState('list.start', 0);
+
+        foreach ($filters as $name => $value) {
+            $model->setState('filter.' . $name, $value);
+        }
+
+        $view = new OrdersApiView(['contentType' => 'orders', 'base_path' => JPATH_API . '/components/com_alfa']);
+        $view->setModel($model, true);
+        $document = new JsonapiDocument();
+        $view->setDocument($document);
+        $view->displayList([]);
+
+        return (array) ($document->toArray()['meta'] ?? []);
+    };
+    $kept = (array) $store->summary();
+    $check('RC10 ★ filter[reconciliation]: meta.reconciliation says the check is complete and when it finished', $restMeta(['reconciliation' => '1'])['reconciliation'] ?? null, ['state' => StoredResult::STATE_COMPLETE, 'checked_at' => (string) $kept['finished_at'], 'stale_since' => null]);
+    sleep(1);
+    ReconciliationStore::markStale(db: $db);
+    $staleMeta = (array) ($restMeta(['overpaid' => '1'])['reconciliation'] ?? []);
+    $check('RC10 ★ filter[overpaid]: out of date after a change, since when, still naming the check it answers from', [$staleMeta['state'] ?? null, $staleMeta['checked_at'] ?? null, \is_string($staleMeta['stale_since'] ?? null)], [StoredResult::STATE_STALE, (string) $kept['finished_at'], true]);
+    $check('RC10 ★ with neither filter the answer says nothing of the check', \array_key_exists('reconciliation', $restMeta([])), false);
+} finally {
+    $db->transactionRollback();
+}
+
+echo "census\n";
+$check('every table counted is as it was (second connection)', $census(), $before);
+
+echo "\nreconciliation: {$pass} passed, {$fail} failed\n";
+exit($fail > 0 ? 1 : 0);

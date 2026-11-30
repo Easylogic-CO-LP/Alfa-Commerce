@@ -15,7 +15,9 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stats;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -93,17 +95,34 @@ final class DashboardStatsService
     public const STALE_HOURS = 48;
 
     /**
-     * @var int How many products every caller asks for: ONE number, so the card and
-     *          the best-seller-running-low signal share a single query.
+     * @var int How many products a best-sellers list shows: a display limit only. The best-seller-running-low
+     *          signal judges every product sold in the window, never this many.
      * @since  2.0.0
      */
     public const TOP_LIMIT = 8;
 
     /**
-     * @var int Same, for cart rules.
+     * @var int Same, for cart rules: the promotion that gives away more than it carries is looked for among every
+     *          rule used in the window.
      * @since  2.0.0
      */
     public const PROMO_LIMIT = 8;
+
+    /**
+     * The attention signals that read no window: the same for every period.
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const SIGNALS_ANY_PERIOD = ['unfulfilled', 'outofstock'];
+
+    /**
+     * The attention signals read over the window.
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const SIGNALS_OF_PERIOD = ['unpaid', 'failed', 'bestseller', 'promo', 'refunds'];
 
     /**
      * @var int|null The store currency's row id, resolved once. -1 = none configured.
@@ -679,50 +698,61 @@ final class DashboardStatsService
     }
 
     /**
-     * WHAT A MERCHANT SHOULD DO SOMETHING ABOUT, ranked by the money behind it.
+     * One attention signal over this window, or null when it finds nothing (or cannot be read: one bad signal is not a
+     * broken card). The Dashboard's job reads them one by one and keeps them; the card reads what it kept, ranked
+     * (rank()).
      *
-     * Two counts were not enough. A dashboard that says "10 payments failed" tells you
-     * a number; one that says "7 of your 10 failures were on the same gateway" tells
-     * you where to look, and those are different products. Every finding here either
-     * names the money at risk or names the thing responsible, and several of them are
-     * JOINS no other card on this screen makes, which is the whole reason they belong
-     * to one method rather than being scattered across seven cards.
+     * WHAT A MERCHANT SHOULD DO SOMETHING ABOUT. Two counts were not enough: a dashboard that says "10 payments failed"
+     * tells you a number; one that says "7 of your 10 failures were on the same gateway" tells you where to look. Every
+     * finding names the money at risk or the thing responsible, and several are joins no other card makes.
      *
-     * NOT A DUPLICATE OF THE NOTIFICATION BELL. Every `NotificationHelper::push()`
-     * producer in the codebase is event-driven and per-incident: a refund that could
-     * not be reconciled, a stock movement that failed, a subscription that lapsed.
-     * Nothing produces a STANDING CONDITION: "money that has been sitting unshipped
-     * since Tuesday" is not an event, it is a state, and a state has to be looked for.
-     * The bell is the incident log; this is the current reading.
+     * NOT A DUPLICATE OF THE NOTIFICATION BELL. Every NotificationHelper::push() producer is event-driven and
+     * per-incident; nothing produces a standing condition: "money that has been sitting unshipped since Tuesday" is not
+     * an event, it is a state, and a state has to be looked for. The bell is the incident log; this is the current
+     * reading. Every finding is independent: a shop with nothing wrong gets none and no card at all.
      *
-     * Every finding is independent: one that cannot be produced is simply absent, and
-     * a shop with nothing wrong gets an empty array and no card at all.
-     *
+     * @param string $key One of SIGNALS_ANY_PERIOD or SIGNALS_OF_PERIOD.
      * @param int $staleHours How long something may sit before it counts as sitting.
      *
-     * @return array<int, array{key: string, count: int, money: float, extra: array}>
-     *                                                                                Ranked, money first.
+     * @return array{key: string, count: int, money: float, extra: array}|null
      *
-     * @since  2.0.0
+     * @since  2.3.0
      */
-    public function attention(int $staleHours = self::STALE_HOURS): array
+    public function signal(string $key, int $staleHours = self::STALE_HOURS): ?array
+    {
+        try {
+            return match ($key) {
+                'unfulfilled' => $this->unfulfilled($staleHours),
+                'unpaid' => $this->unpaid($staleHours),
+                'failed' => $this->failedPayments(),
+                'bestseller' => $this->bestSellerLow(),
+                'outofstock' => $this->outOfStock(),
+                'promo' => $this->promoBleed(),
+                'refunds' => $this->refundsUp(),
+                default => null,
+            };
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * The signals of the shop's stored results, read for this viewer: the price check, the inventory audit and the
+     * orders' reconciliation check, each only when its kept result has something to act on. One read each.
+     *
+     * @return list<array{key: string, count: int, money: float, extra: array}>
+     *
+     * @since  2.3.0
+     */
+    public function storeSignals(): array
     {
         $findings = [];
 
-        foreach ([
-            fn (): ?array => $this->unfulfilled($staleHours),
-            fn (): ?array => $this->unpaid($staleHours),
-            fn (): ?array => $this->failedPayments(),
-            fn (): ?array => $this->bestSellerLow(),
-            fn (): ?array => $this->outOfStock(),
-            fn (): ?array => $this->promoBleed(),
-            fn (): ?array => $this->refundsUp(),
-            fn (): ?array => $this->prices(),
-        ] as $signal) {
+        foreach ([fn (): ?array => $this->prices(), fn (): ?array => $this->stockCheck(), fn (): ?array => $this->reconciliation()] as $signal) {
             try {
                 $finding = $signal();
             } catch (Throwable) {
-                continue;                               // one bad signal is not a broken card
+                continue;
             }
 
             if ($finding !== null) {
@@ -730,18 +760,30 @@ final class DashboardStatsService
             }
         }
 
-        // MONEY ALREADY HELD OUTRANKS MONEY NEVER HAD, and only then does the size of
-        // the figure decide.
-        //
-        // Sorting on the euro figure alone put "3.330 orders were never paid, 13 M"
-        // above "68 orders are paid and unshipped, 2.500": arithmetically right and
-        // exactly backwards as advice. The first is a conversion problem; the second is
-        // customers who have paid and received nothing, which is the one that becomes a
-        // chargeback and a review. A tier says which KIND of trouble it is; the money
-        // then ranks within the kind.
+        return $findings;
+    }
+
+    /**
+     * Findings ranked as the alert strip shows them.
+     *
+     * MONEY ALREADY HELD OUTRANKS MONEY NEVER HAD, and only then does the size of the figure decide.
+     *
+     * Sorting on the euro figure alone put "3.330 orders were never paid, 13 M" above "68 orders are paid and unshipped,
+     * 2.500": arithmetically right and exactly backwards as advice. The first is a conversion problem; the second is
+     * customers who have paid and received nothing, which is the one that becomes a chargeback and a review. A tier
+     * says which KIND of trouble it is; the money then ranks within the kind.
+     *
+     * @param list<array{key: string, count: int, money: float, extra: array}> $findings The findings.
+     *
+     * @return list<array{key: string, count: int, money: float, extra: array}>
+     *
+     * @since  2.3.0
+     */
+    public static function rank(array $findings): array
+    {
         $tier = static fn (array $f): int => match ($f['key']) {
             'unfulfilled', 'promo' => 2,   // the shop has the money, or gave it away
-            'unpaid', 'gateway', 'failed', 'refunds' => 1,   // money in play
+            'unpaid', 'gateway', 'failed', 'refunds', 'reconciliation' => 1,   // money in play
             default => 0,   // no money attached yet
         };
 
@@ -947,52 +989,58 @@ final class DashboardStatsService
      */
     private function bestSellerLow(): ?array
     {
-        // The same list the best-sellers card asked for, so this costs nothing.
-        $top = $this->topProducts(self::TOP_LIMIT);
+        $currency = $this->currencyId();
 
-        if ($top === []) {
+        if ($currency < 0) {
             return null;
         }
 
         $db = $this->db();
-        $ids = array_filter(array_map(static fn (array $r): int => $r['id'], $top));
         $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
-
-        if ($ids === []) {
-            return null;
-        }
-
         $threshold = 'COALESCE(NULLIF(i.' . $db->quoteName('stock_low') . ', 0), ' . $global . ')';
 
-        $rows = $db->setQuery(
-            'SELECT i.' . $db->quoteName('id') . ', i.' . $db->quoteName('available_quantity') . ' AS qty'
-            . ' FROM ' . $db->quoteName('#__alfa_items', 'i')
-            . ' WHERE i.' . $db->quoteName('state') . ' = 1'
-            . ' AND i.' . $db->quoteName('manage_stock') . ' = 1'
-            . ' AND ' . $threshold . ' > 0'
-            . ' AND i.' . $db->quoteName('available_quantity') . ' <= ' . $threshold
-            . ' AND i.' . $db->quoteName('id') . ' IN (' . implode(',', $ids) . ')',
-        )->loadObjectList('id') ?: [];
+        // EVERY PRODUCT SOLD IN THE WINDOW, not the first of a best-sellers list: a product the list would show ninth
+        // that is about to run out is still revenue about to stop. The aggregate reads the window's lines of the
+        // products at or below their mark, and ranks them by what they earned.
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('oi.id_item'))
+            ->select('SUM(' . $db->quoteName('oi.total_price_tax_incl') . ') AS ' . $db->quoteName('revenue'))
+            ->select('MAX(i.' . $db->quoteName('available_quantity') . ') AS ' . $db->quoteName('qty'))
+            ->from($db->quoteName('#__alfa_order_items', 'oi'))
+            ->join('INNER', $db->quoteName('#__alfa_orders', 'o'), 'o.id = oi.id_order')
+            ->join('INNER', $db->quoteName('#__alfa_items', 'i'), 'i.id = oi.id_item')
+            ->where($db->quoteName('o.state') . ' <> -2')
+            ->where($db->quoteName('o.id_currency') . ' = :currency')
+            ->where($this->window('o.created'))
+            ->where('i.' . $db->quoteName('state') . ' = 1')
+            ->where('i.' . $db->quoteName('manage_stock') . ' = 1')
+            ->where($threshold . ' > 0')
+            ->where('i.' . $db->quoteName('available_quantity') . ' <= ' . $threshold)
+            ->group($db->quoteName('oi.id_item'))
+            ->order($db->quoteName('revenue') . ' DESC, ' . $db->quoteName('oi.id_item') . ' ASC')
+            ->bind(':currency', $currency, ParameterType::INTEGER);
+
+        $this->excludeCancelled($query, 'o');
+
+        $rows = $db->setQuery($query)->loadObjectList() ?: [];
 
         if ($rows === []) {
             return null;
         }
 
-        // The best-selling one of them, because the list arrives revenue-first.
-        foreach ($top as $product) {
-            if (isset($rows[$product['id']])) {
-                return [
-                    'key' => 'bestseller',
-                    'count' => (int) $rows[$product['id']]->qty,
-                    // Ranked by what it EARNED, not by what is left: the money at risk
-                    // is the revenue that stops when the shelf empties.
-                    'money' => $product['revenue'],
-                    'extra' => ['name' => $product['name'], 'id' => $product['id'], 'more' => \count($rows) - 1],
-                ];
-            }
-        }
+        // The one that earned most, named as the catalogue names it; how many more are running low is said with it.
+        $top = $rows[0];
+        $id = (int) $top->id_item;
+        $name = $this->catalogueNames([$id])[$id] ?? $this->frozenNames([$id])[$id] ?? '';
 
-        return null;
+        return [
+            'key' => 'bestseller',
+            'count' => (int) $top->qty,
+            // Ranked by what it EARNED, not by what is left: the money at risk is the revenue that stops when the shelf
+            // empties.
+            'money' => (float) $top->revenue,
+            'extra' => ['name' => $name, 'id' => $id, 'more' => \count($rows) - 1],
+        ];
     }
 
     /**
@@ -1048,28 +1096,32 @@ final class DashboardStatsService
      */
     private function promoBleed(): ?array
     {
-        foreach ($this->promoImpact(self::PROMO_LIMIT) as $rule) {
-            if ($rule['class'] === 'shipping' || $rule['discount'] <= 0.0) {
-                continue;
-            }
+        // EVERY RULE USED IN THE WINDOW (promoImpact(0): no display limit), the one that gave away most named, the
+        // others that bleed counted with it: a rule the promotions card would list ninth bleeds all the same.
+        $bleeding = array_values(array_filter(
+            $this->promoImpact(0),
+            // Given away at least as much as it brought in. Not a ratio to be tuned: this is the point at which the
+            // rule stopped being a promotion.
+            static fn (array $rule): bool => $rule['class'] !== 'shipping' && $rule['discount'] > 0.0 && $rule['discount'] >= $rule['revenue'],
+        ));
 
-            // Given away at least as much as it brought in. Not a ratio to be tuned:
-            // this is the point at which the rule stopped being a promotion.
-            if ($rule['discount'] >= $rule['revenue']) {
-                return [
-                    'key' => 'promo',
-                    'count' => $rule['orders'],
-                    'money' => $rule['discount'],
-                    'extra' => [
-                        'name' => $rule['name'],
-                        'id' => $rule['id'],
-                        'revenue' => $rule['revenue'],
-                    ],
-                ];
-            }
+        if ($bleeding === []) {
+            return null;
         }
 
-        return null;
+        $rule = $bleeding[0];
+
+        return [
+            'key' => 'promo',
+            'count' => $rule['orders'],
+            'money' => $rule['discount'],
+            'extra' => [
+                'name' => $rule['name'],
+                'id' => $rule['id'],
+                'revenue' => $rule['revenue'],
+                'more' => \count($bleeding) - 1,
+            ],
+        ];
     }
 
     /**
@@ -1612,6 +1664,85 @@ final class DashboardStatsService
                 'share' => (string) ($summary['options']['large_share'] ?? PriceAudit::LARGE_SHARE_DEFAULT),
                 'state' => $status['state'],
                 'finished_at' => (string) ($summary['finished_at'] ?? ''),
+                'stale_since' => (string) ($status['stale_since'] ?? ''),
+                'failure' => $attention['failure'],
+                'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),
+            ],
+        ];
+    }
+
+    /**
+     * THE STOCK CHECK, as its job last kept it: the inconsistencies of the stock figures against the stock records.
+     *
+     * Like the prices finding it is there only when there is something to act on (StockAuditStore::attention()): a kept
+     * result with at least one inconsistency, or a last run that failed, its reason in short. A check never run, a run
+     * on with no earlier result, or a result that found nothing has no tile. Read from the store alone: one read.
+     *
+     * @return array{key: string, count: int, money: float, extra: array}|null Null when there is nothing to act on,
+     *                                                                        or for a viewer who may not open the
+     *                                                                        check.
+     *
+     * @since  2.3.0
+     */
+    private function stockCheck(): ?array
+    {
+        if (!(bool) Factory::getApplication()->getIdentity()?->authorise('core.admin', 'com_alfa')) {
+            return null;
+        }
+
+        $status = (new StockAuditStore())->status();
+        $attention = StockAuditStore::attention(status: $status);
+        $counts = $attention['counts'];
+
+        if ($counts === [] && $attention['failure'] === '') {
+            return null;
+        }
+
+        return [
+            'key' => 'stock',
+            'count' => (int) array_sum($counts),
+            'money' => 0.0,
+            'extra' => [
+                'counts' => $counts,
+                'state' => $status['state'],
+                'finished_at' => (string) ($status['summary']['finished_at'] ?? ''),
+                'stale_since' => (string) ($status['stale_since'] ?? ''),
+                'failure' => $attention['failure'],
+                'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),
+            ],
+        ];
+    }
+
+    /**
+     * THE ORDERS' RECONCILIATION CHECK, as its job last kept it: the orders the facts call broken, and the orders
+     * holding more than they ask.
+     *
+     * There only when there is something to act on (ReconciliationStore::attention()): a kept result that lists an
+     * order, or a last run that failed, its reason in short. Read from the store alone: one read; the card itself is
+     * for who may view orders.
+     *
+     * @return array{key: string, count: int, money: float, extra: array}|null Null when there is nothing to act on.
+     *
+     * @since  2.3.0
+     */
+    private function reconciliation(): ?array
+    {
+        $status = (new ReconciliationStore())->status();
+        $attention = ReconciliationStore::attention(status: $status);
+        $counts = $attention['counts'];
+
+        if ($counts === [] && $attention['failure'] === '') {
+            return null;
+        }
+
+        return [
+            'key' => 'reconciliation',
+            'count' => (int) array_sum($counts),
+            'money' => 0.0,
+            'extra' => [
+                'counts' => $counts,
+                'state' => $status['state'],
+                'finished_at' => (string) ($status['summary']['finished_at'] ?? ''),
                 'stale_since' => (string) ($status['stale_since'] ?? ''),
                 'failure' => $attention['failure'],
                 'percent' => $status['job'] === null ? null : (int) ($status['job']['percent'] ?? 0),

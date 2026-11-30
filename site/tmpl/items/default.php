@@ -91,6 +91,11 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
     <?php if ($this->resultsCounter !== '') : ?>
     <span id="results-counter" hidden><?php echo $this->escape($this->resultsCounter); ?></span>
     <?php endif; ?>
+    <?php // More products matched the search than one search lists: said where the results are, inside the region a
+          // filter swaps, so it always speaks of the list shown. ?>
+    <?php if ($this->searchLimit !== null) : ?>
+    <p class="search-limited" data-search-limited><?php echo Text::sprintf('COM_ALFA_ITEMS_SEARCH_LIMITED', (int) $this->searchLimit); ?></p>
+    <?php endif; ?>
     <?php echo $this->pagination->getListFooter(); ?>
     <?php
     // CLICK ATTRIBUTION IS DECLARED, NEVER INFERRED, and only through the view's two calls:

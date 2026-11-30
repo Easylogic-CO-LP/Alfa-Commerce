@@ -40,8 +40,9 @@ use Throwable;
  *
  * The check is computed by its job (PriceAuditJob) in bounded pieces from a checkpoint, never inside a page request:
  * the sections read as sets answer their count with one statement and their rows a page at a time, in a fixed order,
- * so no catalogue of ids is loaded; the sale rows are read by id after a cursor and judged in batches, every one of
- * them across the batches. What the job stores (PriceAuditStore) is what the page, the dashboard and the bell read.
+ * each page after the last row of the page before, so no catalogue of ids is loaded and no page reads the rows before
+ * it; the sale rows are read by id after a cursor and judged in batches, every one of them across the batches. What the
+ * job stores (PriceAuditStore) is what the page, the dashboard and the bell read.
  *
  * The sections, in the order the page shows them:
  *
@@ -319,7 +320,7 @@ final class PriceAudit
         $db = $this->db;
 
         if ($section === self::SECTION_UNTAXED) {
-            $taxes = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_taxes', 't') . ' WHERE ' . $this->activeTaxSql())->loadResult();
+            $taxes = $this->taxCount();
 
             if ($taxes === 0) {
                 return ['count' => 0, 'taxes' => 0];
@@ -332,29 +333,49 @@ final class PriceAudit
     }
 
     /**
-     * One page of a set section's findings, in the section's fixed order.
+     * One page of a set section's findings, in the section's fixed order, after the last row of the page before it: a
+     * page reads its own rows and never the ones before it.
      *
      * @param string $section A set section.
-     * @param int $offset The rows before this page.
+     * @param array|null $after The order key of the last row of the page before, as page() answered it; null for the
+     *                          first page.
      * @param int $limit At most this many rows.
      *
-     * @return list<array> The findings, each item => [id, combination_id] or null, rule => [kind, id, name] or null,
-     *                     row_id, detail.
+     * @return array{rows: list<array>, after: array|null} The findings, each item => [id, combination_id] or null,
+     *                                                     rule => [kind, id, name] or null, row_id, detail; and the order
+     *                                                     key of the last of them, null when there are none.
      *
      * @since  2.3.0
      */
-    public function rows(string $section, int $offset, int $limit): array
+    public function page(string $section, ?array $after, int $limit): array
     {
         if (!$this->available(section: $section) || !$this->reports(section: $section) || $limit <= 0) {
-            return [];
+            return ['rows' => [], 'after' => null];
         }
 
-        if ($section === self::SECTION_UNTAXED && ($this->count(section: $section)['taxes'] ?? 0) === 0) {
-            return [];
+        // The untaxed section judges nothing while no tax is published in its period: one count of the taxes.
+        if ($section === self::SECTION_UNTAXED && $this->taxCount() === 0) {
+            return ['rows' => [], 'after' => null];
         }
 
-        $rows = $this->db->setQuery('SELECT s.* FROM ' . $this->setSql(section: $section) . ' AS s ORDER BY ' . $this->setOrder(section: $section), max(0, $offset), $limit)->loadObjectList() ?: [];
+        $where = $after === null ? '' : ' WHERE ' . $this->afterSql(section: $section, after: $after);
+        $rows = $this->db->setQuery('SELECT s.* FROM ' . $this->setSql(section: $section) . ' AS s' . $where . ' ORDER BY ' . $this->setOrder(section: $section), 0, $limit)->loadObjectList() ?: [];
 
+        return ['rows' => $this->findings(section: $section, rows: $rows), 'after' => $rows === [] ? null : $this->orderKey(section: $section, row: $rows[\count($rows) - 1])];
+    }
+
+    /**
+     * A page of a set section's rows as findings.
+     *
+     * @param string $section A set section.
+     * @param list<object> $rows The rows, from the set.
+     *
+     * @return list<array>
+     *
+     * @since  2.3.0
+     */
+    private function findings(string $section, array $rows): array
+    {
         return match ($section) {
             self::SECTION_UNPRICED => array_map(static fn (object $row): array => [
                 'item' => ['id' => (int) $row->item_id, 'combination_id' => (int) $row->combination_id],
@@ -854,9 +875,71 @@ final class PriceAudit
             self::SECTION_UNPRICED => $db->quoteName('s.item_id') . ', ' . $db->quoteName('s.combination_id') . ', ' . $db->quoteName('s.kind'),
             self::SECTION_RULES_PERIOD => $db->quoteName('s.kind') . ', ' . $db->quoteName('s.id'),
             self::SECTION_STACKED => $db->quoteName('s.discount_percent') . ' DESC, ' . $db->quoteName('s.item_id'),
-            self::SECTION_INVERTED => $db->quoteName('s.item_id') . ', ' . $db->quoteName('s.period_row'),
+            self::SECTION_INVERTED => $db->quoteName('s.item_id') . ', ' . $db->quoteName('s.period_row') . ', ' . $db->quoteName('s.sale_row'),
             default => $db->quoteName('s.item_id'),
         };
+    }
+
+    /**
+     * The order key of a set section's row: the values of its fixed order, by which the next page begins after it.
+     *
+     * @param string $section A set section.
+     * @param object $row A row of the set.
+     *
+     * @return list<int|string>
+     *
+     * @since  2.3.0
+     */
+    private function orderKey(string $section, object $row): array
+    {
+        return match ($section) {
+            self::SECTION_UNPRICED => [(int) $row->item_id, (int) $row->combination_id, (string) $row->kind],
+            self::SECTION_RULES_PERIOD => [(string) $row->kind, (int) $row->id],
+            self::SECTION_STACKED => [(string) $row->discount_percent, (int) $row->item_id],
+            self::SECTION_INVERTED => [(int) $row->item_id, (int) $row->period_row, (int) $row->sale_row],
+            default => [(int) $row->item_id],
+        };
+    }
+
+    /**
+     * The rows of a set section after an order key, in its fixed order: the condition a page after another reads.
+     *
+     * @param string $section A set section.
+     * @param array $after The order key of the last row read (orderKey()).
+     *
+     * @since  2.3.0
+     */
+    private function afterSql(string $section, array $after): string
+    {
+        $db = $this->db;
+        $int = static fn (int $index): int => (int) ($after[$index] ?? 0);
+
+        return match ($section) {
+            self::SECTION_UNPRICED => '(' . $db->quoteName('s.item_id') . ' > ' . $int(0) . ' OR (' . $db->quoteName('s.item_id') . ' = ' . $int(0)
+                . ' AND (' . $db->quoteName('s.combination_id') . ' > ' . $int(1) . ' OR (' . $db->quoteName('s.combination_id') . ' = ' . $int(1)
+                . ' AND ' . $db->quoteName('s.kind') . ' > ' . $db->quote((string) ($after[2] ?? '')) . '))))',
+            self::SECTION_RULES_PERIOD => '(' . $db->quoteName('s.kind') . ' > ' . $db->quote((string) ($after[0] ?? '')) . ' OR (' . $db->quoteName('s.kind') . ' = '
+                . $db->quote((string) ($after[0] ?? '')) . ' AND ' . $db->quoteName('s.id') . ' > ' . $int(1) . '))',
+            // Highest share first: the next page holds the lower shares, then the same share's later products.
+            self::SECTION_STACKED => '(' . $db->quoteName('s.discount_percent') . ' < ' . self::decimalLiteral(value: (string) ($after[0] ?? '0')) . ' OR ('
+                . $db->quoteName('s.discount_percent') . ' = ' . self::decimalLiteral(value: (string) ($after[0] ?? '0')) . ' AND ' . $db->quoteName('s.item_id') . ' > ' . $int(1) . '))',
+            self::SECTION_INVERTED => '(' . $db->quoteName('s.item_id') . ' > ' . $int(0) . ' OR (' . $db->quoteName('s.item_id') . ' = ' . $int(0)
+                . ' AND (' . $db->quoteName('s.period_row') . ' > ' . $int(1) . ' OR (' . $db->quoteName('s.period_row') . ' = ' . $int(1)
+                . ' AND ' . $db->quoteName('s.sale_row') . ' > ' . $int(2) . '))))',
+            default => $db->quoteName('s.item_id') . ' > ' . $int(0),
+        };
+    }
+
+    /**
+     * A stored decimal as an SQL number literal, compared exactly with a decimal column; 0 for anything else.
+     *
+     * @param string $value The decimal.
+     *
+     * @since  2.3.0
+     */
+    private static function decimalLiteral(string $value): string
+    {
+        return preg_match('/^-?\d{1,30}(\.\d{1,30})?$/', $value) === 1 ? $value : '0';
     }
 
     /**
@@ -1004,6 +1087,18 @@ final class PriceAudit
 
         return $db->quoteName('d.state') . ' = 1 AND ' . $db->quoteName('d.value') . ' <> 0 AND '
             . RulePeriod::sql(status: RulePeriod::ACTIVE, startColumn: 'd.publish_up', endColumn: 'd.publish_down', now: $this->now);
+    }
+
+    /**
+     * How many taxes are published and in their period now: the untaxed section judges nothing while there is none.
+     *
+     * @since  2.3.0
+     */
+    private function taxCount(): int
+    {
+        $db = $this->db;
+
+        return (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_taxes', 't') . ' WHERE ' . $this->activeTaxSql())->loadResult();
     }
 
     /**

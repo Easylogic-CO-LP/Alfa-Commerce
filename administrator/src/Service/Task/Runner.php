@@ -739,6 +739,16 @@ final class Runner
             Job\PriceIndexTidyJob::NAME => Job\PriceIndexTidyJob::class,
             // The price check, once a day, and its bell notice.
             Job\PriceAuditJob::NAME => Job\PriceAuditJob::class,
+            // The stock check (the inventory audit), once a day, and its bell notice.
+            Job\StockAuditJob::NAME => Job\StockAuditJob::class,
+            // The store-setup checklist, every six hours and after a change it reads, and its notification.
+            Job\SetupChecklistJob::NAME => Job\SetupChecklistJob::class,
+            // The orders' reconciliation check, once a day and after a change of an order's facts, and its notice.
+            Job\ReconciliationJob::NAME => Job\ReconciliationJob::class,
+            // The Dashboard's figures, every hour and when the Dashboard is opened on figures out of date.
+            Job\DashboardFiguresJob::NAME => Job\DashboardFiguresJob::class,
+            // The carts past their retention window, deleted once a day.
+            Job\CartRetentionJob::NAME => Job\CartRetentionJob::class,
             // A discount rule's reach, when the card's estimate says it is too much work for the form's request.
             Job\DiscountReachJob::NAME => Job\DiscountReachJob::class,
             // The gallery's thumbnails, recreated from Tools > Media.
@@ -753,11 +763,14 @@ final class Runner
     }
 
     /**
-     * The newest job of a scope, whatever its state: what a page that started it reads to show its progress.
+     * The newest job of a scope, whatever its state: what a page that started it reads to show its progress, and when
+     * it ended, what it reported.
      *
      * @param string $scopeKey The scope.
      *
-     * @return array{id: int, state: string, done: int, total: int, error: string}|null Null when the scope never had a job.
+     * @return array{id: int, state: string, done: int, total: int, error: string, finished_at: string|null, result: array|null}|null
+     *         Null when the scope never had a job. finished_at is UTC; result is the report the job wrote with its finish,
+     *         decoded, null when it wrote none.
      *
      * @since  2.2.0
      */
@@ -767,7 +780,7 @@ final class Runner
         $type = Tasks::TYPE_JOB;
         $row = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'state', 'done_units', 'total_units', 'last_error']))
+                ->select($db->quoteName(['id', 'state', 'done_units', 'total_units', 'last_error', 'finished_at', 'result']))
                 ->from($db->quoteName(Tasks::TABLE))
                 ->where($db->quoteName('type') . ' = :type')
                 ->where($db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER))
@@ -779,10 +792,18 @@ final class Runner
             1,
         )->loadAssoc();
 
-        return \is_array($row) ? [
+        if (!\is_array($row)) {
+            return null;
+        }
+
+        $result = $row['result'] === null ? null : json_decode((string) $row['result'], true);
+
+        return [
             'id' => (int) $row['id'], 'state' => (string) $row['state'], 'done' => (int) $row['done_units'],
             'total' => (int) $row['total_units'], 'error' => (string) ($row['last_error'] ?? ''),
-        ] : null;
+            'finished_at' => $row['finished_at'] === null ? null : (string) $row['finished_at'],
+            'result' => \is_array($result) ? $result : null,
+        ];
     }
 
     /**
