@@ -36,6 +36,9 @@
  *         rules reach whose index price is more than half off is a finding naming both rules.
  *   [PA6] counts() names each section with findings and sentence() words them; the option switches take a section out.
  *   [PA7] the notice follows the stored result: its facts are the kinds found, and a result with nothing withdraws them.
+ *   [PA8] ★ (needs a prepared price index context) the two options of the unpriced section each take their own kind
+ *         out: without a price (no_price) and priced at 0 (zero); with both off the section reports nothing and is not
+ *         read.
  *   [TL1] ★ the dashboard's Prices tile, as the card provider builds the attention card, is there only when there is
  *         something to act on, as every other tile of the card: a stored result with findings (the total its figure,
  *         a line a kind and the state's line) and a failed last run (no figure, the reason's first line); none for a
@@ -346,17 +349,21 @@ try {
     $pStacked = $product('stacked', $catA, $manufacturer, [$row('100.00000000')]);
     $pNoPrice = $product('noprice', $catB, null, []);
     $pOutside = $product('outside', $catB, $manufacturer, [$row('10.00000000')]);
+    $pZero = $product('zero', $catB, null, [$row('10.00000000')]);
 
     // The sale above its price: a row saved before the save refused it, set by SQL.
     $aboveRow = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items_prices` WHERE item_id = {$pAbove} AND combination_id IS NULL ORDER BY id", 0, 1)->loadResult();
     $db->setQuery("UPDATE `{$p}alfa_items_prices` SET override_value = '80.00000000' WHERE id = {$aboveRow}")->execute();
 
+    // The product priced at 0: its row set to 0 by SQL after its save, so the fixture does not depend on the editor.
+    $db->setQuery("UPDATE `{$p}alfa_items_prices` SET value = '0.00000000' WHERE item_id = {$pZero} AND combination_id IS NULL")->execute();
+
     // The index rows of the fixtures, written now: a save leaves the product's rebuild to the background work, and the
     // sections that read the index would not see the fixtures otherwise.
     PriceDataLoader::forgetLoaded();
-    (new PriceIndexSyncService())->syncItems([$pAbove, $pLarge, $pInverted, $pBelow, $pStacked, $pNoPrice, $pOutside]);
+    (new PriceIndexSyncService())->syncItems([$pAbove, $pLarge, $pInverted, $pBelow, $pStacked, $pNoPrice, $pOutside, $pZero]);
 
-    echo "fixture ids: discounts={$d1},{$d2},{$d3},{$d4} tax={$t1} items={$pAbove},{$pLarge},{$pInverted},{$pBelow},{$pStacked},{$pNoPrice},{$pOutside} (inside the rolled-back transaction)\n";
+    echo "fixture ids: discounts={$d1},{$d2},{$d3},{$d4} tax={$t1} items={$pAbove},{$pLarge},{$pInverted},{$pBelow},{$pStacked},{$pNoPrice},{$pOutside},{$pZero} (inside the rolled-back transaction)\n";
 
     // [PE2] the list filter and the status icon.
     $listed = static function (string $period) use ($factory): array {
@@ -436,6 +443,28 @@ try {
 
     $context = $summary['context']['id'];
     $report = $summary;
+
+    // [PA8] the unpriced section read as the job reads it, at the check's own moment and context, under each setting of
+    // its two options: the kind each of the two fixtures is listed by, and the section's count.
+    $unpricedUnder = static function (bool $noPrice, bool $zero) use ($db, $summary, $pNoPrice, $pZero): array {
+        $audit = new PriceAudit(db: $db, now: (string) $summary['now'], context: (array) $summary['context'], options: ['no_price' => $noPrice, 'zero' => $zero] + PriceAudit::options());
+        $count = (int) $audit->count(section: PriceAudit::SECTION_UNPRICED)['count'];
+        $kinds = [$pNoPrice => null, $pZero => null];
+
+        foreach ($audit->rows(section: PriceAudit::SECTION_UNPRICED, offset: 0, limit: $count) as $found) {
+            if (\array_key_exists((int) $found['item']['id'], $kinds)) {
+                $kinds[(int) $found['item']['id']] = (string) $found['detail']['kind'];
+            }
+        }
+
+        return ['count' => $count, 'kinds' => array_values($kinds)];
+    };
+    $unpricedSwitches = [
+        'both' => $unpricedUnder(true, true),
+        'zeroOnly' => $unpricedUnder(false, true),
+        'noPriceOnly' => $unpricedUnder(true, false),
+        'neither' => $unpricedUnder(false, false),
+    ];
 
     // [ST3] a page of one row, then the next, of the section that holds the rules out of their period.
     $pageOne = $store->rows(section: PriceAudit::SECTION_RULES_PERIOD, offset: 0, limit: 1);
@@ -574,6 +603,8 @@ try {
         'inverted' => $ofItem($sections[PriceAudit::SECTION_INVERTED], $pInverted),
         'belowRules' => $ofItem($sections[PriceAudit::SECTION_SALE_BELOW_RULES], $pBelow),
         'noPrice' => $ofItem($sections[PriceAudit::SECTION_UNPRICED], $pNoPrice),
+        'unpricedSwitches' => $unpricedSwitches,
+        'optionsRead' => array_keys(PriceAudit::options()),
         'stacked' => $ofItem($sections[PriceAudit::SECTION_STACKED], $pStacked),
         'available' => [$sections[PriceAudit::SECTION_UNPRICED]['available'], $sections[PriceAudit::SECTION_STACKED]['available']],
         'counts' => PriceAudit::counts(summary: $summary),
@@ -643,7 +674,15 @@ if (isset($result['error'])) {
         check('[PA5] ★ a published product with no price row is a finding', [\count($result['noPrice']), $result['noPrice'][0]['detail']['kind'] ?? null], [1, 'no_price']);
         $stacked = $result['stacked'];
         check('[PA5] ★ a product two rules reach whose index price is more than half off is a finding naming both rules', [\count($stacked), (int) ($stacked[0]['detail']['rule_count'] ?? 0) >= 2, str_contains((string) ($stacked[0]['detail']['rules'] ?? ''), 'D1'), str_contains((string) ($stacked[0]['detail']['rules'] ?? ''), 'D2')], [1, true, true, true]);
+        $switches = $result['unpricedSwitches'];
+        check('[PA8] ★ with both options on, the product without a price and the product priced at 0 are listed, each by its kind', $switches['both']['kinds'], ['no_price', 'zero']);
+        check('[PA8] ★ the option Report published products without a price off takes the product without a price out and keeps the one at 0', $switches['zeroOnly']['kinds'], [null, 'zero']);
+        check('[PA8] ★ the option Report published products priced at 0 off takes the product at 0 out and keeps the one without a price', $switches['noPriceOnly']['kinds'], ['no_price', null]);
+        check('[PA8] ★ with both off the section reports nothing', [$switches['neither']['count'], $switches['neither']['kinds']], [0, [null, null]]);
+        check('[PA8] each option narrows the section: the count with one on is below the count with both', [$switches['zeroOnly']['count'] < $switches['both']['count'], $switches['noPriceOnly']['count'] < $switches['both']['count']], [true, true]);
     }
+
+    check('[PA8] the options of the check read both switches of the unpriced section', [\in_array('no_price', $result['optionsRead'], true), \in_array('zero', $result['optionsRead'], true)], [true, true]);
 
     $counts = $result['counts'];
     check('[PA6] counts() names each section with findings', [isset($counts[PriceAudit::SECTION_SALE_ABOVE]), isset($counts[PriceAudit::SECTION_SALE_LARGE]), isset($counts[PriceAudit::SECTION_RULES_PERIOD]), isset($counts[PriceAudit::SECTION_INVERTED]), isset($counts[PriceAudit::SECTION_SALE_BELOW_RULES])], [true, true, true, true, true]);
