@@ -624,7 +624,8 @@ final class OutboundConsumers
      * @param OutboundDelivery $delivery The delivery that posts it.
      *
      * @return array{ok: bool, result: string} Whether a 2xx came back, and the answer or the refusal (a language key
-     *                                         for a refused address).
+     *                                         for a refused address or a secret that cannot be opened, the class of
+     *                                         anything else that stopped it, which the log names).
      *
      * @throws DomainException When there is no such webhook.
      *
@@ -650,6 +651,11 @@ final class OutboundConsumers
         } catch (OutboundAddressRefused | WebhookSecretUnavailable $e) {
             $ok = false;
             $result = $e->reason;
+        } catch (Throwable $e) {
+            // The test is a call to another system: whatever stopped it is said and logged, never a broken screen.
+            Log::add('Outgoing notifications: the test of webhook #' . $id . ' could not be posted: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, OutboundFeed::LOG);
+            $ok = false;
+            $result = $e::class;
         }
 
         self::noteAttempt(id: $id, ok: $ok, result: $result, took: $took);
