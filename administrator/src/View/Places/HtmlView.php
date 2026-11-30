@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceNamesJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
@@ -207,7 +208,11 @@ class HtmlView extends BaseHtmlView
                     ($entry['version'] ?? '') !== '' => 'in',
                     default => 'pending',
                 };
-                $note['languages'][] = ['language' => html_entity_decode(MultilingualHelper::languageLabel($tag), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 'state' => $state, 'reason' => (string) ($entry['failed'] ?? '')];
+                $note['languages'][] = [
+                    'language' => html_entity_decode(MultilingualHelper::languageLabel($tag), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    'state' => $state,
+                    'reason' => isset($entry['failed']) ? Text::_(PlaceDataUnavailable::textKey((string) $entry['failed'])) : '',
+                ];
             }
         } catch (Throwable) {
             // The note is help, never a stop: the list shows without it.

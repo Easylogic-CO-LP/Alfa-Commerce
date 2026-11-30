@@ -396,20 +396,20 @@ try {
     check('[PL1] loading again adds nothing and keeps every id', [$again['added'], $qzPlaces(), (int) $byKey('QZ-12')['id']], [0, 2, (int) $twelve['id']]);
 
     // [PL2] a download that fails, and one that brings another file.
-    $failed = static function (PlaceDataset $dataset) use ($db, $qzId): string {
+    $failed = static function (PlaceDataset $dataset) use ($db, $qzId): array {
         try {
             (new PlaceImport(db: $db, dataset: $dataset))->loadRegions(countryId: $qzId);
         } catch (PlaceDataUnavailable $e) {
-            return $e->getMessage();
+            return [$e->kind, $e->getMessage()];
         }
 
-        return '';
+        return ['', ''];
     };
-    $down = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => throw new RuntimeException('Connection timed out')));
-    $other = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => '{"schema":1}'));
+    [$downKind, $down] = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => throw new RuntimeException('Connection timed out')));
+    [$otherKind, $other] = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => '{"schema":1}'));
     check('[PL2] ★ a download that fails, or brings another file, changes nothing and says so in plain words',
-        [str_contains($down, 'cdn.alfacommerce.gr could not be reached'), str_contains($other, 'sent another file'), $qzPlaces()],
-        [true, true, 2]);
+        [$downKind, str_contains($down, 'cdn.alfacommerce.gr could not be reached'), $otherKind, str_contains($other, 'sent another file'), $qzPlaces()],
+        [PlaceDataUnavailable::UNREACHABLE, true, PlaceDataUnavailable::WRONG_FILE, true, 2]);
 
     // [PL3] the package's own country, and a region.
     $calls = 0;

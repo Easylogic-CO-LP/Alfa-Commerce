@@ -586,7 +586,7 @@ class PlaceModel extends AlfaAdminModel
                 $summary[$pk] = ['name' => $name, 'outcome' => 'loaded', 'report' => $import->loadRegions(countryId: $pk)];
             } catch (PlaceDataUnavailable $e) {
                 Log::add(\sprintf('The regions of %s were not loaded: %s', $name, $e->getMessage()), Log::WARNING, 'com_alfa.places');
-                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'reason' => $e->getMessage()];
+                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'reason' => Text::_(PlaceDataUnavailable::textKey($e->kind))];
             }
         }
 

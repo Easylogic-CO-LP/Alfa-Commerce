@@ -44,7 +44,7 @@ class PlacesController extends AdminController
     }
 
     /**
-     * «Φόρτωση περιοχών»: the regions of the selected countries, from the countries and regions list, added
+     * Load regions: the regions of the selected countries, from the countries and regions list, added
      * unpublished (PlaceModel::loadRegions()). One message per selected place says what was added, or why nothing was:
      * a download that failed changed nothing and says to press the button again later.
      *
@@ -118,7 +118,7 @@ class PlacesController extends AdminController
     }
 
     /**
-     * «Λήψη ονομάτων»: the names of the countries and regions in every content language the package does not name,
+     * Download names: the names of the countries and regions in every content language the package does not name,
      * downloaded again in the background from cdn.alfacommerce.gr. Their places keep the English names until they
      * are in; a name the shop changed stays.
      *

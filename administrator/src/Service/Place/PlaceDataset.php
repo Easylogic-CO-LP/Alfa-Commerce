@@ -107,7 +107,7 @@ final class PlaceDataset
         $manifest = \is_string($bytes) ? json_decode($bytes, true) : null;
 
         if (!\is_array($manifest) || (int) ($manifest['schema'] ?? 0) !== self::SCHEMA || !\is_string($manifest['version'] ?? null)) {
-            throw new PlaceDataUnavailable('The list of countries and regions of this installation cannot be read (files/places/manifest.json): install the package again.');
+            throw new PlaceDataUnavailable('The list of countries and regions of this installation cannot be read (files/places/manifest.json): install the package again.', PlaceDataUnavailable::PACKAGE);
         }
 
         return $this->files['manifest.json'] = $manifest;
@@ -248,13 +248,13 @@ final class PlaceDataset
         $entry = $this->manifest()['regions'][$country] ?? null;
 
         if (!\is_array($entry)) {
-            throw new PlaceDataUnavailable(\sprintf('The list has no regions for %s.', $country));
+            throw new PlaceDataUnavailable(\sprintf('The list has no regions for %s.', $country), PlaceDataUnavailable::NOT_LISTED);
         }
 
         $data = $this->download(entry: $entry);
 
         if ((string) ($data['country'] ?? '') !== $country) {
-            throw new PlaceDataUnavailable(\sprintf('The file of the regions of %s holds another country: nothing was changed.', $country));
+            throw new PlaceDataUnavailable(\sprintf('The file of the regions of %s holds another country: nothing was changed.', $country), PlaceDataUnavailable::WRONG_FILE);
         }
 
         $places = [];
@@ -316,13 +316,13 @@ final class PlaceDataset
         $entry = $this->manifest()['names'][$id] ?? null;
 
         if (!\is_array($entry)) {
-            throw new PlaceDataUnavailable(\sprintf('The list has no names in the language %s.', $id));
+            throw new PlaceDataUnavailable(\sprintf('The list has no names in the language %s.', $id), PlaceDataUnavailable::NOT_LISTED);
         }
 
         $data = $this->download(entry: $entry);
 
         if ((string) ($data['language'] ?? '') !== $id) {
-            throw new PlaceDataUnavailable(\sprintf('The file of the names in %s holds another language: nothing was changed.', $id));
+            throw new PlaceDataUnavailable(\sprintf('The file of the names in %s holds another language: nothing was changed.', $id), PlaceDataUnavailable::WRONG_FILE);
         }
 
         return array_map('strval', (array) ($data['names'] ?? []));
@@ -349,13 +349,13 @@ final class PlaceDataset
         $bytes = @file_get_contents($this->folder() . '/' . $path);
 
         if (!\is_array($entry) || !\is_string($bytes) || \strlen($bytes) !== (int) $entry['bytes'] || !hash_equals((string) $entry['sha256'], hash('sha256', $bytes))) {
-            throw new PlaceDataUnavailable(\sprintf('The file files/places/%s of this installation is not the one its list names: install the package again.', $path));
+            throw new PlaceDataUnavailable(\sprintf('The file files/places/%s of this installation is not the one its list names: install the package again.', $path), PlaceDataUnavailable::PACKAGE);
         }
 
         $data = json_decode($bytes, true);
 
         if (!\is_array($data) || (int) ($data['schema'] ?? 0) !== self::SCHEMA || (string) ($data['version'] ?? '') !== $this->version()) {
-            throw new PlaceDataUnavailable(\sprintf('The file files/places/%s of this installation cannot be read: install the package again.', $path));
+            throw new PlaceDataUnavailable(\sprintf('The file files/places/%s of this installation cannot be read: install the package again.', $path), PlaceDataUnavailable::PACKAGE);
         }
 
         return $this->files[$path] = $data;
@@ -379,13 +379,13 @@ final class PlaceDataset
         $file = (string) ($entry['file'] ?? '');
 
         if (!str_starts_with($base, self::CDN_HOST) || preg_match('~^[a-z]+/[A-Za-z0-9_]+\.json\.gz$~', $file) !== 1) {
-            throw new PlaceDataUnavailable('The list of this installation names no file of cdn.alfacommerce.gr: install the package again.');
+            throw new PlaceDataUnavailable('The list of this installation names no file of cdn.alfacommerce.gr: install the package again.', PlaceDataUnavailable::PACKAGE);
         }
 
         try {
             $body = $this->fetch !== null ? (string) ($this->fetch)($base . $file) : $this->get(url: $base . $file);
         } catch (Throwable $e) {
-            throw new PlaceDataUnavailable(\sprintf('cdn.alfacommerce.gr could not be reached (%s).', $e->getMessage()), 0, $e);
+            throw new PlaceDataUnavailable(\sprintf('cdn.alfacommerce.gr could not be reached (%s).', $e->getMessage()), PlaceDataUnavailable::UNREACHABLE, $e);
         }
 
         $json = null;
@@ -397,13 +397,13 @@ final class PlaceDataset
         }
 
         if (!\is_string($json) || \strlen($json) !== (int) $entry['json'] || !hash_equals((string) $entry['json_sha256'], hash('sha256', $json))) {
-            throw new PlaceDataUnavailable(\sprintf('cdn.alfacommerce.gr sent another file than %s of this list: nothing was changed.', $file));
+            throw new PlaceDataUnavailable(\sprintf('cdn.alfacommerce.gr sent another file than %s of this list: nothing was changed.', $file), PlaceDataUnavailable::WRONG_FILE);
         }
 
         $data = json_decode($json, true);
 
         if (!\is_array($data) || (int) ($data['schema'] ?? 0) !== self::SCHEMA || (string) ($data['version'] ?? '') !== $this->version()) {
-            throw new PlaceDataUnavailable(\sprintf('The file %s of cdn.alfacommerce.gr cannot be read: nothing was changed.', $file));
+            throw new PlaceDataUnavailable(\sprintf('The file %s of cdn.alfacommerce.gr cannot be read: nothing was changed.', $file), PlaceDataUnavailable::WRONG_FILE);
         }
 
         return $data;

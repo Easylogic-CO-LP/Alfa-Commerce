@@ -31,7 +31,7 @@ use Joomla\Database\DatabaseInterface;
  * for English and Greek, from the language's file on cdn.alfacommerce.gr for any other, English where the list has
  * none in that language. One job a language, its scope the language; asked when the shop has a content language the
  * package names no place in (installation, update, a content language added), after staff load a country's regions,
- * and by «Λήψη ονομάτων» on the Countries/Regions screen.
+ * and by Download names on the Countries/Regions screen.
  *
  * The first step downloads the file, when one is needed, and keeps in the checkpoint only the names of the places the
  * shop has; the next steps write them, a batch of places at a time ({@see PlaceImport::applyLanguage()}), never over a
@@ -118,7 +118,7 @@ final class PlaceNamesJob implements JobHandler
                 try {
                     $names = $this->ownNames(db: $db, names: $dataset->languageNames(id: $source['id']));
                 } catch (PlaceDataUnavailable $e) {
-                    $import->recordLanguage(suffix: $suffix, entry: ['version' => $dataset->version(), 'source' => $source['id'], 'failed' => $e->getMessage()]);
+                    $import->recordLanguage(suffix: $suffix, entry: ['version' => $dataset->version(), 'source' => $source['id'], 'failed' => $e->kind, 'detail' => $e->getMessage()]);
                     AlfaLog::register();
                     Log::add(\sprintf('The names in %s were not downloaded: %s', (string) $tag, $e->getMessage()), Log::WARNING, 'com_alfa.places');
 
