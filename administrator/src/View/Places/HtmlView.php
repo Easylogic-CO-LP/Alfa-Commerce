@@ -126,12 +126,6 @@ class HtmlView extends BaseHtmlView
                 ->listCheck(true);
         }
 
-        if ($canEdit) {
-            // The names of the content languages, downloaded again in the background.
-            $toolbar->standardButton('load-names', 'COM_ALFA_PLACES_LOAD_NAMES', 'places.loadNames')
-                ->icon('icon-language');
-        }
-
         // Check-in is part of editing, so the status menu opens for either permission.
         if ($canChange || $canEdit) {
             $dropdown = $toolbar->dropdownButton('status-group')
@@ -177,8 +171,8 @@ class HtmlView extends BaseHtmlView
 
     /**
      * The content languages whose names could not be downloaded, with the reason: what the names jobs recorded
-     * ({@see PlaceImport::languagesApplied()}), a language whose job waits or runs again left out. Nothing is
-     * downloaded here.
+     * ({@see PlaceImport::languagesApplied()}), shown while the runner waits to try again; a language whose job runs
+     * now is left out. Nothing is downloaded here.
      *
      * @return array{failed: list<array{language: string, reason: string}>}
      *
@@ -195,7 +189,7 @@ class HtmlView extends BaseHtmlView
                 $entry = (array) ($applied[$suffix] ?? []);
                 $job = Runner::latestJob(scopeKey: PlaceNamesJob::scopeFor(suffix: $suffix));
 
-                if (!isset($entry['failed']) || ($job !== null && \in_array($job['state'], ['pending', 'running'], true))) {
+                if (!isset($entry['failed']) || ($job !== null && $job['state'] === 'running')) {
                     continue;
                 }
 
