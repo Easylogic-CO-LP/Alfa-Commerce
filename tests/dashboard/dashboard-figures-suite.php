@@ -24,8 +24,10 @@
  *   DF10 ★ every attention tile has one shape: the Stock tile of nine kinds is its figure, one sentence (where the
  *        check stands), the three largest kinds and "and 6 more", then its foot, Check again first and its link last
  *        with the arrow every tile's link has; the strip renders no tile wider than another, and every tile's link last;
- *   DF11 ★ the strip is one even grid of equal tiles in native CSS (equal columns the last row keeps, rows as tall as
- *        the tallest tile, nothing spanning a row), its minified copy in step;
+ *   DF11 ★ the strip's columns follow its width and its number of tiles, in native CSS: one column with natural heights
+ *        at a phone's width, two at a tablet's, and at a desktop's the rows balanced by the count the strip carries
+ *        (1 to 4 in one row, 5 and 6 in rows of 3, 7 and 8 in rows of 4, 9 in rows of 3, more in rows of 4); from
+ *        two columns up the rows are as tall as the tallest tile; nothing spans a row; the minified copy in step;
  *   DF12 ★ counts are grouped as the reader's language groups numbers, on a tile's figure and inside its lines
  *        (6,382 in English, 6.382 in Greek where the shop has the Greek pack).
  *
@@ -347,9 +349,9 @@ try {
     $stripHtml = LayoutHelper::render('card.attention', ['title' => 'COM_ALFA_DASHCARD_ATTENTION', 'data' => ['rows' => $strip]], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');
     $withAction = \count(array_filter($strip, static fn (array $row): bool => (string) ($row['action']['url'] ?? '') !== ''));
     $check(
-        'DF10 ★ every tile its kind, a figure and one foot; none wider than another; a form for each secondary action',
-        [substr_count($stripHtml, 'class="attention-tile"'), substr_count($stripHtml, 'class="attention-figure"'), substr_count($stripHtml, 'class="attention-foot"'), substr_count($stripHtml, 'attention-tile-wide'), substr_count($stripHtml, '<form')],
-        [\count($strip), \count($strip), \count($strip), 0, $withAction],
+        'DF10 ★ every tile its kind, a figure and one foot; none wider than another; a form for each secondary action; the strip carries its count',
+        [substr_count($stripHtml, 'class="attention-tile"'), substr_count($stripHtml, 'class="attention-figure"'), substr_count($stripHtml, 'class="attention-foot"'), substr_count($stripHtml, 'attention-tile-wide'), substr_count($stripHtml, '<form'), str_contains($stripHtml, 'data-tiles="' . \count($strip) . '"')],
+        [\count($strip), \count($strip), \count($strip), 0, $withAction, true],
     );
     // In each foot, the secondary action first and the link last.
     $feet = array_slice(explode('class="attention-foot"', $stripHtml), 1);
@@ -365,12 +367,70 @@ try {
     echo "DF11 the strip's grid\n";
     $css = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/css/admin/charts.css');
     $min = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/css/admin/charts.min.css');
-    $rules = substr($css, (int) strpos($css, '.attention {'), (int) strpos($css, '@media (prefers-reduced-motion') - (int) strpos($css, '.attention {'));
+    // A container block of the stylesheet by its condition: its text between the braces.
+    $block = static function (string $css, string $condition): string {
+        $at = strpos($css, '@container (' . $condition . ') {');
+
+        if ($at === false) {
+            return '';
+        }
+
+        $open = (int) strpos($css, '{', $at);
+
+        for ($depth = 0, $i = $open; $i < \strlen($css); $i++) {
+            $depth += $css[$i] === '{' ? 1 : ($css[$i] === '}' ? -1 : 0);
+
+            if ($depth === 0) {
+                return substr($css, $open + 1, $i - $open - 1);
+            }
+        }
+
+        return '';
+    };
+    $base = substr($css, (int) strpos($css, ':where(#alfa-app) .attention {'), 200);
+    $base = substr($base, 0, (int) strpos($base, '}'));
+    $tablet = $block($css, 'min-width: 31rem');
+    $desktop = $block($css, 'min-width: 60rem');
+    // The columns the desktop's rules give a strip of n tiles: the rule that names its count, else the strip's own.
+    $columnsAt = static function (int $tiles) use ($desktop): int {
+        $columns = 0;
+
+        foreach (explode('}', $desktop) as $rule) {
+            [$selector, $body] = array_pad(explode('{', $rule, 2), 2, '');
+            $repeat = preg_match('/grid-template-columns:\s*(?:repeat\((\d+)|minmax)/', $body, $found) === 1 ? (int) ($found[1] ?? 1 ?: 1) : 0;
+
+            if ($repeat === 0) {
+                continue;
+            }
+
+            if (str_contains($selector, '[data-tiles="' . $tiles . '"]')) {
+                return $repeat;
+            }
+
+            if (!str_contains($selector, '[data-tiles=')) {
+                $columns = $repeat;
+            }
+        }
+
+        return $columns;
+    };
+    $balance = [];
+
+    foreach (range(1, 12) as $tiles) {
+        $balance[$tiles] = $columnsAt($tiles);
+    }
+
     $check(
-        'DF11 ★ equal columns the last row keeps, rows as tall as the tallest tile, nothing spanning a row',
-        [str_contains($rules, 'grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));'), str_contains($rules, 'grid-auto-rows: 1fr;'), str_contains($rules, 'grid-column'), str_contains($min, 'grid-auto-rows:1fr')],
-        [true, true, false, true],
+        'DF11 ★ a phone\'s width: one column, natural heights; a tablet\'s: two, rows as tall as the tallest; the card is the container',
+        [str_contains($base, 'grid-template-columns: minmax(0, 1fr);'), str_contains($base, 'grid-auto-rows'), str_contains($tablet, 'repeat(2, minmax(0, 1fr))'), str_contains($tablet, 'grid-auto-rows: 1fr;'), str_contains($css, "container-type: inline-size;")],
+        [true, false, true, true, true],
     );
+    $check(
+        'DF11 ★ a desktop\'s width: the rows balanced by the count, 1 to 4 in one row, 5 and 6 by 3, 7 and 8 by 4, 9 by 3, more by 4',
+        $balance,
+        [1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 3, 6 => 3, 7 => 4, 8 => 4, 9 => 3, 10 => 4, 11 => 4, 12 => 4],
+    );
+    $check('DF11 ★ nothing spans a row; the minified copy has both widths\' rules', [str_contains($css, 'grid-column'), str_contains($min, '@container (min-width:31rem)'), str_contains($min, '@container (min-width:60rem)')], [false, true, true]);
 
     // ── DF12 ──────────────────────────────────────────────────────────────────
     echo "DF12 counts in the reader's language\n";
