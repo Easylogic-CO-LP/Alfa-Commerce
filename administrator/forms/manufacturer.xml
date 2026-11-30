@@ -12,8 +12,11 @@
                multilingual_table="#__alfa_manufacturers" multilingual_pk="id_manufacturer"
                label="JFIELD_ALIAS_LABEL" description="COM_ALFA_FORM_DESC_MANUFACTURER_ALIAS" hint="COM_ALFA_FORM_LBL_MANUFACTURER_ALIAS"/>
 
+        <!-- The editor's buttons on, as the product's descriptions have them: the buttons of the editor plugins
+             (an image, a page break, a product field's {alfafield} tag where that button is offered) insert here. -->
         <field name="desc" type="MultilingualEditor"
                multilingual_table="#__alfa_manufacturers" multilingual_pk="id_manufacturer"
+               buttons="true"
                filter="Joomla\CMS\Component\ComponentHelper::filterText" label="COM_ALFA_FORM_LBL_MANUFACTURER_DESC" description="COM_ALFA_FORM_DESC_MANUFACTURER_DESC" hint="COM_ALFA_FORM_LBL_MANUFACTURER_DESC"/>
 
         <field name="meta_title" type="MultilingualText"
