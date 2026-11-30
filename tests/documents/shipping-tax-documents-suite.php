@@ -23,7 +23,9 @@
  *   [D8] the order reconciliation takes each part's line at its own rate as consistent.
  *   [D9] the customer's order view and the order e-mail print the shipping's tax at each rate; free shipping prints
  *        none.
- *   [T1]-[T3] every row the run wrote is gone and every table it can reach holds the rows it held.
+ *   [T1]-[T3] every row the run wrote is gone and every table it can reach holds the rows it held; of the task queue,
+ *        the bells and the price index, which the shop writes meanwhile (harness BackgroundTables), none of the run's
+ *        own rows is left.
  *
  * SEEDED, and why. The parcels are written as rows, with the figures the one calculation (ShippingTaxSplit) makes for
  * the order's items, as the placement freezes them: the demo's carrier does not price these orders. Every expected
@@ -55,6 +57,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
@@ -341,9 +344,36 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
     $moved = [];
 
     foreach ($openingCensus as $table => $before) {
-        if (($closing[$table] ?? -1) !== $before) {
+        if (($closing[$table] ?? -1) !== $before && !BackgroundTables::owns(table: $table, prefix: $op)) {
             $moved[$table] = ['before' => $before, 'after' => $closing[$table] ?? -1];
         }
+    }
+
+    // The task queue, the bells and the price index are written by the shop meanwhile: the run's own rows in them are
+    // counted instead, by its orders and its products.
+    $orders = $ids('orders');
+    $orderList = implode(',', $orders ?: [0]);
+    $notices = array_merge(
+        array_map(static fn (int $id): string => $oracle->quote('order:' . $id), $orders),
+        array_map(static fn (int $id): string => $oracle->quote('orders.activitylog.' . $id), $orders),
+    );
+    $links = array_map(static fn (int $id): string => $oracle->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders);
+    $ownRows = [
+        'alfa_tasks' => $orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult(),
+        'alfa_notifications' => $orders === [] ? 0 : (int) $oracle->setQuery(
+            "SELECT COUNT(*) FROM `{$op}alfa_notifications` WHERE dedup_key IN (" . implode(',', $notices) . ') OR url IN (' . implode(',', $links) . ')',
+        )->loadResult(),
+        'alfa_items_price_index' => $countIn('alfa_items_price_index', 'item_id', $ids('items')),
+    ];
+
+    foreach (array_filter($ownRows) as $table => $rows) {
+        $moved[$op . $table] = ['rows of the run' => $rows];
+    }
+
+    $busy = BackgroundTables::movedLine(before: $openingCensus, after: $closing, prefix: $op);
+
+    if ($busy !== '') {
+        echo "  note [T3] {$busy}\n";
     }
 
     std_check('[T3] every table the run can reach holds exactly the rows it held (' . \count($openingCensus) . ' tables)', $moved, []);
