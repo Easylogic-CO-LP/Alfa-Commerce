@@ -107,6 +107,73 @@ final class ItemLabels
     }
 
     /**
+     * The labels a page of products carries, for the Products list: by product id, the shop's labels it ticks in the
+     * order of the Labels screen, then its own labels in its order, each with its name in the request's language, its
+     * colours and whether the storefront shows it now (a shop label published and within its dates, an own label within
+     * its dates). One query for the page's ticks; the own labels come from the settings the list's rows carry.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param array<int, string|null> $settings The page's products' settings column, by product id.
+     * @param string $now The moment (UTC).
+     *
+     * @return array<int, list<array{name: string, bg: string, color: string, now: bool}>>
+     *
+     * @since  2.3.0
+     */
+    public static function chips(DatabaseInterface $db, array $settings, string $now): array
+    {
+        $ids = array_values(array_filter(array_map('intval', array_keys($settings)), static fn (int $id): bool => $id > 0));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $query = $db->getQuery(true)
+            ->select($db->quoteName(['il.item_id', 'l.bg', 'l.color', 'l.state', 'l.publish_up', 'l.publish_down']))
+            ->from($db->quoteName(self::TABLE, 'il'))
+            ->join('INNER', $db->quoteName('#__alfa_labels', 'l'), $db->quoteName('l.id') . ' = ' . $db->quoteName('il.label_id'))
+            ->whereIn($db->quoteName('il.item_id'), $ids)
+            ->where($db->quoteName('l.state') . ' IN (0, 1)')
+            ->order($db->quoteName('l.ordering') . ' ASC')
+            ->order($db->quoteName('l.id') . ' ASC');
+
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $query,
+            mainAlias:         'l',
+            mainPrimaryColumn: 'id',
+            langTableBase:     '#__alfa_labels',
+            langPrimaryColumn: 'id_label',
+            fields:            ['name'],
+        );
+
+        $within = static fn (mixed $from, mixed $to): bool => (trim((string) $from) === '' || (string) $from <= $now)
+            && (trim((string) $to) === '' || (string) $to >= $now);
+        $chips = [];
+
+        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+            $chips[(int) $row->item_id][] = [
+                'name' => (string) ($row->name ?? ''),
+                'bg' => (string) $row->bg,
+                'color' => (string) $row->color,
+                'now' => (int) $row->state === 1 && $within($row->publish_up, $row->publish_down),
+            ];
+        }
+
+        foreach ($ids as $id) {
+            foreach (self::settingsOf($settings[$id] ?? null)['own'] as $own) {
+                $chips[$id][] = [
+                    'name' => MultilingualHelper::resolveLangMap((array) ($own['name'] ?? [])),
+                    'bg' => (string) ($own['bg'] ?? ''),
+                    'color' => (string) ($own['color'] ?? ''),
+                    'now' => $within($own['publish_up'] ?? '', $own['publish_down'] ?? ''),
+                ];
+            }
+        }
+
+        return array_map(static fn (array $list): array => array_values(array_filter($list, static fn (array $chip): bool => trim($chip['name']) !== '')), $chips);
+    }
+
+    /**
      * A product's choice for one label as stored: a corner that names one of the four and a place the product page
      * has for a label, each else NULL, the label's own.
      *

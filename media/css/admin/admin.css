@@ -183,6 +183,19 @@
     display: none;
 }
 
+/* The Products list: the labels a product carries, as chips under its name (layouts/item/labels.php). One the
+ * storefront does not show now is faded. */
+:where(#alfa-app) .label-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    margin-block-start: .25rem;
+}
+
+:where(#alfa-app) .label-chips .not-now {
+    opacity: .5;
+}
+
 /* Cart rule condition builder
    Scoped to the builder root so nothing leaks into the rest of the admin.
    The point of the layout is that a condition reads as one sentence:

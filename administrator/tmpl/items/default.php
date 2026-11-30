@@ -171,6 +171,8 @@
                                     'editHref' => Route::_('index.php?option=com_alfa&task=item.edit&id=' . (int) $item->id, false),
                                     'canEdit'  => $canEdit,
                                 ]); ?>
+                                <?php // The labels the product carries, read once for the page (ItemsModel::getItems()). ?>
+                                <?php echo LayoutHelper::render('item.labels', ['labels' => $item->label_chips ?? []]); ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php echo !empty($item->categories)
