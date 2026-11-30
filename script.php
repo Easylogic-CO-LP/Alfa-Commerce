@@ -1193,7 +1193,7 @@ class com_alfaInstallerScript extends InstallerScript
         } catch (\Throwable $e) {
             $message = $this->installerText(
                 key:      'COM_ALFA_INSTALL_PAGE_SECTIONS_FAILED',
-                fallback: 'Alfa Commerce %1$s could not carry over the page sections of an earlier build: %2$s Install the package again; what is left is carried over then.',
+                fallback: 'Alfa Commerce %1$s could not carry over the sections of an earlier build into Product data > Sections: %2$s Install the package again; what is left is carried over then.',
                 values:   [$this->packageVersion, $e->getMessage()],
             );
             Factory::getApplication()->enqueueMessage($message, 'warning');
