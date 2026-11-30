@@ -7,8 +7,9 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * A payment or shipping method in the product page's methods block, drawn by core in the order every method
- * keeps: its image when the shop set one, its title, the description the shop wrote. What the method's plugin adds
- * follows it in the same block, from the plugin's own layout. Pure markup.
+ * keeps: its image when the shop set one, its title, the description the shop wrote. A method whose plugin draws its
+ * own row (the PaymentMethods or ShipmentMethods surface of the item view event) is drawn by the plugin's layout
+ * instead, and this one is not drawn for it. Pure markup.
  *
  * @var array $displayData ['method' => object (id, name, description), 'image' => object|null]
  */

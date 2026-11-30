@@ -65,8 +65,9 @@ final class CategoriesProvider implements ProviderInterface
     public const OPEN = ['current', 'all'];
 
     /**
-     * @var int The most levels a tree draws below its parent. A safety limit: the depth the shop's own category
-     *          tree is built to. The form's field goes no higher, so the operator sees it while choosing.
+     * @var int The most levels a tree draws below its parent: a display limit, since the shop's categories may go
+     *          deeper and every level of them is read alike. The form's field goes no higher, so the operator sees it
+     *          while choosing.
      * @since  2.3.0
      */
     public const LEVELS_MAX = 10;

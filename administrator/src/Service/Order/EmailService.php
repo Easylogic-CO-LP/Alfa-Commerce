@@ -965,7 +965,7 @@ class EmailService
                 $notSent($unit);
             } elseif ($customerPositions === [] && $attempt($unit)) {
                 // A status with no customer texts has no e-mail to send: said as the unit's failure, so the history
-                // and Tools > Tasks name it, instead of a send that quietly composed nothing.
+                // and Background name it, instead of a send that quietly composed nothing.
                 $outcome($unit, self::OUTCOME_FAILED, 'The status #' . $statusId . ' has no customer e-mail texts (Order statuses, the Customer tab), so nothing was composed for the customer.');
             } elseif ($attempt($unit)) {
                 // Sales-document PDFs (attach_document_pdf status flag): customer email only; the legal copy goes to

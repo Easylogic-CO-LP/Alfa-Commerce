@@ -17,6 +17,11 @@
  *   [TT3] ★ the Development tab answers to the Tools permission alone, as the page and the actions it holds do: the
  *         page draws it with no check of its own, and the page, the package export and the tool actions (the tours'
  *         export among them, declared on the Development tab) each ask alfa.tools.
+ *   [TT4] ★ no en-GB string of the package names a screen or a tab that is gone (Tools > Database Sync, Tools, Tasks
+ *         or Tools > Tasks, Tools > Reset and clear) nor Joomla's Web Services Login as API Login.
+ *   [TT5] ★ one thing, one name: the action that applies the stock movements still owed is named by its title on the
+ *         Background screen as in every notice; a label's place under the short description and in the description
+ *         is named as an item field's is; the menu names the stock movements as their page does.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/tools/tools-tabs-suite.php
  *
@@ -190,6 +195,50 @@ $check('[TT3] ★ the page, the package export and the tool actions each ask the
         $toursExport[1] ?? null,
     ],
     [true, true, true, 'development']);
+
+// [TT4]
+echo "\nthe strings\n";
+$stale = ['Database Sync', 'Tools, Tasks', 'Tools > Tasks', 'Tools &gt; Tasks', 'Reset and clear', 'Tools, Reset', 'API Login'];
+$englishFiles = array_filter($shipped, static fn (array $file): bool => str_contains($file['repo'], '/en-GB/') && str_ends_with($file['repo'], '.ini'));
+$stalePlaces = [];
+
+foreach ($englishFiles as $file) {
+    foreach (file($file['abs'], FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        if (!preg_match('~^([A-Za-z0-9_.-]+)\s*=\s*"(.*)"\s*$~', $line, $pair)) {
+            continue;
+        }
+
+        foreach ($stale as $phrase) {
+            if (str_contains($pair[2], $phrase)) {
+                $stalePlaces[] = basename($file['repo']) . ' ' . $pair[1] . ': ' . $phrase;
+            }
+        }
+    }
+}
+
+$check('[TT4] the en-GB files of the package were read', \count($englishFiles) >= 20, true);
+$check('[TT4] ★ no en-GB string names a screen or a tab that is gone, nor Joomla\'s Web Services Login as API Login', $stalePlaces, []);
+
+// [TT5]
+echo "\none thing, one name\n";
+$english->load('com_alfa.sys', JPATH_ADMINISTRATOR);
+$tasksView = (string) file_get_contents($component . '/src/View/Tasks/HtmlView.php');
+$title = $english->_('COM_ALFA_TOOLS_STOCK_EFFECTS_TITLE');
+$check('[TT5] ★ the Background screen names the action that applies the stock movements still owed by its title, the name every notice tells staff to run',
+    [
+        str_contains($tasksView, "'inventory.effects' => 'COM_ALFA_TOOLS_STOCK_EFFECTS_TITLE'"),
+        $english->hasKey('COM_ALFA_TASKS_APPLY_STOCK'),
+        str_contains($english->_('COM_ALFA_NOTIFY_STOCK_ORDER_EXHAUSTED_MSG'), $title),
+        str_contains($english->_('COM_ALFA_TASKS_RUN_PENDING_DESC'), $title),
+    ],
+    [true, false, true, true]);
+$check('[TT5] ★ a label\'s place under the short description and in the description is named as an item field\'s',
+    [$english->_('COM_ALFA_DISCOUNT_TAG_SLOT_SHORT_DESC'), $english->_('COM_ALFA_DISCOUNT_TAG_SLOT_FULL_DESC')],
+    [$english->_('COM_ALFA_ITEMFIELD_PLACEMENT_SHORT_DESCRIPTION'), $english->_('COM_ALFA_ITEMFIELD_PLACEMENT_FULL_DESCRIPTION')]);
+$sysMenu = parse_ini_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa.sys.ini', false, INI_SCANNER_RAW) ?: [];
+$check('[TT5] ★ the menu names the stock movements as their page does',
+    [$english->_('COM_ALFA_TITLE_INVENTORYMOVEMENTS'), $sysMenu['COM_ALFA_TITLE_INVENTORYMOVEMENTS'] ?? null],
+    [$english->_('COM_ALFA_INVENTORYMOVEMENTS_TITLE'), $english->_('COM_ALFA_INVENTORYMOVEMENTS_TITLE')]);
 
 echo "\ntools tabs: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

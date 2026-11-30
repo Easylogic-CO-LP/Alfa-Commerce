@@ -17,9 +17,10 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 
 /**
  * One label a product shows: a short text in a badge, with its colours, an extra class for the template, where it
- * shows on a catalogue card and on the product page (no slot: not shown there), and its corner of the image. Four kinds wear the same
- * badge (the item.label layout): a discount's sale tag, the automatic New label, one of the shop's predefined labels
- * (Options > Labels) and a product's own label. {@see Labels} decides which labels a product shows.
+ * shows on a catalogue card and on the product page (no slot: not shown there), and its corner of the image. Four kinds
+ * wear the same badge (the item.label layout): a discount's sale tag, the automatic New label, one of the shop's
+ * predefined labels (the Labels screen, Product data > Labels) and a product's own label. {@see Labels} decides which
+ * labels a product shows.
  *
  * @since  2.3.0
  */
@@ -40,7 +41,7 @@ final readonly class Label
     public const KIND_NEW = 'new';
 
     /**
-     * One of the shop's predefined labels (Options > Labels), ticked on the product.
+     * One of the shop's predefined labels (the Labels screen), ticked on the product.
      *
      * @since  2.3.0
      */
@@ -81,7 +82,7 @@ final readonly class Label
     }
 
     /**
-     * A label from its stored settings: a row of Options > Labels, the Options' New label, or a product's own label.
+     * A label from its stored settings: a row of the Labels screen, the Options' New label, or a product's own label.
      * The name is a text by language ({@see MultilingualHelper::resolveLangMap()}) or a plain text; a slot left out is
      * the image, an empty one is not shown.
      *
