@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Joomla\CMS\Factory;
 use stdClass;
 use Throwable;
@@ -782,7 +783,7 @@ final class ReconciliationFacts
             if (isset($chargeSources[$lineType])) {
                 $source = $chargeSources[$lineType][(int) ($item->id_source ?? 0)] ?? null;
                 $charge = $source !== null && $poolOfDocument[$documentId] === DocumentHelper::POOL_SALES
-                    ? self::chargeRateMismatch($item, $source)
+                    ? self::chargeRateMismatch($item, $source, $currency)
                     : null;
 
                 if ($charge !== null) {
@@ -1006,28 +1007,31 @@ final class ReconciliationFacts
      * A changed rate is semantic drift, shown as such and never cleared
      * with money. A fee and a parcel each store the rate they were charged at,
      * compared as the stored decimals exactly as an item line's is: a parcel
-     * re-rated after its invoice disagrees with it, whatever its amounts.
+     * re-rated after its invoice disagrees with it, whatever its amounts. A
+     * parcel whose charge is split over several rates is documented one line
+     * per part, and each line's rate is one of its parts' rates.
      *
      * @param object $item The issued sales document's charge line.
      * @param object $source The parcel or fee the order still carries.
+     * @param Currency $currency The order's currency, which a parcel's parts are money of.
      *
      * @return stdClass|null A MISMATCH_TAX_RATE entry, or null when consistent.
      *
      * @since  2.0.0
      */
-    private static function chargeRateMismatch(object $item, object $source): ?stdClass
+    private static function chargeRateMismatch(object $item, object $source, Currency $currency): ?stdClass
     {
         $documentRate = number_format((float) ($item->tax_rate ?? 0), 3, '.', '');
-        $orderRate = number_format(
-            (float) ((string) $item->line_type === DocumentHelper::LINE_FEE ? ($source->tax_rate ?? 0) : ($source->shipping_tax_rate ?? 0)),
-            3,
-            '.',
-            '',
-        );
+        $isFee = (string) $item->line_type === DocumentHelper::LINE_FEE;
+        // Parts that are not a parcel's own are none: its stated rate is then all it carries.
+        $parts = $isFee ? [] : (ShippingTaxPart::listOf(value: (string) ($source->shipping_tax_parts ?? '[]'), currency: $currency) ?? []);
+        $orderRates = $parts !== []
+            ? array_map(static fn (ShippingTaxPart $part): string => number_format((float) $part->rate, 3, '.', ''), $parts)
+            : [number_format((float) ($isFee ? ($source->tax_rate ?? 0) : ($source->shipping_tax_rate ?? 0)), 3, '.', '')];
 
-        return $orderRate === $documentRate
+        return \in_array($documentRate, $orderRates, true)
             ? null
-            : self::mismatch(self::MISMATCH_TAX_RATE, (int) $item->id_document, $item, $orderRate, $documentRate);
+            : self::mismatch(self::MISMATCH_TAX_RATE, (int) $item->id_document, $item, implode(', ', $orderRates), $documentRate);
     }
 
     /**
@@ -1107,7 +1111,7 @@ final class ReconciliationFacts
         // The SAME population rule the totals and the charge pools use: a
         // cancelled or returned parcel is not a charge the order still carries.
         $shipments = self::groupByOrder($db->setQuery(
-            "SELECT id, id_order, shipping_cost_tax_incl, shipping_cost_tax_excl, shipping_tax_rate
+            "SELECT id, id_order, shipping_cost_tax_incl, shipping_cost_tax_excl, shipping_tax_rate, shipping_tax_parts
                FROM `#__alfa_order_shipments`
               WHERE id_order IN ({$list}) AND status NOT IN ('cancelled', 'returned')",
         )->loadObjectList() ?: []);
