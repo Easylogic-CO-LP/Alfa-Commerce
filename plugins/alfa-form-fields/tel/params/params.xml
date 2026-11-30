@@ -2,15 +2,13 @@
 <form>
     <fields name="formfieldsparams">
         <fieldset name="fieldparams" label="PLG_ALFA_FORM_FIELDS_TEL_PARAMS_TAB">
-            <!-- The countries only (places with no parent), by their ISO 3166-1 code: a place inside a country carries
-                 no country code of its own. -->
+            <!-- The countries only (places with no parent), by their ISO 3166-1 code, named in the language of the
+                 page: a place inside a country carries no country code of its own. -->
             <field
                 layout="joomla.form.field.list-fancy-select"
                 name="default_region"
-                type="sql"
-                query="SELECT code2, name FROM #__alfa_places WHERE COALESCE(parent_id, 0) = 0 ORDER BY name ASC"
-                key_field="code2"
-                value_field="name"
+                type="countrycodes"
+                addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                 default="GR"
                 label="PLG_ALFA_FORM_FIELDS_TEL_DEFAULT_REGION_LABEL">
             </field>
@@ -18,10 +16,8 @@
             <field
                 layout="joomla.form.field.list-fancy-select"
                 name="allowed_regions"
-                type="sql"
-                query="SELECT code2, name FROM #__alfa_places WHERE COALESCE(parent_id, 0) = 0 ORDER BY name ASC"
-                key_field="code2"
-                value_field="name"
+                type="countrycodes"
+                addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                 default=""
                 label="PLG_ALFA_FORM_FIELDS_TEL_ALLOWED_REGIONS_LABEL"
                 hint="PLG_ALFA_FORM_FIELDS_TEL_SELECT_COUNTRY"

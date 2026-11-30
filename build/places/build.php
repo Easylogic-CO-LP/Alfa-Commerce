@@ -22,7 +22,8 @@
  *                      ISO 3166-2 code;
  *     names/en.json, names/el.json   the English and Greek names of everything places.json holds;
  *     manifest.json    the version, the source and its licence, every file with its size and SHA-256, and the files
- *                      of the CDN below, so a shop takes only the exact file this package names;
+ *                      of the CDN below with the size and SHA-256 of the file as served and of its JSON once
+ *                      decompressed, so a shop takes only the exact file this package names;
  *     NOTICE.txt       the source, what was changed, where the credit appears, and the licence notice as published.
  *
  *   <--cdn>/<version>/ (for cdn.alfacommerce.gr, published by hand, never by this script):
@@ -205,7 +206,7 @@ final class PlacesBuild
             $gz = self::gzip($json);
             $path = 'regions/' . $country . '.json.gz';
             $files['cdn/' . $path] = $gz;
-            $manifest['regions'][$country] = ['file' => $path, 'bytes' => \strlen($gz), 'sha256' => hash('sha256', $gz), 'json' => \strlen($json), 'places' => \count($places)];
+            $manifest['regions'][$country] = ['file' => $path, 'bytes' => \strlen($gz), 'sha256' => hash('sha256', $gz), 'json' => \strlen($json), 'json_sha256' => hash('sha256', $json), 'places' => \count($places)];
         }
 
         [$languageFiles, $locales] = $this->languageFiles();
@@ -215,7 +216,7 @@ final class PlacesBuild
             $gz = self::gzip($json);
             $path = 'names/' . $locale . '.json.gz';
             $files['cdn/' . $path] = $gz;
-            $manifest['names'][$locale] = ['file' => $path, 'bytes' => \strlen($gz), 'sha256' => hash('sha256', $gz), 'json' => \strlen($json), 'names' => \count($names)];
+            $manifest['names'][$locale] = ['file' => $path, 'bytes' => \strlen($gz), 'sha256' => hash('sha256', $gz), 'json' => \strlen($json), 'json_sha256' => hash('sha256', $json), 'names' => \count($names)];
         }
 
         // The package part.

@@ -16,7 +16,9 @@ use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 
@@ -311,6 +313,22 @@ final class InstallSteps
     public function syncLanguageSchema(): array
     {
         return SyncHelper::syncLanguageSchema();
+    }
+
+    /**
+     * Apply the countries and regions list the package carries to the places
+     * ({@see PlaceImport::applyPackage()}): a new shop gets its countries and regions, a shop that updates keeps every
+     * id and every name or code it wrote. Run after the language tables are made.
+     *
+     * @return array<string, mixed> What was done ({@see PlaceImport::applyPackage()}).
+     *
+     * @since  2.3.0
+     */
+    public function importPlaces(): array
+    {
+        $db = $this->db instanceof DatabaseDriver ? $this->db : Factory::getContainer()->get('DatabaseDriver');
+
+        return (new PlaceImport(db: $db))->applyPackage();
     }
 
     /**

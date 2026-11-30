@@ -283,13 +283,14 @@ class ShipmentsModel extends AlfaListModel
             langFields:  ['name'],
         );
 
-        // #__alfa_places: not yet translatable; name read directly.
         $placeMap = MultilingualHelper::fetchRelated(
-            db:          $db,
-            items:       $items,
-            idsProperty: 'place_ids',
-            table:       '#__alfa_places',
-            langFields:  ['name'],
+            db:                $db,
+            items:             $items,
+            idsProperty:       'place_ids',
+            table:             '#__alfa_places',
+            langTableBase:     '#__alfa_places',
+            langPrimaryColumn: 'id_place',
+            langFields:        ['name'],
         );
 
         // Joomla core usergroups use the `title` column (not `name`).

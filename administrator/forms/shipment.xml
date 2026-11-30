@@ -87,12 +87,8 @@
         </field>
 
         <field name="places"
-               type="categories"
-               model="places"
+               type="places"
                multiple="true"
-               showPath="false"
-               orderBy="id"
-               orderDir="desc"
                default="0"
                layout="joomla.form.field.list-fancy-select"
                label="COM_ALFA_FORM_CATEGORY_PLACE_LBL">

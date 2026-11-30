@@ -32,9 +32,9 @@ use Throwable;
  *
  * PLACES follow the market rule: a place is offered only when it and every parent place are published; a place
  * a record already holds is kept, shown and marked, its words saying the state it or a parent is in ("Greece
- * (unpublished)"). The place pickers of the administrator (payment and shipping methods, carrier zones, the country
- * field's settings, the price, discount and tax forms, the prices editor) read it through placeReason() and
- * placeLabel().
+ * (unpublished)"). The place pickers of the administrator (PlacesField: payment and shipping methods, carrier zones,
+ * the country field's settings, the discount and tax forms; the prices editor) read it through placeReason() and
+ * placeLabel(), over the chains PlaceTree reads for the places they hold.
  *
  * @since  2.1.1
  */
@@ -245,32 +245,11 @@ final class CategoryPickerPolicy
     }
 
     /**
-     * Every place's parent and state, the tree the place rule reads.
-     *
-     * @param DatabaseInterface|null $db The database; the application's when absent.
-     *
-     * @return array<int, array{parent: int, state: int}>
-     *
-     * @since  2.2.0
-     */
-    public static function placeTree(?DatabaseInterface $db = null): array
-    {
-        $db ??= Factory::getContainer()->get('DatabaseDriver');
-        $rows = $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName(['id', 'parent_id', 'state']))
-                ->from($db->quoteName('#__alfa_places')),
-        )->loadAssocList() ?: [];
-
-        return self::treeOf(rows: $rows);
-    }
-
-    /**
      * Why a place is marked, or null when it and every parent place are published: trashed when it or a parent place
      * is in the trash, else unpublished when it or a parent place is not published.
      *
      * @param int $id The place.
-     * @param array<int, array{parent: int, state: int}> $tree The tree (placeTree() or treeOf()).
+     * @param array<int, array{parent: int, state: int}> $tree The tree (PlaceTree::tree() or treeOf()).
      *
      * @return string|null self::TRASHED, self::UNPUBLISHED, self::MISSING, or null.
      *
@@ -298,21 +277,6 @@ final class CategoryPickerPolicy
         }
 
         return $unpublished ? self::UNPUBLISHED : null;
-    }
-
-    /**
-     * Whether a place picker lists a place: offered (it and its parents published), or held by the record.
-     *
-     * @param string|null $reason The place's reason (placeReason()).
-     * @param bool $held Whether the record already holds the place.
-     *
-     * @return bool True when it is listed.
-     *
-     * @since  2.2.0
-     */
-    public static function placeLists(?string $reason, bool $held): bool
-    {
-        return $held || $reason === null;
     }
 
     /**

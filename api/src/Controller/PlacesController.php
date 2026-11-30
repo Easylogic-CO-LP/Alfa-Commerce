@@ -82,4 +82,28 @@ class PlacesController extends ApiController
     {
         return true;
     }
+
+    /**
+     * The countries and regions list's key of a place, the day it dropped the place and what it gave it are written
+     * by the installation and by loading a country's regions only.
+     *
+     * @return string[]
+     *
+     * @since  2.3.0
+     */
+    protected function unwrittenKeys(): array
+    {
+        return ['source_key', 'source_retired', 'source_record'];
+    }
+
+    /**
+     * Where the keys of {@see self::unwrittenKeys()} are written instead.
+     *
+     * @since  2.3.0
+     */
+    protected function unwrittenReason(): string
+    {
+        return 'they are the countries and regions list\'s, written when Alfa Commerce is installed or updated and when'
+            . ' staff load a country\'s regions on the Countries/Regions screen. Nothing was saved.';
+    }
 }

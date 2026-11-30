@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.places",
-    "version": 6,
+    "version": 7,
     "title": "COM_ALFA_GUIDEDTOUR_PLACES_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_PLACES_DESC",
     "extensions": [
@@ -40,7 +40,7 @@
             "title": "COM_ALFA_GUIDEDTOUR_PLACES_STEP_4_TITLE",
             "description": "COM_ALFA_GUIDEDTOUR_PLACES_STEP_4_DESC",
             "position": "bottom",
-            "target": ".control-group:not(.hidden):has(#jform_name), #jform_name",
+            "target": ".control-group:not(.hidden):has([id^=\"jform_name_\"])",
             "type": 2,
             "interactive_type": 2,
             "url": "administrator/index.php?option=com_alfa&view=place&layout=edit"
