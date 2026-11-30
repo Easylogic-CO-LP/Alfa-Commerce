@@ -557,6 +557,7 @@ class PlaceModel extends AlfaAdminModel
         $import = new PlaceImport(db: $this->alfaDriver());
         $dataset = new \Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset();
         $summary = [];
+        $unreachable = null;
         $ids = array_values(array_unique(array_filter(array_map('intval', $pks))));
         PlaceTree::prime(placeIds: $ids);
 
@@ -582,11 +583,23 @@ class PlaceModel extends AlfaAdminModel
                 continue;
             }
 
+            // Once cdn.alfacommerce.gr could not be reached, the other countries that need it are not asked: one wait
+            // for a connection that is down, not one a country.
+            if ($unreachable !== null && $dataset->regionsNeedDownload(country: $key)) {
+                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'reason' => $unreachable];
+
+                continue;
+            }
+
             try {
                 $summary[$pk] = ['name' => $name, 'outcome' => 'loaded', 'report' => $import->loadRegions(countryId: $pk)];
             } catch (PlaceDataUnavailable $e) {
                 Log::add(\sprintf('The regions of %s were not loaded: %s', $name, $e->getMessage()), Log::WARNING, 'com_alfa.places');
                 $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'reason' => Text::_(PlaceDataUnavailable::textKey($e->kind))];
+
+                if ($e->kind === PlaceDataUnavailable::UNREACHABLE) {
+                    $unreachable = $summary[$pk]['reason'];
+                }
             }
         }
 
