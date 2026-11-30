@@ -23,9 +23,10 @@ defined('_JEXEC') or die;
  *   $field->label;        the field's name in the page's language
  *   $field->value;        the pool values the item carries for it (its specification values; the chosen variation
  *                         or option value), as objects with display_name, [] when none
- *   $field->placement;    where the shop placed it (a FieldPlacement value)
- *   echo $field->render(); the field as its placement draws it: its surfaces, in the slots its plugin contributed
- *                         to, with their visibility rules and any template override of the field
+ *   $field->placement;    where the shop placed an informational field (a FieldPlacement value); null for a field
+ *                         the customer chooses, which has no placement
+ *   echo $field->render(); the field as the page draws it: its surfaces, in the slots its plugin contributed to, with
+ *                         their visibility rules and any template override of the field
  *
  * The definition's own properties stay readable (id, field_name, type, params_decoded, values, informational,
  * show_on_listing, ...), so everything that walks $item->fields reads what it read before.
@@ -52,11 +53,13 @@ final class ItemField
     public array $value = [];
 
     /**
-     * Where the shop placed the field on the product page, a FieldPlacement value.
+     * Where the shop placed an informational field on the product page, a FieldPlacement value. Null for a field the
+     * customer chooses, which has no placement: it is drawn in the buy form, and in catalogue-only mode its values are
+     * listed in the Specifications section.
      *
      * @since  2.3.0
      */
-    public string $placement = FieldPlacement::Specifications->value;
+    public ?string $placement = null;
 
     /**
      * @param object $owner The product the field is read on.
@@ -88,16 +91,16 @@ final class ItemField
         }
 
         $entry->label = (string) ($field->display_name ?? $field->field_name ?? '');
-        $entry->placement = FieldPlacement::of($field)->value;
+        $entry->placement = FieldPlacement::of($field)?->value;
         $entry->value = self::carried($field, $owner);
 
         return $entry;
     }
 
     /**
-     * The field as its placement draws it: every surface its plugin contributed, in the slots it contributed to,
-     * each with its visibility rules and through the per-field layout (a template override of the field applies).
-     * Empty when the plugin drew nothing for it.
+     * The field as the page draws it: every surface its plugin contributed, in the slots it contributed to, each with
+     * its visibility rules and through the per-field layout (a template override of the field applies). Empty when the
+     * plugin drew nothing for it.
      *
      * @since  2.3.0
      */

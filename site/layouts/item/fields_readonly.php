@@ -10,13 +10,14 @@
 /**
  * One product field as a plain read-only list of its values, in place of the buy form in catalogue-only mode:
  * the field's name, then each value's name, as text. No input, no link, nothing a script reads. In the Specifications
- * section it is the cells of one row of its table, the name as the row's header; anywhere else a list. A presenter:
- * the model decided which fields are listed, and where.
+ * section, where the product page lists it, it is the cells of one row of its table, the name as the row's header; on
+ * a card a list. A presenter: the model decided which fields are listed, and where.
  *
  * Overridable as html/layouts/com_alfa/item/fields_readonly.php.
  *
  * @var array{field: object, values: object[], slot: string} $displayData The field (->display_name), the values it
- *      offers (->display_name) and the slot it is drawn in (an ItemSurface value; buy-form on a card).
+ *      offers (->display_name) and the slot it is drawn in (specifications-section on the product page, buy-form on
+ *      a card).
  */
 
 defined('_JEXEC') or die;

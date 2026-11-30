@@ -40,8 +40,8 @@ use LogicException;
  * On the product page an informational field is drawn where the field definition's placement says
  * (FieldPlacement, through $event->placement()): under the title, the price or the short description, in the
  * description after its text, beside add to cart, in the buy box, a row of the Specifications section (spec-row), or
- * nowhere by itself. A selector is always drawn in the buy form: the placement of a field the customer chooses applies
- * in catalogue-only mode, where core draws its values as a read-only list there (ReadOnlyFields). A card knows no
+ * nowhere by itself. A selector is always drawn in the buy form: a field the customer chooses has no placement, and in
+ * catalogue-only mode core lists its values read only in the Specifications section (ReadOnlyFields). A card knows no
  * placement.
  *
  * Frontend rendering / validation / filter handlers land with the site
@@ -331,7 +331,7 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
      * section, else the label and the values in one line.
      *
      * @param ItemViewEvent|ItemListPrepareEvent $event The surface event.
-     * @param object $field The field definition (->placement).
+     * @param object $field The informational field's definition (->informational, ->placement).
      *
      * @since  2.3.0
      */

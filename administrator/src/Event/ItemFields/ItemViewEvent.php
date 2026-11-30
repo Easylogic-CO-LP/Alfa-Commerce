@@ -164,17 +164,20 @@ class ItemViewEvent extends LayoutEvent
     }
 
     /**
-     * The builder of the slot the field's placement names: the shop's choice on the field definition
+     * The builder of the slot an informational field's placement names: the shop's choice on the field definition
      * ({@see FieldPlacement}), so a plugin that draws a shown-only field calls this and never maps the stored
      * placement itself. The layout may still differ by placement (a table row for the Specifications section): read
-     * {@see FieldPlacement::of()} for that. A selector a customer answers is drawn in buyForm() whatever the
-     * placement: it applies to such a field in catalogue-only mode, where core draws its values there.
+     * {@see FieldPlacement::of()} for that. A field the customer chooses has no placement: for it this is the buy
+     * form's builder, as buyForm() is, and in catalogue-only mode core lists its values read only in the
+     * Specifications section.
      *
      * @since  2.3.0
      */
     public function placement(): SurfaceBuilder
     {
-        return $this->surfaceFor(FieldPlacement::of($this->getField())->surface()->value);
+        $placement = FieldPlacement::of($this->getField());
+
+        return $placement === null ? $this->buyForm() : $this->surfaceFor($placement->surface()->value);
     }
 
     /**

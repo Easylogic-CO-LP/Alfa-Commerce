@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Api\Model;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Site\Helper\PriceUnits;
@@ -235,7 +236,8 @@ trait SanitisesCatalogPayload
                     'required' => (int) ($f->required ?? 0),
                     'filterable' => (int) ($f->filterable ?? 0),
                     'show_on_listing' => (int) ($f->show_on_listing ?? 0),
-                    'placement' => (string) ($f->placement ?? 'specifications'),
+                    // An informational field's place on the product page; null for a field the customer chooses.
+                    'placement' => FieldPlacement::of($f)?->value,
                     'ordering' => (int) ($f->ordering ?? 0),
                     'params' => $pick($f->params_decoded ?? $f->params ?? [], $fieldParamKeys),
                     'values' => array_values(array_filter(array_map($value, $f->values ?? []))),

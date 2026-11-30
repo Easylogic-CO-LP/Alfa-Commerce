@@ -9,8 +9,6 @@
 
 namespace Alfa\Component\Alfa\Site\Helper;
 
-use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
-
 defined('_JEXEC') or die;
 
 /**
@@ -19,14 +17,14 @@ defined('_JEXEC') or die;
  * The models call it as core's last word, after every pass that can change the buy area (the field events, the page's
  * feature plugins, a listing's whole-page pass): every surface in the buy form's slots is dropped, whatever it declares
  * and whoever contributed it (a field's selector, a configurator's own inputs, a feature plugin's control:
- * nothing selectable or clickable), and one core descriptor per listed field that offers values takes their place,
- * drawn by the layout `item.fields_readonly` (overridable in a template's html/layouts/com_alfa/item/). On the product
- * page each list is drawn where its field's placement says ({@see FieldPlacement}): the placement of a field the
- * customer chooses applies in this mode only. On a card, which knows no placement, the lists go into the first buy
- * slot. Nothing is chosen, so the descriptors carry no showon rule and no plugin owner. A field with no values to list
- * draws nothing. It may be called again on its own result: the lists are dropped and drawn again. What an
- * informational field draws is left where its plugin drew it, as are the display slots (the badges, the descriptions,
- * the specifications).
+ * nothing selectable or clickable), and one core descriptor per listed field that offers values is drawn instead, by
+ * the layout `item.fields_readonly` (overridable in a template's html/layouts/com_alfa/item/), in the slot the model
+ * names: on the product page the Specifications section, one row of its table per field, after the rows the
+ * informational fields drew there. A field the customer chooses has no placement, so whatever its definition stores
+ * is not read here. On a card the lists go into the first buy slot. Nothing is chosen, so the descriptors carry no
+ * showon rule and no plugin owner. A field with no values to list draws nothing. It may be called again on its own
+ * result: the lists are dropped and drawn again. What an informational field draws is left where its plugin drew it,
+ * as are the display slots (the badges, the descriptions, the specifications).
  *
  * @since  2.3.0
  */
@@ -56,20 +54,20 @@ final class ReadOnlyFields
      * The slot map with the buy form's field surfaces replaced by the read-only lists.
      *
      * @param array<string, list<array<string, mixed>>> $slots The surfaces by slot, as the field events left them.
-     * @param object[] $fields The item's per-item fields (->id, ->display_name, ->values, ->informational, ->placement),
-     *                         in display order.
-     * @param string[] $buySlots The buy form's slots; without placement the lists go into the first.
+     * @param object[] $fields The item's per-item fields (->id, ->display_name, ->values, ->informational), in display
+     *                         order.
+     * @param string[] $buySlots The buy form's slots.
      * @param int[]|null $listed The fields to list; null lists the fields the customer chooses that drew a surface in
      *                           the buy form's slots.
-     * @param bool $placed Whether each list goes to the slot its field's placement names (the product page), or into
-     *                     the first buy slot (a card).
+     * @param string|null $into The slot the lists are drawn in (the Specifications section on the product page); null
+     *                          for the first buy slot (a card).
      *
-     * @return array<string, list<array<string, mixed>>> The slots: the buy slots hold only the lists (and what
-     *                                                   informational fields drew there), each list in its slot.
+     * @return array<string, list<array<string, mixed>>> The slots: the buy slots stripped to what informational fields
+     *                                                   drew there, and the lists added to the slot they are drawn in.
      *
      * @since  2.3.0
      */
-    public static function replace(array $slots, array $fields, array $buySlots, ?array $listed = null, bool $placed = false): array
+    public static function replace(array $slots, array $fields, array $buySlots, ?array $listed = null, ?string $into = null): array
     {
         $informational = [];
 
@@ -131,6 +129,11 @@ final class ReadOnlyFields
         }
 
         $wanted = $listed === null ? $drew : array_flip(array_map('intval', $listed));
+        $into ??= (string) ($buySlots[0] ?? '');
+
+        if ($into === '') {
+            return $slots;
+        }
 
         foreach ($fields as $field) {
             $values = array_values(array_filter((array) ($field->values ?? []), 'is_object'));
@@ -139,15 +142,9 @@ final class ReadOnlyFields
                 continue;
             }
 
-            $slot = $placed ? FieldPlacement::of($field)->surface()->value : (string) ($buySlots[0] ?? '');
-
-            if ($slot === '') {
-                continue;
-            }
-
-            $slots[$slot][] = [
+            $slots[$into][] = [
                 'layout' => self::LAYOUT,
-                'layoutData' => ['field' => $field, 'values' => $values, 'slot' => $slot],
+                'layoutData' => ['field' => $field, 'values' => $values, 'slot' => $into],
                 'layoutPluginType' => '',
                 'layoutPluginName' => '',
                 'showon' => '',
