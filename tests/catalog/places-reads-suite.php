@@ -23,6 +23,13 @@
  *   [PR7] ★ the list of places: a country's filter shows the places inside it, at every level (read as PR6 reads, among
  *         PR3's statements); a search by the beginning of a region's code (its country's two letters and the hyphen)
  *         finds its regions, a whole code finds its place, and two letters alone find the country, not its regions.
+ *   [PR8] ★ the list opens in the tree order: inside a country, each place followed by the places inside it, at every
+ *         depth, the places of one parent by their ordering, then their name, each with its depth for the indent and,
+ *         under a filter, the trail of the places above it (its country first).
+ *   [PR9] ★ a page of the tree order among 2,000 places of one country reads a page's worth of rows, not the country.
+ *   [PR10] ★ the parent picker offers the countries and the parent a place has, and finds a place of any depth by a
+ *         name or the beginning of a code, labelled with the places above it, never the place itself or one inside
+ *         it.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
  *
@@ -51,6 +58,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Plugin\AlfaFormFields\Country\Extension\Country;
 use Joomla\CMS\Factory;
@@ -211,6 +219,11 @@ try {
     $qx = $place(['code2' => 'QX', 'code3' => 'QXA'], 'Qx Land ' . $run, 'Χώρα Qx ' . $run);
     $qxa = $place(['parent_id' => $qx, 'subdivision_code' => 'QX-A'], 'Area A', 'Περιοχή Α');
     $qxb = $place(['parent_id' => $qx, 'subdivision_code' => 'QX-B', 'state' => 0], 'Area B', 'Περιοχή Β');
+    $town = $place(['parent_id' => $qxa], 'Town A1', 'Πόλη Α1');
+
+    // Their order in every content language, as a save gives it (the places are written by SQL here).
+    $order = new PlaceOrder(db: $db);
+    $order->refresh(placeIds: [$qx, $qxa, $qxb, $town]);
 
     /** The offered places in the language given, as [id => [depth, name]]. */
     $offeredIn = static function (string $tag): array {
@@ -298,7 +311,7 @@ try {
     }
 
     check('[PR3] ★ every statement on the places table narrows by a key it can use (' . $explained . ' explained)', [$explained > 0, $unkeyed], [true, []]);
-    check('[PR6] ★ the count a country row shows: the two places inside it, the unpublished one too', $counted, [$qx => 2]);
+    check('[PR6] ★ the count a country row shows: the three places inside it, at every depth, the unpublished one too', $counted, [$qx => 3]);
 
     // [PR7] the list of places: a country's filter, and a search by a code's beginning.
     $listed = static function (array $filters) use ($app): array {
@@ -315,13 +328,66 @@ try {
     };
     $both = [$qxa, $qxb];
     sort($both);
+    $three = [$qxa, $qxb, $town];
+    sort($three);
     sort($insideQx);
-    check('[PR7] ★ a country\'s filter shows the places inside it, published or not',
+    check('[PR7] ★ a country\'s filter shows the places inside it, at every depth, published or not',
         [$insideQx, $listed(['country' => $qx])],
-        [$both, $both]);
+        [$three, $three]);
     check('[PR7] ★ the beginning of a region\'s code finds its regions, a whole code its place, two letters alone the country and not its regions',
         [$listed(['search' => 'qx-']), $listed(['search' => 'QX-A']), \in_array($qx, $listed(['search' => 'QX']), true), array_intersect($both, $listed(['search' => 'QX']))],
         [$both, [$qxa], true, []]);
+
+    // [PR8] the tree order, in the language of the page.
+    $suffix = MultilingualHelper::getCurrentLanguageTag();
+    $order->markBuilt(suffix: $suffix);
+    $inTree = static function (array $filters, int $limit = 0, int $start = 0) use ($app): array {
+        $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Places', 'Administrator', ['ignore_request' => true]);
+        $model->setState('list.ordering', 'tree');
+        $model->setState('list.direction', 'ASC');
+        $model->setState('list.limit', $limit);
+        $model->setState('list.start', $start);
+
+        foreach ($filters as $name => $value) {
+            $model->setState('filter.' . $name, $value);
+        }
+
+        return array_map(static fn (object $item): array => [(int) $item->id, (int) $item->depth, (string) ($item->trail ?? '')], $model->getItems() ?: []);
+    };
+    $qxName = PlaceTree::name(placeId: $qx);
+    $qxaName = PlaceTree::name(placeId: $qxa);
+    check('[PR8] ★ inside a country each place is followed by the places inside it, a parent\'s places by their name, each with its depth and its trail',
+        $inTree(['country' => $qx]),
+        [[$qxa, 1, (string) $qxName], [$town, 2, $qxName . ', ' . $qxaName], [$qxb, 1, (string) $qxName]]);
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET ordering = 5 WHERE id = ' . $qxa)->execute();
+    $order->refresh(placeIds: [$qxa]);
+    check('[PR8] ★ a parent\'s places come by their ordering before their name, and the places inside one move with it',
+        array_column($inTree(['country' => $qx]), 0),
+        [$qxb, $qxa, $town]);
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET ordering = 0 WHERE id = ' . $qxa)->execute();
+    $order->refresh(placeIds: [$qxa]);
+
+    // [PR10] the parent picker.
+    $found = static fn (string $term, int $exclude): array => array_keys(PlaceTree::search(term: $term, exclude: $exclude));
+    $townLabel = PlaceTree::search(term: 'Town A1', exclude: 0)[$town] ?? '';
+    check('[PR10] ★ the parent picker finds a place of any depth by its name, labelled with the places above it',
+        [$townLabel !== '' && str_contains($townLabel, (string) $qxaName) && str_contains($townLabel, (string) $qxName)],
+        [true]);
+    check('[PR10] ★ it finds the regions by the beginning of a code, and never the place whose parent is picked or one inside it',
+        [array_values(array_intersect($both, $found('qx-', 0))), \in_array($qxa, $found('qx-', $qxa), true), array_values(array_intersect([$qxa, $qxb, $town], $found('Area', $qx)))],
+        [$both, false, []]);
+    $townForm = new Form('places-reads-town-' . $run);
+    $townForm->load('<form><field name="parent_id" type="places" allStates="true" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"/><field name="id" type="hidden"/></form>');
+    $townForm->bind(['id' => $town, 'parent_id' => $qxa]);
+    $townParents = [];
+
+    foreach ((fn (): array => $this->getOptions())->call($townForm->getField('parent_id')) as $option) {
+        $townParents[(string) (\is_object($option) ? $option->value : $option['value'])] = (string) (\is_object($option) ? $option->text : $option['text']);
+    }
+
+    check('[PR10] ★ the parent picker offers the countries and the parent the place has, labelled with the places above it',
+        [isset($townParents[(string) $qx]), str_contains($townParents[(string) $qxa] ?? '', (string) $qxName), isset($townParents[(string) $town])],
+        [true, true, false]);
 
     $values = array_map(static fn ($option): string => (string) (\is_object($option) ? $option->value : $option['value']), $picked);
     $texts = [];
@@ -380,6 +446,18 @@ try {
     check('[PR4] ★ 2,000 published regions are offered, in tree order by name, with a bounded number of reads, in under a second',
         [\count($inside), $names === $sorted, $placeReads <= PlaceTree::DEPTH + 2 * (int) ceil(\count($offered) / 500) + 2, $milliseconds < 1000],
         [2000, true, true, true]);
+
+    // [PR9] a page of the tree order among those 2,000 places.
+    $order->refresh(placeIds: [$qy, ...$regionIds], suffixes: [$suffix]);
+    $reads = static fn (): int => (int) array_sum(array_map('intval', $db->setQuery("SHOW SESSION STATUS LIKE 'Handler_read%'")->loadColumn(1) ?: []));
+    $readsBefore = $reads();
+    $page = $inTree(['country' => $qy], 25);
+    $used = $reads() - $readsBefore;
+    $first = array_slice($sorted, 0, 25);
+    echo '  note [PR9] the first page of 25 of 2,000 places read ' . $used . " rows\n";
+    check('[PR9] ★ a page of the tree order among 2,000 places of one country is its first 25 by name, read without reading the country',
+        [\count($page), array_map(static fn (array $row): string => (string) PlaceTree::name(placeId: $row[0]), $page) === $first, $used < 1000],
+        [25, true, true]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . failureAt($e), 'readings');
 } finally {

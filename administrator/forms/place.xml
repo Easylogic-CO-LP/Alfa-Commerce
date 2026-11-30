@@ -20,7 +20,8 @@
     <field name="parent_id"
            type="places"
            allStates="true"
-           layout="joomla.form.field.list-fancy-select" label="COM_ALFA_FORM_LBL_PLACE_PARENT_ID">
+           label="COM_ALFA_FORM_LBL_PLACE_PARENT_ID"
+           description="COM_ALFA_FORM_DESC_PLACE_PARENT_ID">
       <option value="0">COM_ALFA_FROM_PLACE_NO_OPTION</option>
     </field>
 

@@ -41,7 +41,9 @@
  *   [PL3] a region is not a country to load.
  *   [PL4] ★ a new version of the list owes a loaded country its regions, one job a country whose scope is the key in
  *         lower case (a job's scope takes no capital), its payload the key; loading them as a renewal adds what the
- *         version brought, unpublished, never a region staff deleted since, and keeps the shop's own names.
+ *         version brought, unpublished, never a region staff deleted since, and keeps the shop's own names; it never
+ *         touches a place of the shop's own: one holding the code of a place the version brings stays alone, and a
+ *         place the shop made inside a region of the list stays as it was.
  *   [PL5] ★ every sentence Load regions says when a country's regions did not come says that nothing changed and names
  *         the other way: New on this list, with the country as the Parent Place (English, and Greek where installed).
  *   [PN1] ★ a content language's names: written where the list's text is still there, never over the shop's; a
@@ -83,6 +85,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceNamesJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceRegionsJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -447,6 +450,15 @@ try {
     $qzPlaces = static fn (): int => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_places') . " WHERE source_key LIKE 'QZ-%' OR id = " . $shopRegion)->loadResult();
     $again = $loading->loadRegions(countryId: $qzId);
     check('[PL1] loading again adds nothing and keeps every id', [$again['added'], $qzPlaces(), (int) $byKey('QZ-12')['id']], [0, 2, (int) $twelve['id']]);
+    $treeRows = $db->setQuery(
+        'SELECT language, depth FROM ' . $db->quoteName(PlaceOrder::TABLE) . ' WHERE id_place = ' . (int) $twelve['id'],
+    )->loadAssocList('language', 'depth') ?: [];
+    ksort($treeRows);
+    $wantedRows = array_fill_keys($suffixes, '2');
+    ksort($wantedRows);
+    check('[PL1] ★ a region loaded takes its place in the order of every content language, at its depth',
+        array_map('strval', $treeRows),
+        $wantedRows);
 
     // [PL2] a download that fails, and one that brings another file.
     $failed = static function (PlaceDataset $dataset) use ($db, $qzId): array {
@@ -487,10 +499,13 @@ try {
 
     check('[PL3] a region is not a country to load', str_contains($notCountry, 'not a country of the list'), true);
 
-    // [PL4] a new version: QZ-2 added by it, QZ-12 deleted by staff since the load.
+    // [PL4] a new version: QZ-2 and QZ-3 added by it, QZ-12 deleted by staff since the load, QZ-3 a code the shop gave a
+    // place of its own meanwhile, and a place the shop made inside QZ-1.
     $twelveId = (int) $byKey('QZ-12')['id'];
     $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_places') . ' WHERE id = ' . $twelveId)->execute();
-    $qzRegions5 = [...$qzRegions, $region('QZ-2', 'QZ', 1, 'QZ-2', '2099.1.5', 'Qz Two')];
+    $ownThree = $place(['parent_id' => $qzId, 'subdivision_code' => 'QZ-3'], 'Our three');
+    $village = $place(['parent_id' => $shopRegion], 'Our village');
+    $qzRegions5 = [...$qzRegions, $region('QZ-2', 'QZ', 1, 'QZ-2', '2099.1.5', 'Qz Two'), $region('QZ-3', 'QZ', 1, 'QZ-3', '2099.1.5', 'Qz Three')];
     [$folder5, $cdn5] = $release(version: '2099.1.5', countries: $countries3, regions: ['QX' => $qxRegions, 'QZ' => $qzRegions5]);
     $cdn4 = $cdn5;
     $renewing = new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder5, fetch: $served));
@@ -512,6 +527,9 @@ try {
     check('[PL4] ★ the renewal adds what the version brought, unpublished, never a region staff deleted since, and keeps the shop\'s own names; the country is no longer owed',
         [$renewed['added'], $two === null ? null : [(int) $two['parent_id'], (int) $two['state']], $byKey('QZ-12'), $namesOf($shopRegion), $renewing->regionsOwed()],
         [1, [$qzId, 0], null, array_fill_keys($suffixes, 'Shop Qz one'), []]);
+    check('[PL4] ★ the renewal never touches a place of the shop\'s own: one holding a code the version brings stays alone, one inside a region of the list stays as it was',
+        [$byKey('QZ-3'), $rowOf($ownThree)['source_key'], $namesOf($ownThree), $renewed['skipped'] >= 1, $rowOf($village)['source_key'], (int) $rowOf($village)['parent_id'], $namesOf($village)],
+        [null, null, array_fill_keys($suffixes, 'Our three'), true, null, $shopRegion, array_fill_keys($suffixes, 'Our village')]);
 
     // [PL5] the sentences of a country whose regions did not come.
     $kinds = [PlaceDataUnavailable::UNREACHABLE, PlaceDataUnavailable::MISSING, PlaceDataUnavailable::WRONG_FILE, PlaceDataUnavailable::PACKAGE];

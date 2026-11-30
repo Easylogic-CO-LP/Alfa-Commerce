@@ -330,6 +330,7 @@ final class TaskStaff
                 str_starts_with($scope, Job\StockRepairJob::NAME . ':') => Text::_('COM_ALFA_TASKS_COVERS_STOCK_REPAIR'),
                 str_starts_with($scope, Job\PlaceNamesJob::NAME . ':') => Job\PlaceNamesJob::covers(scopeKey: $scope),
                 str_starts_with($scope, Job\PlaceRegionsJob::NAME . ':') => Job\PlaceRegionsJob::covers(scopeKey: $scope),
+                str_starts_with($scope, Job\PlaceOrderJob::NAME . ':') => Job\PlaceOrderJob::covers(scopeKey: $scope),
                 default => Text::_('COM_ALFA_TASKS_COVERS_SHOP'),
             };
         }

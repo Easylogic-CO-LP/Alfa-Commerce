@@ -31,6 +31,8 @@ $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn  = $this->escape($this->state->get('list.direction'));
 $orderName = 'a.ordering';
 $saveOrder = $listOrder == $orderName;
+$treeOrder = $this->treeOrder;
+$hasFilters = !empty($this->activeFilters);
 
 if ($saveOrder && !empty($this->items)) {
 	$saveOrderingUrl = 'index.php?option=com_alfa&task=places.saveOrderAjax&tmpl=component&' . Session::getFormToken() . '=1';
@@ -133,16 +135,15 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 								<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'places.', $canChange, 'cb'); ?>
 							</td>
 							
-							<td>
+							<?php // In the tree order a place sits under its parent, one step in a level; in any other, or found by a search or a filter, its trail says where it is. ?>
+							<td<?php echo $treeOrder && (int) $item->depth > 0 ? ' style="padding-inline-start: ' . (0.5 + 1.5 * min(8, (int) $item->depth)) . 'rem;"' : ''; ?> data-places-depth="<?php echo (int) $item->depth; ?>">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
 									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'places.', $canCheckin); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
-									<a href="<?php echo Route::_('index.php?option=com_alfa&task=place.edit&id='.(int) $item->id); ?>">
-									<?php echo str_repeat('-',$item->depth) . ' ' . $this->escape($item->name); ?>
-									</a>
+									<a href="<?php echo Route::_('index.php?option=com_alfa&task=place.edit&id='.(int) $item->id); ?>"><?php echo $this->escape($item->name); ?></a>
 								<?php else : ?>
-												<?php echo str_repeat('-',$item->depth) . ' ' . $this->escape($item->name); ?>
+									<?php echo $this->escape($item->name); ?>
 								<?php endif; ?>
 								<?php if (!empty($item->source_retired)) : ?>
 									<span class="badge bg-warning text-dark" title="<?php echo $this->escape(Text::sprintf('COM_ALFA_PLACES_RETIRED_SINCE', $item->source_retired)); ?>"><?php echo Text::_('COM_ALFA_PLACES_RETIRED'); ?></span>
@@ -151,6 +152,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 								<?php endif; ?>
 								<?php if (isset($this->countryRows[(int) $item->id])) : ?>
 									<?php echo LayoutHelper::render('places.country', ['id' => (int) $item->id, 'i' => $i, 'canLoad' => $canCreate] + $this->countryRows[(int) $item->id], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+								<?php endif; ?>
+								<?php if ((string) ($item->trail ?? '') !== '' && (!$treeOrder || $hasFilters)) : ?>
+									<div class="small text-muted" data-places-trail><?php echo $this->escape((string) $item->trail); ?></div>
 								<?php endif; ?>
 
 							</td>

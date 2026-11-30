@@ -2544,11 +2544,11 @@ CREATE TABLE IF NOT EXISTS `#__alfa_payment_users` (
 --
 -- Table structure for table `#__alfa_places`
 --
--- The countries and their regions. A place's name is per language, in #__alfa_places_<language> (id_place, name), as
--- every translated name of the shop. The installation fills the table from the countries and regions list the package
--- carries (files/places): every country, unpublished but Greece, and, unpublished, the regions of Greece and Cyprus and
--- the Canary Islands, Ceuta and Melilla inside Spain. A place of the list carries its key, the day the list dropped it
--- and what the list last gave it; a place staff made carries none of them.
+-- The countries and their regions, at any depth. A place's name is per language, in #__alfa_places_<language>
+-- (id_place, name), as every translated name of the shop, and its order per language in #__alfa_places_tree. The
+-- installation fills the table from the countries list the package carries (files/places): every country, unpublished
+-- but the one a new shop starts with, and no region; a country's regions come when staff load them. A place of the list
+-- carries its key, the day the list dropped it and what the list last gave it; a place staff made carries none of them.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_places` (
@@ -2574,6 +2574,25 @@ CREATE TABLE IF NOT EXISTS `#__alfa_places` (
   KEY `idx_created_by` (`created_by`),
   KEY `idx_modified_by` (`modified_by`),
   KEY `idx_state` (`state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `#__alfa_places_tree`
+--
+-- The order of the places in each content language (PlaceOrder): one row a place and language, its depth and its path,
+-- a sort key that orders every country by its name in that language, each followed by the places inside it, at every
+-- depth, the places of one parent by their ordering, then their name. The Countries/Regions list pages through it by
+-- the index on language and path; the places inside a place are one range of that index.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_places_tree` (
+  `language` varchar(20) NOT NULL COMMENT 'The content language''s table suffix (el_gr)',
+  `id_place` int(11) UNSIGNED NOT NULL COMMENT 'FK to #__alfa_places.id',
+  `path` varbinary(1024) NOT NULL COMMENT 'The sort key: the parent''s path, a zero byte, then the place''s ordering, the sort key of its name in this language and its id',
+  `depth` tinyint(3) UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 for a country, 1 for a place inside one, and so on',
+  PRIMARY KEY (`language`, `id_place`),
+  KEY `idx_language_path` (`language`, `path`),
+  KEY `idx_place` (`id_place`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --

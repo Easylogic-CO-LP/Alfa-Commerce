@@ -278,6 +278,13 @@ final class PlaceImport
             $db->setQuery('ALTER TABLE ' . $db->quoteName(self::TABLE) . ' DROP COLUMN ' . $db->quoteName('name'))->execute();
         }
 
+        // The order of the countries in every content language (a name the list changed moves the places inside it
+        // with it), and the background job of every language whose order was never made.
+        $order = new PlaceOrder(db: $db);
+        $order->refresh(placeIds: array_map('intval', $db->setQuery(
+            'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName(self::TABLE) . ' WHERE ' . $db->quoteName('parent_id') . ' = 0',
+        )->loadColumn() ?: []));
+        $order->oweUnbuilt();
         $report['languages'] = $this->oweNames(onlyOwed: true);
         $owed = $this->oweRegions();
 
@@ -303,7 +310,8 @@ final class PlaceImport
      * this version, and every content language other than English is owed its names job, for the new places.
      *
      * A renewal ({@see PlaceRegionsJob}) adds only the places the list brought after the version the country was
-     * loaded from, so a region staff deleted since is not brought back.
+     * loaded from, so a region staff deleted since is not brought back, and never touches a place of the shop's own:
+     * it links none by its code and adds no place whose code one of them holds.
      *
      * @param int $countryId The country (a place with no parent, of the list).
      * @param bool $renewal Whether a new version of the list loads it again, in the background.
@@ -351,7 +359,8 @@ final class PlaceImport
 
             foreach ($places as $placeKey => $place) {
                 $names = ['en' => $place['name'] !== '' ? $place['name'] : $placeKey];
-                $row = $this->linkPlace(rows: $inside, key: $placeKey, code: $place['code'], parentId: null, report: $report);
+                // A renewal links no place of the shop's own: only the places of the list it holds follow the list.
+                $row = $this->linkPlace(rows: $inside, key: $placeKey, code: $place['code'], parentId: null, report: $report, linkOwn: !$renewal);
 
                 if ($row !== null) {
                     $ids[$placeKey] = (int) $row->id;
@@ -362,6 +371,13 @@ final class PlaceImport
 
                 // A renewal adds what the list brought since the country was loaded: a place deleted since stays deleted.
                 if ($loadedFrom !== '' && version_compare($place['since'], $loadedFrom, '<=')) {
+                    continue;
+                }
+
+                // Nor a place whose code one of the shop's own places holds: the shop's place stays as it is, alone.
+                if ($renewal && array_filter($inside, static fn (object $own): bool => $own->source_key === null && strtoupper(trim((string) ($own->subdivision_code ?? ''))) === $place['code']) !== []) {
+                    $report['skipped']++;
+
                     continue;
                 }
 
@@ -407,6 +423,8 @@ final class PlaceImport
         }
 
         PlaceTree::forget();
+        // The order of the country's places in every content language, the new ones in it.
+        (new PlaceOrder(db: $db))->refresh(placeIds: PlaceTree::inside(placeId: $countryId));
         $report['kept'] = \count($report['kept']);
         $report['languages'] = $this->oweNames(onlyOwed: false);
 
@@ -474,6 +492,8 @@ final class PlaceImport
             }
 
             $this->writeNames(suffix: $suffix, names: $writes);
+            // The order in that language follows the names written.
+            (new PlaceOrder(db: $db))->refresh(placeIds: array_keys($writes), suffixes: [$suffix]);
             $written = \count($writes);
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
@@ -895,10 +915,11 @@ final class PlaceImport
      * @param string $code Its ISO 3166-2 code.
      * @param int|null $parentId The parent its row must sit in; null for any row given.
      * @param array $report The import's report.
+     * @param bool $linkOwn Whether a row of the shop's own (no key) may be linked by its code.
      *
      * @since  2.3.0
      */
-    private function linkPlace(array &$rows, string $key, string $code, ?int $parentId, array &$report): ?object
+    private function linkPlace(array &$rows, string $key, string $code, ?int $parentId, array &$report, bool $linkOwn = true): ?object
     {
         foreach ($rows as $row) {
             if ($row->source_key === $key) {
@@ -906,7 +927,7 @@ final class PlaceImport
             }
         }
 
-        if ($parentId === 0) {
+        if ($parentId === 0 || !$linkOwn) {
             return null;
         }
 

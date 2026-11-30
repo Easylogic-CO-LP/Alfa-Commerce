@@ -815,6 +815,8 @@ final class Runner
             Job\PlaceNamesJob::NAME => Job\PlaceNamesJob::class,
             // A new version of the countries and regions list, brought to the regions of a country staff loaded.
             Job\PlaceRegionsJob::NAME => Job\PlaceRegionsJob::class,
+            // The order of the countries and regions in one content language, made for every place.
+            Job\PlaceOrderJob::NAME => Job\PlaceOrderJob::class,
         ];
     }
 

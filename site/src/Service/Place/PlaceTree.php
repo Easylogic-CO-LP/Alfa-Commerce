@@ -77,9 +77,9 @@ final class PlaceTree
     private const IDS_PER_READ = 500;
 
     /**
-     * The places read: id => [parent, state, code2, code3], false for an id that does not exist.
+     * The places read: id => [parent, state, code2, code3, ordering], false for an id that does not exist.
      *
-     * @var array<int, array{0: int, 1: int, 2: string, 3: string}|false>
+     * @var array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}|false>
      *
      * @since  2.3.0
      */
@@ -399,10 +399,11 @@ final class PlaceTree
     }
 
     /**
-     * The places the storefront offers, in tree order: each published country followed by the published places inside
-     * it, each level by name in the language of the request. A place under a place that is not published is not
-     * reached (the market rule of CategoryPickerPolicy). Read from the countries down, one read per level on the
-     * parent and state key, and kept for the request.
+     * The places the storefront offers, in tree order: each published country by its name in the language of the
+     * request, followed by the published places inside it, at every depth, the places of one parent by their ordering,
+     * then their name (the order of the Countries/Regions list, {@see \Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder}).
+     * A place under a place that is not published is not reached (the market rule of CategoryPickerPolicy). Read from
+     * the countries down, one read per level on the parent and state key, and kept for the request.
      *
      * @return list<object> Each with id, parent_id, depth (0 for a country) and name.
      *
@@ -417,6 +418,7 @@ final class PlaceTree
         }
 
         $children = [];
+        $orderings = [];
         $level = [0];
 
         for ($depth = 0; $level !== [] && $depth < self::DEPTH; $depth++) {
@@ -425,6 +427,7 @@ final class PlaceTree
             foreach (array_chunk($level, self::IDS_PER_READ) as $chunk) {
                 foreach (self::read(where: 'parent', ids: $chunk, published: true) as $id => $row) {
                     $children[$row[0]][] = $id;
+                    $orderings[$id] = $depth === 0 ? 0 : $row[4];
                     $next[] = $id;
                 }
             }
@@ -436,9 +439,10 @@ final class PlaceTree
         $names = self::names(placeIds: $all);
         $collator = self::collator();
         $list = [];
-        $walk = static function (int $parent, int $depth, array $seen) use (&$walk, &$list, $children, $names, $collator): void {
+        $walk = static function (int $parent, int $depth, array $seen) use (&$walk, &$list, $children, $orderings, $names, $collator): void {
             $ids = $children[$parent] ?? [];
-            usort($ids, static fn (int $a, int $b): int => ($collator?->compare($names[$a] ?? '', $names[$b] ?? '') ?: strcmp($names[$a] ?? '', $names[$b] ?? '')) ?: $a <=> $b);
+            usort($ids, static fn (int $a, int $b): int => ($orderings[$a] <=> $orderings[$b])
+                ?: ($collator?->compare($names[$a] ?? '', $names[$b] ?? '') ?: strcmp($names[$a] ?? '', $names[$b] ?? '')) ?: $a <=> $b);
 
             foreach ($ids as $id) {
                 if (isset($seen[$id])) {
@@ -452,6 +456,69 @@ final class PlaceTree
         $walk(0, 0, []);
 
         return self::$offered[$language] = $list;
+    }
+
+    /**
+     * The places whose name in the language of the request holds a text, or whose code is it or begins with it, at
+     * every depth and in every state, labelled with the places above them ("Region, Country"): what the parent picker
+     * of a place offers as staff type. A place and the places inside it are never offered as its own parent. At most
+     * $limit places, the codes' first.
+     *
+     * @param string $term What staff typed: two characters at least.
+     * @param int $exclude The place whose parent is picked (0 for a new one).
+     * @param int $limit The most places answered.
+     *
+     * @return array<int, string> id => label.
+     *
+     * @since  2.3.0
+     */
+    public static function search(string $term, int $exclude = 0, int $limit = 50): array
+    {
+        $term = trim($term);
+
+        if (mb_strlen($term) < 2) {
+            return [];
+        }
+
+        $db = self::db();
+        $code = strtoupper($term);
+        $ids = array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__alfa_places'))
+                ->where('(' . $db->quoteName('code2') . ' = ' . $db->quote($code) . ' OR ' . $db->quoteName('code3') . ' = ' . $db->quote($code)
+                    . ' OR ' . $db->quoteName('subdivision_code') . ' LIKE ' . $db->quote($db->escape($code, true) . '%') . ')'),
+            0,
+            $limit * 2,
+        )->loadColumn() ?: []);
+        $suffix = MultilingualHelper::getCurrentLanguageTag();
+        $tables = array_values(array_unique([$suffix, MultilingualHelper::getDefaultLanguageTag()]));
+
+        foreach ($tables as $table) {
+            if (\count($ids) >= $limit * 2 || !MultilingualHelper::hasLanguageTable('#__alfa_places', $table)) {
+                continue;
+            }
+
+            $ids = [...$ids, ...array_map('intval', $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName('id_place'))
+                    ->from($db->quoteName('#__alfa_places_' . $table))
+                    ->where($db->quoteName('name') . ' LIKE ' . $db->quote('%' . $db->escape($term, true) . '%')),
+                0,
+                $limit * 2,
+            )->loadColumn() ?: [])];
+        }
+
+        $ids = \array_slice(array_values(array_unique($ids)), 0, $limit * 2);
+        self::prime(placeIds: $ids);
+
+        if ($exclude > 0) {
+            $ids = array_values(array_filter($ids, static fn (int $id): bool => !\in_array($exclude, self::placesFor(placeId: $id), true)));
+        }
+
+        $ids = \array_slice($ids, 0, $limit);
+
+        return array_filter(self::labels(placeIds: $ids), static fn (string $label): bool => $label !== '');
     }
 
     /**
@@ -537,7 +604,7 @@ final class PlaceTree
      * @param int[] $ids The ids, or the parents (0 for the countries).
      * @param bool $published Only the published ones.
      *
-     * @return array<int, array{0: int, 1: int, 2: string, 3: string}> id => [parent, state, code2, code3].
+     * @return array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}> id => [parent, state, code2, code3, ordering].
      *
      * @since  2.3.0
      */
@@ -549,7 +616,7 @@ final class PlaceTree
 
         $db = self::db();
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'parent_id', 'state', 'code2', 'code3']))
+            ->select($db->quoteName(['id', 'parent_id', 'state', 'code2', 'code3', 'ordering']))
             ->from($db->quoteName('#__alfa_places'));
 
         if ($where === 'id') {
@@ -581,6 +648,7 @@ final class PlaceTree
                 (int) $row['state'],
                 strtoupper(trim((string) $row['code2'])),
                 strtoupper(trim((string) $row['code3'])),
+                (int) ($row['ordering'] ?? 0),
             ];
         }
 

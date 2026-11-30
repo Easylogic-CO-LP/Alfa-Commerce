@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
@@ -233,6 +234,10 @@ class PlaceModel extends AlfaAdminModel
 
             throw $e;
         }
+
+        // The place's order in every content language, and the places inside it with it: its name, its parent or its
+        // ordering may have changed.
+        (new PlaceOrder(db: $db))->refresh(placeIds: [$currentId]);
 
         if ($before !== null && $before !== $this->parentOf(placeId: $id) && (new PriceIndexSyncService())->oweChainRebuild(placeIds: [$id])) {
             Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_PLACE_PARENT_CHANGED_REBUILD'), 'warning');
@@ -447,6 +452,9 @@ class PlaceModel extends AlfaAdminModel
         // Every rule they scoped kept another place, so no other row moved.
         (new PriceIndexSyncService())->syncGroupSets();
 
+        // Their order in every language goes with them.
+        (new PlaceOrder(db: $db))->forget(placeIds: $pks);
+
         foreach ($pricedOn as $priced) {
             $products = (int) $priced->products;
             $named = \array_slice(explode(',', (string) $priced->items), 0, self::PRODUCTS_NAMED);
@@ -528,6 +536,28 @@ class PlaceModel extends AlfaAdminModel
             Text::sprintf('COM_ALFA_PLACE_DELETE_IN_USE', implode(' ', $sentences)),
             Text::sprintf('COM_ALFA_PLACE_DELETE_IN_USE', implode(' ', $plain)),
         );
+    }
+
+    /**
+     * Save the ordering staff dragged on the list, then bring the places' order in every content language to it: a
+     * place's ordering places it among the places of its parent, and the places inside it move with it.
+     *
+     * @param array $pks The places.
+     * @param int|null $order Their orderings, as Joomla's drag ordering sends them.
+     *
+     * @return bool True on success.
+     *
+     * @since  2.3.0
+     */
+    public function saveorder($pks = [], $order = null)
+    {
+        if (!parent::saveorder($pks, $order)) {
+            return false;
+        }
+
+        (new PlaceOrder(db: $this->alfaDriver()))->refresh(placeIds: array_map('intval', (array) $pks));
+
+        return true;
     }
 
     /**

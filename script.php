@@ -237,6 +237,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_item_sections',
         '#__alfa_page_sections',
         '#__alfa_page_section_categories',
+        '#__alfa_places_tree',
     ];
 
     /**
