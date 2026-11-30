@@ -1185,6 +1185,7 @@ class AlfaHelper
         'notifications.panel' => ['notifications', 'view'],
         'webhook.test' => ['webhooks', 'edit'],
         'webhook.newsecret' => ['webhooks', 'edit'],
+        'webhook.endoverlap' => ['webhooks', 'edit'],
     ];
 
     /**

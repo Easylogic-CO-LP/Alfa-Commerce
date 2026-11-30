@@ -3,7 +3,9 @@
     A webhook: the https address the shop posts its changes to, signed with the webhook's secret, and the topics it
     is told of; one fieldset a tab. The secret is made by the shop, shown once after the save that made it, and never
     shown again: the form shows only whether one is set (secret_mask, never saved), and new_secret, set by the New
-    secret button, asks the save for another.
+    secret button, asks the save for another; rotation says what becomes of the secret replaced (overlap: it keeps
+    signing for 24 hours, the planned change and the default; now: it stops at once, it may have leaked), and
+    end_overlap, set by its button, stops a replaced secret that still signs.
 -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset name="general" label="COM_ALFA_WEBHOOK_FIELDSET_GENERAL">
@@ -104,7 +106,26 @@
         />
 
         <field
+                name="rotation"
+                type="radio"
+                default="overlap"
+                filter="cmd"
+                label="COM_ALFA_WEBHOOK_FIELD_ROTATION"
+                description="COM_ALFA_WEBHOOK_FIELD_ROTATION_DESC"
+        >
+            <option value="overlap">COM_ALFA_WEBHOOK_ROTATION_OVERLAP</option>
+            <option value="now">COM_ALFA_WEBHOOK_ROTATION_NOW</option>
+        </field>
+
+        <field
                 name="new_secret"
+                type="hidden"
+                default="0"
+                filter="integer"
+        />
+
+        <field
+                name="end_overlap"
                 type="hidden"
                 default="0"
                 filter="integer"
