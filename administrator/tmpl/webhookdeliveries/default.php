@@ -94,6 +94,10 @@ $tools = '<a href="' . Route::_('index.php?option=com_alfa&view=outbound&filter[
                                 <?php if ($settled !== '') : ?>
                                     <div class="small text-muted nowrap"><?php echo $date($settled); ?></div>
                                 <?php endif; ?>
+                                <?php // A change given up, or one waiting out a backoff (not an order's later change that waits with it). ?>
+                                <?php if ($canAct && ($state === OutboundDelivery::STATE_DEAD || ($state === OutboundDelivery::STATE_PENDING && (int) $item->waits === 1 && $error !== ''))) : ?>
+                                    <button type="submit" form="webhook-delivery-row" name="row" value="<?php echo (int) $item->id; ?>" class="btn btn-sm btn-outline-secondary mt-1"><?php echo Text::_('COM_ALFA_OUTBOUND_TRY_NOW'); ?></button>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <span class="badge bg-secondary"><?php echo Text::_(OutboundTopics::label(topic: $topic)); ?></span>
@@ -143,10 +147,6 @@ $tools = '<a href="' . Route::_('index.php?option=com_alfa&view=outbound&filter[
                                 <?php endif; ?>
                                 <?php if ($state === OutboundDelivery::STATE_PENDING && (string) $item->next_attempt_at !== '') : ?>
                                     <div class="text-muted nowrap"><?php echo Text::sprintf('COM_ALFA_WEBHOOK_DELIVERY_NEXT_AFTER', $date((string) $item->next_attempt_at)); ?></div>
-                                <?php endif; ?>
-                                <?php // A change given up, or one waiting out a backoff (not an order's later change that waits with it). ?>
-                                <?php if ($canAct && ($state === OutboundDelivery::STATE_DEAD || ($state === OutboundDelivery::STATE_PENDING && (int) $item->waits === 1 && $error !== ''))) : ?>
-                                    <button type="submit" form="webhook-delivery-row" name="row" value="<?php echo (int) $item->id; ?>" class="btn btn-sm btn-outline-secondary mt-1"><?php echo Text::_('COM_ALFA_OUTBOUND_TRY_NOW'); ?></button>
                                 <?php endif; ?>
                             </td>
                             <td class="small nowrap d-none d-md-table-cell"><?php echo $date((string) $item->created); ?></td>
