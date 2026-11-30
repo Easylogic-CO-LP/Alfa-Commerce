@@ -324,7 +324,8 @@ class HtmlView extends FormView
         $toolbar = $this->getDocument()->getToolbar();
         $window = $this->priceWindow;
 
-        ToolbarHelper::title(Text::sprintf('COM_ALFA_PRICE_WINDOW_TITLE', $window->name), 'generic');
+        // The title is printed as markup: the product's name is text.
+        ToolbarHelper::title(Text::sprintf('COM_ALFA_PRICE_WINDOW_TITLE', $this->escape($window->name)), 'generic');
 
         // Changing the prices is editing the product.
         if ($window->editable() && AlfaHelper::can(section: 'items', action: 'edit', user: $this->getCurrentUser())) {
