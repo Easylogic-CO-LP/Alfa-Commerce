@@ -1659,8 +1659,9 @@ class PriceIndexSyncService
     }
 
     /**
-     * The products a tax can reach, as a condition on #__alfa_items naming its categories by their ids: every published
-     * product for a catalogue-wide tax, else the products of its categories.
+     * The products a tax can reach, as a condition on #__alfa_items naming its categories and products by their ids:
+     * every published product for a catalogue-wide tax, else the products of its categories; a tax naming products
+     * reaches those alone, within its categories when it names any.
      *
      * @param int $taxId The tax.
      *
@@ -1674,7 +1675,16 @@ class PriceIndexSyncService
             return '';
         }
 
-        return $this->taxAppliesGlobally($taxId) ? $this->db->quoteName('state') . ' = 1' : $this->inCategoriesCondition($this->getTaxCategoryIds($taxId));
+        $global = $this->taxAppliesGlobally($taxId);
+        $named = $this->ruleItemIds(table: '#__alfa_tax_items', key: 'tax_id', id: $taxId);
+
+        if ($named !== []) {
+            $products = $this->db->quoteName('id') . ' IN (' . implode(',', $named) . ')';
+
+            return $global ? $products : $products . ' AND ' . $this->inCategoriesCondition($this->getTaxCategoryIds($taxId));
+        }
+
+        return $global ? $this->db->quoteName('state') . ' = 1' : $this->inCategoriesCondition($this->getTaxCategoryIds($taxId));
     }
 
     /**
@@ -4962,11 +4972,27 @@ class PriceIndexSyncService
      */
     private function getDiscountItemIds(int $discountId): array
     {
+        return $this->ruleItemIds(table: '#__alfa_discount_items', key: 'discount_id', id: $discountId);
+    }
+
+    /**
+     * The products a rule names, without the 0 sentinel; none when it names no product.
+     *
+     * @param string $table The rule's products table.
+     * @param string $key Its rule column.
+     * @param int $id The rule.
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    private function ruleItemIds(string $table, string $key, int $id): array
+    {
         return array_map('intval', $this->db->setQuery(
             $this->db->getQuery(true)
                 ->select($this->db->quoteName('item_id'))
-                ->from($this->db->quoteName('#__alfa_discount_items'))
-                ->where($this->db->quoteName('discount_id') . ' = ' . $discountId)
+                ->from($this->db->quoteName($table))
+                ->where($this->db->quoteName($key) . ' = ' . $id)
                 ->where($this->db->quoteName('item_id') . ' > 0'),
         )->loadColumn());
     }

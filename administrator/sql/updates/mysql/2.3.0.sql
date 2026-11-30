@@ -625,3 +625,15 @@ ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_secret` varchar(25
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `previous_until` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the replaced secret stops signing: the rotation''s overlap; NULL when none' AFTER `previous_secret` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_status` smallint(5) UNSIGNED NULL DEFAULT NULL COMMENT 'kind webhook: the 3xx its address answered; nothing is sent until staff save it or a test is taken; NULL when none' AFTER `last_duration_ms` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_outbound_consumers` ADD COLUMN `fault_location` varchar(2048) NOT NULL DEFAULT '' COMMENT 'The Location that 3xx named, shown to staff and never followed' AFTER `fault_status` /** CAN FAIL **/;
+
+-- A tax rule's products
+
+-- The products a tax rule names: the rule reaches these alone, within its categories and manufacturers; no row is
+-- every product the other parts take in. The install SQL creates the same table; this runs again harmlessly.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_tax_items` (
+  `tax_id` int(11) NOT NULL,
+  `item_id` int(11) NOT NULL,
+  PRIMARY KEY (`tax_id`, `item_id`),
+  KEY `idx_item_id` (`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
