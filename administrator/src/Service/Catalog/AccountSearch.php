@@ -11,17 +11,22 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * The customer accounts a price row's User picker offers: never every account of the site, which grows with the shop's
- * customers, but the account a row holds, named, and the accounts a search finds, a page at a time
- * (ItemController::priceUsers(), Joomla's fancy select with remote search).
+ * The accounts an account picker offers: a price row's User, and every users scope field (the accounts a product, a
+ * category, a discount, a tax, a cart rule, a payment or a shipping method, a checkout field is for). Never every
+ * account of the site, which grows with the shop's customers: the accounts the record holds, named with one query, and
+ * the accounts a search finds as typed, a page at a time, through UsersController::search() (Joomla's fancy select
+ * with remote search).
  *
  * @since  2.3.0
  */
-final class PriceRowUsers
+final class AccountSearch
 {
     /**
      * Page size: the most accounts one search answers, the REST lists' page size. A search that finds more is narrowed by
@@ -39,8 +44,44 @@ final class PriceRowUsers
     public const MIN_TERM = 2;
 
     /**
-     * The name each account is shown by in a price row: its name, then its username. An account that no longer exists
-     * is not answered.
+     * The sections whose forms pick accounts. Who may create or edit in one of them may search the accounts.
+     *
+     * @since  2.3.0
+     */
+    public const SECTIONS = ['items', 'categories', 'discounts', 'taxes', 'cartrules', 'payments', 'shipments', 'formfields'];
+
+    /**
+     * Whether the user may search the accounts: one who may create or edit in a section whose forms pick them.
+     *
+     * @param User|null $user The user, or null for the current identity.
+     *
+     * @since  2.3.0
+     */
+    public static function permitted(?User $user = null): bool
+    {
+        foreach (self::SECTIONS as $section) {
+            if (AlfaHelper::can(section: $section, action: 'edit', user: $user) || AlfaHelper::can(section: $section, action: 'create', user: $user)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The search's address as an account picker takes it (Joomla's fancy select adds the typed text as like), with the
+     * form's token the search asks.
+     *
+     * @since  2.3.0
+     */
+    public static function url(): string
+    {
+        return 'index.php?option=com_alfa&task=users.search&format=json&' . Session::getFormToken() . '=1';
+    }
+
+    /**
+     * The name each account is shown by in a picker: its name, then its username. An account that no longer exists is
+     * not answered.
      *
      * @param int[] $userIds The accounts.
      *
@@ -113,7 +154,7 @@ final class PriceRowUsers
     }
 
     /**
-     * An account as a row names it.
+     * An account as a picker names it.
      *
      * @param string $name Its name.
      * @param string $username Its username.
