@@ -453,7 +453,7 @@ $app->loadLanguage($english);
 $english->load('com_alfa', JPATH_ADMINISTRATOR);
 
 $adjust = static fn (string $operation, string $value, string $target = 'start'): array => ['_mode' => 'adjust', 'operation' => $operation, 'value' => $value, 'adjust_target' => $target];
-$before = static fn (string $amount): string => Text::sprintf('COM_ALFA_PRICE_FLOOR_BEFORE_TAX', $amount);
+$beforeTax = static fn (string $amount): string => Text::sprintf('COM_ALFA_PRICE_FLOOR_BEFORE_TAX', $amount);
 $withTax = static fn (string $amount): string => Text::sprintf('COM_ALFA_PRICE_FLOOR_WITH_TAX', $amount);
 check('[PF1] ★ a sale below zero (150% off) and a price below zero are refused, named by their rows; a sale of 0 and a price of 0 are not',
     ItemModel::priceRefusals(rows: [
@@ -465,7 +465,7 @@ check('[PF1] ★ a sale below zero (150% off) and a price below zero are refused
     [Text::sprintf('COM_ALFA_PRICES_SALE_BELOW_ZERO', 1, '-50'), Text::sprintf('COM_ALFA_PRICES_VALUE_BELOW_ZERO', 2, '-1')]);
 check('[PF2] ★ a variant\'s row taking more than 100% off, more than the lowest price off, or written below zero is refused; 100% off, the lowest price off and an increase are not',
     ItemModel::priceRefusals(rows: [$adjust('-%', '150'), $adjust('-%', '100'), $adjust('-', '120'), $adjust('-', '100'), $adjust('+', '-5'), $adjust('+', '500'), $adjust('%', '150')], lowest: ['net' => '100.00000000', 'final' => '124.00000000']),
-    [Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', 1, '150'), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '120', $before('100.00')), Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', 5, '-5')]);
+    [Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', 1, '150'), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '120', $beforeTax('100.00')), Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', 5, '-5')]);
 check('[PF2] with no lowest price known, no amount is judged', ItemModel::priceRefusals(rows: [$adjust('-', '120')]), []);
 
 $floor = ['error' => 'not run'];
@@ -550,7 +550,7 @@ if (isset($floor['error'])) {
         $floor['grid'],
         [
             [Text::sprintf('COM_ALFA_COMBI_ADJUST_PERCENT_RANGE', $v, '150')],
-            [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '90', $before('80.00'))],
+            [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '90', $beforeTax('80.00'))],
             [Text::sprintf('COM_ALFA_COMBI_ADJUST_SIGNED', $v, '-5')],
             [Text::sprintf('COM_ALFA_COMBI_PRICE_BELOW_ZERO', $v, '-3')],
             [],
@@ -560,14 +560,14 @@ if (isset($floor['error'])) {
         $floor['options'],
         [
             [Text::sprintf('COM_ALFA_OPTION_PERCENT_RANGE', '', '150')],
-            [Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', '', '90', $before('80.00'))],
+            [Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', '', '90', $beforeTax('80.00'))],
             [Text::sprintf('COM_ALFA_OPTION_AMOUNT_SIGNED', '', '-5')],
             [],
             [],
         ]);
     check('[PF7] ★ a decrease on the final price is judged against the final price with the product\'s tax (99.20): 90 and 99.20 off are taken, 100 off is refused naming it; 90 off the net price (80) is refused',
         $floor['final']['rows'],
-        [Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '100', $withTax('99.20')), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 4, '90', $before('80.00'))]);
+        [Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '100', $withTax('99.20')), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 4, '90', $beforeTax('80.00'))]);
     check('[PF7] ★ the variants grid and an option on the final price take 90 off and refuse 100 off, naming the final price with tax',
         [$floor['final']['grid'], $floor['final']['options']],
         [
@@ -576,7 +576,7 @@ if (isset($floor['error'])) {
         ]);
     check('[PF8] ★ the variants grid is judged against the prices the same save writes: 90 off is taken when the save raises the price to 150, 60 off refused when it lowers it to 50 (the stored 80 would say the reverse), a row the save switches off is not counted, and a save that leaves no price row judges no amount',
         $floor['saved'],
-        ['raised' => [], 'lowered' => [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '60', $before('50.00'))], 'off' => [], 'none' => []]);
+        ['raised' => [], 'lowered' => [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '60', $beforeTax('50.00'))], 'off' => [], 'none' => []]);
 }
 
 $itemModelSource = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/ItemModel.php');
