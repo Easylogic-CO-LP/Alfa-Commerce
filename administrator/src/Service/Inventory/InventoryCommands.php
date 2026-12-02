@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Inventory;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Api\IdempotencyKeys;
@@ -427,11 +428,14 @@ final class InventoryCommands
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
 
-        return array_map('strval', $db->setQuery(
-            $db->getQuery(true)
+        return array_map('strval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['id', 'title']))
                 ->from($db->quoteName('#__alfa_inventory_locations')),
-        )->loadAssocList('id', 'title') ?: []);
+            key: 'id',
+            column: 'title',
+        ));
     }
 
     /**

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Place;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceNamesJob;
@@ -1235,12 +1236,15 @@ final class PlaceImport
             $names[$suffix] = [];
 
             foreach (array_chunk(array_map('intval', $ids), self::ROWS_PER_WRITE * 5) as $chunk) {
-                $rows = $db->setQuery(
-                    $db->getQuery(true)
+                $rows = KeyedColumn::read(
+                    db: $db,
+                    query: $db->getQuery(true)
                         ->select($db->quoteName([self::LANG_PK, 'name']))
                         ->from($db->quoteName(self::TABLE . '_' . $suffix))
                         ->whereIn($db->quoteName(self::LANG_PK), $chunk),
-                )->loadAssocList(self::LANG_PK, 'name') ?: [];
+                    key: self::LANG_PK,
+                    column: 'name',
+                );
 
                 foreach ($rows as $id => $name) {
                     $names[$suffix][(int) $id] = (string) $name;
@@ -1349,10 +1353,13 @@ final class PlaceImport
     {
         if ($this->currencies === null) {
             $db = $this->db;
-            $this->currencies = array_map('intval', $db->setQuery(
-                'SELECT ' . $db->quoteName('code') . ', MIN(' . $db->quoteName('id') . ') AS ' . $db->quoteName('id')
+            $this->currencies = array_map('intval', KeyedColumn::read(
+                db: $db,
+                query: 'SELECT ' . $db->quoteName('code') . ', MIN(' . $db->quoteName('id') . ') AS ' . $db->quoteName('id')
                 . ' FROM ' . $db->quoteName('#__alfa_currencies') . ' GROUP BY ' . $db->quoteName('code'),
-            )->loadAssocList('code', 'id') ?: []);
+                key: 'code',
+                column: 'id',
+            ));
         }
 
         return $this->currencies[$code] ?? 0;

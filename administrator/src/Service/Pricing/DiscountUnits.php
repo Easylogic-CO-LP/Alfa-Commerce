@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Pricing;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
@@ -405,7 +406,7 @@ final class DiscountUnits
             ->from($db->quoteName('#__alfa_items', 'a'))
             ->whereIn($db->quoteName('a.id'), $itemIds);
         MultilingualHelper::addMultilingualJoinToQuery(query: $query, mainAlias: 'a', mainPrimaryColumn: 'id', langTableBase: '#__alfa_items', langPrimaryColumn: 'id_item', fields: ['name']);
-        $products = $db->setQuery($query)->loadAssocList('id', 'name') ?: [];
+        $products = KeyedColumn::read(db: $db, query: $query, key: 'id', column: 'name');
 
         return array_map(static function (array $unit) use ($db, $products): string {
             $name = trim((string) ($products[$unit['item_id']] ?? '')) !== '' ? (string) $products[$unit['item_id']] : '#' . $unit['item_id'];
@@ -533,7 +534,7 @@ final class DiscountUnits
             ->from($db->quoteName('#__alfa_discounts', 'd'))
             ->whereIn($db->quoteName('d.id'), $ruleIds);
         MultilingualHelper::addMultilingualJoinToQuery(query: $query, mainAlias: 'd', mainPrimaryColumn: 'id', langTableBase: '#__alfa_discounts', langPrimaryColumn: 'id_discount', fields: ['name']);
-        $names = $db->setQuery($query)->loadAssocList('id', 'name') ?: [];
+        $names = KeyedColumn::read(db: $db, query: $query, key: 'id', column: 'name');
 
         return array_map(
             static fn (int $id): string => htmlspecialchars(trim((string) ($names[$id] ?? '')) !== '' ? (string) $names[$id] : '#' . $id, ENT_QUOTES, 'UTF-8'),

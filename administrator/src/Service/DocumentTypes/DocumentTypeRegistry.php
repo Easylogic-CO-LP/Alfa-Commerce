@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\Documents\CollectDocumentTypeProvidersEvent;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Provider\DocumentTypeProviderInterface;
@@ -450,13 +451,16 @@ final class DocumentTypeRegistry
 
         $db = Factory::getContainer()->get('DatabaseDriver');
 
-        $registered = $db->setQuery(
-            $db->getQuery(true)
+        $registered = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select([$db->quoteName('provider'), 'MAX(' . $db->quoteName('provider_version') . ') AS version'])
                 ->from($db->quoteName('#__alfa_document_types'))
                 ->whereIn($db->quoteName('provider'), array_keys($declared), ParameterType::STRING)
                 ->group($db->quoteName('provider')),
-        )->loadAssocList('provider', 'version') ?: [];
+            key: 'provider',
+            column: 'version',
+        );
 
         $pending = [];
 

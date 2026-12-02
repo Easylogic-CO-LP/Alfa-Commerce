@@ -10,6 +10,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Joomla\CMS\Component\ComponentHelper;
@@ -31,11 +32,14 @@ use Joomla\CMS\Router\Route;
 $stockDb = Factory::getContainer()->get('DatabaseDriver');
 $stockByCombination = ItemFieldsAdminHelper::combinationStockByLocation(itemId: (int) $this->item->id);
 $enabledLocationIds = LocationPolicy::enabledIds(db: $stockDb);
-$stockLocationTitles = $stockDb->setQuery(
-    $stockDb->getQuery(true)
+$stockLocationTitles = KeyedColumn::read(
+    db: $stockDb,
+    query: $stockDb->getQuery(true)
         ->select($stockDb->quoteName(['id', 'title']))
         ->from($stockDb->quoteName('#__alfa_inventory_locations')),
-)->loadAssocList('id', 'title') ?: [];
+    key: 'id',
+    column: 'title',
+);
 $itemStockTracking = $this->item->manage_stock ?? null;
 
 /**

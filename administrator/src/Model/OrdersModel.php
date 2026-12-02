@@ -41,6 +41,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
@@ -831,14 +832,17 @@ class OrdersModel extends AlfaListModel
 
         // The undecided disputes of the page's orders, for the badge.
         $db = $this->getDatabase();
-        $disputed = $db->setQuery(
-            $db->getQuery(true)
+        $disputed = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select([$db->quoteName('id_order'), 'COUNT(*) AS ' . $db->quoteName('n')])
                 ->from($db->quoteName('#__alfa_order_disputes'))
                 ->whereIn($db->quoteName('id_order'), $orderIds)
                 ->whereIn($db->quoteName('state'), DisputeLedger::UNDECIDED_STATES, ParameterType::STRING)
                 ->group($db->quoteName('id_order')),
-        )->loadAssocList('id_order', 'n') ?: [];
+            key: 'id_order',
+            column: 'n',
+        );
 
         // Lookup tables (tiny: 3-10 rows each, cached per request)
         // AlfaHelper is the single source of truth for these lookups.

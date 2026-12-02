@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasDateRangeFilterTrait;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
@@ -111,13 +112,16 @@ class OutboundModel extends AlfaListModel
 
         if ($ids !== []) {
             $db = $this->getDatabase();
-            $told = $db->setQuery(
-                $db->getQuery(true)
+            $told = KeyedColumn::read(
+                db: $db,
+                query: $db->getQuery(true)
                     ->select($db->quoteName(['id', 'sent_json']))
                     ->from($db->quoteName(OutboundFeed::DELIVERIES))
                     ->whereIn($db->quoteName('id'), $ids)
                     ->where($db->quoteName('sent_json') . ' IS NOT NULL'),
-            )->loadAssocList('id', 'sent_json') ?: [];
+                key: 'id',
+                column: 'sent_json',
+            );
 
             foreach ($rows as $row) {
                 $row->sent_json = (string) ($told[(int) $row->id] ?? '');

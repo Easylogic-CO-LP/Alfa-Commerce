@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -234,11 +235,14 @@ final class StockWindow
             combinations: array_values($combinations),
             stockByCombination: $stockByCombination,
             enabledLocationIds: $enabledLocationIds,
-            locationTitles: $db->setQuery(
-                $db->getQuery(true)
+            locationTitles: KeyedColumn::read(
+                db: $db,
+                query: $db->getQuery(true)
                     ->select($db->quoteName(['id', 'title']))
                     ->from($db->quoteName('#__alfa_inventory_locations')),
-            )->loadAssocList('id', 'title') ?: [],
+                key: 'id',
+                column: 'title',
+            ),
             sku: trim((string) ($product->sku ?? '')),
         );
     }

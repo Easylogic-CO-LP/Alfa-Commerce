@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\Tools\ExecuteToolActionEvent;
 use Alfa\Component\Alfa\Administrator\Event\Tools\GetToolActionsEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
@@ -1072,10 +1073,13 @@ final class CoreToolProvider
             $state = PriceIndexSyncService::preparationState();
             $db = Factory::getContainer()->get('DatabaseDriver');
             $ids = array_values(array_unique(array_merge([], ...array_column($state['waiting'], 'groups'))));
-            $titles = $ids === [] ? [] : $db->setQuery(
-                'SELECT ' . implode(', ', $db->quoteName(['id', 'title'])) . ' FROM ' . $db->quoteName('#__usergroups')
+            $titles = $ids === [] ? [] : KeyedColumn::read(
+                db: $db,
+                query: 'SELECT ' . implode(', ', $db->quoteName(['id', 'title'])) . ' FROM ' . $db->quoteName('#__usergroups')
                 . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', array_map('intval', $ids)) . ')',
-            )->loadAssocList('id', 'title');
+                key: 'id',
+                column: 'title',
+            );
         } catch (Throwable) {
             // A state that cannot be read must not remove the card that explains it.
             return ['owed' => false, 'text' => ''];

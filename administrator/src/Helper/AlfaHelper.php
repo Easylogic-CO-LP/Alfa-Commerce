@@ -216,11 +216,14 @@ class AlfaHelper
         $db = Factory::getContainer()->get(DatabaseInterface::class);
 
         // The whole tree's shape: id => parent id.
-        $shape = $db->setQuery(
-            $db->createQuery()
+        $shape = KeyedColumn::read(
+            db: $db,
+            query: $db->createQuery()
                 ->select([$db->quoteName('id'), $db->quoteName('parent_id')])
                 ->from($db->quoteName($table)),
-        )->loadAssocList('id', 'parent_id');
+            key: 'id',
+            column: 'parent_id',
+        );
 
         // Each page row's ancestors, nearest first; a cycle or a dangling parent ends the walk.
         $chains = [];

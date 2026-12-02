@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
@@ -510,12 +511,15 @@ final class OrderCoupons
 
         $flag = 'combines_' . $rule->discountClass;
         $ids = array_values(array_unique(array_merge($sameClass, [$rule->id])));
-        $flags = $db->setQuery(
-            $db->getQuery(true)
+        $flags = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['id', $flag]))
                 ->from($db->quoteName('#__alfa_cart_rules'))
                 ->whereIn($db->quoteName('id'), $ids),
-        )->loadAssocList('id', $flag) ?: [];
+            key: 'id',
+            column: $flag,
+        );
 
         foreach ($ids as $id) {
             if ((int) ($flags[$id] ?? 0) !== 1) {

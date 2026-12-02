@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\Catalog\CollectCatalogProjectionsEvent;
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
@@ -1018,10 +1019,13 @@ class ProjectionManager
         $db = self::db();
 
         try {
-            return array_map('strval', $db->setQuery(
-                'SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('projection_dirty_at') . ' FROM ' . $db->quoteName('#__alfa_items')
+            return array_map('strval', KeyedColumn::read(
+                db: $db,
+                query: 'SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('projection_dirty_at') . ' FROM ' . $db->quoteName('#__alfa_items')
                 . ' WHERE ' . $db->quoteName('projection_dirty_at') . ' IS NOT NULL AND ' . $db->quoteName('id') . ' IN (' . implode(',', self::ascending(itemIds: $itemIds)) . ')',
-            )->loadAssocList('id', 'projection_dirty_at') ?: []);
+                key: 'id',
+                column: 'projection_dirty_at',
+            ));
         } catch (Throwable $e) {
             Log::add('[ProjectionManager] the marks of items ' . implode(', ', $itemIds) . ' could not be read; they stay: ' . ErrorText::of($e), Log::WARNING, IndexRebuildLock::LOG_CATEGORY);
 

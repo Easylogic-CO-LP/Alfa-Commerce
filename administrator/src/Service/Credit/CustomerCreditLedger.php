@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Credit;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
@@ -776,14 +777,16 @@ final class CustomerCreditLedger
 
         $ids = array_map('intval', array_keys($totals));
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $db->setQuery(
-            'SELECT ' . $db->quoteName('source_id') . ', COALESCE(SUM(' . $db->quoteName('amount') . '), 0) AS ' . $db->quoteName('net')
+        $paidIn = KeyedColumn::read(
+            db: $db,
+            query: 'SELECT ' . $db->quoteName('source_id') . ', COALESCE(SUM(' . $db->quoteName('amount') . '), 0) AS ' . $db->quoteName('net')
             . ' FROM ' . $db->quoteName('#__alfa_customer_credit_transactions')
             . ' WHERE ' . $db->quoteName('source_type') . ' = ' . $db->quote(self::SOURCE_CREDIT_NOTE)
             . ' AND ' . $db->quoteName('source_id') . ' IN (' . implode(', ', $ids) . ')'
             . ' GROUP BY ' . $db->quoteName('source_id'),
+            key: 'source_id',
+            column: 'net',
         );
-        $paidIn = $db->loadAssocList('source_id', 'net') ?: [];
         $settled = \Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger::settledRefundsForDocuments(documentIds: $ids);
         $owed = [];
 

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Api;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Joomla\CMS\Access\Access;
@@ -88,12 +89,15 @@ final class ApiPermissionHolders
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
-        $this->groups = array_map('strval', $db->setQuery(
-            $db->getQuery(true)
+        $this->groups = array_map('strval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['id', 'title']))
                 ->from($db->quoteName('#__usergroups'))
                 ->order($db->quoteName('lft')),
-        )->loadAssocList('id', 'title') ?: []);
+            key: 'id',
+            column: 'title',
+        ));
 
         // The token's sign-in (API Authentication - Web Services Joomla Token) reads the allowed groups from the plugin
         // User - Joomla API Token: Super Users when the plugin is not enabled or the setting is absent, every group when

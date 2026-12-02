@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
@@ -663,11 +664,7 @@ class AlfapricesField extends FormField
 
         $db = Factory::getContainer()->get('DatabaseDriver');
 
-        $load = static function (string $query) use ($db) {
-            $db->setQuery($query);
-
-            return $db->loadAssocList('id', 'val') ?: [];
-        };
+        $load = static fn (string $query): array => KeyedColumn::read(db: $db, query: $query, key: 'id', column: 'val');
 
         $catalogue = self::catalogue();
         $places = [];
