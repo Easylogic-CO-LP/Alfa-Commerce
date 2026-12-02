@@ -94,8 +94,8 @@ use Throwable;
  *   filter.price_max           float   Maximum final_price (range slider right)
  *   filter.on_sale             bool    Only items with discount_amount > 0
  *   filter.new                 bool    Only the products that count as new (NewProducts: each product's own
- *                                      choice, else the days and counted-from setting of the Options; no days =
- *                                      the products always new alone)
+ *                                      choice, else its own date, else the days of its categories or of the
+ *                                      Options, from their counted-from setting)
  *   filter.featured            bool    Only the featured products (the star of the Items list)
  *   filter.discount_amount_min float   Save at least €X  (e.g. >= 10), the saving on the basis the
  *                                      visitor's card shows it ({@see self::savingExpression()})
@@ -1817,7 +1817,8 @@ class ItemsModel extends UrlListModel
         }
 
         // New arrivals filter: the products that count as new at this moment, the one answer NewProducts gives
-        // everywhere: as each chose, always or never, else by the shop's days and counted-from setting (none at 0 days).
+        // everywhere: as each chose, always or never, else until its own date, else for the days of its categories or
+        // of the shop, from the shop's counted-from setting. Columns of the row: no query of its own.
         if ((bool) $this->getState('filter.new')) {
             $query->where(NewProducts::shopNewSql(itemAlias: 'a', momentSql: $db->quote(ActiveDateCondition::now())));
         }

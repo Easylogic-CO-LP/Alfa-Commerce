@@ -803,10 +803,12 @@ class PriceIndexSyncService
      * Follow a save of the Options that changes what makes a product new (A product counts as new for, Counted from):
      * the products whose prices or price periods it moves are owed to the catalogue job, which rewrites them in the
      * background (ProjectionManager::oweWhere()), as a change too large for its request is. They are the products new
-     * as the shop has them (no New choice of their own) by the settings before the save or after it, now or for a time
-     * still to come, and only while a published discount rule leaves new products out by those settings: by the shop's
-     * days, or, for a change of the date they are counted from, by days of its own. Never breaks the save: a failure is
-     * logged (Rebuild catalogue projections, Tools > Maintenance, writes them).
+     * as the shop has them (no New choice of their own and no date of their own, which no setting moves) by the
+     * settings before the save or after it, now or for a time still to come, and only while a published discount rule
+     * leaves new products out by those settings: by the shop's days, for the products whose categories give no days;
+     * for a change of the date they are counted from, by the days their categories give them too, and by a rule's days
+     * of its own. Never breaks the save: a failure is logged (Rebuild catalogue projections, Tools > Maintenance,
+     * writes them).
      *
      * @param array<string, mixed> $before The Options before the save.
      * @param array<string, mixed> $after The Options saved.
@@ -835,31 +837,38 @@ class PriceIndexSyncService
             )->loadObject();
             // The longest days of a rule of its own stand for every such rule.
             $own = (int) ($rules->own ?? 0);
+            $now = $db->quote(ActiveDateCondition::now());
+            // The items table by its own name: the owed products are marked by an UPDATE of it with no alias.
+            $column = static fn (string $name): string => $db->quoteName('#__alfa_items.' . $name);
+            $categoryDays = $column(NewProducts::CATEGORY_DAYS_COLUMN);
+            $window = static function (string $countedFrom, string $daysSql) use ($now): string {
+                $date = NewProducts::dateSql(itemAlias: '#__alfa_items', from: $countedFrom);
 
-            // Each window a product may be new by, before the save and after it: [counted from, days].
-            $windows = [];
+                return '(' . $date . ' IS NOT NULL AND DATE_ADD(' . $date . ', INTERVAL ' . $daysSql . ' DAY) > ' . $now . ')';
+            };
+
+            // Each window a product may be new by, before the save and after it.
+            $within = [];
 
             if ((int) ($rules->shop ?? 0) === 1) {
-                $windows[] = [$from($before), $days($before)];
-                $windows[] = [$from($after), $days($after)];
+                foreach ([[$from($before), $days($before)], [$from($after), $days($after)]] as [$countedFrom, $windowDays]) {
+                    if ($windowDays > 0) {
+                        $within['shop:' . $countedFrom . ':' . $windowDays] = '(' . $categoryDays . ' IS NULL AND ' . $window($countedFrom, (string) $windowDays) . ')';
+                    }
+                }
+
+                // The products whose categories give them days: only the date they are counted from moves them.
+                if ($fromChanged) {
+                    foreach ([$from($before), $from($after)] as $countedFrom) {
+                        $within['category:' . $countedFrom] = '(' . $categoryDays . ' > 0 AND ' . $window($countedFrom, $categoryDays) . ')';
+                    }
+                }
             }
 
             if ($fromChanged && $own > 0) {
-                $windows[] = [$from($before), $own];
-                $windows[] = [$from($after), $own];
-            }
-
-            $now = $db->quote(ActiveDateCondition::now());
-            $within = [];
-
-            foreach ($windows as [$countedFrom, $windowDays]) {
-                if ($windowDays <= 0) {
-                    continue;
+                foreach ([$from($before), $from($after)] as $countedFrom) {
+                    $within['own:' . $countedFrom] = $window($countedFrom, (string) $own);
                 }
-
-                // The items table by its own name: the owed products are marked by an UPDATE of it with no alias.
-                $date = NewProducts::dateSql(itemAlias: '#__alfa_items', from: $countedFrom);
-                $within[$countedFrom . ':' . $windowDays] = '(' . $date . ' IS NOT NULL AND DATE_ADD(' . $date . ', INTERVAL ' . $windowDays . ' DAY) > ' . $now . ')';
             }
 
             if ($within === []) {
@@ -867,7 +876,7 @@ class PriceIndexSyncService
             }
 
             ProjectionManager::oweWhere(
-                condition: $db->quoteName('#__alfa_items.' . ItemLabels::NEW_COLUMN) . ' IS NULL AND (' . implode(' OR ', $within) . ')',
+                condition: $column(ItemLabels::NEW_COLUMN) . ' IS NULL AND ' . $column(NewProducts::UNTIL_COLUMN) . ' IS NULL AND (' . implode(' OR ', $within) . ')',
             );
         } catch (Throwable $e) {
             Log::add('[PriceIndexSyncService] The new products settings saved were not followed by the price index: ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
@@ -3392,26 +3401,23 @@ class PriceIndexSyncService
             }
         }
 
-        // The moment a product stops being new, while a published rule leaves new products out: within the shop's days,
-        // or within a rule's own days (one edge a rule). Only a product new as the shop has one: one that chose always
-        // or never to be new stays so at every moment.
-        $date = NewProducts::dateSql(itemAlias: 'i');
+        // The moment a product stops being new, while a published rule leaves new products out: its own date, else
+        // within the days of its categories or the shop's, or within a rule's own days (one edge a rule). Only a
+        // product new as the shop has one: one that chose always or never to be new stays so at every moment.
         $format = $db->quote('%Y-%m-%d %H:%i:%s');
         $items = $db->quoteName('#__alfa_items') . ' AS i';
         $discounts = $db->quoteName('#__alfa_discounts') . ' AS d';
         $asShop = ' AND ' . $db->quoteName('i.' . ItemLabels::NEW_COLUMN) . ' IS NULL';
+        $ruleEnd = NewProducts::endSql(itemAlias: 'i', daysSql: 'd.new_days');
+        $shopEnd = NewProducts::endSql(itemAlias: 'i', daysSql: NewProducts::shopDaysSql(itemAlias: 'i'));
         $newEdges = [
-            'SELECT i.id AS item_id, DATE_FORMAT(DATE_ADD(' . $date . ', INTERVAL d.new_days DAY), ' . $format . ') AS edge FROM ' . $items
+            'SELECT i.id AS item_id, DATE_FORMAT(' . $ruleEnd . ', ' . $format . ') AS edge FROM ' . $items
             . ' INNER JOIN ' . $discounts . ' ON d.state = 1 AND d.new_products = 2 AND d.new_days > 0'
-            . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL' . $asShop,
+            . ' WHERE i.id IN (' . $list . ') AND ' . $ruleEnd . ' IS NOT NULL' . $asShop,
+            'SELECT i.id AS item_id, DATE_FORMAT(' . $shopEnd . ', ' . $format . ') AS edge FROM ' . $items
+            . ' WHERE i.id IN (' . $list . ') AND ' . $shopEnd . ' IS NOT NULL' . $asShop
+            . ' AND EXISTS (SELECT 1 FROM ' . $discounts . ' WHERE d.state = 1 AND d.new_products = 1)',
         ];
-        $shopDays = NewProducts::days();
-
-        if ($shopDays > 0) {
-            $newEdges[] = 'SELECT i.id AS item_id, DATE_FORMAT(DATE_ADD(' . $date . ', INTERVAL ' . $shopDays . ' DAY), ' . $format . ') AS edge FROM ' . $items
-                . ' WHERE i.id IN (' . $list . ') AND ' . $date . ' IS NOT NULL' . $asShop
-                . ' AND EXISTS (SELECT 1 FROM ' . $discounts . ' WHERE d.state = 1 AND d.new_products = 1)';
-        }
 
         foreach ($newEdges as $statement) {
             foreach ($db->setQuery($statement)->loadObjectList() ?: [] as $row) {
