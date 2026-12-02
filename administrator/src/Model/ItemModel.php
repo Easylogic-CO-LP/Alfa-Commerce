@@ -969,8 +969,30 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
+     * The product the next save copies, when the REST API's copy names it ({@see self::expectCopyOf()}); 0 otherwise.
+     *
+     * @since  2.3.0
+     */
+    private int $copyOf = 0;
+
+    /**
+     * The next save makes a new product, a copy of that one (ItemWriteService::asCopyOf()), as the form's Save as Copy
+     * makes it; the REST API's copy route names the original this way.
+     *
+     * @param int $originalId The product copied.
+     *
+     * @since  2.3.0
+     */
+    public function expectCopyOf(int $originalId): void
+    {
+        $this->copyOf = $originalId;
+    }
+
+    /**
      * The item screen's and the REST API's save: the request read into the item write (ItemWriteService), the one way
-     * a product is saved; its refusals stay the model's errors and its warnings are queued as messages.
+     * a product is saved; its refusals stay the model's errors and its warnings are queued as messages. A copy is the
+     * product the REST API's copy names ({@see self::expectCopyOf()}), or the one the form's Save as Copy posts (task
+     * save2copy with the original's id, as Joomla's forms post it).
      *
      * @param array $data The form data, validated.
      *
@@ -988,8 +1010,10 @@ class ItemModel extends AlfaAdminModel
             ->files(files: $uploaded['uploads'] ?? [])
             ->combinationImages(files: $uploaded['combination_images'] ?? []);
 
-        if (RequestScalar::cmd($input, 'task') === 'save2copy') {
-            $write->asCopyOf(originalId: RequestScalar::int($input, 'id'));
+        $copyOf = $this->copyOf > 0 ? $this->copyOf : (RequestScalar::cmd($input, 'task') === 'save2copy' ? RequestScalar::int($input, 'id') : 0);
+
+        if ($copyOf > 0) {
+            $write->asCopyOf(originalId: $copyOf);
         }
 
         if ($this->graph !== null) {

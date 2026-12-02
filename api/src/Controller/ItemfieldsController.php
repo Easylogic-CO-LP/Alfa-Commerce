@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Joomla\CMS\MVC\Controller\ApiController;
+use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
  * The Itemfields controller
@@ -21,7 +22,10 @@ use Joomla\CMS\MVC\Controller\ApiController;
  */
 class ItemfieldsController extends ApiController
 {
-    use HasApiGuards;
+    use HasApiGuards {
+        preprocessSaveData as private guardedPreprocessSaveData;
+        refuseUnwrittenKeys as private guardedRefuseUnwrittenKeys;
+    }
 
     /**
      * The content type of the item.
@@ -78,6 +82,53 @@ class ItemfieldsController extends ApiController
     {
         return 'an item field\'s values are written through their own routes (v1/alfa/itemfields/{id}/values) or on its page in'
             . ' the administrator. Send the field without them; nothing was saved.';
+    }
+
+    /**
+     * Refuse the write's unwritten keys, then a visibility rule that cannot be read: showon, the rule builder's rule
+     * (an object, its JSON text, or null for none); showon_effect, hide or disable.
+     *
+     * @param bool $update Whether the write is an update.
+     *
+     * @throws Save When it cannot (422).
+     *
+     * @since  2.3.0
+     */
+    protected function refuseUnwrittenKeys(bool $update): void
+    {
+        $this->guardedRefuseUnwrittenKeys(update: $update);
+        $body = $this->requestBody();
+
+        if (\array_key_exists('showon', $body) && $body['showon'] !== null && $body['showon'] !== '' && !\is_array($body['showon'])
+            && !(\is_string($body['showon']) && \is_array(json_decode($body['showon'], true)))) {
+            throw new Save('showon: send the rule builder\'s rule as JSON (an object), or null for none. Nothing was saved.', 422);
+        }
+
+        if (\array_key_exists('showon_effect', $body) && !\in_array($body['showon_effect'], ['hide', 'disable'], true)) {
+            throw new Save('showon_effect: send hide or disable. Nothing was saved.', 422);
+        }
+    }
+
+    /**
+     * The field's visibility rule as its form posts it, the rule's JSON text ('' for none). A write that leaves the
+     * rule, its effect or the plugin's settings out keeps the stored ones (the item field model's save).
+     *
+     * @param array $data The write's data.
+     *
+     * @return array
+     *
+     * @since  2.3.0
+     */
+    protected function preprocessSaveData(array $data): array
+    {
+        $body = $this->requestBody();
+
+        if (\array_key_exists('showon', $body)) {
+            $data['showon'] = \is_array($body['showon']) && $body['showon'] !== [] ? (string) json_encode($body['showon'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                : (\is_string($body['showon']) ? trim($body['showon']) : '');
+        }
+
+        return $this->guardedPreprocessSaveData(data: $data);
     }
 
     /**

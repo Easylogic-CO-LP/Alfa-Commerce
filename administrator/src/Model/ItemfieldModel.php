@@ -291,14 +291,28 @@ class ItemfieldModel extends AlfaAdminModel
             $data['field_name'] = StringHelper::increment($data['field_name'], 'dash');
         }
 
-        // VISIBILITY: fold the standalone showon rule + effect into the params
-        // JSON. Items can override per assignment in their wizard.
-        if (!isset($data['itemfieldsparams']) || !is_array($data['itemfieldsparams'])) {
-            $data['itemfieldsparams'] = [];
+        // VISIBILITY: fold the standalone showon rule + effect into the params JSON. Items can override per assignment
+        // in their wizard. A write that leaves out the rule, its effect or the plugin's settings (a REST PATCH of other
+        // keys; the form always posts the three) keeps the stored ones, the plugin's settings while the field keeps its
+        // type: the params column is written whole.
+        $stored = [];
+        $storedType = '';
+
+        if (!$isNew && (!\array_key_exists('showon', $data) || !\array_key_exists('showon_effect', $data) || !\array_key_exists('itemfieldsparams', $data))
+            && $table->load((int) $data[$key])) {
+            $stored = json_decode((string) $table->params, true) ?: [];
+            $storedType = (string) $table->type;
         }
 
-        $data['itemfieldsparams']['showon'] = (string) ($data['showon'] ?? '');
-        $data['itemfieldsparams']['showon_effect'] = (string) ($data['showon_effect'] ?? 'hide');
+        if (!isset($data['itemfieldsparams']) || !is_array($data['itemfieldsparams'])) {
+            $keepsType = $storedType !== '' && (string) ($data['type'] ?? $storedType) === $storedType;
+            $data['itemfieldsparams'] = !\array_key_exists('itemfieldsparams', $data) && $keepsType
+                ? array_diff_key($stored, array_flip(['showon', 'showon_effect']))
+                : [];
+        }
+
+        $data['itemfieldsparams']['showon'] = (string) ($data['showon'] ?? ($stored['showon'] ?? ''));
+        $data['itemfieldsparams']['showon_effect'] = (string) ($data['showon_effect'] ?? ($stored['showon_effect'] ?? 'hide'));
         unset($data['showon'], $data['showon_effect']);
 
         // Persist the plugin's params (itemfieldsparams fieldset) as the JSON

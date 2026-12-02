@@ -248,6 +248,43 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId', 'webhookdeliveries.displayItem', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
             new Route(['DELETE'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId', 'webhookdeliveries.delete', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId/retry', 'webhookdeliveries.trynow', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
+
+            // The Products, Categories and Checkout fields lists' Batch, in the shape their Batch dialog posts it
+            // ({"cid": [...], "batch": {...}}, every record and value by its id), run by the list model's batch commands
+            // with the list's permission (Edit). Joomla's web services have no batch of their own.
+            new Route(['POST'], 'v1/alfa/items/batch', 'items.batch', [], $defaults),
+            new Route(['POST'], 'v1/alfa/categories/batch', 'categories.batch', [], $defaults),
+            new Route(['POST'], 'v1/alfa/formfields/batch', 'formfields.batch', [], $defaults),
+
+            // The product form's Save as Copy (Products: Create) and the variants grid's Generate (Products: Edit).
+            new Route(['POST'], 'v1/alfa/items/:id/copy', 'items.copy', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/items/:id/combinations/generate', 'combinations.generate', ['id' => '\d+'], $defaults),
+
+            // A product's downloadable files, as its Downloads tab keeps them: read (Products: View), Upload, a change of
+            // a file's title, variant, limits or state, Replace and Delete (Products: Edit).
+            new Route(['GET'], 'v1/alfa/items/:id/downloads', 'itemdownloads.displayList', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/items/:id/downloads', 'itemdownloads.upload', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/items/:id/downloads/:downloadId', 'itemdownloads.displayItem', ['id' => '\d+', 'downloadId' => '\d+'], $defaults),
+            new Route(['PATCH'], 'v1/alfa/items/:id/downloads/:downloadId', 'itemdownloads.change', ['id' => '\d+', 'downloadId' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/items/:id/downloads/:downloadId', 'itemdownloads.remove', ['id' => '\d+', 'downloadId' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/items/:id/downloads/:downloadId/file', 'itemdownloads.replace', ['id' => '\d+', 'downloadId' => '\d+'], $defaults),
+
+            // A product's item fields as its screen acts on them: a field's visibility rule for the product (its
+            // Visibility popup), and the actions the field's plugin offers and runs (its action buttons).
+            new Route(['GET'], 'v1/alfa/items/:id/fields/:fieldId/visibility', 'productfields.visibility', ['id' => '\d+', 'fieldId' => '\d+'], $defaults),
+            new Route(['PUT'], 'v1/alfa/items/:id/fields/:fieldId/visibility', 'productfields.saveVisibility', ['id' => '\d+', 'fieldId' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/items/:id/fields/:fieldId/actions', 'productfields.actions', ['id' => '\d+', 'fieldId' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/items/:id/fields/:fieldId/actions/:actionId', 'productfields.act', ['id' => '\d+', 'fieldId' => '\d+', 'actionId' => '[A-Za-z0-9_.-]+'], $defaults),
+
+            // The prices editor's live preview of a row, nothing written: a saved product's (Products: Edit), one not
+            // saved yet as its form holds it (Products: Create).
+            new Route(['POST'], 'v1/alfa/items/:id/prices/preview', 'itemprices.preview', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/items/prices/preview', 'itemprices.previewNew', [], $defaults),
+
+            // A discount's reach, as its form's Reach card: read (Discounts: View), and Check again (Discounts: Edit),
+            // 202 with the job's address while its background job works on it.
+            new Route(['GET'], 'v1/alfa/discounts/:id/reach', 'discounts.reach', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/discounts/:id/reach', 'discounts.checkReach', ['id' => '\d+'], $defaults),
         ]);
 
         // The routes an alfa plugin adds, under v1/alfa/ext/<element>/, after every core route: the plugin the
