@@ -51,9 +51,9 @@ defined('_JEXEC') or die;
  * the text of a page section a product's section replaces with a body of its own. What a block, a field or a plugin
  * draws in a section is markup already and is left as it is.
  *
- * Every section has a stable key, from which the page derives its element ids: the page section's key, description,
- * specifications, own-<id> for a product's section of its own, the plugin's key or name for a plugin's. Never the
- * translated title.
+ * Every section has a stable key, from which the page derives its element ids (section-<key>): the page section's
+ * number (section-12), description, specifications, own-<id> for a product's section of its own, field-<id> for a
+ * field's section, the plugin's key or name for a plugin's. Never a key the shop may change, never the translated title.
  *
  * @since  2.3.0
  */
@@ -132,7 +132,7 @@ final class PageSections
             $isField = ($descriptor['fieldId'] ?? null) !== null;
             $field = $isField ? ($item->fields[$fieldName] ?? ItemFieldsHelper::find($item, (int) $descriptor['fieldId'])) : null;
             $key = $isField
-                ? (PageSectionRecords::key($fieldName) ?: 'field-' . (int) $descriptor['fieldId'])
+                ? 'field-' . (int) $descriptor['fieldId']
                 : (PageSectionRecords::key((string) ($data['key'] ?? '')) ?: PageSectionRecords::key((string) ($descriptor['layoutPluginName'] ?? 'plugin') . '-' . ++$count));
             $title = (string) ($data['title'] ?? ($field->display_name ?? ''));
             $body = Layout::render('item.surfaces', ['surfaces' => [$descriptor], 'slot' => ItemSurface::Sections->value, 'item' => $item]);
@@ -260,7 +260,7 @@ final class PageSections
     /**
      * A page section as the product's page shows it: its key, its title and its body, the product's section that
      * replaces it standing in its stead (its title and body where it wrote them, the page section's own where it did
-     * not). Null for a section without a key, or one the product hides.
+     * not), keyed by its number. Null for a section the product hides.
      *
      * @param object $item The product.
      * @param array $general The page section.
@@ -272,11 +272,13 @@ final class PageSections
      */
     private static function shown(object $item, array $general, array $replacing): ?array
     {
-        $key = PageSectionRecords::key((string) ($general['key'] ?? ''));
+        $id = (int) ($general['id'] ?? 0);
 
-        if ($key === '') {
+        if ($id <= 0) {
             return null;
         }
+
+        $key = (string) $id;
 
         $row = $replacing[(int) ($general['id'] ?? 0)] ?? null;
 

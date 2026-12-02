@@ -643,6 +643,78 @@ class ItemsModel extends AlfaListModel
     }
 
     /**
+     * The published variants of these products, as the editor's Alfa product button lists them under each product: each
+     * variant's number, its name (its values' names in the administrator's language, else the shop's default, in the
+     * fields' order) and its SKU, in the variants' order. One read for the variants and one for their values, for the
+     * products of a page of the modal.
+     *
+     * @param int[] $itemIds The products.
+     *
+     * @return array<int, list<array{id: int, label: string, sku: string}>> By product id; a product without published
+     *                                                                       variants is absent.
+     *
+     * @since  2.3.0
+     */
+    public function pickerVariants(array $itemIds): array
+    {
+        $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $id): bool => $id > 0)));
+
+        if ($itemIds === []) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+        $variants = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['c.id', 'c.item_id', 'c.sku']))
+                ->from($db->quoteName('#__alfa_item_combinations', 'c'))
+                ->whereIn($db->quoteName('c.item_id'), $itemIds)
+                ->where($db->quoteName('c.state') . ' = ' . CombinationState::PUBLISHED)
+                ->order($db->quoteName('c.item_id') . ' ASC, ' . $db->quoteName('c.ordering') . ' ASC, ' . $db->quoteName('c.id') . ' ASC'),
+        )->loadObjectList('id') ?: [];
+
+        if ($variants === []) {
+            return [];
+        }
+
+        $values = $db->getQuery(true)
+            ->select($db->quoteName(['cv.combination_id', 'cv.value_id']))
+            ->from($db->quoteName('#__alfa_item_combination_values', 'cv'))
+            ->join('INNER', $db->quoteName('#__alfa_item_field_values', 'v'), $db->quoteName('v.id') . ' = ' . $db->quoteName('cv.value_id'))
+            ->join('INNER', $db->quoteName('#__alfa_item_fields', 'f'), $db->quoteName('f.id') . ' = ' . $db->quoteName('v.item_field_id'))
+            ->whereIn($db->quoteName('cv.combination_id'), array_map('intval', array_keys($variants)))
+            ->order($db->quoteName('f.ordering') . ' ASC, ' . $db->quoteName('v.ordering') . ' ASC');
+
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $values,
+            mainAlias:         'v',
+            mainPrimaryColumn: 'id',
+            langTableBase:     '#__alfa_item_field_values',
+            langPrimaryColumn: 'id_item_field_value',
+            fields:            ['name'],
+        );
+
+        $names = [];
+
+        foreach ($db->setQuery($values)->loadObjectList() ?: [] as $row) {
+            $name = trim((string) ($row->name ?? ''));
+            $names[(int) $row->combination_id][] = $name !== '' ? $name : '#' . (int) $row->value_id;
+        }
+
+        $out = [];
+
+        foreach ($variants as $id => $variant) {
+            $out[(int) $variant->item_id][] = [
+                'id' => (int) $id,
+                'label' => implode(', ', $names[(int) $id] ?? []) ?: '#' . (int) $id,
+                'sku' => trim((string) ($variant->sku ?? '')),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
      * Get an array of data items
      *
      * @return mixed Array of data items on success, false on failure.

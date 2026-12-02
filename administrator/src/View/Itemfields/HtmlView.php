@@ -215,17 +215,20 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The token a field's name puts in the text: the field's key, and the product chosen with item=.
+     * The variable a field's button puts in the text: the field by its number, what it shows (show=value, show=label,
+     * or its name and its values when none), and the product chosen with item=.
      *
-     * @param string $key The field's key.
+     * @param int $fieldId The field.
+     * @param string $show value, label, or '' for both.
      *
      * @since  2.3.0
      */
-    public function fieldToken(string $key): string
+    public function fieldToken(int $fieldId, string $show = ''): string
     {
-        return $this->modalMode === self::MODAL_PRODUCT
-            ? '{alfafield ' . $key . ' item=' . $this->modalItem . '}'
-            : '{alfafield ' . $key . '}';
+        return '{afield ' . $fieldId
+            . ($show !== '' ? ' show=' . $show : '')
+            . ($this->modalMode === self::MODAL_PRODUCT ? ' item=' . $this->modalItem : '')
+            . '}';
     }
 
     /**

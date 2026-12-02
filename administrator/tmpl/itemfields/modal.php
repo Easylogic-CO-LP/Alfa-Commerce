@@ -6,19 +6,21 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
- * The shop's specification fields in a modal, to put one in a text: an editor's Product field button
- * (plg_editors-xtd_alfafields) opens it. A field's name puts its token where the editor's cursor is, through Joomla's
- * modal-content-select script, as Joomla's own Fields button does; the content plugin plg_content_alfafields shows the
- * values in its place. What the token names follows the text's screen ($this->modalMode):
+ * The shop's fields in a modal, to put one in a text: the editor's Product field button (EditorButtons) opens it. A
+ * field's name puts its variable where the editor's cursor is, the field's name and its values ({afield 3}); the Value
+ * and Name buttons beside it put the values only (show=value) or the name only (show=label). It goes in through Joomla's
+ * modal-content-select script, as Joomla's own Fields button does, and Alfa Commerce draws the values in its place.
+ * What the variable names follows the text's screen ($this->modalMode):
  *
- *   MODAL_OWN      a product's own texts: {alfafield key}, and a column of this product's values;
- *   MODAL_SECTION  a page section's body: {alfafield key}, the product of each page the section is drawn on, with a
- *                  way to name one product instead;
- *   MODAL_PRODUCT  a product chosen: {alfafield key item=ID}, and a column of its values;
+ *   MODAL_OWN      a product's own texts: {afield 3}, and a column of this product's values;
+ *   MODAL_SECTION  a page section's body: {afield 3}, the product of each page the section is drawn on, with a way to
+ *                  name one product instead;
+ *   MODAL_PRODUCT  a product chosen: {afield 3 item=12}, and a column of its values;
  *   MODAL_CHOOSE   any other text with no product chosen yet: the products to choose from first.
  *
- * Only the informational fields are listed (the model keeps the modal to them), published and unpublished as on the
- * item fields screen; the list's own search, ordering and pages are kept apart from that screen's (modal=1).
+ * Every field is listed, a specification's values and the values a customer chooses from alike, published and
+ * unpublished as on the item fields screen; the list's own search, ordering and pages are kept apart from that screen's
+ * (modal=1).
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Itemfields\HtmlView $this
  */
@@ -107,10 +109,10 @@ $showValues = $this->modalItem > 0;
                             $key = (string) $item->field_name;
                             $title = trim((string) ($item->name ?? '')) ?: $key;
                             $values = $this->modalValues[(int) $item->id] ?? [];
-                            $attributes = 'data-content-select data-content-type="com_alfa.itemfield"'
+                            $select = fn (string $token): string => 'data-content-select data-content-type="com_alfa.itemfield"'
                                 . ' data-id="' . (int) $item->id . '"'
                                 . ' data-title="' . $this->escape($title) . '"'
-                                . ' data-html="' . $this->escape($this->fieldToken($key)) . '"';
+                                . ' data-html="' . $this->escape($token) . '"';
                             ?>
                             <tr class="row<?php echo $i % 2; ?>">
                                 <td class="text-center">
@@ -119,9 +121,17 @@ $showValues = $this->modalItem > 0;
                                     </span>
                                 </td>
                                 <th scope="row">
-                                    <button type="button" class="btn btn-sm btn-success w-100" <?php echo $attributes; ?>>
+                                    <button type="button" class="btn btn-sm btn-success w-100" <?php echo $select($this->fieldToken((int) $item->id)); ?>>
                                         <?php echo $this->escape($title); ?>
                                     </button>
+                                    <span class="d-flex gap-1 mt-1">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" <?php echo $select($this->fieldToken((int) $item->id, 'value')); ?>>
+                                            <?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUE_ONLY'); ?>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" <?php echo $select($this->fieldToken((int) $item->id, 'label')); ?>>
+                                            <?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_NAME_ONLY'); ?>
+                                        </button>
+                                    </span>
                                 </th>
                                 <td><code><?php echo $this->escape($key); ?></code></td>
                                 <?php if ($showValues) : ?>

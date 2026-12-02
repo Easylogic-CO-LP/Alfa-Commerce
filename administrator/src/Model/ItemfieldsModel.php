@@ -14,8 +14,6 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
-use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -60,34 +58,15 @@ class ItemfieldsModel extends AlfaListModel
     }
 
     /**
-     * The list's state from the request. The modal an editor's Product field button opens (layout=modal, modal=1)
-     * lists only the fields a text can show, the informational ones, whatever the request asks.
-     *
-     * @param string|null $ordering Default ordering column.
-     * @param string|null $direction Default ordering direction.
-     *
-     * @return void
-     *
-     * @since  2.3.0
-     */
-    protected function populateState($ordering = null, $direction = null)
-    {
-        parent::populateState($ordering, $direction);
-
-        if (self::isModalRequest() && RequestScalar::cmd(input: Factory::getApplication()->getInput(), name: 'layout') === 'modal') {
-            $this->setState('filter.informational', 1);
-        }
-    }
-
-    /**
-     * A product's specification values of these fields, as staff read them: each value's name in the administrator's
-     * language, else in the shop's default language, else its number, in the order the product lists them. One read for
-     * the fields of a page of the modal, saved values only.
+     * A product's values of these fields, as staff read them: for a field shown as a specification the values the
+     * product carries, for a field the customer chooses the values the product offers (its published variants', then
+     * its options'), each value once, named in the administrator's language, else in the shop's default language, else
+     * by its number, in the product's order. One read per kind for the fields of a page of the modal, saved values only.
      *
      * @param int $itemId The product.
      * @param int[] $fieldIds The fields.
      *
-     * @return array<int, list<string>> Field id => the names; a field the product carries no value of is absent.
+     * @return array<int, list<string>> Field id => the names; a field the product has no value of is absent.
      *
      * @since  2.3.0
      */
@@ -100,31 +79,54 @@ class ItemfieldsModel extends AlfaListModel
         }
 
         $db = $this->getDatabase();
-        $query = $db->getQuery(true)
-            ->select([$db->quoteName('i.value_id'), $db->quoteName('v.item_field_id')])
-            ->from($db->quoteName('#__alfa_item_info_values', 'i'))
-            ->join('INNER', $db->quoteName('#__alfa_item_field_values', 'v'), $db->quoteName('v.id') . ' = ' . $db->quoteName('i.value_id'))
-            ->where($db->quoteName('i.item_id') . ' = ' . $itemId)
-            ->where($db->quoteName('v.item_field_id') . ' IN (' . implode(', ', $fieldIds) . ')')
-            ->order($db->quoteName('i.ordering') . ' ASC, ' . $db->quoteName('i.value_id') . ' ASC');
-
-        MultilingualHelper::addMultilingualJoinToQuery(
-            query:             $query,
-            mainAlias:         'v',
-            mainPrimaryColumn: 'id',
-            langTableBase:     '#__alfa_item_field_values',
-            langPrimaryColumn: 'id_item_field_value',
-            fields:            ['name'],
-        );
+        $valueId = $db->quoteName('v.id');
+        $sources = [
+            // The specification values, in the product's order.
+            $db->getQuery(true)
+                ->select([$db->quoteName('s.value_id'), $db->quoteName('v.item_field_id')])
+                ->from($db->quoteName('#__alfa_item_info_values', 's'))
+                ->join('INNER', $db->quoteName('#__alfa_item_field_values', 'v'), $valueId . ' = ' . $db->quoteName('s.value_id'))
+                ->where($db->quoteName('s.item_id') . ' = ' . $itemId)
+                ->order($db->quoteName('s.ordering') . ' ASC, ' . $db->quoteName('s.value_id') . ' ASC'),
+            // The values of its published variants, in the variants' order.
+            $db->getQuery(true)
+                ->select([$db->quoteName('cv.value_id'), $db->quoteName('v.item_field_id')])
+                ->from($db->quoteName('#__alfa_item_combination_values', 'cv'))
+                ->join('INNER', $db->quoteName('#__alfa_item_combinations', 'c'), $db->quoteName('c.id') . ' = ' . $db->quoteName('cv.combination_id'))
+                ->join('INNER', $db->quoteName('#__alfa_item_field_values', 'v'), $valueId . ' = ' . $db->quoteName('cv.value_id'))
+                ->where($db->quoteName('c.item_id') . ' = ' . $itemId)
+                ->where($db->quoteName('c.state') . ' = 1')
+                ->order($db->quoteName('c.ordering') . ' ASC, ' . $db->quoteName('c.id') . ' ASC'),
+            // The values of its options, in their order.
+            $db->getQuery(true)
+                ->select([$db->quoteName('o.value_id'), $db->quoteName('v.item_field_id')])
+                ->from($db->quoteName('#__alfa_item_option_values', 'o'))
+                ->join('INNER', $db->quoteName('#__alfa_item_field_values', 'v'), $valueId . ' = ' . $db->quoteName('o.value_id'))
+                ->where($db->quoteName('o.item_id') . ' = ' . $itemId)
+                ->order($db->quoteName('o.ordering') . ' ASC, ' . $db->quoteName('o.id') . ' ASC'),
+        ];
 
         $values = [];
 
-        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
-            $name = trim((string) ($row->name ?? ''));
-            $values[(int) $row->item_field_id][] = $name !== '' ? $name : '#' . (int) $row->value_id;
+        foreach ($sources as $query) {
+            $query->where($db->quoteName('v.item_field_id') . ' IN (' . implode(', ', $fieldIds) . ')');
+
+            MultilingualHelper::addMultilingualJoinToQuery(
+                query:             $query,
+                mainAlias:         'v',
+                mainPrimaryColumn: 'id',
+                langTableBase:     '#__alfa_item_field_values',
+                langPrimaryColumn: 'id_item_field_value',
+                fields:            ['name'],
+            );
+
+            foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+                $name = trim((string) ($row->name ?? ''));
+                $values[(int) $row->item_field_id][(int) $row->value_id] ??= $name !== '' ? $name : '#' . (int) $row->value_id;
+            }
         }
 
-        return $values;
+        return array_map('array_values', $values);
     }
 
     /**

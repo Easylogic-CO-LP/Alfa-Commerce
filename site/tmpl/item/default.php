@@ -7,7 +7,9 @@
      *
      * The product page. What an override of this file (html/com_alfa/item/default.php) can read:
      *
-     *   $this->item->fields          the product's fields by machine name, each an ItemField:
+     *   $this->item->fields          the product's fields, each an ItemField; an override finds one by its number
+     *                                (ItemFieldsHelper::find($this->item, 3)), which never changes, never by its key,
+     *                                which the shop may change:
      *                                  ->label        the field's name in the page's language
      *                                  ->value        the pool values the item carries for it (objects with
      *                                                 display_name), [] when none
@@ -20,9 +22,9 @@
      *                                while the shop sells online, and in catalogue-only mode its values are a
      *                                read-only row of the Specifications section. An informational field placed as
      *                                Not shown automatically is drawn nowhere by this file then:
-     *                                  echo $this->item->fields['colour']->render();
+     *                                  echo ItemFieldsHelper::find($this->item, 3)?->render();
      *                                prints it where the override wants. Any field prints the same way.
-     *   Surface::render($this->item, ItemSurface::Title, only: ['colour'])
+     *   Surface::render($this->item, ItemSurface::Title, only: [3])
      *                                one slot's contributions, or some fields of it (only / except), see Surface.
      *   $this->item->surfaces        every slot's contributions, read-only (SurfaceMap).
      *   $this->sectionsMode          how the page sections are drawn: stacked, tabs or accordion (the menu item's
@@ -34,7 +36,8 @@
      *                                section placed there.
      *
      * A single field's markup is overridden without touching this file: html/layouts/com_alfa/item/field/<field
-     * name>.php, or item/field/<field type>.php for every field of a type (see layouts/item/field.php).
+     * number>.php (item/field/3.php), or item/field/<field type>.php for every field of a type (see
+     * layouts/item/field.php). A section is linked to by its number: #section-12 for page section 12.
      */
 
     // No direct access

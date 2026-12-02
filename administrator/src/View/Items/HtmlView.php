@@ -71,7 +71,7 @@ class HtmlView extends BaseHtmlView
     public const PICK_FOR_FIELDS = 'fields';
 
     /**
-     * The modal layout is the editor's Alfa product button's: a product's name puts {alfaitem ID} in the text, and the
+     * The modal layout is the editor's Alfa product button's: a product's name puts {aitem ID} in the text, and the
      * categories are a link away ({@see EditorModals::categories()}).
      *
      * @since  2.3.0
@@ -91,6 +91,15 @@ class HtmlView extends BaseHtmlView
      * @since  2.3.0
      */
     public bool $pickCategories = false;
+
+    /**
+     * The published variants of the products of the modal's page, by product id, for the Alfa product button: each
+     * variant's number, name and SKU ({@see \Alfa\Component\Alfa\Administrator\Model\ItemsModel::pickerVariants()}).
+     *
+     * @var array<int, list<array{id: int, label: string, sku: string}>>
+     * @since  2.3.0
+     */
+    public array $pickVariants = [];
 
     /**
      * The editor the modal layout works for, as the editor button named it; '' for a form's product field.
@@ -276,6 +285,13 @@ class HtmlView extends BaseHtmlView
             default => self::PICK_TOKEN,
         };
         $this->pickCategories = $this->pick === self::PICK_TOKEN && AlfaHelper::mayOpenScreen(view: 'categories', layout: 'modal', user: $this->getCurrentUser());
+
+        // The Alfa product button lists each product's variants under it, each its own choice.
+        if ($this->pick === self::PICK_TOKEN) {
+            $this->pickVariants = $this->getModel()->pickerVariants(
+                itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
+            );
+        }
     }
 
     /**

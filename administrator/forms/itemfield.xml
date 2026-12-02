@@ -20,8 +20,8 @@
                 plugin_type="itemfields"
         />
 
-        <!-- The key: a text's {alfafield key} token names the field by it. Read only from the field's first save on
-             (ItemfieldModel::getForm(), and save() keeps it). -->
+        <!-- The key: a label of the field the shop may change at any time; a text ({afield 3}) and a template name
+             the field by its number. -->
         <field
                 name="field_name"
                 type="text"

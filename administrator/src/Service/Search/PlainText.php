@@ -21,9 +21,9 @@ use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
  * written in an editor, so the stored value is HTML; an engine that indexed it raw
  * would match on tag and attribute names, and a shopper searching "style" would be
  * answered by every product with a styled paragraph. A content plugin's token
- * ({alfafield colour}, {loadmodule mod_x}) goes too, by the storefront's one rule
+ * ({afield 3}, {loadmodule mod_x}) goes too, by the storefront's one rule
  * ({@see AlfaHelper::withoutPluginTokens()}): it is no word of the text, and a
- * search for "alfafield" must not find the products whose texts hold one.
+ * search for "afield" must not find the products whose texts hold one.
  *
  * Extraction happens ONCE, at document build time, rather than in each engine's
  * projection. Three engines stripping the same markup three different ways is three
