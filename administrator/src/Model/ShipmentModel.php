@@ -407,6 +407,9 @@ class ShipmentModel extends AlfaAdminModel
                 itemId:         $currentId,
                 mediaOrigin:    'shipment',
                 customFileName: $data['name_' . MultilingualHelper::getDefaultLanguageTag()] ?? '',
+                // A copy (the form's Save as Copy posts task save2copy with the original's id) takes the original's
+                // image as its own row.
+                copiedFrom:     RequestScalar::cmd($input, 'task') === 'save2copy' ? RequestScalar::int($input, 'id') : 0,
             );
         }
 

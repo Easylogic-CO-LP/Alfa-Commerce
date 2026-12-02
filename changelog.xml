@@ -46,6 +46,7 @@
         </note>
 
         <fix>
+            <item>Save as Copy of a product, a category, a manufacturer, a payment method or a shipping method gives the copy the original's images as images of its own, the same files in the same order with the same alt texts, and leaves the original's images as they are; the REST API's copy of a product does the same. Before, the copy got no image and the save changed the original's images instead (their alt texts, their order and their thumbnails as the form showed them, and an image removed on the copy's form was removed from the original). A save, on a form or over the REST API, changes or removes only its own record's images, whatever image it names.</item>
             <item>The Checkout fields list's Batch with No group takes the fields ticked out of their group. Before, it left them in it.</item>
             <item>REST API: a change of an item field (PATCH v1/alfa/itemfields/{id}) that leaves out its visibility rule, what an inactive rule does or its plugin's settings keeps them. Before, such a change emptied them, and the field showed always and lost its plugin's settings.</item>
             <item>A new shop's countries and places name no author: the shipped rows named two user accounts of the development database as their creator and last editor, which on a shop could be anyone's account. A shop installed before keeps its rows as they are.</item>
