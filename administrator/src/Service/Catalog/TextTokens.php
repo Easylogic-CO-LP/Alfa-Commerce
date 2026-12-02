@@ -497,7 +497,7 @@ final class TextTokens
         $word = '/\G\s*(?:([a-z]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=]+))|([^\s"\'=]+))/iu';
 
         while ($offset < $length) {
-            if (preg_match($word, $said, $match, 0, $offset) !== 1 || $match[0] === '') {
+            if (preg_match($word, $said, $match, 0, $offset) !== 1) {
                 return null;
             }
 

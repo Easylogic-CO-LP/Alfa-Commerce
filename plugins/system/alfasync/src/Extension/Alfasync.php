@@ -557,11 +557,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      */
     public function onContentPrepare(ContentPrepareEvent $event): void
     {
-        $item = $event->getItem();
-
-        if (\is_object($item)) {
-            TextVariables::prepareItem(item: $item, context: (string) $event->getContext());
-        }
+        TextVariables::prepareItem(item: $event->getItem(), context: (string) $event->getContext());
     }
 
     /**
