@@ -88,6 +88,19 @@ class JsonApiView extends BaseApiView
         'own_labels',
         'shipments_scope',
         'shipments',
+        // Who may see and buy it (user ids, Joomla user group ids; none for everyone its categories allow), its own page
+        // sections (each with its page_section_id), its layouts and its low stock notice and stock messages, as its
+        // form writes them.
+        'allowedUsers',
+        'allowedUserGroups',
+        'sections',
+        'layouts',
+        'low_stock_notify',
+        'stock_low_message',
+        'stock_zero_message',
+        // Its fields' order and the Required choices it pins, as its Variants tab writes them.
+        'field_order',
+        'field_required',
         'related',
         'medias',
         'translations',
@@ -274,6 +287,21 @@ class JsonApiView extends BaseApiView
         // product's).
         if (isset($item->shipments) && \is_array($item->shipments)) {
             $item->shipments = array_values(array_map('intval', $item->shipments));
+        }
+
+        // Who may see and buy it, by id; its layouts as an object of the form's names ('' for the menu's or the shop's).
+        foreach (['allowedUsers', 'allowedUserGroups'] as $list) {
+            if (isset($item->$list) && \is_array($item->$list)) {
+                $item->$list = array_values(array_map('intval', $item->$list));
+            }
+        }
+
+        if (isset($item->layouts) && \is_array($item->layouts)) {
+            $item->layouts = (object) $item->layouts;
+        }
+
+        if (\is_object($item) && property_exists($item, 'low_stock_notify')) {
+            $item->low_stock_notify = (int) $item->low_stock_notify;
         }
 
         // The related products, in their order, each {item_id, combination_id (null for none), values (an object of

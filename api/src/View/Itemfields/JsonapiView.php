@@ -43,6 +43,9 @@ class JsonApiView extends BaseApiView
         'searchable',
         'show_on_listing',
         'placement',
+        // Its visibility rule (the rule builder's, null for none) and what an inactive rule does (hide, disable).
+        'showon',
+        'showon_effect',
         'state',
         'ordering',
         'categories',

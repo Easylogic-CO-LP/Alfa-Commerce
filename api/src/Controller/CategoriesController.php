@@ -13,7 +13,11 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
+use Joomla\CMS\MVC\Controller\Exception\Save;
+use Joomla\CMS\MVC\Model\AdminModel;
 
 /**
  * The Categories controller
@@ -22,7 +26,10 @@ use Joomla\CMS\MVC\Controller\ApiController;
  */
 class CategoriesController extends ApiController
 {
+    use AnswersFromServices;
+    use RunsListBatch;
     use HasApiGuards {
+        taskActions as private crudTaskActions;
         preprocessSaveData as private guardedPreprocessSaveData;
     }
 
@@ -118,6 +125,65 @@ class CategoriesController extends ApiController
         }
 
         return parent::displayList();
+    }
+
+    /**
+     * The tasks of the categories and what each asks: the list's Batch asks edit, as the list asks it.
+     *
+     * @return array<string, list<string>>
+     *
+     * @since  2.3.0
+     */
+    protected function taskActions(): array
+    {
+        return ['batch' => ['edit']] + $this->crudTaskActions();
+    }
+
+    /**
+     * POST v1/alfa/categories/batch: the Categories list's Batch, {"cid": [4, 7], "batch": {"parent_id": 3}}, run by
+     * the category model's batch command as the list's Batch dialog runs it ({@see RunsListBatch}): parent_id moves
+     * each category under that category, "root" (or 0) to the top level. The model's own checks hold: a destination
+     * that is archived, trashed or inside one is refused whole; a category that would sit under itself, one another user
+     * holds checked out, and one whose address another category already has under the destination stay where they are,
+     * each said in meta.batch.messages.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function batch()
+    {
+        $body = $this->bodyObject(example: '{"cid": [4, 7], "batch": {"parent_id": 3}}');
+        $warnings = $this->unknownKeys(body: $body, keys: ['cid', 'batch'], what: 'a batch');
+        [$ids, $fields, $refusals] = $this->batchOf(body: $body, table: '#__alfa_categories');
+        array_push($warnings, ...$this->unknownKeys(body: $fields, keys: ['parent_id'], what: 'the Batch dialog of categories', pointer: '/batch'));
+        $parent = $fields['parent_id'] ?? null;
+
+        if ($parent === 'root' || $parent === 0) {
+            $parent = 'root';
+        } elseif (\is_int($parent) && $parent > 0) {
+            [, $parentRefusals] = $this->existingIds(value: [$parent], table: '#__alfa_categories', pointer: '/batch/parent_id', allowEmpty: false);
+
+            foreach ($parentRefusals as $refusal) {
+                $refusals[] = new Refusal(code: $refusal->code, sentence: $refusal->sentence, pointer: '/batch/parent_id');
+            }
+
+            $parent = (string) $parent;
+        } elseif (\is_array($body['batch'] ?? null)) {
+            $refusals[] = new Refusal(code: 'invalid', sentence: 'send the id of the category to move them under, or "root" for the top level.', pointer: '/batch/parent_id');
+        }
+
+        if ($refusals !== []) {
+            return $this->refuse(refusals: $refusals);
+        }
+
+        $model = $this->getModel('Category', 'Administrator', ['ignore_request' => true]);
+
+        if (!$model instanceof AdminModel) {
+            throw new Save(Text::_('JLIB_APPLICATION_ERROR_MODEL_CREATE'), 500);
+        }
+
+        return $this->runBatch(model: $model, commands: ['parent_id' => $parent], ids: $ids, changed: ['parent_id'], context: 'com_alfa.category', warnings: $warnings);
     }
 
     /**

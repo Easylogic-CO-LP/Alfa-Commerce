@@ -94,6 +94,34 @@ class FormfieldModel extends AlfaAdminModel
     ];
 
     /**
+     * Value carrying "No group" through the batch: the dialog posts it as '0', which core's AdminModel::batch() reads
+     * as no command at all (it dispatches on `!empty($commands[$identifier])`) and refuses the batch as empty.
+     *
+     * @since  2.3.0
+     */
+    private const BATCH_GROUP_NONE = 'none';
+
+    /**
+     * Run the list's batch, its "No group" carried as a word core does not drop.
+     *
+     * @param array $commands The batch's values, by command.
+     * @param array $pks The field ids.
+     * @param array $contexts The context of each field.
+     *
+     * @return bool True on success.
+     *
+     * @since  2.3.0
+     */
+    public function batch($commands, $pks, $contexts)
+    {
+        if (\array_key_exists('group_id', (array) $commands) && \is_scalar($commands['group_id']) && (string) $commands['group_id'] === '0') {
+            $commands['group_id'] = self::BATCH_GROUP_NONE;
+        }
+
+        return parent::batch($commands, $pks, $contexts);
+    }
+
+    /**
      * Reassign selected fields to the chosen group (0 = ungrouped).
      * @since  1.0.0
      */
@@ -106,7 +134,7 @@ class FormfieldModel extends AlfaAdminModel
             return true;
         }
 
-        $groupId = (int) $value;
+        $groupId = $value === self::BATCH_GROUP_NONE ? 0 : (int) $value;
 
         // Reject non-zero ids that don't exist in the groups table (prevents orphan assignments).
         if ($groupId > 0) {

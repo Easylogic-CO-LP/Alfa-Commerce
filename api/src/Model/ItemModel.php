@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Api\Model;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\FieldParams;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
@@ -42,7 +43,7 @@ class ItemModel extends AdminItemModel
         $item = parent::getItem($pk);
 
         if ($item && !empty($item->id)) {
-            foreach (['name', 'alias', 'short_desc', 'full_desc', 'meta_title', 'meta_desc'] as $field) {
+            foreach (['name', 'alias', 'short_desc', 'full_desc', 'meta_title', 'meta_desc', 'stock_low_message', 'stock_zero_message'] as $field) {
                 $item->$field = MultilingualHelper::getTranslatedValue(
                     id:                (int) $item->id,
                     tableName:         '#__alfa_items',
@@ -64,6 +65,22 @@ class ItemModel extends AdminItemModel
             }
 
             $this->attachFieldGraph($item);
+
+            // The product's field order (the ids of its fields, in its order) and its Required choices (field id to true
+            // or false, for each field the product pins; one left out follows the field), as its Variants tab keeps them:
+            // the shape a write sends.
+            $item->field_order = array_column($item->fields, 'id');
+            $item->field_required = [];
+
+            foreach ($item->field_order as $fieldId) {
+                $pinned = FieldParams::read(scope: FieldParams::SCOPE_ITEM, scopeId: (int) $item->id, fieldId: (int) $fieldId)->get('required');
+
+                if ($pinned !== null && (string) $pinned !== '') {
+                    $item->field_required[(string) $fieldId] = (string) $pinned === '1';
+                }
+            }
+
+            $item->field_required = (object) $item->field_required;
 
             // The shipping list of each combination, as its window shows it: shipments_scope inherit (as the product),
             // all or only, and shipments, null as the product's (the item's shipments), [] every method, else the
