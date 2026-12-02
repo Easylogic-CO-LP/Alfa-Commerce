@@ -32,7 +32,7 @@ if (!\is_object($field) || $values === []) {
 }
 
 $esc = static fn (mixed $text): string => htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
-$name = $esc($field->display_name ?? $field->field_name ?? '');
+$name = $esc($field->display_name ?? ('#' . (int) $field->id));
 ?>
 <?php if (($displayData['slot'] ?? '') === ItemSurface::SpecificationsSection->value) : ?>
 <th scope="row" class="spec-field-label item-field-readonly-name"><?php echo $name; ?></th>

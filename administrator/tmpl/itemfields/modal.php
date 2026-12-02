@@ -91,9 +91,6 @@ $showValues = $this->modalItem > 0;
                             <th scope="col">
                                 <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ITEMFIELDS_NAME', 'name', $listDirn, $listOrder); ?>
                             </th>
-                            <th scope="col">
-                                <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ITEMFIELDS_FIELD_NAME', 'a.field_name', $listDirn, $listOrder); ?>
-                            </th>
                             <?php if ($showValues) : ?>
                                 <th scope="col"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES'); ?></th>
                             <?php endif; ?>
@@ -105,9 +102,8 @@ $showValues = $this->modalItem > 0;
                     <tbody>
                         <?php foreach ($this->items as $i => $item) : ?>
                             <?php
-                            // The field as staff know it: its name in their language, else its key.
-                            $key = (string) $item->field_name;
-                            $title = trim((string) ($item->name ?? '')) ?: $key;
+                            // The field as staff know it: its name in their language, else its number.
+                            $title = trim((string) ($item->name ?? '')) ?: '#' . (int) $item->id;
                             $values = $this->modalValues[(int) $item->id] ?? [];
                             $select = fn (string $token): string => 'data-content-select data-content-type="com_alfa.itemfield"'
                                 . ' data-id="' . (int) $item->id . '"'
@@ -133,7 +129,6 @@ $showValues = $this->modalItem > 0;
                                         </button>
                                     </span>
                                 </th>
-                                <td><code><?php echo $this->escape($key); ?></code></td>
                                 <?php if ($showValues) : ?>
                                     <td>
                                         <?php if ($values === []) : ?>

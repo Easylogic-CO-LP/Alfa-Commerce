@@ -25,10 +25,8 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemFieldValueService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
-use Joomla\String\StringHelper;
 use Throwable;
 
 /**
@@ -54,9 +52,9 @@ class ItemfieldModel extends AlfaAdminModel
 
     /*
      * CONTRACT COVERAGE NOTES:
-     * - save() returns before parent::save() when the machine field_name cannot be
-     *   derived from any language's name: nothing persisted, so the contract's
-     *   onAlfaAdminValidate/BeforeSave/AfterSave bracket rightly does not fire.
+     * - save() returns before parent::save() when a new category is not available:
+     *   nothing persisted, so the contract's onAlfaAdminValidate/BeforeSave/AfterSave
+     *   bracket rightly does not fire.
      * - delete() returns before parent::delete() on an empty id batch and when the
      *   combination-bound guard vetoes the batch: nothing reached the table, so
      *   the delete bracket fires only for batches that actually delete.
@@ -248,48 +246,6 @@ class ItemfieldModel extends AlfaAdminModel
         $table = $this->getTable();
         $key = $table->getKeyName();
         $isNew = ($data[$key] ?? 0) <= 0;
-
-        // field_name is the field's key (not translatable), a label the shop may change at any time: a text and a
-        // template name the field by its number. When left blank it is made from the name, preferring the default
-        // language, then any other language that has a value. A write that leaves the key out (a REST PATCH of
-        // another column) keeps the stored one.
-        if (!$isNew && !\array_key_exists('field_name', $data) && $table->load((int) $data[$key])) {
-            $data['field_name'] = (string) $table->field_name;
-        }
-
-        if (empty($data['field_name'])) {
-            $candidates = [$data['name_' . MultilingualHelper::getDefaultLanguageTag()] ?? ''];
-
-            foreach ($data as $dataKey => $dataValue) {
-                if (is_string($dataValue) && str_starts_with($dataKey, 'name_')) {
-                    $candidates[] = $dataValue;
-                }
-            }
-
-            foreach ($candidates as $candidate) {
-                if (trim((string) $candidate) !== '') {
-                    $data['field_name'] = $candidate;
-                    break;
-                }
-            }
-        }
-
-        $data['field_name'] = OutputFilter::stringURLSafe((string) ($data['field_name'] ?? ''));
-
-        if ($data['field_name'] === '') {
-            $this->setError(Text::_('COM_ALFA_ITEMFIELD_NAME_REQUIRED'));
-
-            return false;
-        }
-
-        // The column carries a UNIQUE key: increment with a dash suffix until
-        // free (ignoring the record itself on edit).
-        while ($table->load(['field_name' => $data['field_name']])) {
-            if ((int) $table->id === (int) ($data[$key] ?? 0)) {
-                break;
-            }
-            $data['field_name'] = StringHelper::increment($data['field_name'], 'dash');
-        }
 
         // VISIBILITY: fold the standalone showon rule + effect into the params JSON. Items can override per assignment
         // in their wizard. A write that leaves out the rule, its effect or the plugin's settings (a REST PATCH of other

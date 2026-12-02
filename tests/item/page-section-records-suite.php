@@ -12,18 +12,24 @@
  *   [PR2] ★ a key another section holds is never taken: the second section of the same title gets -2; a key typed
  *         that another holds is saved with the next free number and the save says so; a key the page gives its own
  *         sections (description) is saved as description-2.
- *   [PR3] a text section without a title in the default language is refused, and so are a field section without an
- *         informational field and an unknown type; nothing is saved by a refusal.
- *   [PR4] a field section names an informational field; with no title its key is the field's machine name.
+ *   [PR3] a section without a title in the default language is refused unless its text there is one variable alone;
+ *         nothing is saved by a refusal.
+ *   [PR4] ★ a section of {afield N} alone saves without a title, its key made from the field's name; a section that
+ *         names a variable the shop does not have, {afeild 3}, is saved and the save warns, naming what was meant.
  *   [PR5] ★ the list's order is the page's: the published sections are read in their ordering, a section moved in
  *         the list moves on the page, an unpublished one is not read, and a section limited to categories applies to
  *         the products of those only.
- *   [PR6] ★ deleting a section deletes the products' sections written in its place, and its categories.
+ *   [PR6] ★ deleting a section deletes the products' sections written in its place, its categories and those it was
+ *         not shown in.
+ *   [PR7] ★ the reach: a section saved with no word reaches the subcategories; Except in is stored; a section of a
+ *         category with its subcategories reaches a product only in a subcategory, without them it does not; a
+ *         product of an excluded category's subcategory is kept out whatever its other categories; the count the
+ *         form shows and the products list's filter Shown with page section are the same products.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
- * Fixtures: two categories, an informational choice field and one the customer chooses, a product's section row, and
- * the sections this run saves; all written inside the fixture transaction and rolled back. The language tables of the
+ * Fixtures: categories, one below another, an informational choice field, published products of them, a product's
+ * section row, and the sections this run saves; all written inside the fixture transaction and rolled back. The language tables of the
  * page sections and of the products' sections are made before it opens (a table made inside it would commit it).
  * Nothing survives the run and no shop stock is read or moved.
  *
@@ -51,6 +57,8 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
+use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\UserFactoryInterface;
@@ -165,7 +173,7 @@ $count = static fn (): int => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db-
 
 try {
     $title = 'Warranty & Returns ' . $run;
-    $text = ['type' => 'text', 'title_' . $default => $title, 'body_' . $default => '<p>Two years.</p>'];
+    $text = ['title_' . $default => $title, 'body_' . $default => '<p>Two years.</p>'];
 
     // [PR1] a key made from the title.
     $first = $save($text);
@@ -186,26 +194,29 @@ try {
 
     // [PR3] refusals.
     $sections = $count();
-    $untitled = $save(['type' => 'text', 'body_' . $default => '<p>No title.</p>', 'section_key' => 'untitled-' . $run]);
-    check('[PR3] ★ a text section without a title in the default language is refused', [$untitled['saved'], $untitled['error'] !== ''], [false, true]);
+    $untitled = $save(['body_' . $default => '<p>No title.</p>', 'section_key' => 'untitled-' . $run]);
+    check('[PR3] ★ a section without a title in the default language is refused', [$untitled['saved'], $untitled['error'] !== ''], [false, true]);
 
     $category = $fx->category(state: 1);
-    $chosen = $fx->choiceField(values: ['Red ' . $run], categoryId: $category);
     $info = $fx->choiceField(values: ['Wool ' . $run], categoryId: $category);
-    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 1 WHERE ' . $db->quoteName('id') . ' = ' . (int) $info['field_id'])->execute();
+    $infoId = (int) $info['field_id'];
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 1 WHERE ' . $db->quoteName('id') . ' = ' . $infoId)->execute();
 
-    $notInformational = $save(['type' => 'field', 'field_id' => (int) $chosen['field_id']]);
-    check('[PR3] a field section showing a field the customer chooses is refused', [$notInformational['saved'], $notInformational['error'] !== ''], [false, true]);
-
-    $unknown = $save(['type' => 'sideways', 'title_' . $default => 'Sideways ' . $run]);
-    check('[PR3] an unknown type is refused', [$unknown['saved'], $unknown['error'] !== ''], [false, true]);
+    $wordsAndVariable = $save(['body_' . $default => '<p>Made of {afield ' . $infoId . '}.</p>']);
+    check('[PR3] so is one whose text is a variable with words around it', [$wordsAndVariable['saved'], $wordsAndVariable['error'] !== ''], [false, true]);
     check('[PR3] nothing was saved by a refusal', $count(), $sections);
 
-    // [PR4] a field section.
-    $infoName = (string) $db->setQuery('SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $info['field_id'])->loadResult();
-    $fieldSection = $save(['type' => 'field', 'field_id' => (int) $info['field_id']]);
-    check('[PR4] a field section names an informational field', [$fieldSection['saved'], $fieldSection['error']], [true, '']);
-    check('[PR4] with no title, its key is the field\'s machine name', $keyOf($fieldSection['id']), PageSectionRecords::key($infoName));
+    // [PR4] one variable alone, and a variable the shop does not have.
+    $fieldSection = $save(['body_' . $default => '<p>{afield ' . $infoId . '}</p>']);
+    check('[PR4] ★ a section of {afield N} alone saves without a title', [$fieldSection['saved'], $fieldSection['error']], [true, '']);
+    $fieldName = SectionVariables::untitled(db: $db, body: '<p>{afield ' . $infoId . '}</p>');
+    check('[PR4] its key is made from the field\'s name', [$fieldName !== '', $keyOf($fieldSection['id'])], [true, PageSectionRecords::key(OutputFilter::stringURLSafe($fieldName))]);
+
+    $typo = $save(['title_' . $default => 'Typo ' . $run, 'body_' . $default => '<p>Made of {afeild ' . $infoId . '}.</p>']);
+    check('[PR4] ★ a section naming a variable the shop does not have is saved, and the save warns naming what was meant', [
+        $typo['saved'],
+        \count(array_filter($typo['said'], static fn (string $message): bool => str_contains($message, '{afeild ' . $infoId . '}') && str_contains($message, '{afield ' . $infoId . '}'))),
+    ], [true, 1]);
 
     // [PR5] the order.
     $ordered = [$fieldSection['id'], $first['id'], $second['id']];
@@ -214,9 +225,9 @@ try {
         $db->setQuery('UPDATE ' . $db->quoteName(PageSectionRecords::TABLE) . ' SET ' . $db->quoteName('ordering') . ' = ' . (900000 + $place) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id)->execute();
     }
 
-    $db->setQuery('UPDATE ' . $db->quoteName(PageSectionRecords::TABLE) . ' SET ' . $db->quoteName('state') . ' = 0 WHERE ' . $db->quoteName('id') . ' = ' . $typed['id'])->execute();
+    $db->setQuery('UPDATE ' . $db->quoteName(PageSectionRecords::TABLE) . ' SET ' . $db->quoteName('state') . ' = 0 WHERE ' . $db->quoteName('id') . ' IN (' . $typed['id'] . ', ' . $typo['id'] . ')')->execute();
     PageSectionRecords::forget();
-    $mine = static fn (array $read): array => array_values(array_filter(array_column($read, 'id'), static fn (int $id): bool => \in_array($id, [$first['id'], $second['id'], $typed['id'], $own['id'], $fieldSection['id']], true)));
+    $mine = static fn (array $read): array => array_values(array_filter(array_column($read, 'id'), static fn (int $id): bool => \in_array($id, [$first['id'], $second['id'], $typed['id'], $own['id'], $fieldSection['id'], $typo['id']], true)));
 
     check('[PR5] ★ the published sections are read in their ordering; an unpublished one is not read', \array_slice($mine(PageSectionRecords::published(db: $db)), -3), $ordered);
 
@@ -249,7 +260,71 @@ try {
 
     check('[PR6] fixture: the section was deleted', [$deleted, $left(PageSectionRecords::TABLE, 'id', $first['id'])], [true, 0]);
     check('[PR6] ★ the product\'s section written in its place went with it; its section of its own stayed', [$left(ItemSections::TABLE, 'page_section_id', $first['id']), $left(ItemSections::TABLE, 'item_id', $itemId)], [0, 1]);
-    check('[PR6] and its categories', $left(PageSectionRecords::CATEGORIES, 'page_section_id', $first['id']), 0);
+    check('[PR6] and its categories, and those it was not shown in', [$left(PageSectionRecords::CATEGORIES, 'page_section_id', $first['id']), $left(PageSectionRecords::EXCLUDED, 'page_section_id', $first['id'])], [0, 0]);
+
+    // [PR7] the reach: Clothes > Knitwear, Gift cards > Digital, each with a published product of its own.
+    $clothes = $fx->category(state: 1);
+    $knitwear = $fx->category(state: 1);
+    $gifts = $fx->category(state: 1);
+    $digital = $fx->category(state: 1);
+
+    foreach ([$knitwear => $clothes, $digital => $gifts] as $child => $parent) {
+        $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_categories') . ' SET ' . $db->quoteName('parent_id') . ' = ' . $parent . ' WHERE ' . $db->quoteName('id') . ' = ' . $child)->execute();
+    }
+
+    PageSectionRecords::forget();
+    $products = [];
+
+    foreach (['clothes' => $clothes, 'knitwear' => $knitwear, 'digital' => $digital] as $name => $in) {
+        $products[$name] = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $in]);
+    }
+
+    // A jumper that is also a gift: in Knitwear and in Gift cards > Digital.
+    $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_items_categories') . ' (' . implode(', ', $db->quoteName(['item_id', 'category_id'])) . ') VALUES (' . $products['knitwear'] . ', ' . $digital . ')')->execute();
+
+    $sized = $save(['title_' . $default => 'Sizes ' . $run, 'body_' . $default => '<p>Sizes.</p>', 'categories' => [$clothes]]);
+    $clothesOnly = $save(['title_' . $default => 'Clothes only ' . $run, 'body_' . $default => '<p>Clothes.</p>', 'categories' => [$clothes], 'with_subcategories' => 0]);
+    $notGifts = $save(['title_' . $default => 'Not gifts ' . $run, 'body_' . $default => '<p>Delivery.</p>', 'categories' => [$clothes], 'excluded_categories' => [$gifts]]);
+    check('[PR7] fixture: the three sections were saved', [$sized['error'], $clothesOnly['error'], $notGifts['error']], ['', '', '']);
+
+    $stored = PageSectionRecords::storedReach(db: $db, id: $notGifts['id']);
+    check('[PR7] ★ a section saved with no word reaches the subcategories, one saved with No does not; Except in is stored', [
+        PageSectionRecords::storedReach(db: $db, id: $sized['id'])['with_subcategories'],
+        PageSectionRecords::storedReach(db: $db, id: $clothesOnly['id'])['with_subcategories'],
+        $stored['categories'],
+        $stored['excluded'],
+    ], [true, false, [$clothes], [$gifts]]);
+
+    $reached = static function (int $id) use ($db): array {
+        $reach = PageSectionRecords::storedReach(db: $db, id: $id);
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('a.id'))
+            ->from($db->quoteName('#__alfa_items', 'a'))
+            ->where($db->quoteName('a.state') . ' = 1')
+            ->where(PageSectionRecords::reachSql(db: $db, categories: $reach['categories'], withSubcategories: $reach['with_subcategories'], excluded: $reach['excluded'], itemId: $db->quoteName('a.id')));
+
+        return array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
+    };
+    $ofRun = static fn (array $ids): array => array_values(array_intersect(array_values($products), $ids));
+    check('[PR7] ★ with the subcategories it reaches the product only in Knitwear; without them, only the product of Clothes itself', [
+        $ofRun($reached($sized['id'])),
+        $ofRun($reached($clothesOnly['id'])),
+    ], [[$products['clothes'], $products['knitwear']], [$products['clothes']]]);
+    check('[PR7] ★ Except Gift cards keeps out the jumper that is also in Gift cards > Digital', $ofRun($reached($notGifts['id'])), [$products['clothes']]);
+
+    $listed = static function (int $id) use ($factory): array {
+        $list = $factory->createModel('Items', 'Administrator', ['ignore_request' => true]);
+        $list->setState('filter.page_section', $id);
+        $list->setState('filter.state', '1');
+        $list->setState('list.limit', 0);
+        $list->setState('list.start', 0);
+
+        return array_map(static fn (object $row): int => (int) $row->id, $list->getItems() ?: []);
+    };
+    check('[PR7] ★ the count the form shows and the products list\'s filter are the same products', [
+        PageSectionRecords::reachCount(db: $db, categories: [$clothes], withSubcategories: true, excluded: [$gifts]) === \count($reached($notGifts['id'])),
+        $ofRun($listed($notGifts['id'])),
+    ], [true, [$products['clothes']]]);
 } finally {
     $fx->rollback();
     PageSectionRecords::forget();

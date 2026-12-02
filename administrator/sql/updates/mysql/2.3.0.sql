@@ -302,8 +302,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_api_keys` (
 
 -- A value's code
 
--- An item field's value gets a machine key of its own, unique in its field: an ERP names a value by its field's
--- field_name and the value's code instead of an id. Codes start empty; staff (the field's Values tab) or the REST API set
+-- An item field's value gets a machine key of its own, unique in its field: an ERP names a value by its field's id and
+-- the value's code instead of the value's id. Codes start empty; staff (the field's Values tab) or the REST API set
 -- them. A site that ran an earlier copy of this file gets the column and the key from script.php. The install SQL has
 -- the same column and key.
 
@@ -595,22 +595,20 @@ ALTER TABLE `#__alfa_item_fields` ADD COLUMN `placement` varchar(32) NOT NULL DE
 -- Page sections
 
 -- The shop's page sections are records (the Page sections screen), in the order the product page shows them, each
--- applying to the categories it names (none = every product); a product's own section replaces one by its id, or is a
--- section of its own. The install SQL has the same tables; each statement runs again harmlessly. A shop that ran a
--- build of this version before the page sections became records holds #__alfa_item_sections with a section_key and a
--- position column: script.php adds the new columns, carries those rows over and drops the two.
+-- applying to the categories it names (none = every product) and, as it says, the categories below them, but those it
+-- leaves out; a product's own section replaces one by its id, or is a section of its own. The install SQL has the same
+-- tables; each statement runs again harmlessly.
 
 CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   -- Translatable fields (title, body) live ONLY in the per-language tables #__alfa_page_sections_<langtag>. No main-table copy.
   `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: lower-case letters, digits and hyphens; the product page''s element id is section-<key>',
-  `type` varchar(20) NOT NULL DEFAULT 'text' COMMENT 'What the section shows: text (its title and body), payment-methods or shipment-methods (that block, out of the buy form), field (the values of an informational item field)',
-  `field_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The informational item field (#__alfa_item_fields) a field section shows; 0 for the other types',
   `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content',
   `state` tinyint(1) DEFAULT 1,
   `publish_up` datetime DEFAULT NULL COMMENT 'UTC: the section is shown from this moment; NULL = no start',
   `publish_down` datetime DEFAULT NULL COMMENT 'UTC: the section is shown until this moment and not after it; NULL = no end',
   `access` int(11) UNSIGNED NOT NULL DEFAULT 1 COMMENT 'The Joomla viewing access level (#__viewlevels) a visitor needs to be shown the section; 1 = Public',
+  `with_subcategories` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only',
   `checked_out` int(11) UNSIGNED DEFAULT NULL,
   `checked_out_time` datetime DEFAULT NULL,
   `created_by` int(11) DEFAULT 0,
@@ -625,13 +623,16 @@ CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
   KEY `idx_modified_by` (`modified_by`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The shop''s page sections, in the order the product page shows them; title and body in #__alfa_page_sections_<langtag>';
 
--- A section's placement on the product page, its publishing dates and the access level a visitor needs: on a table an
--- earlier build of this version created, the four columns are added with the values that keep every section as it was
--- (with the sections under the product, no dates, Public).
-ALTER TABLE `#__alfa_page_sections` ADD COLUMN `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content' AFTER `field_id` /** CAN FAIL **/;
+-- A section's placement on the product page, its publishing dates, the access level a visitor needs and whether its
+-- categories reach their subcategories: on a table an earlier build of this version created, the columns are added
+-- with the values of a new section (with the sections under the product, no dates, Public, the subcategories too).
+-- The columns that build had for a section's type and field are dropped by script.php (LEFTOVER_COLUMNS): a section
+-- is a text with variables, {ashipping} or {afield 3}.
+ALTER TABLE `#__alfa_page_sections` ADD COLUMN `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content' AFTER `section_key` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_page_sections` ADD COLUMN `publish_up` datetime DEFAULT NULL COMMENT 'UTC: the section is shown from this moment; NULL = no start' AFTER `state` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_page_sections` ADD COLUMN `publish_down` datetime DEFAULT NULL COMMENT 'UTC: the section is shown until this moment and not after it; NULL = no end' AFTER `publish_up` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_page_sections` ADD COLUMN `access` int(11) UNSIGNED NOT NULL DEFAULT 1 COMMENT 'The Joomla viewing access level (#__viewlevels) a visitor needs to be shown the section; 1 = Public' AFTER `publish_down` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_page_sections` ADD COLUMN `with_subcategories` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only' AFTER `access` /** CAN FAIL **/;
 
 CREATE TABLE IF NOT EXISTS `#__alfa_page_section_categories` (
   `page_section_id` int(11) UNSIGNED NOT NULL COMMENT 'The page section (#__alfa_page_sections)',
@@ -639,6 +640,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_page_section_categories` (
   PRIMARY KEY (`page_section_id`, `category_id`),
   KEY `idx_category_id` (`category_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a page section applies to; none = every product';
+
+CREATE TABLE IF NOT EXISTS `#__alfa_page_section_excluded_categories` (
+  `page_section_id` int(11) UNSIGNED NOT NULL COMMENT 'The page section (#__alfa_page_sections)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products, and those of the categories below it, do not show it',
+  PRIMARY KEY (`page_section_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a page section is not shown in, with the categories below them';
 
 CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,

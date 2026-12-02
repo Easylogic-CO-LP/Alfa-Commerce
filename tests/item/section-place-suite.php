@@ -207,7 +207,7 @@ try {
     /** Save a section as the screen does, limited to the run's category; the id saved, or the refusal. */
     $save = static function (array $data) use ($factory, $category): array {
         $model = $factory->createModel('Pagesection', 'Administrator', ['ignore_request' => true]);
-        $saved = $model->save($data + ['id' => 0, 'state' => 1, 'type' => 'text', 'categories' => [$category]]);
+        $saved = $model->save($data + ['id' => 0, 'state' => 1, 'categories' => [$category]]);
 
         return ['saved' => (bool) $saved, 'id' => $saved ? (int) $model->getState('pagesection.id') : 0, 'error' => $saved ? '' : (string) $model->getError()];
     };
@@ -242,7 +242,7 @@ try {
         return $item;
     };
 
-    /** The places of a page a section's element is drawn at: the slots that hold it, and sections for the sections under the product. */
+    /** The places of a page a section's element (section-<its number>) is drawn at: the slots that hold it, and sections for the sections under the product. */
     $whereIs = static function (object $item, string $key): array {
         $at = [];
 
@@ -308,22 +308,22 @@ try {
 
     foreach ($placed as $value => $saved) {
         $expected[$value] = [$value];
-        $drawn[$value] = $whereIs($item, 'sp-' . $value . '-' . $run);
+        $drawn[$value] = $whereIs($item, (string) $saved['id']);
     }
 
     $expected['unplaced'] = ['sections'];
-    $drawn['unplaced'] = $whereIs($item, 'sp-unplaced-' . $run);
+    $drawn['unplaced'] = $whereIs($item, (string) $unplaced['id']);
     check('[SP2] ★ each section is drawn at its place and at no other; with the sections under the product, among them and in no slot', $drawn, $expected);
 
     $price = Surface::render($item, ItemSurface::Price);
     check('[SP2] ★ under the price, the block holds the section\'s title and its content', [
-        str_contains($price, '<section class="section-block" id="section-sp-price-' . $run . '"'),
+        str_contains($price, '<section class="section-block" id="section-' . $placed['price']['id'] . '"'),
         str_contains($price, 'SP price ' . $run),
         str_contains($price, 'Body price ' . $run),
     ], [true, true, true]);
 
     $byKey = array_column(PageSections::collect($item), null, 'key');
-    check('[SP2] the section placed in the description is drawn inside the description section', str_contains((string) ($byKey[PageSections::DESCRIPTION]['body'] ?? ''), 'id="section-sp-full-description-' . $run . '"'), true);
+    check('[SP2] the section placed in the description is drawn inside the description section', str_contains((string) ($byKey[PageSections::DESCRIPTION]['body'] ?? ''), 'id="section-' . $placed['full-description']['id'] . '"'), true);
 
     // [SP3] the product's own sections.
     ItemSections::replace(db: $db, itemId: $itemId, rows: ItemSections::posted([
@@ -335,12 +335,12 @@ try {
     $price = Surface::render($item, ItemSurface::Price);
     $collected = PageSections::collect($item);
     check('[SP3] ★ a product\'s section that replaces the section under the price is drawn there, with its own title and content', [
-        str_contains($price, 'id="section-sp-price-' . $run . '"'),
+        str_contains($price, 'id="section-' . $placed['price']['id'] . '"'),
         str_contains($price, 'SP our note ' . $run),
         str_contains($price, 'SP our body ' . $run),
         str_contains($price, 'Body price ' . $run),
     ], [true, true, true, false]);
-    check('[SP3] ★ one that hides the section under the title leaves that place empty of it', $whereIs($item, 'sp-title-' . $run), []);
+    check('[SP3] ★ one that hides the section under the title leaves that place empty of it', $whereIs($item, (string) $placed['title']['id']), []);
     $ownTitles = array_column(array_filter($collected, static fn (array $section): bool => str_starts_with($section['key'], 'own-')), 'title');
     check('[SP3] one of its own is with the sections under the product', \in_array('SP story ' . $run, $ownTitles, true), true);
     ItemSections::replace(db: $db, itemId: $itemId, rows: []);
@@ -388,9 +388,9 @@ try {
     $memberPage = $page($visitor($memberLevels));
     check('[SP5] ★ a guest is not shown it, in no place; a visitor who holds the level is shown it under the title', [
         \in_array('sp-members-' . $run, array_column((array) $guestPage->pageSections, 'key'), true),
-        $whereIs($guestPage, 'sp-members-' . $run),
+        $whereIs($guestPage, (string) $members['id']),
         \in_array('sp-members-' . $run, array_column((array) $memberPage->pageSections, 'key'), true),
-        $whereIs($memberPage, 'sp-members-' . $run),
+        $whereIs($memberPage, (string) $members['id']),
     ], [false, [], true, [ItemSurface::Title->value]]);
     check('[SP5] ★ the request\'s read holds it for every visitor; what it gives a guest leaves it out', [
         \in_array('sp-members-' . $run, array_column(PageSectionRecords::published(db: $db), 'key'), true),

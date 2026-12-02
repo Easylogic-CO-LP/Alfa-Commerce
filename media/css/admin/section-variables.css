@@ -1,0 +1,34 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
+ * The Variables panel beside a page section's editor (the layout pagesection.variables): its groups scroll on their
+ * own beside a tall editor, each variable on its own line with its other forms after its name.
+ */
+.alfa-section-variables-groups {
+    max-height: 36rem;
+    overflow-y: auto;
+}
+
+.alfa-variable {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem;
+    margin-bottom: .25rem;
+}
+
+.alfa-variable[hidden],
+.alfa-section-variables-groups > section[hidden] {
+    display: none;
+}
+
+.alfa-variable-form {
+    padding-inline: .25rem;
+}
+
+.alfa-section-start .btn {
+    margin: 0 .25rem .25rem 0;
+}

@@ -81,10 +81,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                         </th>
 
                         <th class="d-none d-md-table-cell">
-                            <?php echo Text::_('COM_ALFA_ITEMFIELDS_FIELD_NAME'); ?>
-                        </th>
-
-                        <th class="d-none d-md-table-cell">
                             <?php echo Text::_('COM_ALFA_ITEMFIELDS_TYPE'); ?>
                         </th>
 
@@ -174,10 +170,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                         <?php echo Text::_('COM_ALFA_ITEMFIELDS_SHOW_ITEMS'); ?>
                                     </a>
                                 </div>
-                            </td>
-
-                            <td class="d-none d-md-table-cell">
-                                <code class="raw-value"><?php echo $this->escape($item->field_name); ?></code>
                             </td>
 
                             <td class="d-none d-md-table-cell">

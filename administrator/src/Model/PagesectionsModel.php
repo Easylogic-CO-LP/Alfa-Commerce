@@ -14,12 +14,13 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTexts;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
  * The list of the shop's page sections: in their order, the order the product page shows them in at each place, each
- * with the categories it applies to, the field a field section shows and the name of its access level.
+ * with the categories it applies to and those it is not shown in, and the name of its access level.
  *
  * @since  2.3.0
  */
@@ -32,7 +33,7 @@ class PagesectionsModel extends AlfaListModel
     protected string $alfaEntity = 'pagesection';
 
     /**
-     * The page's rows with their categories and fields, once read.
+     * The page's rows with their categories, once read.
      *
      * @var array|null
      * @since  2.3.0
@@ -54,7 +55,6 @@ class PagesectionsModel extends AlfaListModel
                 'ordering', 'a.ordering',
                 'id', 'a.id',
                 'state', 'a.state',
-                'type', 'a.type',
                 'created_by', 'a.created_by',
                 'modified_by', 'a.modified_by',
                 // Translatable: resolved via the lang-table COALESCE alias.
@@ -66,8 +66,9 @@ class PagesectionsModel extends AlfaListModel
     }
 
     /**
-     * The rows of the page, each with the categories it applies to ({id, name}, none for every product) and, for a
-     * field section, the field's name.
+     * The rows of the page, each with the categories it applies to and those it is not shown in ({id, name}; none for
+     * every product), and the name it is listed by when it has no title (shown_as): for a body of one variable, the
+     * variable's name ({@see SectionVariables::untitled()}), else its key.
      *
      * @return mixed Array of data items on success, false on failure.
      *
@@ -86,28 +87,28 @@ class PagesectionsModel extends AlfaListModel
         }
 
         $db = $this->getDatabase();
-        $categories = MultilingualHelper::fetchRelated(
+        $related = static fn (string $idsProperty): array => MultilingualHelper::fetchRelated(
             db:                $db,
             items:             $items,
-            idsProperty:       'category_ids',
+            idsProperty:       $idsProperty,
             table:             '#__alfa_categories',
             langTableBase:     '#__alfa_categories',
             langPrimaryColumn: 'id_category',
             langFields:        ['name'],
         );
-        $fields = MultilingualHelper::fetchRelated(
-            db:                $db,
-            items:             $items,
-            idsProperty:       'field_id',
-            table:             '#__alfa_item_fields',
-            langTableBase:     '#__alfa_item_fields',
-            langPrimaryColumn: 'id_item_field',
-            langFields:        ['name'],
+        $categories = $related('category_ids');
+        $excluded = $related('excluded_ids');
+        $untitled = array_map(
+            static fn (object $item): int => (int) $item->id,
+            array_filter($items, static fn (object $item): bool => trim((string) $item->title) === ''),
         );
+        $texts = SectionTexts::of(db: $db, table: PageSectionRecords::TABLE, langPk: PageSectionRecords::LANG_PK, ids: $untitled);
 
         foreach ($items as $item) {
             MultilingualHelper::bindRelated($item, 'categories', $categories);
-            $item->field_name = (string) ($fields[(int) $item->id][(int) $item->field_id]['name'] ?? '');
+            MultilingualHelper::bindRelated($item, 'excluded_categories', $excluded);
+            $body = (string) ($texts[(int) $item->id]['default_body'] ?? '');
+            $item->shown_as = $body !== '' ? SectionVariables::untitled(db: $db, body: $body) : '';
         }
 
         return $this->enriched = $items;
@@ -196,6 +197,15 @@ class PagesectionsModel extends AlfaListModel
             junctionValue: 'category_id',
             selectAlias:   'category_ids',
         );
+        MultilingualHelper::addRelatedIdsToQuery(
+            query:         $query,
+            mainAlias:     'a',
+            mainPk:        'id',
+            junctionTable: PageSectionRecords::EXCLUDED,
+            junctionFk:    'page_section_id',
+            junctionValue: 'category_id',
+            selectAlias:   'excluded_ids',
+        );
 
         // Filter by published state
         $published = $this->getState('filter.state');
@@ -204,13 +214,6 @@ class PagesectionsModel extends AlfaListModel
             $query->where('a.state = ' . (int) $published);
         } elseif (empty($published)) {
             $query->where('(a.state IN (0, 1))');
-        }
-
-        // Filter by type
-        $type = PageSectionType::tryOf((string) $this->getState('filter.type'));
-
-        if ($type !== null) {
-            $query->where($db->quoteName('a.type') . ' = ' . $db->quote($type->value));
         }
 
         // Filter by search in the title or the key
