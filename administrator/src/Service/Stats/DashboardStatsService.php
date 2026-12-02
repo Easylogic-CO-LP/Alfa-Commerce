@@ -1222,23 +1222,6 @@ final class DashboardStatsService
     }
 
     /**
-     * The site's current offset from UTC, in seconds.
-     *
-     *
-     * @since  2.0.0
-     */
-    private function offsetSeconds(): int
-    {
-        try {
-            $zone = Factory::getApplication()->get('offset', 'UTC');
-
-            return (new DateTime('now', new DateTimeZone($zone)))->getOffset();
-        } catch (Throwable) {
-            return 0;
-        }
-    }
-
-    /**
      * Midnight, in the merchant's timezone, `days - 1` days ago, as a local Date.
      *
      *
@@ -1546,21 +1529,4 @@ final class DashboardStatsService
         }
     }
 
-    /**
-     * Drop finished orders from a query: nobody needs chasing about those.
-     *
-     * @param \Joomla\Database\QueryInterface $query The query.
-     * @param string $alias The orders table's alias in it.
-     *
-     *
-     * @since  2.0.0
-     */
-    private function excludeCompleted($query, string $alias): void
-    {
-        $ids = OrderStatusHelper::getCompletedIds();
-
-        if ($ids !== []) {
-            $query->whereNotIn($this->db()->quoteName($alias . '.id_order_status'), $ids);
-        }
-    }
 }

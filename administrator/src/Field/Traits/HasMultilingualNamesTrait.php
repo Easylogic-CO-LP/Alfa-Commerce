@@ -187,7 +187,7 @@ trait HasMultilingualNamesTrait
         // lookup or a bare key would read a same-named field at the top level instead.
         $key = self::keyWithGroup(
             key:   MultilingualHelper::buildLangFieldKey($this->fieldname, $formattedLangCode),
-            group: $group ?? $this->group ?? '',
+            group: (string) ($group ?? $this->group),
         );
 
         return $input->exists($key) ? (string) $input->get($key) : '';

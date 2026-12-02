@@ -350,7 +350,7 @@ class PriceContext
      */
     public function withCustomer(User $customer): self
     {
-        $customerId = (int) ($customer->id ?? 0);
+        $customerId = (int) $customer->id;
 
         return new self(
             currencyId: $this->currencyId,

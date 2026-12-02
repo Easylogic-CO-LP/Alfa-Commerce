@@ -40,7 +40,7 @@ use Joomla\Registry\Registry;
  *
  * @since  2.0.0
  */
-class FieldParams
+final class FieldParams
 {
     public const SCOPE_ITEM = 'item';
 
@@ -99,7 +99,7 @@ class FieldParams
      *
      * @since  2.0.0
      */
-    protected function __construct(string $scope, int $scopeId, int $fieldId, int $itemId)
+    private function __construct(string $scope, int $scopeId, int $fieldId, int $itemId)
     {
         $this->scope = $scope;
         $this->scopeId = $scopeId;

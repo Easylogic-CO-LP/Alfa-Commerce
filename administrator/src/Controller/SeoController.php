@@ -68,13 +68,14 @@ class SeoController extends BaseController
         // Check for request forgeries
         $this->checkToken();
 
-        if (!$this->mayPreview(itemType: RequestScalar::cmd(Factory::getApplication()->getInput(), 'itemType'))) {
+        $app = Factory::getApplication();
+
+        if (!$this->mayPreview(itemType: RequestScalar::cmd($app->getInput(), 'itemType'))) {
             echo new JsonResponse(null, Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), true);
-            Factory::getApplication()->close();
+            $app->close();
         }
 
         try {
-            $app = Factory::getApplication();
             $input = $app->getInput();
 
             // Get form data with proper UTF-8 handling
@@ -756,7 +757,7 @@ class SeoController extends BaseController
         $cleanText = FrontendAlfaHelper::cleanContent($html, true, true, true);
 
         // If the text is empty after cleaning, return 0
-        if ($cleanText === '' || $cleanText === null) {
+        if ($cleanText === '') {
             return 0;
         }
 

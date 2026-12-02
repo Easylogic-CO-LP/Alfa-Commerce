@@ -64,7 +64,7 @@ class CartruleController extends FormController
      */
     public function conditionValues(): void
     {
-        $app = $this->app ?? Factory::getApplication();
+        $app = $this->app;
         $app->allowCache(false);
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
 
@@ -75,7 +75,7 @@ class CartruleController extends FormController
 
         if (!AlfaHelper::can(section: 'cartrules', action: 'edit', user: $user)
             && !AlfaHelper::can(section: 'cartrules', action: 'create', user: $user)) {
-            $app->setHeader('status', 403, true);
+            $app->setHeader('status', '403', true);
             $app->sendHeaders();
             echo json_encode(['error' => Text::_('JERROR_ALERTNOAUTHOR')]);
             $app->close();
@@ -97,7 +97,7 @@ class CartruleController extends FormController
         // The lookup returns names of unpublished records too, so the user must
         // also be allowed to list the section being searched.
         if (!AlfaHelper::can(section: $type, action: 'view', user: $user)) {
-            $app->setHeader('status', 403, true);
+            $app->setHeader('status', '403', true);
             $app->sendHeaders();
             echo json_encode(['error' => Text::_('JERROR_ALERTNOAUTHOR')]);
             $app->close();
@@ -143,7 +143,7 @@ class CartruleController extends FormController
         } catch (Throwable $e) {
             // A lookup that fails must not break the form; an empty list just
             // means "nothing to offer", and the merchant can still type.
-            $app->setHeader('status', 500, true);
+            $app->setHeader('status', '500', true);
             $app->sendHeaders();
             echo json_encode([]);
             $app->close();

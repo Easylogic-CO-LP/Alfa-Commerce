@@ -820,7 +820,7 @@ final class OrderCreator
     private static function currentUserId(): int
     {
         try {
-            return (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            return (int) (Factory::getApplication()->getIdentity()->id ?? 0);
         } catch (Throwable) {
             return 0;
         }

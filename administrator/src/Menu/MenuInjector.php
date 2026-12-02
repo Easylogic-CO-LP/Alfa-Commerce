@@ -72,7 +72,7 @@ final class MenuInjector
 
             // Prepend our hidden markup to the component output; the script moves it into
             // #sidebarmenu. Mirrors how the application itself sets the component buffer.
-            $doc->setBuffer($markup . $doc->getBuffer('component'), 'component');
+            $doc->setBuffer($markup . $doc->getBuffer('component'), ['type' => 'component']);
 
             $wa = $doc->getWebAssetManager();
             $wa->registerAndUseStyle('com_alfa.sidebar', 'media/com_alfa/css/admin/sidebar.min.css');

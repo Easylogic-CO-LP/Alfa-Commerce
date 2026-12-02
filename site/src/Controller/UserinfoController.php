@@ -13,9 +13,11 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FormErrors;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Site\Model\UserinfoModel;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -73,7 +75,7 @@ class UserinfoController extends BaseController
         // Server-side validation (the client class is a convenience, not a
         // gate): required/format/showon rules are enforced here just as
         // registration and checkout do, so a crafted POST cannot bypass them.
-        $model = $this->getModel('Userinfo', 'Site');
+        $model = Models::of($this->getModel('Userinfo', 'Site'), UserinfoModel::class);
         $form = $model->getForm($jform, false);
         $validData = $form ? $model->validate($form, $jform) : false;
 

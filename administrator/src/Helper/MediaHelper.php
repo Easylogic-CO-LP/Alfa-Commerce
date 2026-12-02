@@ -2336,10 +2336,13 @@ class MediaHelper
     /**
      * Get placeholder media object from component params
      *
-     * @return object|null Placeholder media object or null if not configured
+     * @param string $placeholderPath The placeholder picture's path (the caller reads it from the Options).
+     *
+     * @return object A media object of type placeholder.
+     *
      * @since  1.0.0
      */
-    private static function getPlaceholderMedia(string $placeholderPath): ?object
+    private static function getPlaceholderMedia(string $placeholderPath): object
     {
         // Create a pseudo-media object matching the structure of real media
         return (object) [
@@ -2436,11 +2439,8 @@ class MediaHelper
             }
         }
 
+        // A GD image is one pixel or more, so the sample holds at least one.
         imagedestroy($gd);
-
-        if ($total === 0) {
-            return '';
-        }
 
         return sprintf(
             'rgb(%d,%d,%d)',
@@ -2497,14 +2497,9 @@ class MediaHelper
             return false;
         }
 
+        // A GD image is one pixel or more on each side.
         $srcW = imagesx($srcGd);
         $srcH = imagesy($srcGd);
-
-        if ($srcW < 1 || $srcH < 1) {
-            imagedestroy($srcGd);
-
-            return false;
-        }
 
         // Scale to fit inside the box, preserving aspect ratio; never upscale.
         [$newW, $newH] = self::thumbnailSize(width: $srcW, height: $srcH, boxWidth: $maxW, boxHeight: $maxH);

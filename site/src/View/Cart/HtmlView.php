@@ -12,11 +12,11 @@ namespace Alfa\Component\Alfa\Site\View\Cart;
 // No direct access
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Event\Payments\OrderProcessViewEvent as PaymentsOrderProcessViewEvent;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
@@ -28,6 +28,7 @@ use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Access\Exception\NotAllowed;
+use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -276,8 +277,13 @@ class HtmlView extends BaseHtmlView
 
             // THE PANELS' CODE, DECLARED WHILE THE PAGE CAN STILL TAKE IT. The
             // AJAX re-renders bring markup only, so every method plugin is
-            // asked here, once, whether or not its method is offered yet.
-            $reading->declareAssets($this->getDocument());
+            // asked here, once, whether or not its method is offered yet. A page with no head (a raw or JSON answer)
+            // has nowhere to declare them.
+            $document = $this->getDocument();
+
+            if ($document instanceof HtmlDocument) {
+                $reading->declareAssets($document);
+            }
         }
 
         if ($this->_layout == 'default_order_process') {

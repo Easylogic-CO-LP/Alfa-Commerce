@@ -425,8 +425,8 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
         $html = $editor->display(
             $name,
             $value,
-            $this->width ?? '100%',
-            $this->height ?? '250',
+            (string) $this->width,
+            (string) $this->height,
             (int) ($this->columns ?? 80),
             (int) ($this->rows ?? 15),
             $buttons,

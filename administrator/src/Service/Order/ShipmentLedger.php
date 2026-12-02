@@ -97,7 +97,7 @@ use RuntimeException;
 use stdClass;
 use Throwable;
 
-class ShipmentLedger
+final class ShipmentLedger
 {
     use LedgerSupport;
 
@@ -185,7 +185,7 @@ class ShipmentLedger
     /** @var array Data accumulator */
     protected array $data = [];
 
-    /** @var object|null Order context (null in update mode) */
+    /** @var Order|null Order context (null in update mode) */
     protected ?Order $order = null;
 
     /** @var string 'create' or 'update' */
@@ -1009,7 +1009,7 @@ class ShipmentLedger
         if (empty($data['id_employee'])) {
             $data['id_employee'] = self::getCurrentUserId();
         }
-        if (empty($data['id_currency']) && $orderId > 0) {
+        if (empty($data['id_currency'])) {
             $data['id_currency'] = OrderCurrency::idOf(orderId: $orderId);
         }
 

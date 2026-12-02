@@ -393,7 +393,7 @@ final class ToolRegistry
      */
     public static function mutates(string $actionId, string $ownerHint = ''): bool
     {
-        return self::resolve($actionId, $ownerHint)?->mutates ?? true;
+        return self::resolve($actionId, $ownerHint)->mutates ?? true;
     }
 
     /**

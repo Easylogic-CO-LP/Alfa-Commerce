@@ -10,6 +10,7 @@
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Service\Cart\AdoptionMemory;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartLocator;
@@ -20,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\GuestCartAdoption;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
+use LogicException;
 use Throwable;
 
 defined('_JEXEC') or die;
@@ -85,24 +87,29 @@ final class CartOpener
             $configuration,
             new CartLinePresenter($subject),
             $messaging,
-            $app->bootComponent('com_alfa')->getMVCFactory(),
+            Models::factory(),
             $delivery,
         );
         $plugins = new CartPluginDispatch($app);
-        $rows = null;
+
+        // The row writer is made after the computation that touches it: the computation's callback reads it when it
+        // runs, which is never before it is set below.
+        $late = new class () {
+            public ?CartRowWriter $rows = null;
+        };
         $computation = new CartComputation(
             $repository,
             $plugins,
             static fn (): HydratedCart => $hydrator->current(),
-            static function () use (&$rows): void {
-                $rows->touch();
+            static function () use ($late): void {
+                ($late->rows ?? throw new LogicException('The cart row writer is touched before it is made.'))->touch();
             },
             $delivery,
             static function () use ($hydrator): void {
                 $hydrator->reprice();
             },
         );
-        $rows = new CartRowWriter($repository, $hydrator, $computation, $messaging, $keys);
+        $rows = $late->rows = new CartRowWriter($repository, $hydrator, $computation, $messaging, $keys);
         $lines = new CartLineWriter(
             $repository,
             $hydrator,

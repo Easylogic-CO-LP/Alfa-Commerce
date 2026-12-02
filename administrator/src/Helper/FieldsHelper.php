@@ -249,7 +249,7 @@ class FieldsHelper
         // Bucket fields by group id. Ungrouped (0) first. A SYSTEM field whose
         // group is disabled is not hidden with the group (the identity it
         // carries is what the order needs), so it renders ungrouped, at the top.
-        $buckets = [0 => []];
+        $buckets = [];
         foreach ($fields as $field) {
             $gid = (int) ($field->group_id ?? 0);
 
@@ -260,15 +260,16 @@ class FieldsHelper
             $buckets[$gid][] = $field;
         }
 
+        // The ungrouped fields lead.
+        if (isset($buckets[0])) {
+            $buckets = [0 => $buckets[0]] + $buckets;
+        }
+
         $xml = new DOMDocument('1.0', 'UTF-8');
         $fieldsNode = $xml->appendChild(new DOMElement('form'))->appendChild(new DOMElement('fields'));
         $fieldsNode->setAttribute('name', $bucket);
 
         foreach ($buckets as $gid => $groupFields) {
-            if (!$groupFields) {
-                continue;
-            }
-
             // Skip fields whose group exists but is disabled.
             if ($gid !== 0 && isset($groups[$gid]) && (int) $groups[$gid]->state === 0) {
                 continue;

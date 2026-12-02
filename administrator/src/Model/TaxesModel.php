@@ -75,7 +75,7 @@ class TaxesModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws Exception
+     * @throws \Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'a.ordering', $direction = 'ASC')

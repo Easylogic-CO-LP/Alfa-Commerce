@@ -67,7 +67,7 @@ class ManufacturersModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws Exception
+     * @throws \Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')

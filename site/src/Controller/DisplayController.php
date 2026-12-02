@@ -25,13 +25,13 @@ class DisplayController extends \Joomla\CMS\MVC\Controller\BaseController
      * Method to display a view.
      *
      * @param bool $cachable If true, the view output will be cached.
-     * @param bool $urlparams An array of safe URL parameters and their variable types, for valid values see {@link InputFilter::clean()}.
+     * @param array $urlparams An array of safe URL parameters and their variable types, for valid values see {@link InputFilter::clean()}.
      *
      * @return \Joomla\CMS\MVC\Controller\BaseController This object to support chaining.
      *
      * @since  1.0.0
      */
-    public function display($cachable = false, $urlparams = false)
+    public function display($cachable = false, $urlparams = [])
     {
         $view = RequestScalar::cmd($this->input, 'view', 'manufacturers');
         $view = $view == 'featured' ? 'manufacturers' : $view;

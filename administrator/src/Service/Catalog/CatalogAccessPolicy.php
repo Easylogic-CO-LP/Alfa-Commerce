@@ -166,7 +166,7 @@ final class CatalogAccessPolicy
             }
         }
 
-        $this->userId = $userId ?? (int) ($identity?->id ?? 0);
+        $this->userId = $userId ?? (int) ($identity->id ?? 0);
 
         $this->groups = array_values(array_filter(array_map(
             'intval',

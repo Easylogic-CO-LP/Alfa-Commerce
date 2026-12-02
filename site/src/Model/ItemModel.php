@@ -434,7 +434,7 @@ class ItemModel extends BaseItemModel
             // combination role (variant->sel[]/item, option->opt[]/price). Loud in dev.
             Surfaces::assertSelectorRole(
                 $event->getSurfaces(),
-                \in_array((int) $field->id, $item->variant?->variantFieldIds ?? [], true),
+                \in_array((int) $field->id, $item->variant->variantFieldIds ?? [], true),
                 (int) $field->id,
                 (string) $field->type,
             );

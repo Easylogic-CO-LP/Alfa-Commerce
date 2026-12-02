@@ -11,10 +11,12 @@ namespace Alfa\Component\Alfa\Site\Model;
 
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Pagination\AlfaPagination;
 use Alfa\Component\Alfa\Site\Service\Facet\FilterKeyWhitelist;
+use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Multilanguage;
@@ -31,9 +33,9 @@ use Joomla\CMS\MVC\Model\ListModel;
 abstract class UrlListModel extends ListModel
 {
     /**
-     * Application instance
+     * The running application: the site, or the REST API and the search service that drive these models headless.
      *
-     * @var \Joomla\CMS\Application\CMSApplication
+     * @var CMSApplicationInterface
      */
     protected $app;
 
@@ -329,10 +331,12 @@ abstract class UrlListModel extends ListModel
         $defaults = $this->getDefaults();
         $input = $this->app->getInput();
 
-        // Clear all session state - URL is the only source
-        $this->app->setUserState($this->context . '.filter', null);
-        $this->app->setUserState($this->context . '.list', null);
-        $this->app->setUserState($this->context . '.limitstart', null);
+        // Clear all session state - URL is the only source (a run without a web request has none)
+        if ($this->app instanceof CMSWebApplicationInterface) {
+            $this->app->setUserState($this->context . '.filter', null);
+            $this->app->setUserState($this->context . '.list', null);
+            $this->app->setUserState($this->context . '.limitstart', null);
+        }
 
         // List params from URL or defaults (defaults only when ignoring the request,
         // e.g. a programmatic sub-listing; the caller sets state via setState()).
@@ -860,7 +864,7 @@ abstract class UrlListModel extends ListModel
             if (is_array($default)) {
                 return empty(array_diff($value, $default)) && empty(array_diff($default, $value));
             }
-            return empty($value) && ($default === '' || $default === []);
+            return empty($value) && $default === '';
         }
 
         return (string) $value === (string) $default;

@@ -166,7 +166,7 @@ final class MenuBuilder
      */
     public function panelLookups(Input $input, User $user, string $group, string $element, string $panel): array
     {
-        return $this->panelItem(input: $input, user: $user, group: $group, element: $element, panel: $panel)?->lookups ?? [];
+        return $this->panelItem(input: $input, user: $user, group: $group, element: $element, panel: $panel)->lookups ?? [];
     }
 
     /**

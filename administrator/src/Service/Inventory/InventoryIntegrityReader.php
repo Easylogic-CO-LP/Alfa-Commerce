@@ -1445,7 +1445,7 @@ final class InventoryIntegrityReader
     {
         $stored = ($combination !== null && $combination->backorder !== null)
             ? (string) $combination->backorder
-            : (($item?->backorder ?? null) !== null ? (string) $item->backorder : null);
+            : (($item->backorder ?? null) !== null ? (string) $item->backorder : null);
 
         return (new BackorderPolicy())->effective(stored: $stored) === InventoryService::BACKORDER_DENY;
     }

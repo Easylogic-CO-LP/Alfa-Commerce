@@ -450,8 +450,7 @@ class AlfaHelper
 
         // Collapse multiple spaces and trim
         $html = preg_replace('/\s\s+/u', ' ', $html);
-        $html = trim($html);
 
-        return $html ?? '';
+        return trim($html);
     }
 }

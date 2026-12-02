@@ -1388,7 +1388,7 @@ class OrderPlacement
     {
         return $this->cart->eventContext(
             customerId: (int) $this->user->id,
-            shipmentMethodId: (int) ($this->command?->shipmentMethodId ?? 0),
+            shipmentMethodId: (int) ($this->command->shipmentMethodId ?? 0),
         );
     }
 
@@ -1786,7 +1786,7 @@ class OrderPlacement
     {
         // The command's tag when it named one; otherwise the running
         // application's, which is what a shopper's checkout has always used.
-        $tag = (string) ($this->command?->languageTag ?? '');
+        $tag = (string) ($this->command->languageTag ?? '');
 
         // The running application's language is the SHOPPER's language on a
         // storefront checkout, and the OPERATOR's in a back office: the same
@@ -1889,14 +1889,14 @@ class OrderPlacement
             // of its life. The cart row is the authority, because it is what the
             // price context was built from.
             'id_currency' => $this->cart->currencyId(),
-            'ip_address' => $this->command?->ipAddress ?? IpHelper::getIp(),
+            'ip_address' => $this->command->ipAddress ?? IpHelper::getIp(),
             // THE ACTOR, not the customer: this column records who performed
             // the placement, and it is the one field on this order that does.
             // Identical to id_user on every storefront checkout, because there
             // the two are the same person.
             'created_by' => $this->subject->actorId(),
             // The vocabulary the column documents: storefront | admin | renewal | api.
-            'source' => $this->command?->source ?? PlacementCommand::SOURCE_STOREFRONT,
+            'source' => $this->command->source ?? PlacementCommand::SOURCE_STOREFRONT,
             // The history names the customer, a guest by the name they gave.
             'actor_name' => $customer['customer_name'] !== '' ? $customer['customer_name'] : 'Customer',
             'lines' => $lines,
@@ -1914,7 +1914,7 @@ class OrderPlacement
      */
     private function placedStatusId(): int
     {
-        if (($this->command?->initialStatusId ?? 0) > 0) {
+        if (($this->command->initialStatusId ?? 0) > 0) {
             return (int) $this->command->initialStatusId;
         }
 
@@ -2656,7 +2656,7 @@ class OrderPlacement
         $fieldsToCheck = array_filter(
             $uniqueFields,
             fn ($field) =>
-            isset($data[$field]) && $data[$field] !== '' && $data[$field] !== null,
+            isset($data[$field]) && $data[$field] !== '',
         );
 
         if (empty($fieldsToCheck)) {
@@ -3050,7 +3050,7 @@ class OrderPlacement
      */
     private function applyCustomerCredit(): void
     {
-        if (!($this->command?->useCredit ?? false)) {
+        if (!($this->command->useCredit ?? false)) {
             return;
         }
 

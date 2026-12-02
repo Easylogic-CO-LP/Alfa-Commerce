@@ -11,9 +11,11 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\CartModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSource;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -622,7 +624,7 @@ class CartController extends BaseController
         $this->guardRead();
 
         try {
-            $priced = $this->getModel('Cart')->priceLineConfig(
+            $priced = Models::of($this->getModel('Cart'), CartModel::class)->priceLineConfig(
                 itemId: (int) RequestScalar::int($this->input, 'item_id'),
                 cartId: (int) RequestScalar::int($this->input, 'cart_id'),
                 lineId: (int) RequestScalar::int($this->input, 'line_id'),
@@ -886,11 +888,11 @@ class CartController extends BaseController
             // column is the oracle, read either side, exactly as pointAddress()
             // reads its pointers.
             $repository = new CartRepository();
-            $before = (int) ($repository->loadCart($cartId)?->id_shipment ?? 0);
+            $before = (int) ($repository->loadCart($cartId)->id_shipment ?? 0);
 
             $result = $editor->chooseShipment(shipmentId: $shipmentId, placeId: $this->postedPlace());
 
-            if ($result->succeeded && (int) ($repository->loadCart($cartId)?->id_shipment ?? 0) !== $before) {
+            if ($result->succeeded && (int) ($repository->loadCart($cartId)->id_shipment ?? 0) !== $before) {
                 $this->recordTakeover($actor, 'chooseShipment', ['method' => $shipmentId]);
             }
 
@@ -920,11 +922,11 @@ class CartController extends BaseController
             $cartId = (int) RequestScalar::int($this->input, 'cart_id');
             $repository = new CartRepository();
             // The gateway answers the same change test as the carrier above.
-            $before = (int) ($repository->loadCart($cartId)?->id_payment ?? 0);
+            $before = (int) ($repository->loadCart($cartId)->id_payment ?? 0);
 
             $result = $editor->choosePayment(paymentId: $paymentId, placeId: $this->postedPlace());
 
-            if ($result->succeeded && (int) ($repository->loadCart($cartId)?->id_payment ?? 0) !== $before) {
+            if ($result->succeeded && (int) ($repository->loadCart($cartId)->id_payment ?? 0) !== $before) {
                 $this->recordTakeover($actor, 'choosePayment', ['method' => $paymentId]);
             }
 

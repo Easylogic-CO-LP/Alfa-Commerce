@@ -305,19 +305,6 @@ final class ReconciliationFacts
         };
     }
 
-    /** A pool that does not apply, stated rather than omitted. */
-    private static function notApplicable(Currency $currency): stdClass
-    {
-        $entry = new stdClass();
-        $zero = Money::zero($currency)->getAmount();
-        $entry->capacity = $zero;
-        $entry->consumed = $zero;
-        $entry->remaining = $zero;
-        $entry->state = self::STATE_NOT_APPLICABLE;
-
-        return $entry;
-    }
-
     /**
      * Roll a set of pools up into one semantic's answer.
      *

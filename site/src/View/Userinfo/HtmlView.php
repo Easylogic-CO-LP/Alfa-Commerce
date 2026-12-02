@@ -11,8 +11,8 @@ namespace Alfa\Component\Alfa\Site\View\Userinfo;
 
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;

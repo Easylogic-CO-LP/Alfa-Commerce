@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaCart\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
@@ -132,7 +133,7 @@ class AlfaCartHelper
         $displayData = [
             'snapshot' => $snapshot,
             'priceSettings' => $priceSettings,
-            'messages' => $app->getMessageQueue(true),
+            'messages' => WebApp::of($app)->getMessageQueue(true),
         ];
 
         $result = self::renderItems($displayData);

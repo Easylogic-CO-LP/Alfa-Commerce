@@ -210,7 +210,7 @@ final class CartTakeover
     private static function token(int $cartId): string
     {
         try {
-            $added = (string) ((new CartRepository())->loadCart($cartId)?->added ?? '');
+            $added = (string) ((new CartRepository())->loadCart($cartId)->added ?? '');
         } catch (Throwable) {
             return '';
         }
@@ -375,7 +375,7 @@ final class CartTakeover
 
             // Whose cart, as it stood: the id alone says nothing once the cart
             // has been placed or purged.
-            $facts['customer'] ??= (int) ((new CartRepository())->loadCart($cartId)?->id_customer ?? 0);
+            $facts['customer'] ??= (int) ((new CartRepository())->loadCart($cartId)->id_customer ?? 0);
 
             $message = [
                 'action' => $operation,

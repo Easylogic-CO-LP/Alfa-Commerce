@@ -1157,8 +1157,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 ? $event->getItem()
                 : ($event->getArgument('subject') ?? $event->getArgument('1') ?? null);
         } else {
-            $context = (string) (is_array($event) ? ($event[0] ?? '') : '');
-            $item = is_array($event) ? ($event[1] ?? null) : null;
+            $context = (string) ($event[0] ?? '');
+            $item = $event[1] ?? null;
         }
 
         if ($context === 'com_languages.language') {
@@ -1759,7 +1759,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         }
 
         foreach ($event->getItems() as $item) {
-            $link = (string) ($item->link ?? '');
+            $link = (string) $item->link;
             $isToolsMenuItem = str_contains($link, 'option=com_alfa') && (str_contains($link, 'view=tools') || str_contains($link, 'view=tasks'));
 
             if ($isToolsMenuItem) {
@@ -1820,7 +1820,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      */
     private function getDatabase()
     {
-        if (isset($this->db) && $this->db !== null) {
+        if (isset($this->db)) {
             return $this->db;
         }
 

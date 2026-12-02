@@ -501,7 +501,7 @@ class EmailPositionsField extends EditorField
         $html .= '<div class="aec-slot-head"><span class="aec-tag">' . $label . '</span></div>';
         // buttons = false: hide the xtd-editor button row (Article/Image/...),
         // keep just the editor's own toolbar.
-        $html .= $editor->display($name, $value, '100%', 200, 60, 8, false, $id);
+        $html .= $editor->display($name, $value, '100%', '200', 60, 8, false, $id);
         $html .= '</section>';
 
         return $html;

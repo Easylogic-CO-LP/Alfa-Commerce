@@ -19,6 +19,8 @@ use Alfa\Component\Alfa\Administrator\Event\Shipments\CartViewAssetsEvent as Shi
 use Alfa\Component\Alfa\Administrator\Event\Shipments\CartViewEvent as ShipmentsCartViewEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -40,7 +42,8 @@ use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxResolver;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxSplit;
 use Closure;
 use InvalidArgumentException;
-use Joomla\CMS\Application\CMSApplication;
+use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
@@ -71,7 +74,7 @@ final class CartPluginDispatch
     private ?int $boundPlaceId = null;
 
     /**
-     * @param CMSApplication $app The application the plugins are booted from.
+     * @param CMSApplicationInterface $app The application the plugins are booted from.
      * @param ShippingPriceEntryModeResolver $entryModes What an entered shipping price means.
      * @param ShippingTaxResolver $shippingTaxes Which tax a shipping charge carries.
      * @param ShippingTaxModeResolver $taxModes How a method decides its shipping tax.
@@ -79,7 +82,7 @@ final class CartPluginDispatch
      * @since  2.0.0
      */
     public function __construct(
-        private readonly CMSApplication $app,
+        private readonly CMSApplicationInterface $app,
         private readonly ShippingPriceEntryModeResolver $entryModes = new ShippingPriceEntryModeResolver(),
         private readonly ShippingTaxResolver $shippingTaxes = new ShippingTaxResolver(),
         private readonly ShippingTaxModeResolver $taxModes = new ShippingTaxModeResolver(),
@@ -633,8 +636,7 @@ final class CartPluginDispatch
             return null;
         }
 
-        $shipmentModel = $this->app->bootComponent('com_alfa')
-            ->getMVCFactory()->createModel('Shipment', 'Administrator', ['ignore_request' => true]);
+        $shipmentModel = Models::create(ShipmentModel::class, ['ignore_request' => true]);
 
         // getItem() answers FALSE for a row that is not there, and the caller
         // reads this as "no carrier". Returning it unconverted made the
@@ -684,7 +686,11 @@ final class CartPluginDispatch
      */
     private function pending(HydratedCart $cart): array
     {
-        $form = $cart->subject()->isOperatorPlacement() ? [] : (array) $this->app->getUserState('com_alfa.cart.form_data', []);
+        // The checkout form a shopper is filling in lives in the session of a web request; staff placing an order and a
+        // run outside a web request have none.
+        $form = $cart->subject()->isOperatorPlacement() || !$this->app instanceof CMSWebApplicationInterface
+            ? []
+            : (array) $this->app->getUserState('com_alfa.cart.form_data', []);
 
         return [
             $this->withBoundDestination((array) ($form[FieldsHelper::FIELDS_KEY] ?? [])),

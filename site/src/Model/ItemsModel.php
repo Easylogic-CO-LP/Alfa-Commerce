@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Site\Model;
 
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemListPrepareEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemListSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemsListPrepareEvent;
@@ -45,6 +44,7 @@ use Alfa\Component\Alfa\Administrator\Service\Search\SearchProviderFactory;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchQuery;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ReadOnlyFields;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
@@ -62,6 +62,7 @@ use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
 use Alfa\Component\Alfa\Site\Service\ShowOn\RuleEvaluator;
 use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
 use Closure;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -972,7 +973,14 @@ class ItemsModel extends UrlListModel
             return null;
         }
 
-        $active = $this->app->getMenu()->getActive();
+        // Only the site has menu items to own a listing.
+        $app = $this->app;
+
+        if (!$app instanceof SiteApplication) {
+            return null;
+        }
+
+        $active = $app->getMenu()->getActive();
 
         if (!$active || ($active->query['option'] ?? '') !== 'com_alfa' || ($active->query['view'] ?? '') !== 'items') {
             return null;
@@ -995,7 +1003,7 @@ class ItemsModel extends UrlListModel
         $best = null;
         $bestSize = -1;
 
-        foreach ($this->app->getMenu()->getMenu() as $item) {
+        foreach ($app->getMenu()->getMenu() as $item) {
             if (
                 ($item->query['option'] ?? '') !== 'com_alfa'
                 || ($item->query['view'] ?? '') !== 'items'
@@ -1769,8 +1777,8 @@ class ItemsModel extends UrlListModel
         // Price range filter
         $priceMin = $sellsOnline ? $this->getState('filter.price_min') : null;
         $priceMax = $sellsOnline ? $this->getState('filter.price_max') : null;
-        $hasMin = is_numeric($priceMin) && $priceMin !== '' && $priceMin !== null;
-        $hasMax = is_numeric($priceMax) && $priceMax !== '' && $priceMax !== null;
+        $hasMin = is_numeric($priceMin);
+        $hasMax = is_numeric($priceMax);
 
         if (($hasMin || $hasMax) && !$priceRead) {
             $query->where('0 = 1');
@@ -2145,8 +2153,8 @@ class ItemsModel extends UrlListModel
             $allManufacturerIds = array_merge($allManufacturerIds, $this->extractIds($item->manufacturer_ids));
         }
 
-        $categoriesMapping = $this->getRecordsByIds($allCategoryIds, '#__alfa_categories', ['name'], mainFields: ['layouts']);
-        $manufacturersMapping = $this->getRecordsByIds($allManufacturerIds, '#__alfa_manufacturers', ['name']);
+        $categoriesMapping = $this->getRecordsByIds(array_map('intval', $allCategoryIds), '#__alfa_categories', ['name'], mainFields: ['layouts']);
+        $manufacturersMapping = $this->getRecordsByIds(array_map('intval', $allManufacturerIds), '#__alfa_manufacturers', ['name']);
 
         // Decode each category's layout overrides once; rows only reference them.
         foreach ($categoriesMapping as &$categoryRecord) {
@@ -2631,7 +2639,7 @@ class ItemsModel extends UrlListModel
      */
     protected function readOnlyDimensions(object $item, array $drawnFieldIds): array
     {
-        $dimensions = array_flip($item->variant?->variantFieldIds ?? []);
+        $dimensions = array_flip($item->variant->variantFieldIds ?? []);
         $drawn = array_flip($drawnFieldIds);
         $readOnly = [];
 
@@ -2676,7 +2684,7 @@ class ItemsModel extends UrlListModel
 
         $uri = new Uri(htmlspecialchars_decode($link, ENT_COMPAT));
         $shown = array_flip($item->listingFieldIds);
-        $dimensions = $item->variant?->variantFieldIds ?? [];
+        $dimensions = $item->variant->variantFieldIds ?? [];
         $picked = false;
 
         foreach ($selection as $fieldId => $valueId) {
@@ -3054,7 +3062,7 @@ class ItemsModel extends UrlListModel
                 // role (variant->sel[]/item, option->opt[]/price). Loud in dev.
                 Surfaces::assertSelectorRole(
                     $event->getSurfaces(),
-                    \in_array((int) $field->id, $item->variant?->variantFieldIds ?? [], true),
+                    \in_array((int) $field->id, $item->variant->variantFieldIds ?? [], true),
                     (int) $field->id,
                     (string) $field->type,
                 );

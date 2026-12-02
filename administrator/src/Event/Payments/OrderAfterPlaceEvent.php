@@ -16,7 +16,7 @@ class OrderAfterPlaceEvent extends PaymentsEvent
     /**
      * The persisted order, as placement loaded it after the commit.
      *
-     * @return object
+     * @return Order The order.
      *
      * @since  1.0.0
      */

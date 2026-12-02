@@ -11,8 +11,8 @@ namespace Alfa\Component\Alfa\Site\View\Registration;
 
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;

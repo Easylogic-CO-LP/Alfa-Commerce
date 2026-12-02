@@ -36,6 +36,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
@@ -428,7 +429,7 @@ class OrderController extends FormController
         // Capture Joomla message queue
         // getMessageQueue(true) returns + clears all messages that
         // were enqueued during save(): stock info, warnings, etc.
-        $messages = $app->getMessageQueue(true);
+        $messages = WebApp::of($app)->getMessageQueue(true);
 
         // Build response
         $response = [
@@ -2000,9 +2001,14 @@ class OrderController extends FormController
 
                 $base = $unlocked->draft + $answeredHeader;
                 $answered = [];
-                $resized = null;
 
-                $work = static function () use ($db, $orderId, $creditInput, $toWallet, $header, &$base, &$answered, &$resized): array {
+                // The credit a round found under the lock when it was no longer the one answered: the work writes it,
+                // the loop below reads it once the envelope has rolled that round back.
+                $changed = new class () {
+                    public ?array $credit = null;
+                };
+
+                $work = static function () use ($db, $orderId, $creditInput, $toWallet, $header, &$base, &$answered, $changed): array {
                     // The note is judged and numbered under one order lock.
                     $db->setQuery(
                         'SELECT ' . $db->quoteName('id_user') . ', ' . $db->quoteName('id_currency')
@@ -2038,7 +2044,7 @@ class OrderController extends FormController
                     // The credit as it stands under the lock must be the one
                     // that was answered: the order may have changed since.
                     if ($result->draft + $header !== $base) {
-                        $resized = $result->draft + $header;
+                        $changed->credit = $result->draft + $header;
 
                         throw new DocumentRefusedException(
                             message: "the credit for order #{$orderId} changed after it was asked about, because the order changed in the meantime; nothing was issued.",
@@ -2070,18 +2076,21 @@ class OrderController extends FormController
                 // envelope rolled back, and sized again under the lock.
                 for ($round = 1; ; $round++) {
                     $answered = DocumentIssuer::beforeIssue(draft: $base);
-                    $resized = null;
 
                     try {
                         [$document, $result] = DocumentIssuer::envelope(work: $work);
 
                         break;
                     } catch (Throwable $e) {
-                        if ($resized === null || $round >= self::CREDIT_ROUNDS) {
+                        // What this round found, and nothing carried into the next.
+                        $credit = $changed->credit;
+                        $changed->credit = null;
+
+                        if ($credit === null || $round >= self::CREDIT_ROUNDS) {
                             throw $e;
                         }
 
-                        $base = $resized;
+                        $base = $credit;
                     }
                 }
 

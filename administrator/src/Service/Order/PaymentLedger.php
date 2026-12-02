@@ -155,7 +155,7 @@ use LogicException;
 use RuntimeException;
 use Throwable;
 
-class PaymentLedger
+final class PaymentLedger
 {
     use LedgerSupport;
 
@@ -1241,7 +1241,7 @@ class PaymentLedger
     /** @var array Data accumulator for create/update */
     protected array $data = [];
 
-    /** @var object|null Order context (null in update mode) */
+    /** @var Order|null Order context (null in update mode) */
     protected ?Order $order = null;
 
     /** @var string 'create' or 'update': determines save() behaviour */
@@ -2463,7 +2463,7 @@ class PaymentLedger
         //
         // abs() is deliberately NOT applied: silently turning -5.00 into
         // 5.00 would record money the caller never asked to move.
-        if ((float) ($data['amount'] ?? 0) < 0.0) {
+        if ((float) $data['amount'] < 0.0) {
             self::refuse(detail: sprintf(
                 'create(): amount %.2f is negative; direction is carried by payment_type, not by the sign',
                 (float) $data['amount'],
@@ -3168,7 +3168,7 @@ class PaymentLedger
         // so both have to be held. Unlocked read, used only to choose the
         // rows to lock; the authoritative snapshot is taken under them.
         $before = self::getRaw($id);
-        $previousOrderId = (int) ($before?->id_order ?? 0);
+        $previousOrderId = (int) ($before->id_order ?? 0);
 
         // A gateway's write on an attempt staff moved to Standard: refused before anything is locked, recorded
         // and raised; the check under the lock below still refuses one that moved meanwhile.
@@ -3749,7 +3749,7 @@ class PaymentLedger
 
         // See update(): the row may be re-pointed at another order, so the
         // pool it is leaving is locked alongside the one it is joining.
-        $previousOrderId = (int) (self::getRaw($id)?->id_order ?? 0);
+        $previousOrderId = (int) (self::getRaw($id)->id_order ?? 0);
 
         // THE COMPARE-AND-SET IS NOT THE POOL LOCK. The conditional UPDATE
         // below makes the flip of THIS row exactly-once, which is all it ever

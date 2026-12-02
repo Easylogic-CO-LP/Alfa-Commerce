@@ -1110,7 +1110,7 @@ final class OrderChargeLines
         // Rate carriers for the benefit split: the CLAIMED shipping lines.
         $shippingAsRateLines = array_values(array_filter(
             $lines,
-            static fn (array $l): bool => ($l['line_type'] ?? '') === DocumentHelper::LINE_SHIPPING,
+            static fn (array $l): bool => $l['line_type'] === DocumentHelper::LINE_SHIPPING,
         ));
         // What the rules before took at each of those rates, gross and net.
         $shippingTaken = [];
@@ -3284,12 +3284,15 @@ final class OrderChargeLines
      *
      * @param int $orderId The order id.
      *
-     * @return object{negative: array{shipping: array<int, float>, fees: array<int, float>, rules: array<int, float>},
-     *                positive: array{shipping: array<int, float>, fees: array<int, float>},
-     *                labels: array{shipping: array<int, string>, fees: array<int, string>},
-     *                offset: bool}
+     * @return object{negative: array{shipping: array<int, float>, fees: array<int, float>, rules: array<int, float>,
+     *                                 grants: array<int, float>},
+     *                positive: array{shipping: array<int, float>, fees: array<int, float>, reversals: array<int, float>},
+     *                labels: array{shipping: array<int, string>, fees: array<int, string>, discounts: array<int, string>},
+     *                offset: bool,
+     *                blocked: list<object{id: int, label: string, reason: string}>}
      *         Gross amounts at the order's frozen scale, non-zero entries only.
-     *         `labels` names every negative source as its documents printed it.
+     *         `labels` names every negative source as its documents printed it; `grants`, `reversals`, `discounts`
+     *         and `blocked` are discountDrift()'s.
      *
      * @since  2.0.0
      */
@@ -3301,12 +3304,9 @@ final class OrderChargeLines
         $credited = self::consumedBySource(db: $db, orderId: $orderId, docTypes: DocumentHelper::creditTypes());
         $pools = self::remaining(orderId: $orderId);
 
-        $drift = (object) [
-            'negative' => ['shipping' => [], 'fees' => [], 'rules' => []],
-            'positive' => ['shipping' => [], 'fees' => []],
-            'labels' => ['shipping' => [], 'fees' => []],
-            'offset' => false,
-        ];
+        $negative = ['shipping' => [], 'fees' => [], 'rules' => []];
+        $positive = ['shipping' => [], 'fees' => []];
+        $labels = ['shipping' => [], 'fees' => []];
 
         foreach ([
             'shipping' => [DocumentHelper::LINE_SHIPPING, $pools->shipping],
@@ -3318,7 +3318,7 @@ final class OrderChargeLines
                 $current[$row->id] = Money::of($row->amount_incl, $currency);
 
                 if (Money::of($row->remaining_incl, $currency)->isPositive()) {
-                    $drift->positive[$kind][$row->id] = $row->remaining_incl;
+                    $positive[$kind][$row->id] = $row->remaining_incl;
                 }
             }
 
@@ -3328,8 +3328,8 @@ final class OrderChargeLines
                     ->subtract($current[$sourceId] ?? Money::zero($currency));
 
                 if ($over->isPositive()) {
-                    $drift->negative[$kind][$sourceId] = $over->getAmount();
-                    $drift->labels[$kind][$sourceId] = $claimed['name'];
+                    $negative[$kind][$sourceId] = $over->getAmount();
+                    $labels[$kind][$sourceId] = $claimed['name'];
                 }
             }
         }
@@ -3358,7 +3358,7 @@ final class OrderChargeLines
                 ->subtract($applied);
 
             if ($over->isPositive()) {
-                $drift->negative['rules'][$rule->id] = $over->getAmount();
+                $negative['rules'][$rule->id] = $over->getAmount();
             }
         }
 
@@ -3368,21 +3368,27 @@ final class OrderChargeLines
         $shippingBack = Money::zero($currency);
         $discountBack = Money::zero($currency);
 
-        foreach ($drift->negative['shipping'] as $incl) {
+        foreach ($negative['shipping'] as $incl) {
             $shippingBack = $shippingBack->add(Money::of($incl, $currency));
         }
 
-        foreach ($drift->negative['rules'] as $incl) {
+        foreach ($negative['rules'] as $incl) {
             $discountBack = $discountBack->add(Money::of($incl, $currency));
         }
 
-        $drift->offset = $drift->negative['shipping'] !== []
-            && $drift->negative['fees'] === []
+        $offset = $negative['shipping'] !== []
+            && $negative['fees'] === []
             && $shippingBack->subtract(Money::min($discountBack, $shippingBack))->isZero();
 
-        self::discountDrift(db: $db, orderId: $orderId, drift: $drift, currency: $currency);
+        $discounts = self::discountDrift(db: $db, orderId: $orderId, currency: $currency);
 
-        return $drift;
+        return (object) [
+            'negative' => $negative + ['grants' => $discounts['grants']],
+            'positive' => $positive + ['reversals' => $discounts['reversals']],
+            'labels' => $labels + ['discounts' => $discounts['labels']],
+            'offset' => $offset,
+            'blocked' => $discounts['blocked'],
+        ];
     }
 
     /**
@@ -3409,23 +3415,22 @@ final class OrderChargeLines
      *
      * @param object $db Database driver.
      * @param int $orderId The order id.
-     * @param object $drift chargeDrift()'s result, extended in place.
      * @param Currency $currency The order's frozen currency.
      *
+     * @return array{grants: array<int, float>, reversals: array<int, float>, labels: array<int, string>,
+     *               blocked: list<object{id: int, label: string, reason: string}>}
+     *         Per rule id: what a credit grants, what a sales document reverses, the rule's label; and the rules
+     *         refused, with the reason.
      *
      * @since  2.0.0
      */
-    private static function discountDrift(object $db, int $orderId, object $drift, Currency $currency): void
+    private static function discountDrift(object $db, int $orderId, Currency $currency): array
     {
-        $drift->negative['grants'] = [];
-        $drift->positive['reversals'] = [];
-        $drift->labels['discounts'] = [];
-        $drift->blocked = [];
-
+        $discounts = ['grants' => [], 'reversals' => [], 'labels' => [], 'blocked' => []];
         $headroom = self::discountHeadroom(orderId: $orderId);
 
         if ($headroom === []) {
-            return;
+            return $discounts;
         }
 
         $goodsDocumented = array_filter(
@@ -3445,7 +3450,7 @@ final class OrderChargeLines
                 continue;
             }
 
-            $drift->labels['discounts'][$ruleId] = $rule->label;
+            $discounts['labels'][$ruleId] = $rule->label;
 
             $cause = match (true) {
                 $goodsCredited => 'goods_credited',
@@ -3455,19 +3460,21 @@ final class OrderChargeLines
             };
 
             if ($cause !== '') {
-                $drift->blocked[] = (object) ['id' => $ruleId, 'label' => $rule->label, 'reason' => $cause];
+                $discounts['blocked'][] = (object) ['id' => $ruleId, 'label' => $rule->label, 'reason' => $cause];
 
                 continue;
             }
 
             if ($grant->isPositive()) {
-                $drift->negative['grants'][$ruleId] = $grant->getAmount();
+                $discounts['grants'][$ruleId] = $grant->getAmount();
             }
 
             if ($reverse->isPositive()) {
-                $drift->positive['reversals'][$ruleId] = $reverse->getAmount();
+                $discounts['reversals'][$ruleId] = $reverse->getAmount();
             }
         }
+
+        return $discounts;
     }
 
     /**
@@ -3755,8 +3762,8 @@ final class OrderChargeLines
             }
 
             $held = Money::of($incl, $currency);
-            $given = ($entry?->sales_incl ?? Money::zero($currency))->negate()->add($entry?->granted_incl ?? Money::zero($currency));
-            $takenBack = $entry?->reversed_incl ?? Money::zero($currency);
+            $given = ($entry->sales_incl ?? Money::zero($currency))->negate()->add($entry->granted_incl ?? Money::zero($currency));
+            $takenBack = $entry->reversed_incl ?? Money::zero($currency);
             $documented = Money::max($given->subtract($takenBack), Money::min($given, $held));
 
             $headroom[$ruleId] = (object) [

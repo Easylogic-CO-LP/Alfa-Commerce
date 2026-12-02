@@ -47,7 +47,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use JsonException;
 use Throwable;
-use TypeError;
 
 trait LedgerSupport
 {
@@ -320,14 +319,14 @@ trait LedgerSupport
         $db->setQuery(
             $db->getQuery(true)
                 ->select($db->quoteName('plugin_data'))
-                ->from($db->quoteName(static::TABLE))
-                ->where($db->quoteName(static::PK) . ' = ' . $id)
+                ->from($db->quoteName(self::TABLE))
+                ->where($db->quoteName(self::PK) . ' = ' . $id)
             . ' FOR UPDATE',
         );
 
         $current = PluginPayload::of(
             $db->loadResult(),
-            static::TABLE . ' #' . $id . '.plugin_data',
+            self::TABLE . ' #' . $id . '.plugin_data',
         )->toArray();
 
         // array_merge, not '+' and not a recursive merge: documented on
@@ -653,18 +652,13 @@ trait LedgerSupport
         }
 
         // Sanitize nullable columns: forms send '' which MySQL strict rejects
-        foreach (self::NULLABLE_INT_COLUMNS as $col) {
+        foreach ([...self::NULLABLE_INT_COLUMNS, ...self::NULLABLE_ENUM_COLUMNS] as $col) {
             if (array_key_exists($col, $filtered) && $filtered[$col] === '') {
                 $filtered[$col] = null;
             }
         }
         foreach (self::NULLABLE_DATE_COLUMNS as $col) {
             if (array_key_exists($col, $filtered) && empty($filtered[$col])) {
-                $filtered[$col] = null;
-            }
-        }
-        foreach (self::NULLABLE_ENUM_COLUMNS as $col) {
-            if (array_key_exists($col, $filtered) && $filtered[$col] === '') {
                 $filtered[$col] = null;
             }
         }
@@ -998,9 +992,16 @@ trait LedgerSupport
             return StoredDecimal::of($atScale);
         }
 
+        if ($value !== null && !\is_string($value) && !\is_int($value) && !\is_float($value)) {
+            self::warn(sprintf('%s of order #%d is not an amount of its money (%s given); nothing was written', $field, $orderId, get_debug_type($value)));
+            self::noteVerdict(kind: 'refused', code: 'amount_invalid', orderId: $orderId);
+
+            return false;
+        }
+
         try {
             return StoredDecimal::of(Money::of($value === null || $value === '' ? 0 : $value, $currency));
-        } catch (InvalidArgumentException | TypeError $e) {
+        } catch (InvalidArgumentException $e) {
             self::warn(sprintf('%s of order #%d is not an amount of its money (%s); nothing was written', $field, $orderId, ErrorText::of($e)));
             self::noteVerdict(kind: 'refused', code: 'amount_invalid', orderId: $orderId);
 

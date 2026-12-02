@@ -71,7 +71,7 @@ final class StoredDecimal
      * @param int $precision The column's digits.
      * @param int $scale The column's places.
      *
-     * @return string|null self::FINER, self::LARGER, or null when it holds the figure.
+     * @return self::FINER|self::LARGER|null The refusal, or null when it holds the figure.
      *
      * @since  2.0.0
      */

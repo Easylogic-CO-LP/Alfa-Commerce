@@ -158,7 +158,7 @@ class CategoryController extends FormController
                 // Alias uniqueness is scoped by parent_id: a rename must dedupe
                 // within its own parent, never across the whole tree.
                 aliasFields:   MultilingualAliasConfig::FIELDS[self::INLINE_TABLE],
-                aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE] ?? [],
+                aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE],
             );
 
             $model = $this->getModel('Category', 'Administrator', ['ignore_request' => true]);

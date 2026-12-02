@@ -257,7 +257,7 @@ final class TourSeeder
         $shape = self::siteShape();
         $stamp = self::stamp($tour, $shape);
         $now = Factory::getDate()->toSql();
-        $user = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+        $user = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
 
         $query = $db->getQuery(true)
             ->select($db->quoteName(['id', 'note']))

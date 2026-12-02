@@ -75,7 +75,7 @@ class PlacesModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws Exception
+     * @throws \Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'tree', $direction = 'ASC')

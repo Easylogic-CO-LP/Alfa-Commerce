@@ -1501,7 +1501,7 @@ class Transition
         }
 
         try {
-            return (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            return (int) (Factory::getApplication()->getIdentity()->id ?? 0);
         } catch (Throwable $e) {
             // A helper with a sane default may not be the thing that fails a
             // transition: no application, no identity, an Error out of either
