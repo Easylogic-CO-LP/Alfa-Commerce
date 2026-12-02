@@ -301,7 +301,8 @@ try {
                 continue;
             }
 
-            $db->insertObject($table, (object) ['id_category' => $id, 'name' => $name, 'alias' => $alias . '-' . substr($table, -5)]);
+            $langRow = (object) ['id_category' => $id, 'name' => $name, 'alias' => $alias . '-' . substr($table, -5)];
+            $db->insertObject($table, $langRow);
         }
     };
     $category = static function (string $label, int $parent, ?int $days) use ($db, $now, $nameIn, $run): int {

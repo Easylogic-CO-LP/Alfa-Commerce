@@ -174,7 +174,8 @@ try {
         $db->insertObject('#__alfa_categories', $row, 'id');
 
         foreach ($categoryTables as $table) {
-            $db->insertObject($table, (object) ['id_category' => (int) $row->id, 'name' => 'NB ' . $name . ' ' . $run, 'alias' => 'nb-' . $name . '-' . $run]);
+            $langRow = (object) ['id_category' => (int) $row->id, 'name' => 'NB ' . $name . ' ' . $run, 'alias' => 'nb-' . $name . '-' . $run];
+            $db->insertObject($table, $langRow);
         }
 
         $categories[$name] = ['id' => (int) $row->id, 'days' => $days];
