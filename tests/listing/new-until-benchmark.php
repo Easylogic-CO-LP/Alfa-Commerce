@@ -138,7 +138,7 @@ $columns = [
     'own date' => $hasColumn('alfa_items', 'new_until'),
     'product category days' => $hasColumn('alfa_items', 'category_new_days'),
 ];
-printf("the database: categories' days %s, a product's own date %s, a product's categories' days %s\n", ...array_map(static fn (bool $has): string => $has ? 'yes' : 'no', $columns));
+printf("the database: categories' days %s, a product's own date %s, a product's categories' days %s\n", ...array_values(array_map(static fn (bool $has): string => $has ? 'yes' : 'no', $columns)));
 
 $params = ComponentHelper::getParams('com_alfa');
 $kept = ['days' => $params->get('new_product_days'), 'from' => $params->get('new_product_from')];
