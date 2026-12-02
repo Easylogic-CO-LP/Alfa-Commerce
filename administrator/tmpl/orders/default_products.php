@@ -64,7 +64,7 @@ $item = $this->currentItem;
 
                         <?php if ($hasDiscount) : ?>
                             <small class="text-muted ms-1">
-                                (−<?php echo ((float) ($oi->discount_percent ?? 0)) > 0
+                                (&minus;<?php echo ((float) ($oi->discount_percent ?? 0)) > 0
                                     ? $this->escape(AlfaHelper::percentDisplay(value: $oi->discount_percent))
                                     : $this->escape($oi->reduction_formatted ?? ''); ?>)
                             </small>
@@ -72,13 +72,13 @@ $item = $this->currentItem;
 
                         <?php if ($hasRefund) : ?>
                             <span class="badge bg-warning text-dark ms-1" style="font-size:0.7em">
-                                <?php echo Text::_('COM_ALFA_REFUNDED'); ?> ×<?php echo (int) $oi->quantity_refunded; ?>
+                                <?php echo Text::_('COM_ALFA_REFUNDED'); ?> &times;<?php echo (int) $oi->quantity_refunded; ?>
                             </span>
                         <?php endif; ?>
 
                         <?php if ($hasReturn) : ?>
                             <span class="badge text-bg-info ms-1" style="font-size:0.7em">
-                                <?php echo Text::_('COM_ALFA_RETURNED'); ?> ×<?php echo (int) $oi->quantity_returned; ?>
+                                <?php echo Text::_('COM_ALFA_RETURNED'); ?> &times;<?php echo (int) $oi->quantity_returned; ?>
                             </span>
                         <?php endif; ?>
                     </div>

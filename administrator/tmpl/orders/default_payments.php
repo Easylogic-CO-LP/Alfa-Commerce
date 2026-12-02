@@ -126,7 +126,7 @@ $item = $this->currentItem;
 
                 <!-- Amount: "-" for money out, "+" for money back -->
                 <span class="<?php echo $isOut ? 'text-danger-emphasis fw-bold' : ($isBack ? 'text-success fw-bold' : 'fw-bold'); ?>">
-                    <?php echo $isOut ? '−' : ($isBack ? '+' : ''); ?>
+                    <?php echo $isOut ? "\u{2212}" : ($isBack ? '+' : ''); ?>
                     <?php // The model formats these; a hard-coded € fallback
                           // would have quietly mislabelled every non-EUR shop. ?>
                     <?php echo $this->escape($op->amount_formatted ?? ''); ?>

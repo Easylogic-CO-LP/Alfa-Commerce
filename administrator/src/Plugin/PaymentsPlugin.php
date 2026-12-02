@@ -1460,7 +1460,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *         ->open()
      *         ->amount(amount: '49.90', currency: 'EUR')
      *         ->reason(code: DisputeLedger::REASON_NOT_RECEIVED, text: 'product_not_received')
-     *         ->evidenceDueBy(utc: '2026-12-04 23:59:59')
+     *         ->evidenceDueBy(utc: $evidenceDueUtc)
      *         ->fee(amount: '15.00', currency: 'EUR')
      *         ->providerLink(url: 'https://provider.example/disputes/du_1QxYz')
      *         ->gatewayResponse(json: $raw)

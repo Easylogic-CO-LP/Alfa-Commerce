@@ -39,7 +39,7 @@ final class CycleButton
     public static function operation(string $name, ?string $current): string
     {
         $current = \in_array($current, self::OPERATIONS, true) ? $current : '+';
-        $labels = ['+' => '+', '-' => '−', '%' => '+%', '-%' => '−%'];
+        $labels = ['+' => '+', '-' => "\u{2212}", '%' => '+%', '-%' => "\u{2212}%"];
 
         return '<span class="op-cycle">'
             . '<button type="button" data-op-cycle title="' . $labels[$current] . '">' . $labels[$current] . '</button>'

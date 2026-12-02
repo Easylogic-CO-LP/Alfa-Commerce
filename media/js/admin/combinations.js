@@ -1005,7 +1005,7 @@
     // operation. Shared by the grid quick-adjust, the options rows and the
     // Studio price editor (this asset loads on both pages).
     const OPERATIONS = ['+', '-', '%', '-%'];
-    const OPERATION_LABELS = { '+': '+', '-': '−', '%': '+%', '-%': '−%' };
+    const OPERATION_LABELS = { '+': '+', '-': '\u2212', '%': '+%', '-%': '\u2212%' };
 
     document.addEventListener('click', (event) => {
         const cycle = event.target.closest('[data-op-cycle]');
