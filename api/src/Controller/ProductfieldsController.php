@@ -42,7 +42,6 @@ use RuntimeException;
 class ProductfieldsController extends ApiController
 {
     use HasApiGuards;
-    use AnswersFromServices;
 
     /**
      * @var string

@@ -57,7 +57,6 @@ class WebhooksController extends ApiController
         edit as private guardedEdit;
         delete as private guardedDelete;
     }
-    use AnswersFromServices;
     use FindsWebhooks;
 
     /**

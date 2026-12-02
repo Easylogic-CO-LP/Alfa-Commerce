@@ -44,7 +44,6 @@ use Joomla\Database\DatabaseInterface;
 class ItemoptionsController extends ApiController
 {
     use HasApiGuards;
-    use AnswersFromServices;
     use ReadsCatalogBodies;
 
     /**

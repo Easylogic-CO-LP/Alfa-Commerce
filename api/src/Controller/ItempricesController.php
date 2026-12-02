@@ -41,7 +41,6 @@ use RuntimeException;
 class ItempricesController extends ApiController
 {
     use HasApiGuards;
-    use AnswersFromServices;
 
     /**
      * The keys a preview's body takes.

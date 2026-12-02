@@ -50,7 +50,6 @@ use Throwable;
 class ItemdownloadsController extends ApiController
 {
     use HasApiGuards;
-    use AnswersFromServices;
 
     /**
      * The keys a file's body takes.
