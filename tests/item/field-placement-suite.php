@@ -7,7 +7,7 @@
  * one of the product page places of ItemSurface where a field's values read well: under the title, the price or the
  * short description, in the description after its text, beside add to cart, in the buy box as a specification (the
  * default), in the Specifications section, or nowhere by itself. The field's plugin asks the item view event for the
- * slot the placement names ($event->placement()); the product's fields reach the template by machine name
+ * slot the placement names ($event->placement()); the product's fields reach the template by number
  * ($item->fields, ItemField), each with its label, the values the item carries and render(); the page sections
  * (PageSections) carry the Specifications table, and a field is a section of its own through a page section of its
  * variable alone, {afield 12}.
@@ -16,7 +16,7 @@
  * (ReadOnlyFields). The item field form offers the setting for an informational field only, and shows a note on the
  * form of a field the customer chooses.
  *
- *   [FP1] ★ the item's fields are keyed by machine name; each answers its label, its value and its placement.
+ *   [FP1] ★ the item's fields are keyed by number; each answers its label, its value and its placement.
  *   [FP2] ★ each informational field's surface lands in the slot its placement names, and in no other.
  *   [FP3] ★ render() draws the value's name as the placement would: a table row for the Specifications section, label
  *         and values elsewhere; a field not shown automatically still renders for an override.
@@ -207,8 +207,7 @@ try {
             . ' VALUES (' . $itemId . ', ' . $valueId . ', 0)',
         )->execute();
 
-        $name = (string) $db->setQuery('SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . $fieldId)->loadResult();
-        $fields[$placement->value] = ['id' => $fieldId, 'name' => $name, 'value' => $valueId];
+        $fields[$placement->value] = ['id' => $fieldId, 'value' => $valueId];
     }
 
     check('fixture: eight fields of this run were made, one per placement', \count($fields), \count(FieldPlacement::cases()));
@@ -259,21 +258,21 @@ try {
         return $out;
     };
 
-    // [FP1] the fields by machine name, each with its label, value and placement.
+    // [FP1] the fields by number, each with its label, value and placement.
     $keyed = true;
     $labelled = true;
     $valued = true;
     $placed = [];
 
     foreach ($fields as $placement => $field) {
-        $entry = $item->fields[$field['name']] ?? null;
+        $entry = $item->fields[$field['id']] ?? null;
         $keyed = $keyed && $entry instanceof ItemField && (int) $entry->id === $field['id'];
         $labelled = $labelled && $entry !== null && $entry->label !== '' && $entry->label === (string) ($entry->display_name ?? '');
         $valued = $valued && $entry !== null && array_map(static fn (object $value): int => (int) $value->id, $entry->value) === [$field['value']];
         $placed[$placement] = $entry?->placement;
     }
 
-    check('[FP1] ★ the item\'s fields are keyed by machine name, each the field itself', $keyed, true);
+    check('[FP1] ★ the item\'s fields are keyed by number, each the field itself', $keyed, true);
     check('[FP1] ★ each answers its label, the field\'s name in the page\'s language', $labelled, true);
     check('[FP1] ★ each answers its value, the specification value the product carries', $valued, true);
     check('[FP1] ★ each answers the placement its definition stores', $placed, array_combine(array_keys($fields), array_keys($fields)));
@@ -308,7 +307,7 @@ try {
     $drawn = [];
 
     foreach ($fields as $placement => $field) {
-        $html = $item->fields[$field['name']]->render();
+        $html = $item->fields[$field['id']]->render();
         $drawn[$placement] = [
             'value' => str_contains($html, 'Value ' . $placement),
             'row' => str_contains($html, '<th scope="row"'),
@@ -323,7 +322,7 @@ try {
     // [FP4] the page sections.
     $sections = PageSections::collect($item);
     $byKey = array_column($sections, null, 'key');
-    $manual = $item->fields[$fields[FieldPlacement::Manual->value]['name']];
+    $manual = $item->fields[$fields[FieldPlacement::Manual->value]['id']];
 
     check('[FP4] ★ the page sections carry the Specifications table', str_contains((string) ($byKey[PageSections::SPECIFICATIONS]['body'] ?? ''), '<table class="spec-table">'), true);
     check('[FP4] ★ and the Field page section, titled with its field\'s name and showing its value', [
@@ -334,7 +333,6 @@ try {
     check('[FP4] the specifications come right after the description, the page section after them', array_search(PageSections::SPECIFICATIONS, array_keys($byKey), true) < array_search($sectionKey, array_keys($byKey), true), true);
 
     // [FP5] while the shop sells online, whatever place the size field's definition stores.
-    $sizeName = (string) $db->setQuery('SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . $sizeId)->loadResult();
     $stored = array_map(static fn (FieldPlacement $placement): string => $placement->value, FieldPlacement::cases());
 
     /** The size field's product as its page draws it, the field's definition storing the place given, in catalogue-only mode or not. */
@@ -366,7 +364,7 @@ try {
     }
 
     $selling = $sized(FieldPlacement::Title->value, false);
-    $sizeEntry = $selling->fields[$sizeName] ?? null;
+    $sizeEntry = $selling->fields[$sizeId] ?? null;
 
     check('[FP5] fixture: the shop sells online and the size field is a variation of the product', [(bool) ($selling->sellsOnline ?? false), \in_array($sizeId, $selling->variant?->variantFieldIds ?? [], true)], [true, true]);
     check('[FP5] ★ a field the customer chooses draws its selector in the buy form and nowhere else, whatever place its definition stores', $inBuyForm, array_fill_keys($stored, true));
@@ -413,7 +411,7 @@ try {
         str_contains($specifications, 'Size S ' . $run) && str_contains($specifications, 'Size M ' . $run),
     ], [true, true, true]);
     check('[FP6] while the shop sells, the page\'s Specifications section does not list the field: its selector is in the buy form', str_contains((string) ($sellingSections[PageSections::SPECIFICATIONS]['body'] ?? ''), 'Size M ' . $run), false);
-    check('[FP6] the list names the field\'s values', str_contains($catalogue->fields[$sizeName]->render(), 'Size M ' . $run), true);
+    check('[FP6] the list names the field\'s values', str_contains($catalogue->fields[$sizeId]->render(), 'Size M ' . $run), true);
 
     $params = ComponentHelper::getParams('com_alfa');
     $wasCatalogue = $params->get('catalogue_only', 0);

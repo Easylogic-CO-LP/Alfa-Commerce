@@ -116,7 +116,6 @@ class ItemModel extends AdminItemModel
         $item->fields = array_values(array_map(
             static fn ($f): array => [
                 'id' => (int) ($f->id ?? 0),
-                'field_name' => $f->field_name ?? '',
                 'name' => $f->display_name ?? '',
                 'type' => $f->type ?? '',
                 'informational' => (int) ($f->informational ?? 0),

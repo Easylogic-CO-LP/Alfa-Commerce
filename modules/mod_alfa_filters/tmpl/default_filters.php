@@ -164,7 +164,7 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
     // item field's facet. Each kind builds its options here; the group around them (heading,
     // search box, options, the "nothing found" line) is drawn once, below, for all of them.
     //
-    // An item field's key carries the field id, so the section renders THAT field wherever
+    // An item field's section key carries the field id, so the section renders THAT field wherever
     // the merchant put it; the facets are never walked in array order.
     $fieldId = str_starts_with($afSectionKey, FilterSections::FIELD_PREFIX)
         ? (int) substr($afSectionKey, \strlen(FilterSections::FIELD_PREFIX))

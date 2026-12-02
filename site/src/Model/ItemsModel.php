@@ -3108,8 +3108,8 @@ class ItemsModel extends UrlListModel
             } catch (Throwable $e) {
                 // The field draws nothing on the card and the plugin is named; the card keeps the other fields' parts.
                 Log::add(
-                    'onItemListPrepare failed for the field "' . (string) ($field->field_name ?? '') . '" (#' . (int) $field->id
-                    . ') of the plugin alfa-item-fields.' . (string) $field->type . ', its part of the card left out: '
+                    'onItemListPrepare failed for the field #' . (int) $field->id
+                    . ' of the plugin alfa-item-fields.' . (string) $field->type . ', its part of the card left out: '
                     . ErrorText::of($e),
                     Log::ERROR,
                     'com_alfa',
@@ -3755,7 +3755,7 @@ class ItemsModel extends UrlListModel
         // storage engine or an unrelated write. This is the ONE place facet order is
         // produced; every consumer preserves the array order it is handed.
         $fieldsQuery = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'field_name', 'type', 'params', 'ordering']))
+            ->select($db->quoteName(['id', 'type', 'params', 'ordering']))
             ->from($db->quoteName('#__alfa_item_fields'))
             ->where($db->quoteName('filterable') . ' = 1')
             ->where($db->quoteName('state') . ' = 1')
@@ -4002,7 +4002,7 @@ class ItemsModel extends UrlListModel
                 // The field's number is the ShowOn operand prefix (`7.value`) and the
                 // `data-showon-name` the browser engine reads its state from.
                 'id' => $fieldId,
-                'label' => $fieldLabels[$fieldId]['name'] ?? $field->field_name,
+                'label' => $fieldLabels[$fieldId]['name'] ?? ('#' . $fieldId),
                 'type' => $field->type,
                 'render_as' => (string) $fieldParams->get('filter_render_as', 'checkboxes'),
                 'showon' => self::decodeShowonRule($fieldParams->get('showon')),

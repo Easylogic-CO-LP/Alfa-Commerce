@@ -184,7 +184,9 @@ class com_alfaInstallerScript extends InstallerScript
      * still has ({@see self::dropLeftoverColumns()}). The orders' invoice_number was never written either: the order
      * number is the order's id (EmailService::orderNumber()). The discounts' tag_list_show and tag_item_show are carried
      * into their positions first ({@see self::discountTagPlaces()}). The page sections' type and field_id: a section is
-     * a text with variables, {ashipping} or {afield 3}, and no longer of a type.
+     * a text with variables, {ashipping} or {afield 3}, and no longer of a type. The item fields' field_name: a field is
+     * named by its id everywhere, and the visibility rules that named one by it are given its number first
+     * ({@see self::showonRulesByNumber()}).
      *
      * @var array<string, string[]>
      * @since 2.2.1
@@ -196,6 +198,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_order_shipments' => ['id_order_invoice'],
         '#__alfa_discounts' => ['tag_list_show', 'tag_item_show'],
         '#__alfa_page_sections' => ['type', 'field_id'],
+        '#__alfa_item_fields' => ['field_name'],
     ];
 
     /**
@@ -1281,8 +1284,9 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * The visibility rules name a field by its number (7.value) where they named it by its key (colour.value): a key is
-     * a label the shop may change, and a rule keeps working whatever it says. The rules are those of the checkout fields
+     * The visibility rules name a field by its number (7.value) where they named it by its key (colour.value): a checkout
+     * field's name may change and an item field's key is dropped ({@see self::LEFTOVER_COLUMNS}), and a rule by number
+     * keeps working through both. The rules are those of the checkout fields
      * (#__alfa_form_fields) and of the item fields, the products' and the variants' own among them
      * (#__alfa_item_fields, #__alfa_item_field_overrides, #__alfa_item_combination_field_params), each in its params'
      * showon. Every operand that names a field of its family by key is given that field's number
@@ -1290,12 +1294,13 @@ class com_alfaInstallerScript extends InstallerScript
      * already, or names no field of the family (a field deleted since, or a surface of the checkout such as
      * invoice_differs), stays as it is, so a second run changes nothing. A family whose fields carry no key any more
      * has its rules by number already. A table that refuses is named in a warning and the maintenance log, keeps its
-     * rules as they are and the shop works; the next installation carries them. It never fails the installation.
+     * rules as they are and the shop works; the next installation carries them, so the keys of that family stay till
+     * then. It never fails the installation.
      *
-     * @return  bool False when a table refused, so the keys its rules name must stay.
+     * @return  string[] The fields' tables whose rules still name keys: their keys stay this time.
      * @since   2.3.0
      */
-    private function showonRulesByNumber(): bool
+    private function showonRulesByNumber(): array
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $families = [
@@ -1311,7 +1316,7 @@ class com_alfaInstallerScript extends InstallerScript
             . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
             . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($db->replacePrefix($table)),
         )->loadColumn() ?: []);
-        $done = true;
+        $unmoved = [];
 
         foreach ($families as $fieldsTable => $ruleTables) {
             try {
@@ -1393,11 +1398,11 @@ class com_alfaInstallerScript extends InstallerScript
                 );
                 Factory::getApplication()->enqueueMessage($message, 'warning');
                 self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
-                $done = false;
+                $unmoved[] = $fieldsTable;
             }
         }
 
-        return $done;
+        return $unmoved;
     }
 
     /**
@@ -2213,8 +2218,13 @@ class com_alfaInstallerScript extends InstallerScript
 
         // 0. The visibility rules name their fields by number, the columns no code reads are gone, the tables and columns
         //    this release adds are there, then the Alfa tables are at this package's schema: say so among them.
-        $this->showonRulesByNumber();
-        $this->dropLeftoverColumns(keep: $this->discountTagPlaces() ? [] : ['#__alfa_discounts']);
+        $keep = $this->showonRulesByNumber();
+
+        if (!$this->discountTagPlaces()) {
+            $keep[] = '#__alfa_discounts';
+        }
+
+        $this->dropLeftoverColumns(keep: $keep);
         $this->recreateItemLabels();
         $this->createMissingTables();
         $this->addMissingColumns();

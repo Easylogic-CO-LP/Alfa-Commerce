@@ -152,13 +152,12 @@ final class CombinationReader
         $values = [];
 
         foreach ($db->setQuery(
-            'SELECT cv.combination_id, cv.value_id, v.item_field_id, f.field_name FROM ' . $db->quoteName('#__alfa_item_combination_values', 'cv')
+            'SELECT cv.combination_id, cv.value_id, v.item_field_id FROM ' . $db->quoteName('#__alfa_item_combination_values', 'cv')
             . ' INNER JOIN ' . $db->quoteName('#__alfa_item_field_values', 'v') . ' ON v.id = cv.value_id'
             . ' INNER JOIN ' . $db->quoteName('#__alfa_item_fields', 'f') . ' ON f.id = v.item_field_id'
             . ' WHERE cv.combination_id IN (' . $in . ') ORDER BY f.ordering, f.id',
         )->loadObjectList() ?: [] as $value) {
-            $values[(int) $value->combination_id][] = ['field_id' => (int) $value->item_field_id, 'field_name' => (string) $value->field_name,
-                'value_id' => (int) $value->value_id];
+            $values[(int) $value->combination_id][] = ['field_id' => (int) $value->item_field_id, 'value_id' => (int) $value->value_id];
         }
 
         $prices = [];

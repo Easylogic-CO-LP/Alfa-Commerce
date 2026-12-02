@@ -111,7 +111,7 @@ final class CartLinePresenter
 
                     // Isolated: a plugin whose handler throws leaves the line its plain summary below,
                     // logged once, and the cart renders.
-                    if ($plugins->dispatchToIsolated($plugin, $event, 'the field ' . ($field->field_name ?? '') . ' (#' . $fieldId . ') on a cart line')) {
+                    if ($plugins->dispatchToIsolated($plugin, $event, 'the field #' . $fieldId . ' on a cart line')) {
                         $fieldSurfaces = Surfaces::collect($event, 'alfa-item-fields', (string) $field->type);
                     }
                 }
@@ -135,7 +135,6 @@ final class CartLinePresenter
             foreach ($fieldSurfaces as $slot => $descriptor) {
                 $descriptor['showon'] = '';
                 $descriptor['fieldId'] = $fieldId;
-                $descriptor['fieldName'] = $field !== null ? (string) ($field->field_name ?? '') : null;
                 $slots[$slot][] = $descriptor;
             }
 

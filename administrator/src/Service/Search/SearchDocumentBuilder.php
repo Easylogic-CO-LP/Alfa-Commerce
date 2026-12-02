@@ -388,10 +388,10 @@ class SearchDocumentBuilder
         }
 
         if ($fieldsDefault === null) {
-            $query->select($db->quoteName('fl.name', 'field_name'));
+            $query->select($db->quoteName('fl.name', 'field_label'));
         } else {
             $query->join('LEFT', $db->quoteName($fieldsDefault, 'fd') . ' ON fd.id_item_field = f.id')
-                ->select("COALESCE(NULLIF(fl.name, ''), fd.name) AS " . $db->quoteName('field_name'));
+                ->select("COALESCE(NULLIF(fl.name, ''), fd.name) AS " . $db->quoteName('field_label'));
         }
 
         try {
@@ -404,7 +404,7 @@ class SearchDocumentBuilder
             static fn (object $row): FieldValue => new FieldValue(
                 fieldId:    (int) $row->field_id,
                 valueId:    (int) $row->value_id,
-                fieldName:  (string) ($row->field_name ?? ''),
+                fieldName:  (string) ($row->field_label ?? ''),
                 valueName:  (string) ($row->value_name ?? ''),
                 valueAlias: (string) ($row->value_alias ?? ''),
             ),

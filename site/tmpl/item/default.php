@@ -7,9 +7,8 @@
      *
      * The product page. What an override of this file (html/com_alfa/item/default.php) can read:
      *
-     *   $this->item->fields          the product's fields, each an ItemField; an override finds one by its number
-     *                                (ItemFieldsHelper::find($this->item, 3)), which never changes, never by its key,
-     *                                which the shop may change:
+     *   $this->item->fields          the product's fields, each an ItemField, by number; an override finds one by its
+     *                                number (ItemFieldsHelper::find($this->item, 3)), which never changes:
      *                                  ->label        the field's name in the page's language
      *                                  ->value        the pool values the item carries for it (objects with
      *                                                 display_name), [] when none

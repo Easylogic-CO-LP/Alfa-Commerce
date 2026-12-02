@@ -33,7 +33,6 @@ class JsonApiView extends BaseApiView
      */
     protected $fieldsToRenderItem = [
         'id',
-        'field_name',
         'name',
         'description',
         'type',
@@ -57,7 +56,6 @@ class JsonApiView extends BaseApiView
      */
     protected $fieldsToRenderList = [
         'id',
-        'field_name',
         'name',
         'type',
         'informational',

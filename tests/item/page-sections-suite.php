@@ -507,10 +507,10 @@ namespace Alfa\Component\Alfa\Site\Helper {
 
     final class ItemFieldsHelper
     {
-        public static function find(object $item, int|string $key): ?object
+        public static function find(object $item, int $id): ?object
         {
             foreach ((array) ($item->fields ?? []) as $field) {
-                if (\is_int($key) ? (int) $field->id === $key : (string) ($field->field_name ?? '') === $key) {
+                if ((int) $field->id === $id) {
                     return $field;
                 }
             }

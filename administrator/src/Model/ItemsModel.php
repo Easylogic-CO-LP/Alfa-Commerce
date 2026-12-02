@@ -303,7 +303,7 @@ class ItemsModel extends AlfaListModel
             }
 
             $result[$fieldId] = [
-                'label' => (string) ($field->display_name ?? $field->field_name ?? ''),
+                'label' => (string) ($field->display_name ?? ('#' . (int) $fieldId)),
                 'retired' => !empty($field->retired),
                 'values' => $values,
             ];

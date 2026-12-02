@@ -20,17 +20,6 @@
                 plugin_type="itemfields"
         />
 
-        <!-- The key: a label of the field the shop may change at any time; a text ({afield 3}) and a template name
-             the field by its number. -->
-        <field
-                name="field_name"
-                type="text"
-                label="COM_ALFA_FORM_LBL_FIELD_NAME"
-                description="COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME"
-                hint="JFIELD_NAME_PLACEHOLDER"
-                required="false"
-        />
-
         <field
                 name="description"
                 type="MultilingualTextarea"

@@ -196,7 +196,7 @@ class ItemFieldsHelper
 
             foreach ($rows as $field) {
                 $field->params_decoded = is_string($field->params) ? (json_decode($field->params, true) ?: []) : [];
-                $field->display_name = $field->field_name;
+                $field->display_name = '#' . (int) $field->id;
                 $field->retired = (int) $field->state !== 1;
             }
 
@@ -282,22 +282,22 @@ class ItemFieldsHelper
     }
 
     /**
-     * One of the item's fields by id (int) or machine name (string), for a template
-     * override that needs a field's label or values without walking $item->fields.
+     * One of the item's fields by its id, for a template override that needs a
+     * field's label or values without walking $item->fields.
      *
      *   $colour = ItemFieldsHelper::find($item, 3);
      *
      * @param object $item The item (carries ->fields).
-     * @param int|string $key Field id, or field machine name (field_name).
+     * @param int $id The field's id.
      *
      * @return object|null The item's field entry, or null when it carries none.
      *
      * @since  2.0.0
      */
-    public static function find(object $item, int|string $key): ?object
+    public static function find(object $item, int $id): ?object
     {
         foreach ((array) ($item->fields ?? []) as $field) {
-            if (\is_int($key) ? (int) $field->id === $key : (string) ($field->field_name ?? '') === $key) {
+            if ((int) $field->id === $id) {
                 return $field;
             }
         }

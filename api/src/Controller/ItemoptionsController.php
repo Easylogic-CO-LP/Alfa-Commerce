@@ -243,9 +243,9 @@ class ItemoptionsController extends ApiController
         $shown = [];
 
         foreach ($rows as $row) {
-            $value = $values[$row['value_id']] ?? ['field_name' => '', 'code' => null, 'translations' => []];
+            $value = $values[$row['value_id']] ?? ['code' => null, 'translations' => []];
             $shown[] = ['id' => $itemId . '-' . $row['value_id'], 'item_id' => $itemId] + $row
-                + ['field_name' => $value['field_name'], 'code' => $value['code'], 'name' => (string) ($value['translations'][$language]['name'] ?? '')]
+                + ['code' => $value['code'], 'name' => (string) ($value['translations'][$language]['name'] ?? '')]
                 + ($translations ? ['translations' => $value['translations']] : []);
         }
 

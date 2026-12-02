@@ -99,7 +99,6 @@ trait ContributedSurfaces
             $descriptor['layoutPluginName'] = $descriptor['layoutPluginName'] ?: $owner->element;
             $descriptor['showon'] = '';
             $descriptor['fieldId'] = null;
-            $descriptor['fieldName'] = null;
             $descriptor['fieldType'] = null;
             $target[$region][] = $descriptor;
         }

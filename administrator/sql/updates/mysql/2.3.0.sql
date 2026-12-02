@@ -302,8 +302,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_api_keys` (
 
 -- A value's code
 
--- An item field's value gets a machine key of its own, unique in its field: an ERP names a value by its field's
--- field_name and the value's code instead of an id. Codes start empty; staff (the field's Values tab) or the REST API set
+-- An item field's value gets a machine key of its own, unique in its field: an ERP names a value by its field's id and
+-- the value's code instead of the value's id. Codes start empty; staff (the field's Values tab) or the REST API set
 -- them. A site that ran an earlier copy of this file gets the column and the key from script.php. The install SQL has
 -- the same column and key.
 

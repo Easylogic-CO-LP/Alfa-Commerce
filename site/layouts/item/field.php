@@ -11,13 +11,14 @@
  * The template's html/layouts/com_alfa folder is searched first, the way Joomla's own fields are overridden:
  *
  *   item/field/<field number>.php   this one field, wherever it is placed: item/field/3.php for field 3 (the number
- *                                   the item fields screen shows; it never changes, the field's key may)
+ *                                   the item fields screen shows; it never changes)
  *   item/field/<field type>.php     every field of that type (the plugin element: choice, ...)
  *
  * An override receives $displayData with:
- *   surface   the descriptor (layout, layoutData, layoutPluginType, layoutPluginName, fieldId, fieldName, fieldType)
+ *   surface   the descriptor (layout, layoutData, layoutPluginType, layoutPluginName, fieldId, fieldType)
  *   data      the plugin's display data for its layout (for a choice field: field, values, selected, ...)
- *   field     the item's field entry ($item->fields[<name>]: label, value, placement, render(), the definition)
+ *   field     the item's field entry (ItemFieldsHelper::find($item, <field number>): label, value, placement,
+ *             render(), the definition)
  *   item      the product (or the card's item)
  *   slot      the slot being rendered (an ItemSurface value: title, price, specifications-section, ...)
  *
@@ -57,8 +58,7 @@ foreach ($candidates as $candidate) {
             continue;
         }
 
-        $name = (string) ($surface['fieldName'] ?? '');
-        $field = \is_object($item) ? (($item->fields[$name] ?? null) ?: ItemFieldsHelper::find($item, (int) ($surface['fieldId'] ?? 0))) : null;
+        $field = \is_object($item) ? ItemFieldsHelper::find($item, (int) ($surface['fieldId'] ?? 0)) : null;
 
         echo $override->render([
             'surface' => $surface,

@@ -713,7 +713,7 @@ class ItemFieldsAdminHelper
 
         foreach ($fields as $field) {
             $field->retired = !empty($field->retired);
-            $field->display_name = $field->field_name;
+            $field->display_name = '#' . (int) $field->id;
             $field->params_decoded = is_string($field->params) ? (json_decode($field->params, true) ?: []) : [];
             $field->values = [];
             $field->selected_value_ids = [];

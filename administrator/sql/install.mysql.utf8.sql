@@ -1089,14 +1089,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_field_values` (
 --
 -- Table structure for table `#__alfa_item_fields`
 --
--- Global item field definitions. An informational field (`informational` = 1)
--- is shown only: never selectable and never building variants. Translatable
--- label/description live in #__alfa_item_fields_<langtag>.
+-- Global item field definitions, each named by its id. An informational field
+-- (`informational` = 1) is shown only: never selectable and never building
+-- variants. Translatable label/description live in #__alfa_item_fields_<langtag>.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_item_fields` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
-  `field_name` varchar(255) NOT NULL COMMENT 'Machine key, unique (like form_fields.field_name)',
   `type` varchar(255) NOT NULL COMMENT 'alfa-item-fields plugin element (choice, color, ...)',
   `informational` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = spec/display only, never selectable and never builds variants',
   `required` tinyint(1) NOT NULL DEFAULT 0,
@@ -1112,7 +1111,6 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_fields` (
   `created_by` int(11) DEFAULT 0,
   `modified_by` int(11) DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_field_name` (`field_name`),
   KEY `idx_state` (`state`),
   KEY `idx_type` (`type`),
   KEY `idx_informational` (`informational`)

@@ -72,7 +72,7 @@ final class SectionVariables
     public static function fields(DatabaseInterface $db, array $categories, bool $withSubcategories): array
     {
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.field_name', 'a.informational']))
+            ->select($db->quoteName(['a.id', 'a.informational']))
             ->from($db->quoteName('#__alfa_item_fields', 'a'))
             ->where($db->quoteName('a.state') . ' = 1')
             ->order($db->quoteName('a.ordering') . ' ASC, ' . $db->quoteName('a.id') . ' ASC');
@@ -101,7 +101,7 @@ final class SectionVariables
             $name = trim((string) ($row->name ?? ''));
             $out[] = [
                 'id' => (int) $row->id,
-                'name' => $name !== '' ? $name : (string) $row->field_name,
+                'name' => $name !== '' ? $name : '#' . (int) $row->id,
                 'informational' => (int) $row->informational === 1,
             ];
         }

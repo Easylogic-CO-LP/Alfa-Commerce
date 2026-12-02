@@ -599,8 +599,8 @@ class ItemsController extends ApiController
     /**
      * The product's graph the body sends, read into the write's steps in the order of resolution (values, options and
      * specifications, combinations with their stock; the product itself between the values and the options): each part
-     * read as its own route reads it, a value or an option named by its id or by its field and code, a combination's
-     * values by field (id or field_name) to value (id or code).
+     * read as its own route reads it, a value or an option named by its id or by its field's id and its code, a
+     * combination's values by field id to value (id or code).
      *
      * @param array $body The request body.
      *
@@ -633,11 +633,11 @@ class ItemsController extends ApiController
                 return $entry;
             }
 
-            if (\is_array($entry) && (\is_int($entry['field'] ?? null) || \is_string($entry['field'] ?? null)) && \is_string($entry['code'] ?? null)) {
+            if (\is_array($entry) && \is_int($entry['field'] ?? null) && \is_string($entry['code'] ?? null)) {
                 return ['field' => $entry['field'], 'code' => $entry['code']];
             }
 
-            $refusals[] = new Refusal(code: 'invalid', sentence: 'name a value by its id, or by {"field": "colour", "code": "silver"}.', pointer: $at);
+            $refusals[] = new Refusal(code: 'invalid', sentence: 'name a value by its id, or by its field\'s id and its code, {"field": 3, "code": "silver"}.', pointer: $at);
 
             return null;
         };
@@ -645,8 +645,8 @@ class ItemsController extends ApiController
         foreach ($list($sent['field_values'] ?? [], 'field_values') as $n => $entry) {
             $at = '/field_values/' . $n;
 
-            if (!\is_array($entry) || !(\is_int($entry['field'] ?? null) || \is_string($entry['field'] ?? null))) {
-                $refusals[] = new Refusal(code: 'invalid', sentence: 'send {"field": "colour", "code": "silver", "translations": {"en_gb": {"name": "Silver"}}}.', pointer: $at);
+            if (!\is_array($entry) || !\is_int($entry['field'] ?? null)) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: 'send the field\'s id, {"field": 3, "code": "silver", "translations": {"en_gb": {"name": "Silver"}}}.', pointer: $at);
 
                 continue;
             }
@@ -691,7 +691,7 @@ class ItemsController extends ApiController
             $at = '/combinations/' . $n;
 
             if (!\is_array($entry) || !\is_array($entry['values'] ?? null) || $entry['values'] === [] || array_is_list($entry['values'])) {
-                $refusals[] = new Refusal(code: 'values_missing', sentence: 'send values, an object of field (id or field_name) to value (id or code), {"colour": "silver", "6": 23}.', pointer: $at . '/values');
+                $refusals[] = new Refusal(code: 'values_missing', sentence: 'send values, an object of field id to value (id or code), {"3": "silver", "6": 23}.', pointer: $at . '/values');
 
                 continue;
             }

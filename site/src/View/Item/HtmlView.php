@@ -445,7 +445,6 @@ class HtmlView extends BaseHtmlView
             'layoutPluginName' => '',
             'showon' => '',
             'fieldId' => null,
-            'fieldName' => null,
             'fieldType' => null,
         ];
     }

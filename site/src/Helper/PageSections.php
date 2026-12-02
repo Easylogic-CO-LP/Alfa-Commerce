@@ -142,9 +142,8 @@ final class PageSections
 
         foreach ($item->surfaces[ItemSurface::Sections->value] ?? [] as $descriptor) {
             $data = (array) ($descriptor['layoutData'] ?? []);
-            $fieldName = (string) ($descriptor['fieldName'] ?? '');
             $isField = ($descriptor['fieldId'] ?? null) !== null;
-            $field = $isField ? ($item->fields[$fieldName] ?? ItemFieldsHelper::find($item, (int) $descriptor['fieldId'])) : null;
+            $field = $isField ? ItemFieldsHelper::find($item, (int) $descriptor['fieldId']) : null;
             $key = $isField
                 ? 'field-' . (int) $descriptor['fieldId']
                 : (PageSectionRecords::key((string) ($data['key'] ?? '')) ?: PageSectionRecords::key((string) ($descriptor['layoutPluginName'] ?? 'plugin') . '-' . ++$count));
