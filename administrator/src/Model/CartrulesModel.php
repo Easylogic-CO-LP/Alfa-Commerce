@@ -61,7 +61,7 @@ class CartrulesModel extends AlfaListModel
     /**
      * Build the list query.
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  2.0.0
      */

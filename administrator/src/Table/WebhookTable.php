@@ -13,7 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * A webhook: a consumer of the shop's changes to whose address core posts them, signed (the consumers table, kind
@@ -35,11 +35,11 @@ class WebhookTable extends Table
     /**
      * Bind the table to its database table.
      *
-     * @param DatabaseDriver $db Database connector.
+     * @param DatabaseInterface $db Database connector.
      *
      * @since  2.3.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         parent::__construct(OutboundFeed::CONSUMERS, 'id', $db);
 

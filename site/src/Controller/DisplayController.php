@@ -13,7 +13,6 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Joomla\CMS\Factory;
-use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
  * Display Component Controller
@@ -22,23 +21,6 @@ use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
  */
 class DisplayController extends \Joomla\CMS\MVC\Controller\BaseController
 {
-    /**
-     * Constructor.
-     *
-     * @param array $config An optional associative array of configuration settings.
-     *                      Recognized key values include 'name', 'default_task', 'model_path', and
-     *                      'view_path' (this list is not meant to be comprehensive).
-     * @param MVCFactoryInterface $factory The factory.
-     * @param CMSApplication $app The JApplication for the dispatcher
-     * @param Input $input Input
-     *
-     * @since  1.0.0
-     */
-    public function __construct($config = [], ?MVCFactoryInterface $factory = null, $app = null, $input = null)
-    {
-        parent::__construct($config, $factory, $app, $input);
-    }
-
     /**
      * Method to display a view.
      *

@@ -133,12 +133,6 @@ parameters:
 			path: administrator/src/Controller/PanelController.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Controller\\SeoController\:\:calculateScore\(\) should return int but returns float\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Controller/SeoController.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between non\-empty\-string and null will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1
@@ -277,12 +271,6 @@ parameters:
 			path: administrator/src/Helper/MediaHelper.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Helper\\MediaHelper\:\:getMediaData\(\) should return array\<object\> but returns array\<list\>\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Helper/MediaHelper.php
-
-		-
 			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Helper\\MediaHelper\:\:getPlaceholderMedia\(\) never returns null so it can be removed from the return type\.$#'
 			identifier: return.unusedType
 			count: 1
@@ -355,12 +343,6 @@ parameters:
 			path: administrator/src/Model/CartruleModel.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\CartrulesModel\:\:getListQuery\(\) should return Joomla\\Database\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/CartrulesModel.php
-
-		-
 			message: '#^PHPDoc tag @throws with type Alfa\\Component\\Alfa\\Administrator\\Model\\Exception is not subtype of Throwable$#'
 			identifier: throws.notThrowable
 			count: 1
@@ -403,18 +385,6 @@ parameters:
 			path: administrator/src/Model/CategoryModel.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\CurrenciesModel\:\:getListQuery\(\) has invalid return type Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Model/CurrenciesModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\CurrenciesModel\:\:getListQuery\(\) should return Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/CurrenciesModel.php
-
-		-
 			message: '#^PHPDoc tag @throws with type Alfa\\Component\\Alfa\\Administrator\\Model\\Exception is not subtype of Throwable$#'
 			identifier: throws.notThrowable
 			count: 1
@@ -445,34 +415,10 @@ parameters:
 			path: administrator/src/Model/DiscountModel.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\DiscountsModel\:\:getListQuery\(\) has invalid return type Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Model/DiscountsModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\DiscountsModel\:\:getListQuery\(\) should return Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/DiscountsModel.php
-
-		-
 			message: '#^PHPDoc tag @throws with type Alfa\\Component\\Alfa\\Administrator\\Model\\Exception is not subtype of Throwable$#'
 			identifier: throws.notThrowable
 			count: 1
 			path: administrator/src/Model/DiscountsModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\DocumentsModel\:\:getListQuery\(\) should return Joomla\\Database\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/DocumentsModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\DocumentseriesModel\:\:getListQuery\(\) should return Joomla\\Database\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/DocumentseriesModel.php
 
 		-
 			message: '#^Cannot access property \$formfieldsparams on bool\|object\.$#'
@@ -533,18 +479,6 @@ parameters:
 			identifier: method.childReturnType
 			count: 1
 			path: administrator/src/Model/FormfieldModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\FormfieldsModel\:\:getListQuery\(\) has invalid return type Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Model/FormfieldsModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\FormfieldsModel\:\:getListQuery\(\) should return Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/FormfieldsModel.php
 
 		-
 			message: '#^PHPDoc tag @throws with type Alfa\\Component\\Alfa\\Administrator\\Model\\Exception is not subtype of Throwable$#'
@@ -613,18 +547,6 @@ parameters:
 			path: administrator/src/Model/ManufacturerModel.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\ManufacturersModel\:\:getListQuery\(\) has invalid return type Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Model/ManufacturersModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\ManufacturersModel\:\:getListQuery\(\) should return Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/ManufacturersModel.php
-
-		-
 			message: '#^PHPDoc tag @throws with type Alfa\\Component\\Alfa\\Administrator\\Model\\Exception is not subtype of Throwable$#'
 			identifier: throws.notThrowable
 			count: 1
@@ -667,12 +589,6 @@ parameters:
 			path: administrator/src/Model/PanelModel.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\PanelModel\:\:getListQuery\(\) should return Joomla\\Database\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 2
-			path: administrator/src/Model/PanelModel.php
-
-		-
 			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\PaymentModel\:\:getForm\(\) has invalid return type Alfa\\Component\\Alfa\\Administrator\\Model\\Form\.$#'
 			identifier: class.notFound
 			count: 1
@@ -709,18 +625,6 @@ parameters:
 			path: administrator/src/Model/PaymentsModel.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\PlacesModel\:\:getListQuery\(\) has invalid return type Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Model/PlacesModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\PlacesModel\:\:getListQuery\(\) should return Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/PlacesModel.php
-
-		-
 			message: '#^PHPDoc tag @throws with type Alfa\\Component\\Alfa\\Administrator\\Model\\Exception is not subtype of Throwable$#'
 			identifier: throws.notThrowable
 			count: 1
@@ -745,18 +649,6 @@ parameters:
 			path: administrator/src/Model/ShipmentsModel.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\TaxesModel\:\:getListQuery\(\) has invalid return type Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Model/TaxesModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\TaxesModel\:\:getListQuery\(\) should return Alfa\\Component\\Alfa\\Administrator\\Model\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/TaxesModel.php
-
-		-
 			message: '#^PHPDoc tag @throws with type Alfa\\Component\\Alfa\\Administrator\\Model\\Exception is not subtype of Throwable$#'
 			identifier: throws.notThrowable
 			count: 1
@@ -769,22 +661,10 @@ parameters:
 			path: administrator/src/Model/ToolsmediaModel.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\ToolsmediaModel\:\:getListQuery\(\) should return Joomla\\Database\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/ToolsmediaModel.php
-
-		-
 			message: '#^Offset ''prices'' on array\{prices\: array\{''base_price_show'', ''base_price_show…'', ''base_price_with…'', ''base_price_with…'', ''discount_amount_show'', ''discount_amount…'', ''tax_amount_show'', ''tax_amount_show…'', \.\.\.\}\} on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
 			count: 1
 			path: administrator/src/Model/UsergroupModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Model\\UsersModel\:\:getListQuery\(\) should return Joomla\\Database\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Model/UsersModel.php
 
 		-
 			message: '#^Property Alfa\\Component\\Alfa\\Administrator\\Service\\Cart\\CartSubject\:\:\$actor on left side of \?\? is not nullable nor uninitialized\.$#'
@@ -913,12 +793,6 @@ parameters:
 			path: administrator/src/Service/Order/DisputeLedger.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Service\\Order\\EmailService\:\:discoverSequence\(\) should return array\<int, array\{type\: string, name\?\: string\}\> but returns array\<string\>\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Service/Order/EmailService.php
-
-		-
 			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 1
@@ -1021,12 +895,6 @@ parameters:
 			path: administrator/src/Service/Order/Transition.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Service\\Search\\CatalogSearchPayload\:\:enrichers\(\) should return array\<string, callable\(Alfa\\Component\\Alfa\\Administrator\\Service\\Search\\CatalogSearchHit\)\: array\<string, string\|null\>\> but returns array\{image\?\: Closure\(Alfa\\Component\\Alfa\\Administrator\\Service\\Search\\CatalogSearchHit\)\: array\{image\: mixed\}, price\?\: Closure\(Alfa\\Component\\Alfa\\Administrator\\Service\\Search\\CatalogSearchHit\)\: array\{price\: non\-empty\-array\|null, price_base\: non\-empty\-array\|null, price_discount_percent\: string\|null\}\}\.$#'
-			identifier: return.type
-			count: 1
-			path: administrator/src/Service/Search/CatalogSearchPayload.php
-
-		-
 			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\ModelInterface\:\:getItems\(\)\.$#'
 			identifier: method.notFound
 			count: 3
@@ -1061,174 +929,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: administrator/src/Setup/TourSeeder.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/CategoryTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\CategoryTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/CategoryTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/CurrencyTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\CurrencyTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/CurrencyTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/DiscountTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\DiscountTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/DiscountTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/FormfieldTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\FormfieldTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/FormfieldTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/ItemTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\ItemTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/ItemTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/ManufacturerTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\ManufacturerTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/ManufacturerTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\Database is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/OrderTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\OrderTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\Database\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/OrderTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/OrderstatusTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\OrderstatusTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/OrderstatusTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/PaymentTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\PaymentTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/PaymentTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/PlaceTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\PlaceTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/PlaceTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/ShipmentTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\ShipmentTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/ShipmentTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/TaxTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\TaxTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/TaxTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/UserTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\UserTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/UserTable.php
-
-		-
-			message: '#^PHPDoc tag @param for parameter \$db with type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase is not subtype of native type Joomla\\Database\\DatabaseDriver\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: administrator/src/Table/UsergroupTable.php
-
-		-
-			message: '#^Parameter \$db of method Alfa\\Component\\Alfa\\Administrator\\Table\\UsergroupTable\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Administrator\\Table\\JDatabase\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Table/UsergroupTable.php
 
 		-
 			message: '#^Call to an undefined method Joomla\\CMS\\Toolbar\\ToolbarButton\:\:url\(\)\.$#'
@@ -1411,30 +1111,6 @@ parameters:
 			path: site/src/Controller/DisplayController.php
 
 		-
-			message: '#^Parameter \#3 \$app of method Joomla\\CMS\\MVC\\Controller\\BaseController\:\:__construct\(\) expects Joomla\\CMS\\Application\\CMSApplicationInterface\|null, Alfa\\Component\\Alfa\\Site\\Controller\\CMSApplication\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: site/src/Controller/DisplayController.php
-
-		-
-			message: '#^Parameter \#4 \$input of method Joomla\\CMS\\MVC\\Controller\\BaseController\:\:__construct\(\) expects Joomla\\Input\\Input\|null, Alfa\\Component\\Alfa\\Site\\Controller\\Input\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: site/src/Controller/DisplayController.php
-
-		-
-			message: '#^Parameter \$app of method Alfa\\Component\\Alfa\\Site\\Controller\\DisplayController\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Site\\Controller\\CMSApplication\.$#'
-			identifier: class.notFound
-			count: 1
-			path: site/src/Controller/DisplayController.php
-
-		-
-			message: '#^Parameter \$input of method Alfa\\Component\\Alfa\\Site\\Controller\\DisplayController\:\:__construct\(\) has invalid type Alfa\\Component\\Alfa\\Site\\Controller\\Input\.$#'
-			identifier: class.notFound
-			count: 1
-			path: site/src/Controller/DisplayController.php
-
-		-
 			message: '#^Cannot call method getForm\(\) on bool\|Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -1505,18 +1181,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 3
 			path: site/src/Model/ItemsModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Site\\Model\\ManufacturersModel\:\:getListQuery\(\) has invalid return type Alfa\\Component\\Alfa\\Site\\Model\\DatabaseQuery\.$#'
-			identifier: class.notFound
-			count: 1
-			path: site/src/Model/ManufacturersModel.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Site\\Model\\ManufacturersModel\:\:getListQuery\(\) should return Alfa\\Component\\Alfa\\Site\\Model\\DatabaseQuery but returns Joomla\\Database\\QueryInterface\.$#'
-			identifier: return.type
-			count: 1
-			path: site/src/Model/ManufacturersModel.php
 
 		-
 			message: '#^Property Alfa\\Component\\Alfa\\Site\\Model\\UrlListModel\:\:\$app \(Joomla\\CMS\\Application\\CMSApplication\) does not accept Joomla\\CMS\\Application\\CMSApplicationInterface\.$#'

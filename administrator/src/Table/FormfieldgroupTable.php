@@ -12,13 +12,13 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 
 class FormfieldgroupTable extends Table
 {
     protected $_supportNullValue = true;
 
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         $this->typeAlias = 'com_alfa.formfieldgroup';
         parent::__construct('#__alfa_form_field_groups', 'id', $db);

@@ -13,7 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 
 /**
@@ -42,10 +42,10 @@ class OrderTable extends Table
     /**
      * Constructor
      *
-     * @param Database &$db A database connector object
+     * @param DatabaseInterface $db A database connector object
      * @since  1.0.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         $this->typeAlias = 'com_alfa.order';
         parent::__construct('#__alfa_orders', 'id', $db);

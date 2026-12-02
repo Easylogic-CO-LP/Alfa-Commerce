@@ -2228,9 +2228,11 @@ class MediaHelper
      * Get media data for items, optionally with placeholder fallback
      *
      * @param string $origin Media origin identifier
-     * @param int|array $itemIDs Single ID or array of IDs
+     * @param int|array|null $itemIDs Single ID or array of IDs
+     * @param bool $usePlaceHolder Whether an item with no media gets the placeholder picture.
      *
-     * @return array|object[] Media objects (single) or grouped array (multiple)
+     * @return list<object>|array<int, list<object>> A single ID: its media objects. Several IDs: item id => its media objects.
+     *
      * @since  1.0.0
      */
     public static function getMediaData(string $origin, int|array|null $itemIDs, $usePlaceHolder = false): array

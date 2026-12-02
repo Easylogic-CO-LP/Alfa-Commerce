@@ -76,7 +76,7 @@ class DocumentseriesModel extends AlfaListModel
      * Build the list query: series rows + issued-document count per series
      * (the count drives the "counter locked" hint in the list).
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  2.0.0
      */

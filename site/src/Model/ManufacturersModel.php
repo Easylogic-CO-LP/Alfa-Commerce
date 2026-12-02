@@ -98,7 +98,7 @@ class ManufacturersModel extends UrlListModel
     /**
      * Build an SQL query to load the list data.
      *
-     * @return DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */

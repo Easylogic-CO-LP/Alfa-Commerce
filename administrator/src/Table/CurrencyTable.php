@@ -14,7 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * Currency table
@@ -34,10 +34,10 @@ class CurrencyTable extends Table
     /**
      * Constructor
      *
-     * @param JDatabase &$db A database connector object
+     * @param DatabaseInterface $db A database connector object
      * @since  1.0.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         $this->typeAlias = 'com_alfa.currency';
         parent::__construct('#__alfa_currencies', 'id', $db);

@@ -127,7 +127,7 @@ class ToolsmediaModel extends ListModel
     }
 
     /**
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */

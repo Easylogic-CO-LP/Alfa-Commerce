@@ -13,7 +13,7 @@ defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * Cart rule table.
@@ -35,11 +35,11 @@ class CartruleTable extends Table
     /**
      * Constructor
      *
-     * @param DatabaseDriver $db A database connector object.
+     * @param DatabaseInterface $db A database connector object.
      *
      * @since  2.0.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         $this->typeAlias = 'com_alfa.cartrule';
         parent::__construct('#__alfa_cart_rules', 'id', $db);

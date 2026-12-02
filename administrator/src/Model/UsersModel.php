@@ -121,7 +121,7 @@ class UsersModel extends AlfaListModel
      * for display (username, email, lastvisitDate). The INNER JOIN ensures
      * rows whose linked Joomla user has been hard-deleted are excluded.
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */

@@ -718,7 +718,7 @@ class SeoController extends BaseController
      *
      * @since  1.0.0
      */
-    protected function calculateScore($checks)
+    protected function calculateScore(array $checks): int
     {
         if (empty($checks)) {
             return 0;
@@ -729,7 +729,7 @@ class SeoController extends BaseController
             $totalScore += $check['score'];
         }
 
-        return round($totalScore / count($checks));
+        return (int) round($totalScore / count($checks));
     }
 
     /**

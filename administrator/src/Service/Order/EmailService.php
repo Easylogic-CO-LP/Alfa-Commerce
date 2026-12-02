@@ -173,11 +173,11 @@ class EmailService
     private const DEFAULT_KEY_PREFIX = 'COM_ALFA_ORDEREMAIL_DEFAULT_';
 
     /**
-     * Request-scoped cache of body positions per layout id.
+     * Request-scoped cache of discoverSequence() per layout id.
      * Keyed by layout id (e.g. 'emails.order.default') ->
-     * ordered list of position names found in the rendered layout.
+     * the ordered slots found in the rendered layout.
      *
-     * @var array<string, string[]>
+     * @var array<string, list<array{type: string, name: string}>>
      */
     private static array $positionsCache = [];
 
@@ -233,7 +233,7 @@ class EmailService
      *
      * @param string $layoutId Joomla layout id (e.g. 'emails.order.default').
      *
-     * @return array<int, array{type:string, name?:string}> Ordered entries.
+     * @return list<array{type: string, name: string}> Ordered entries: a position's name, or a block's partial id.
      *
      * @since  1.0.0
      */
