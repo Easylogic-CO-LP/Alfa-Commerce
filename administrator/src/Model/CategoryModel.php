@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
+use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
@@ -30,6 +31,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Joomla\CMS\Factory;
@@ -599,6 +601,43 @@ class CategoryModel extends AlfaAdminModel
     }
 
     /**
+     * The Categories list's Batch value, judged before anything is written: parent_id, "root" (or 0) for the top level,
+     * else the id of the category to move them under; '' (the dialog's "Select") is left alone, and the batch then
+     * changes nothing.
+     *
+     * @param array $commands The dialog's fields, as posted.
+     * @param list<int> $pks The categories.
+     *
+     * @return array{0: array, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    protected function judgeBatch(array $commands, array $pks): array
+    {
+        $parent = $commands['parent_id'] ?? '';
+
+        if ($parent === '') {
+            return [$commands, []];
+        }
+
+        if ($parent === self::BATCH_PARENT_ROOT || $parent === 0 || $parent === '0') {
+            $commands['parent_id'] = self::BATCH_PARENT_ROOT;
+
+            return [$commands, []];
+        }
+
+        $id = self::batchId(value: $parent);
+
+        if ($id === null) {
+            return [$commands, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_PARENT_SEND'), pointer: '/batch/parent_id')]];
+        }
+
+        $commands['parent_id'] = (string) $id;
+
+        return [$commands, []];
+    }
+
+    /**
      * Batch command: file the selected categories under one new parent.
      *
      * The tree is a plain adjacency list, so the move IS the `parent_id` update and
@@ -612,7 +651,7 @@ class CategoryModel extends AlfaAdminModel
      * destination parent (auto-appending "-2" would change a live public URL behind
      * the merchant's back).
      *
-     * @param mixed $value 'root' for top level, otherwise the destination category id.
+     * @param string $value 'root' for top level, otherwise the destination category id (judgeBatch()).
      * @param array $pks The selected category ids.
      * @param array $contexts Per-id ACL asset names, keyed by id.
      *
@@ -623,25 +662,19 @@ class CategoryModel extends AlfaAdminModel
     protected function batchParent($value, $pks, $contexts)
     {
         $app = Factory::getApplication();
-        $raw = \is_array($value) ? (string) reset($value) : (string) $value;
-
-        if ($raw === '') {
-            return true;
-        }
-
-        $isRoot = $raw === self::BATCH_PARENT_ROOT;
-        $targetId = $isRoot ? 0 : (int) $raw;
+        $isRoot = $value === self::BATCH_PARENT_ROOT;
+        $targetId = $isRoot ? 0 : (int) $value;
         $nodes = $this->loadCategoryNodes();
 
-        // Anything that is neither the root sentinel nor a live category id is a
-        // stale or crafted request; do NOT let a junk string cast down to 0 and
-        // silently mean "top level". Trashed/archived destinations are refused too,
-        // and so is a destination inside an archived or trashed category.
+        // A destination that is not a live category is refused, and so is a trashed or archived one, or one inside
+        // an archived or trashed category.
         $tree = array_map(static fn (array $node): array => ['parent' => $node['parent_id'], 'state' => $node['state']], $nodes);
 
         if (!$isRoot && (!\in_array((int) ($nodes[$targetId]['state'] ?? -99), [0, 1], true)
             || !CategoryPickerPolicy::offered(CategoryPickerPolicy::reason(id: $targetId, tree: $tree)))) {
-            $this->setError(Text::_('COM_ALFA_CATEGORY_BATCH_PARENT_INVALID'));
+            $this->setError(new BatchRefusedException(refusals: [
+                new Refusal(code: 'refused', sentence: Text::_('COM_ALFA_CATEGORY_BATCH_PARENT_INVALID'), pointer: '/batch/parent_id'),
+            ]));
 
             return false;
         }

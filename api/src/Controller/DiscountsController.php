@@ -32,7 +32,6 @@ class DiscountsController extends ApiController
     use HasApiGuards {
         taskActions as private crudTaskActions;
     }
-    use AnswersFromServices;
 
     /**
      * The content type of the item.

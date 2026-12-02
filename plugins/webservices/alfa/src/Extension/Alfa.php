@@ -11,6 +11,7 @@
 namespace Alfa\Plugin\WebServices\Alfa\Extension;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiBatch;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Joomla\CMS\Access\Exception\AuthenticationFailed;
@@ -70,42 +71,42 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
         $router = $event->getRouter();
 
         // Catalog
-        $router->createCRUDRoutes('v1/alfa/items', 'items', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/categories', 'categories', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/manufacturers', 'manufacturers', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/labels', 'labels', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/pagesections', 'pagesections', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/itemfields', 'itemfields', ['component' => 'com_alfa']);
+        $this->resource($router, 'items');
+        $this->resource($router, 'categories');
+        $this->resource($router, 'manufacturers');
+        $this->resource($router, 'labels');
+        $this->resource($router, 'pagesections');
+        $this->resource($router, 'itemfields');
 
         // Customers
-        $router->createCRUDRoutes('v1/alfa/users', 'users', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/usergroups', 'usergroups', ['component' => 'com_alfa']);
+        $this->resource($router, 'users');
+        $this->resource($router, 'usergroups');
 
         // Commerce configuration. A payment or shipment METHOD is a
         // configuration object, which is why it is named as one: the money
         // and parcel rows an order books live under v1/alfa/orders/:id.
-        $router->createCRUDRoutes('v1/alfa/currencies', 'currencies', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/taxes', 'taxes', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/discounts', 'discounts', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/cartrules', 'cartrules', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/places', 'places', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/shipmentmethods', 'shipmentmethods', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/paymentmethods', 'paymentmethods', ['component' => 'com_alfa']);
+        $this->resource($router, 'currencies');
+        $this->resource($router, 'taxes');
+        $this->resource($router, 'discounts');
+        $this->resource($router, 'cartrules');
+        $this->resource($router, 'places');
+        $this->resource($router, 'shipmentmethods');
+        $this->resource($router, 'paymentmethods');
 
         // Checkout / registration form definitions
-        $router->createCRUDRoutes('v1/alfa/formfields', 'formfields', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/formfieldgroups', 'formfieldgroups', ['component' => 'com_alfa']);
+        $this->resource($router, 'formfields');
+        $this->resource($router, 'formfieldgroups');
 
         // Orders
-        $router->createCRUDRoutes('v1/alfa/orders', 'orders', ['component' => 'com_alfa']);
-        $router->createCRUDRoutes('v1/alfa/orderstatuses', 'orderstatuses', ['component' => 'com_alfa']);
+        $this->resource($router, 'orders');
+        $this->resource($router, 'orderstatuses');
 
         // Inventory
-        $router->createCRUDRoutes('v1/alfa/locations', 'locations', ['component' => 'com_alfa']);
+        $this->resource($router, 'locations');
 
         // Webhooks (System > Webhooks): the addresses the shop posts its changes to. A webhook's secret is answered
         // once, by the create and by the route that makes a new one; no read or list carries it.
-        $router->createCRUDRoutes('v1/alfa/webhooks', 'webhooks', ['component' => 'com_alfa']);
+        $this->resource($router, 'webhooks');
 
         $defaults = ['component' => 'com_alfa', 'public' => false];
 
@@ -249,12 +250,6 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['DELETE'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId', 'webhookdeliveries.delete', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId/retry', 'webhookdeliveries.trynow', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
 
-            // The Products, Categories and Checkout fields lists' Batch, in the shape their Batch dialog posts it
-            // ({"cid": [...], "batch": {...}}, every record and value by its id), run by the list model's batch commands
-            // with the list's permission (Edit). Joomla's web services have no batch of their own.
-            new Route(['POST'], 'v1/alfa/items/batch', 'items.batch', [], $defaults),
-            new Route(['POST'], 'v1/alfa/categories/batch', 'categories.batch', [], $defaults),
-            new Route(['POST'], 'v1/alfa/formfields/batch', 'formfields.batch', [], $defaults),
 
             // The product form's Save as Copy (Products: Create) and the variants grid's Generate (Products: Edit).
             new Route(['POST'], 'v1/alfa/items/:id/copy', 'items.copy', ['id' => '\d+'], $defaults),
@@ -291,6 +286,26 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
         // address names declares them on a router of its own (onAlfaBeforeApiRoute) and core puts the ones that keep
         // its rules here. No core route is ever registered under v1/alfa/ext/.
         ApiRouteRegistrar::registerFor($router);
+    }
+
+    /**
+     * A resource's routes: Joomla's CRUD routes, and POST v1/alfa/<resource>/batch when its list has a Batch, its
+     * administrator model declaring batch commands (ApiBatch), in the shape the Batch dialog posts it
+     * ({"cid": [...], "batch": {...}}), run by that model's batch commands with the list's permission (Edit).
+     * Joomla's web services have no batch of their own.
+     *
+     * @param ApiRouter $router The router.
+     * @param string $resource The resource (items, categories, ...).
+     *
+     * @since  2.3.0
+     */
+    private function resource(ApiRouter $router, string $resource): void
+    {
+        $router->createCRUDRoutes('v1/alfa/' . $resource, $resource, ['component' => 'com_alfa']);
+
+        if (ApiBatch::modelName(resource: $resource) !== null) {
+            $router->addRoute(new Route(['POST'], 'v1/alfa/' . $resource . '/batch', $resource . '.batch', [], ['component' => 'com_alfa', 'public' => false]));
+        }
     }
 
     /**

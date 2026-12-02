@@ -37,16 +37,14 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteResult;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
@@ -54,6 +52,8 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedExceptio
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuUnit;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
@@ -234,23 +234,136 @@ class ItemModel extends AlfaAdminModel
     private array $batchLabelPlace = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
 
     /**
-     * Run the Products list's batch, with the place it gives the labels it adds: label_place is not a command of its
-     * own but the corner and the places of the card and of the product page of label_add.
-     *
-     * @param array $commands The batch's values, by command.
-     * @param array $pks The item ids being processed.
-     * @param array $contexts The context for each item.
-     *
-     * @return bool True on success.
+     * The tables of the batch fields that are lists of ids.
      *
      * @since  2.3.0
      */
-    public function batch($commands, $pks, $contexts)
-    {
-        $place = \is_array($commands['label_place'] ?? null) ? $commands['label_place'] : [];
-        $this->batchLabelPlace = ItemLabels::choice(corner: $place['corner'] ?? null, listSlot: $place['list_slot'] ?? null, itemSlot: $place['item_slot'] ?? null);
+    private const BATCH_ID_TABLES = [
+        'category_id' => '#__alfa_categories',
+        'manufacturer_id' => '#__alfa_manufacturers',
+        'label_add' => '#__alfa_labels',
+        'label_remove' => '#__alfa_labels',
+        'user_id' => '#__users',
+        'usergroup_id' => '#__usergroups',
+    ];
 
-        return parent::batch($commands, $pks, $contexts);
+    /**
+     * The Products list's Batch dialog: its commands, and label_place, the corner and the places of the card and of the
+     * product page of the labels label_add gives.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public function batchFields(): array
+    {
+        return [...parent::batchFields(), 'label_place'];
+    }
+
+    /**
+     * The Products list's Batch values, judged before anything is written: each list of ids names rows of its table; a
+     * category newly given must be one the category picker offers (CategoryPickerPolicy), a category a product already
+     * holds is kept; label_place, an object of corner, list_slot and item_slot, each a corner or a place the dialog
+     * offers or empty for the label's own, and naming one only beside label_add.
+     *
+     * @param array $commands The dialog's fields, as posted.
+     * @param list<int> $pks The products.
+     *
+     * @return array{0: array, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    protected function judgeBatch(array $commands, array $pks): array
+    {
+        $refusals = [];
+
+        foreach (self::BATCH_ID_TABLES as $field => $table) {
+            if (!\array_key_exists($field, $commands)) {
+                continue;
+            }
+
+            [$commands[$field], $listRefusals] = $this->batchIdList(value: $commands[$field], field: $field, table: $table);
+            array_push($refusals, ...$listRefusals);
+
+            // A category newly given must be available, a category held is kept: judged for every product.
+            if ($field === 'category_id' && $listRefusals === [] && $commands[$field] !== ['']) {
+                $tree = CategoryPickerPolicy::tree();
+                $refused = [];
+
+                foreach ($pks as $id) {
+                    $held = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
+                    $refused += CategoryPickerPolicy::refusedNew(posted: $commands[$field], stored: (array) $held, tree: $tree);
+                }
+
+                if ($refused !== []) {
+                    $refusals[] = new Refusal(code: 'refused', sentence: CategoryPickerPolicy::refusal(refused: $refused), pointer: '/batch/category_id');
+                }
+            }
+        }
+
+        $adding = \array_key_exists('label_add', $commands) && $commands['label_add'] !== [''];
+        [$this->batchLabelPlace, $placeRefusals] = self::batchLabelPlaceOf(value: $commands['label_place'] ?? null, adding: $adding);
+
+        return [$commands, [...$refusals, ...$placeRefusals]];
+    }
+
+    /**
+     * Where the batch puts the labels it adds, label_place {"corner": "top-left", "list_slot": "", "item_slot": ""}: each
+     * a corner or a place the dialog offers, or empty (null or left out) for the label's own; naming one only beside
+     * label_add.
+     *
+     * @param mixed $value The field's value.
+     * @param bool $adding Whether the batch adds labels.
+     *
+     * @return array{0: array{corner: string|null, list_slot: string|null, item_slot: string|null}, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    private static function batchLabelPlaceOf(mixed $value, bool $adding): array
+    {
+        $place = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
+
+        if ($value === null) {
+            return [$place, []];
+        }
+
+        if (!\is_array($value) || ($value !== [] && array_is_list($value))) {
+            return [$place, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_LABEL_PLACE_OBJECT'), pointer: '/batch/label_place')]];
+        }
+
+        $refusals = [];
+        $named = false;
+
+        foreach (array_keys($value) as $key) {
+            if (!\array_key_exists((string) $key, $place)) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_LABEL_PLACE_KEY'), pointer: '/batch/label_place/' . $key);
+            }
+        }
+
+        foreach (array_keys($place) as $key) {
+            $sent = $value[$key] ?? null;
+
+            if ($sent === null || $sent === '') {
+                continue;
+            }
+
+            $named = true;
+            $kept = \is_string($sent) ? ItemLabels::choice(corner: $sent, listSlot: $sent, itemSlot: $sent)[$key] : null;
+
+            if ($kept === null) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: Text::_($key === 'corner' ? 'COM_ALFA_BATCH_LABEL_CORNER' : 'COM_ALFA_BATCH_LABEL_SLOT'), pointer: '/batch/label_place/' . $key);
+
+                continue;
+            }
+
+            $place[$key] = $kept;
+        }
+
+        if ($named && !$adding) {
+            $refusals[] = new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_LABEL_PLACE_ALONE'), pointer: '/batch/label_place');
+        }
+
+        return [$place, $refusals];
     }
 
     /**
@@ -475,21 +588,8 @@ class ItemModel extends AlfaAdminModel
             return true;
         }
 
-        // A category newly given to a product must be available (CategoryPickerPolicy): refused for the whole
-        // batch, before anything is written; a category a product already holds is kept.
-        $tree = CategoryPickerPolicy::tree();
-        $refused = [];
-
-        foreach ($pks as $id) {
-            $held = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
-            $refused += CategoryPickerPolicy::refusedNew(posted: (array) $value, stored: (array) $held, tree: $tree);
-        }
-
-        if ($refused !== []) {
-            $this->setError(CategoryPickerPolicy::refusal(refused: $refused));
-
-            return false;
-        }
+        // A category newly given to a product is one the category picker offers: judged with the batch's other
+        // values before anything is written (judgeBatch()).
 
         // The batch rule, as batchManufacturer(): the marks by one statement, committed with the write.
         $db = $this->alfaDriver();

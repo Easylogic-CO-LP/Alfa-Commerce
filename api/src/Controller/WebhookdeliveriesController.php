@@ -49,7 +49,6 @@ class WebhookdeliveriesController extends ApiController
     use HasApiGuards {
         displayItem as private guardedDisplayItem;
     }
-    use AnswersFromServices;
     use FindsWebhooks;
 
     /**

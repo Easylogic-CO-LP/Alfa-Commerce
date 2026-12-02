@@ -54,7 +54,6 @@ class CombinationsController extends ApiController
     use HasApiGuards {
         taskActions as private crudTaskActions;
     }
-    use AnswersFromServices;
     use ReadsCatalogBodies;
 
     /**

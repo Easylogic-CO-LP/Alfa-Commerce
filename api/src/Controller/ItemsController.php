@@ -55,9 +55,7 @@ class ItemsController extends ApiController
         add as private guardedAdd;
         edit as private guardedEdit;
     }
-    use AnswersFromServices;
     use ReadsCatalogBodies;
-    use RunsListBatch;
 
     /**
      * The keys of a product's graph a write takes with it, written in one transaction with the product
@@ -142,8 +140,7 @@ class ItemsController extends ApiController
 
     /**
      * The tasks of the items and what each asks: the batch of units writes prices and stock, so it asks edit, as a
-     * product's write does; the list's Batch asks edit, as the list asks it; Save as Copy asks create, as the product
-     * form's Save as Copy asks it.
+     * product's write does; Save as Copy asks create, as the product form's Save as Copy asks it.
      *
      * @return array<string, list<string>>
      *
@@ -151,7 +148,7 @@ class ItemsController extends ApiController
      */
     protected function taskActions(): array
     {
-        return ['units' => ['edit'], 'batch' => ['edit'], 'copy' => ['create']] + $this->crudTaskActions();
+        return ['units' => ['edit'], 'copy' => ['create']] + $this->crudTaskActions();
     }
 
     /**
@@ -198,120 +195,6 @@ class ItemsController extends ApiController
         $this->app->setHeader('status', '200', true);
 
         return $this;
-    }
-
-    /**
-     * POST v1/alfa/items/batch: the Products list's Batch, {"cid": [12, 14], "batch": {...}}, run by the item model's
-     * batch commands as the list's Batch dialog runs them ({@see RunsListBatch}). The dialog's fields, each a list of
-     * ids: category_id and manufacturer_id put in place of the ones each product holds; label_add given to each (in the
-     * corner and places of label_place, {corner, list_slot, item_slot}, each empty or left out for the label's own) and
-     * label_remove taken off; user_id and usergroup_id, who may see and buy them, put in place. A field left out changes
-     * nothing. A category newly given must be one the category picker offers, as the dialog's picker offers it.
-     *
-     * @return static
-     *
-     * @since  2.3.0
-     */
-    public function batch()
-    {
-        $body = $this->bodyObject(example: '{"cid": [12, 14], "batch": {"category_id": [3, 5]}}');
-        $warnings = $this->unknownKeys(body: $body, keys: ['cid', 'batch'], what: 'a batch');
-        [$ids, $fields, $refusals] = $this->batchOf(body: $body, table: '#__alfa_items');
-        array_push($warnings, ...$this->unknownKeys(body: $fields, keys: ['category_id', 'manufacturer_id', 'label_add', 'label_place', 'label_remove', 'user_id', 'usergroup_id'], what: 'the Batch dialog of products', pointer: '/batch'));
-        $commands = [];
-        $changed = [];
-
-        foreach ([
-            'category_id' => '#__alfa_categories',
-            'manufacturer_id' => '#__alfa_manufacturers',
-            'label_add' => '#__alfa_labels',
-            'label_remove' => '#__alfa_labels',
-            'user_id' => '#__users',
-            'usergroup_id' => '#__usergroups',
-        ] as $command => $table) {
-            if (!\array_key_exists($command, $fields)) {
-                continue;
-            }
-
-            [$list, $listRefusals] = $this->existingIds(value: $fields[$command], table: $table, pointer: '/batch/' . $command, allowEmpty: false);
-            array_push($refusals, ...$listRefusals);
-            $commands[$command] = array_map('strval', $list);
-            $changed[] = $command;
-        }
-
-        if (\array_key_exists('label_place', $fields)) {
-            [$place, $placeRefusals] = $this->batchLabelPlace(value: $fields['label_place'], adding: \array_key_exists('label_add', $fields));
-            array_push($refusals, ...$placeRefusals);
-            $commands['label_place'] = $place;
-        }
-
-        if ($changed === [] && $refusals === []) {
-            $refusals[] = new Refusal(code: 'invalid', sentence: 'send a field of the Batch dialog: category_id, manufacturer_id, label_add, label_remove, user_id or usergroup_id.', pointer: '/batch');
-        }
-
-        if ($refusals !== []) {
-            return $this->refuse(refusals: $refusals);
-        }
-
-        $model = $this->getModel('Item', 'Administrator', ['ignore_request' => true]);
-
-        if (!$model instanceof AdminItemModel) {
-            throw new Save(Text::_('JLIB_APPLICATION_ERROR_MODEL_CREATE'), 500);
-        }
-
-        return $this->runBatch(model: $model, commands: $commands, ids: $ids, changed: $changed, context: 'com_alfa.item', warnings: $warnings);
-    }
-
-    /**
-     * Where the batch puts the labels it adds, label_place {"corner": "top-left", "list_slot": "", "item_slot": ""}: each
-     * a corner or a place the Batch dialog offers, or empty (null or left out) for the label's own; taken only beside
-     * label_add.
-     *
-     * @param mixed $value The object sent.
-     * @param bool $adding Whether the batch adds labels.
-     *
-     * @return array{0: array<string, string>, 1: list<Refusal>}
-     *
-     * @since  2.3.0
-     */
-    private function batchLabelPlace(mixed $value, bool $adding): array
-    {
-        if (!$adding) {
-            return [[], [new Refusal(code: 'invalid', sentence: 'send it with label_add: it is where the labels added are put.', pointer: '/batch/label_place')]];
-        }
-
-        if (!\is_array($value) || ($value !== [] && array_is_list($value))) {
-            return [[], [new Refusal(code: 'invalid', sentence: 'send an object, {"corner": "top-left", "list_slot": "", "item_slot": ""}.', pointer: '/batch/label_place')]];
-        }
-
-        $place = ['corner' => '', 'list_slot' => '', 'item_slot' => ''];
-        $refusals = [];
-
-        foreach (array_keys($value) as $key) {
-            if (!\array_key_exists((string) $key, $place)) {
-                $refusals[] = new Refusal(code: 'invalid', sentence: 'not a key of label_place: send corner, list_slot or item_slot.', pointer: '/batch/label_place/' . $key);
-            }
-        }
-
-        foreach (array_keys($place) as $key) {
-            $sent = $value[$key] ?? null;
-
-            if ($sent === null || $sent === '') {
-                continue;
-            }
-
-            $kept = \is_string($sent) ? ItemLabels::choice(corner: $sent, listSlot: $sent, itemSlot: $sent)[$key] : null;
-
-            if ($kept === null) {
-                $refusals[] = new Refusal(code: 'invalid', sentence: 'not a ' . ($key === 'corner' ? 'corner' : 'place') . ' the Batch offers; send null for the label\'s own.', pointer: '/batch/label_place/' . $key);
-
-                continue;
-            }
-
-            $place[$key] = $kept;
-        }
-
-        return [$place, $refusals];
     }
 
     /**

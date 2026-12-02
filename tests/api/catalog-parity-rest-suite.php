@@ -15,12 +15,17 @@
  * exit path, the products and the categories through the API's own delete, the files of the downloads through the code
  * the Downloads tab deletes them with.
  *
- *   [CP1]  ★ the Products list's Batch: {"cid": [...], "batch": {"category_id": [...]}} gives the products those
- *          categories, meta.batch names the records and the fields run; refused at its pointer, nothing written: no cid,
- *          a record that does not exist, an empty batch, label_place without label_add, a category that does not exist
- *   [CP2]  ★ the Categories list's Batch moves a category under another and back to the root ("root")
- *   [CP3]  ★ the Checkout fields list's Batch puts a field in a group, and "No group" (0) takes it out of it; a group that
- *          does not exist is refused
+ *   [CP1]  ★ the one batch route: POST <resource>/batch is routed for the Products, Categories and Checkout fields lists
+ *          alone, the three whose model declares batch commands, each asking its list's Edit; a resource without them
+ *          (manufacturers) has no route, 404. ★ The Products list's Batch by it: {"cid": [...], "batch":
+ *          {"category_id": [...]}} gives the products those categories, meta.batch names the records and the fields run;
+ *          refused at its pointer by the item model's batch, nothing written: no cid, a record that does not exist, an
+ *          empty batch, label_place without label_add, a category that does not exist. ★ The list's Batch button runs the
+ *          same model: the dialog's post (strings, its label places left empty) gives the product one category, and a
+ *          manufacturer that does not exist is refused whole with its field named, nothing written
+ *   [CP2]  ★ the Categories list's Batch by the same route moves a category under another and back to the root ("root")
+ *   [CP3]  ★ the Checkout fields list's Batch by the same route puts a field in a group, and "No group" (0) takes it out
+ *          of it; a group that does not exist is refused at its field
  *   [CP4]  ★ Save as Copy: 201, Location, a new product with the original's names in every language, its categories,
  *          its own addresses, and no SKU (the original's), said in meta.warnings; a body is refused; a product that does
  *          not exist is 404. ★ Its images: by REST and by the form's Save as Copy (the item screen's controller, as the
@@ -78,6 +83,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.p
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Download\ItemDownloadFiles;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Joomla\CMS\Component\ComponentHelper;
@@ -367,7 +373,23 @@ try {
     $missing = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_items`")->loadResult();
     $categoriesOf = static fn (int $id): array => $column("SELECT category_id FROM `{$p}alfa_items_categories` WHERE item_id = {$id} ORDER BY category_id");
 
-    // [CP1]
+    // [CP1] The batch routes core registers, and what each asks.
+    $batchRoutes = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_ends_with($entry['route']->getPattern(), '/batch')) {
+            $batchRoutes[$entry['route']->getPattern()] = [$entry['route']->getMethods(), $entry['route']->getController(), $entry['access']?->permissions];
+        }
+    }
+
+    ksort($batchRoutes);
+    check('[CP1] ★ POST <resource>/batch is routed for the three lists whose model declares batch commands, each asking its list\'s Edit', $batchRoutes, [
+        'v1/alfa/categories/batch' => [['POST'], 'categories.batch', ['alfa.categories.edit']],
+        'v1/alfa/formfields/batch' => [['POST'], 'formfields.batch', ['alfa.formfields.edit']],
+        'v1/alfa/items/batch' => [['POST'], 'items.batch', ['alfa.items.edit']],
+    ]);
+    check('[CP1] a resource whose list has no Batch has no batch route: 404', $ask('POST', 'v1/alfa/manufacturers/batch', ['cid' => [1], 'batch' => ['x' => 1]])['status'], 404);
+
     $batch = $ask('POST', 'v1/alfa/items/batch', ['cid' => [$item], 'batch' => ['category_id' => [$cat, $cat2]]]);
     check('[CP1] ★ the Products list\'s Batch gives the product both categories, meta.batch names them', [$batch['status'], $errors($batch),
         $batch['json']['meta']['batch']['cid'] ?? null, $batch['json']['meta']['batch']['changed'] ?? null, $categoriesOf($item)],
@@ -386,6 +408,41 @@ try {
         'label_place alone' => ['422 /batch/label_place'],
         'a category that does not exist' => ['422 /batch/category_id/0'],
     ], [min($cat, $cat2), max($cat, $cat2)]]);
+
+    // The list's Batch button, as the dialog posts it: the item screen's controller, the form token, cid and batch.
+    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+    $input = $app->getInput();
+    $dialog = static function (array $cid, array $fields) use ($app, $input, $factory, &$owned): array {
+        $app->loadIdentity(new User((int) $owned['user']));
+        $token = Session::getFormToken();
+        $input->post->set($token, '1');
+        $input->post->set('cid', $cid);
+        $input->post->set('batch', $fields);
+        $controller = $factory->createController('Item', 'Administrator', [], $app, $input);
+
+        try {
+            $controller->execute('batch');
+            $told = [(new ReflectionProperty($controller, 'messageType'))->getValue($controller), (string) (new ReflectionProperty($controller, 'message'))->getValue($controller)];
+        } catch (\Throwable $e) {
+            $told = ['thrown', \get_class($e) . ': ' . $e->getMessage()];
+        } finally {
+            $input->post->set($token, null);
+            $input->post->set('cid', null);
+            $input->post->set('batch', null);
+            $app->loadIdentity(new User(0));
+        }
+
+        return $told;
+    };
+    $place = ['list_slot' => '', 'item_slot' => '', 'corner' => ''];
+    $oneCategory = $dialog([(string) $item], ['category_id' => [(string) $cat], 'label_place' => $place]);
+    $categoriesByDialog = $categoriesOf($item);
+    $badManufacturer = $dialog([(string) $item], ['category_id' => [(string) $cat2], 'manufacturer_id' => [(string) ($missing + 50000)], 'label_place' => $place]);
+    check('[CP1] ★ the list\'s Batch button runs the same model: the dialog\'s post gives the product one category; a manufacturer that does not exist refuses it whole, its field named, nothing written', [
+        $oneCategory[0], $categoriesByDialog, $badManufacturer[0], str_contains($badManufacturer[1], 'batch.manufacturer_id[0]'), $categoriesOf($item),
+    ], ['message', [$cat], 'warning', true, [$cat]]);
+    $back = $ask('POST', 'v1/alfa/items/batch', ['cid' => [$item], 'batch' => ['category_id' => [$cat, $cat2]]]);
+    check('[CP1] and the route gives it both again', [$back['status'], $categoriesOf($item)], [200, [min($cat, $cat2), max($cat, $cat2)]]);
 
     // [CP2]
     $parentOf = static fn (int $id): int => (int) $oracle->setQuery("SELECT parent_id FROM `{$p}alfa_categories` WHERE id = {$id}")->loadResult();
@@ -446,8 +503,6 @@ try {
 
     // The form's Save as Copy, run by the item screen's controller as the form posts it: the original as its form loads
     // it, its images as the form's tiles by the original's row ids, the task save2copy with the original's id.
-    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
-    $input = $app->getInput();
     $reader = $factory->createModel('Item', 'Administrator', ['ignore_request' => true]);
     $loaded = $reader->getItem($item);
     $tiles = [];
