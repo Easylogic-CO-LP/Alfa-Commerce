@@ -1001,15 +1001,16 @@
 
     // The variant's NET price from whatever sits in the value input: a set price
     // is the net itself; an adjust applies the op on the item base net (start) or
-    // on the pre-tax-grossed base then divides back (final/gross target).
+    // on the pre-tax-grossed base then divides back (final/gross target), never
+    // below zero, as the engine floors it (the save refuses such a change).
     const variantNetFrom = (value, mode, op, target) => {
         if (mode === 'price') {
             return value;
         }
 
-        return target === 'start'
+        return Math.max(0, target === 'start'
             ? applyOp(QUICK_COEF.baseNet, op, value)
-            : applyOp(QUICK_COEF.baseNet * TAX, op, value) / TAX;
+            : applyOp(QUICK_COEF.baseNet * TAX, op, value) / TAX);
     };
 
     // The coefficient set of the discount rules a row's variant takes: its own switch's set (apply, excluded), else

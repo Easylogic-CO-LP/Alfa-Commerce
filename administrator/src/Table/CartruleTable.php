@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseDriver;
 
@@ -46,7 +47,9 @@ class CartruleTable extends Table
     }
 
     /**
-     * Normalise the discount base before validation.
+     * Normalise the discount base before validation, and refuse a discount that takes more than the price: a value
+     * below zero, or a percentage above 100 (the discount rules' own ceiling). A fixed amount is capped by the engine
+     * at what it is taken off.
      *
      * A line-item rule ALWAYS measures on its matching lines: the engine takes
      * that branch whatever `discount_base` says, so "Whole cart" is a choice
@@ -67,6 +70,20 @@ class CartruleTable extends Table
 
         if ((string) $this->discount_class === 'product' && (string) $this->discount_base === 'cart') {
             $this->discount_base = 'matching';
+        }
+
+        $value = $this->action_value ?? 0;
+
+        if (is_numeric($value) && (float) $value < 0) {
+            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NEGATIVE'));
+
+            return false;
+        }
+
+        if ((string) ($this->action ?? 'percent') === 'percent' && is_numeric($value) && (float) $value > 100) {
+            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_PERCENT_RANGE'));
+
+            return false;
         }
 
         return true;

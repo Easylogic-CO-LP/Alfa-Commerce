@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
@@ -341,6 +342,8 @@ final class ItemOptionService
             ItemFieldsAdminHelper::getCombinationFieldIds(itemId: $this->itemId),
         ));
         $dimensions = array_map('intval', ItemFieldsAdminHelper::getCombinationFieldIds(itemId: $this->itemId));
+        // An option's decrease is judged against the product's lowest price.
+        $lowest = PriceFloor::lowestOf(itemId: $this->itemId);
         $refusals = [];
 
         foreach ($this->steps as $step) {
@@ -362,7 +365,7 @@ final class ItemOptionService
                         $options[$step['id']] = true;
                     }
 
-                    array_push($refusals, ...self::deltaRefusals(delta: $step['delta'], pointer: $at));
+                    array_push($refusals, ...self::deltaRefusals(delta: $step['delta'], pointer: $at, valueId: $step['id'], lowest: $lowest));
                     break;
 
                 case 'change':
@@ -370,7 +373,7 @@ final class ItemOptionService
                         $refusals[] = new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_OPTION_NOT_FOUND', (string) $step['id']), pointer: $at, status: Refusal::NOT_FOUND);
                     }
 
-                    array_push($refusals, ...self::deltaRefusals(delta: $step['delta'], pointer: $at));
+                    array_push($refusals, ...self::deltaRefusals(delta: $step['delta'], pointer: $at, valueId: $step['id'], lowest: $lowest));
                     break;
 
                 case 'remove':
@@ -409,15 +412,18 @@ final class ItemOptionService
 
     /**
      * A price change's refusals: an operation outside the four, an amount that is no number, or one its column cannot
-     * hold as it is (the column never rounds an amount).
+     * hold as it is (the column never rounds an amount), and one that would take the price below zero (PriceFloor: a
+     * decrease by more than 100% or by more than the product's lowest price, an amount written with a sign).
      *
      * @param array{operation: ?string, amount: ?string, apply_on: ?string} $delta The price change.
+     * @param int $valueId The option's value, named by a refusal.
+     * @param string|null $lowest The product's lowest price; null judges no decrease by an amount.
      *
      * @return list<Refusal>
      *
      * @since  2.3.0
      */
-    private static function deltaRefusals(array $delta, string $pointer): array
+    private static function deltaRefusals(array $delta, string $pointer, int $valueId = 0, ?string $lowest = null): array
     {
         if ($delta['operation'] === null || $delta['operation'] === '') {
             return [];
@@ -445,6 +451,20 @@ final class ItemOptionService
 
         if ($delta['apply_on'] !== null && $delta['apply_on'] !== '' && !\in_array($delta['apply_on'], self::APPLY_ON, true)) {
             return [new Refusal(code: 'apply_on_invalid', sentence: Text::_('COM_ALFA_OPTION_APPLY_ON_INVALID'), pointer: $pointer . '/apply_on')];
+        }
+
+        // A price comes down to zero, never below.
+        $floor = PriceFloor::changeRefusal(operation: $delta['operation'], figure: $amount, lowest: $lowest);
+
+        if ($floor !== null) {
+            $name = htmlspecialchars($valueId > 0 ? self::valueName(valueId: $valueId) : '', ENT_QUOTES, 'UTF-8');
+            $shown = htmlspecialchars($amount, ENT_QUOTES, 'UTF-8');
+
+            return [new Refusal(code: 'amount_below_zero', sentence: match ($floor) {
+                PriceFloor::PERCENT => Text::sprintf('COM_ALFA_OPTION_PERCENT_RANGE', $name, $shown),
+                PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', $name, $shown, PriceFloor::shown((string) $lowest)),
+                default => Text::sprintf('COM_ALFA_OPTION_AMOUNT_SIGNED', $name, $shown),
+            }, pointer: $pointer . '/amount')];
         }
 
         return [];

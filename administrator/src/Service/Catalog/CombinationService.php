@@ -26,6 +26,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Factory;
@@ -373,7 +374,8 @@ final class CombinationService
             );
         }
 
-        foreach ($this->prices === null ? [] : ItemModel::priceRefusals(rows: $this->prices) as $sentence) {
+        // A variant's decrease is judged against the product's lowest price.
+        foreach ($this->prices === null ? [] : ItemModel::priceRefusals(rows: $this->prices, lowest: PriceFloor::lowestOf(itemId: $this->itemId)) as $sentence) {
             $refusals[] = new Refusal(code: 'price_row', sentence: $sentence, pointer: '/prices');
         }
 
