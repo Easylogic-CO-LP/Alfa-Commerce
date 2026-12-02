@@ -62,15 +62,20 @@ jobs:
       # md5-used-as-password stays on for passwords), unlink-use (every unlink() of a path held in a
       # variable; tainted-filename stays on for a path taken from the request) and unserialize-use
       # (every unserialize(); the one in Alfa reads its own cache entry with only stdClass allowed).
+      # One rule is read from .github/semgrep in place of the set's: exec-use, whose name match
+      # stopped at the name's start, so it took SystemActor::around() for system() and missed
+      # \system(); the copy there reads the whole name (its header says how).
       - name: Run Semgrep
         run: |
           docker run --rm --network none -v "$GITHUB_WORKSPACE:/src" -w /src \
             semgrep/semgrep:1.185.0@sha256:67518c174185a2043fdbed16c70631b79209499b3671178e7194379b48295a0d \
             semgrep scan --metrics=off --disable-version-check --error \
               --config .semgrep-rules/php/lang/security \
+              --config .github/semgrep \
               --exclude-rule semgrep-rules.php.lang.security.weak-crypto \
               --exclude-rule semgrep-rules.php.lang.security.unlink-use \
               --exclude-rule semgrep-rules.php.lang.security.unserialize-use \
+              --exclude-rule semgrep-rules.php.lang.security.exec-use \
               administrator site api plugins modules script.php
 
   secret-scanning:
