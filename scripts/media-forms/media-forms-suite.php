@@ -70,10 +70,13 @@ final class MfPackage
     public function __construct(private string $where)
     {
         if (is_dir($where)) {
+            // The Joomla tree scripts/phpstan-fetch-joomla.sh lays at a checkout's root for PHPStan is not the package.
+            $joomla = rtrim($where, '/') . '/joomla';
             $iterator = new RecursiveIteratorIterator(
                 new RecursiveCallbackFilterIterator(
                     new RecursiveDirectoryIterator($where, FilesystemIterator::SKIP_DOTS),
-                    static fn (SplFileInfo $f): bool => $f->getFilename() !== '.git' && $f->getFilename() !== 'node_modules',
+                    static fn (SplFileInfo $f): bool => $f->getFilename() !== '.git' && $f->getFilename() !== 'node_modules'
+                        && rtrim($f->getPathname(), '/') !== $joomla,
                 ),
             );
 
@@ -438,6 +441,7 @@ $clean = static function () use ($write, $wipe): void {
     $write('media/js/lib.min.js.gz', gzencode("var l=1;\n", 9));
     $write('media/joomla.asset.json', '{"assets":[{"name":"x.a","type":"script","uri":"com_x/a.min.js"}]}');
     $write('site/src/A.php', "<?php\n// \$wa->registerAndUseScript('x.c', 'media/com_x/js/c.js');\n\$wa->registerAndUseScript('x.a', 'media/com_x/js/a.min.js');\n");
+    $write('joomla/administrator/components/com_x/script.php', "<?php\nHTMLHelper::_('script', 'com_x/legacy.js');\n");
 };
 $faults = [
     'MF2' => static function () use ($write): void { $write('media/js/b.js', "var b;\n"); },
@@ -477,7 +481,7 @@ $write('script.php', "<?php\nclass X\n{\n    public const OBSOLETE_FILES = [\n  
 $judged = mf_judge(new MfPackage($plant));
 $selfTest['MF6 after a removal list'] = $judged['MF6'] === ['script.php: \'media/com_x/js/new.js\''];
 $wipe();
-$check('[MF0] each planted fault is found by its own arm and no other, a commented registration is not one, nor is an update\'s removal list, and a clean package passes',
+$check('[MF0] each planted fault is found by its own arm and no other, a commented registration is not one, nor is an update\'s removal list or a checkout\'s PHPStan Joomla tree, and a clean package passes',
     !\in_array(false, $selfTest, true), array_keys(array_filter($selfTest, static fn (bool $ok): bool => !$ok)));
 
 // The package under test.
