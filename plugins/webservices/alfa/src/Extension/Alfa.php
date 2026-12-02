@@ -103,6 +103,10 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
         // Inventory
         $router->createCRUDRoutes('v1/alfa/locations', 'locations', ['component' => 'com_alfa']);
 
+        // Webhooks (System > Webhooks): the addresses the shop posts its changes to. A webhook's secret is answered
+        // once, by the create and by the route that makes a new one; no read or list carries it.
+        $router->createCRUDRoutes('v1/alfa/webhooks', 'webhooks', ['component' => 'com_alfa']);
+
         $defaults = ['component' => 'com_alfa', 'public' => false];
 
         // Read-only routes. Movements are an append-only ledger (corrections
@@ -227,6 +231,23 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/tasks', 'tasks.displayList', [], $defaults),
             new Route(['GET'], 'v1/alfa/tasks/:id', 'tasks.displayItem', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/tasks/:id/process', 'tasks.process', ['id' => '\d+'], $defaults),
+
+            // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
+            // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
+            // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.
+            new Route(['POST'], 'v1/alfa/webhooks/:id/secret', 'webhooks.secret', ['id' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/webhooks/:id/secret/previous', 'webhooks.endoverlap', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/webhooks/:id/test', 'webhooks.test', ['id' => '\d+'], $defaults),
+
+            // A webhook's deliveries, the changes the shop owes or owed its address: read as its Deliveries tab reads
+            // them (Webhooks: View), acted on as Outgoing notifications acts on them (Use Maintenance Tools): Try again
+            // now on one change, Retry and Discard on the changes given up, Delete on a finished one.
+            new Route(['GET'], 'v1/alfa/webhooks/:id/deliveries', 'webhookdeliveries.displayList', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/webhooks/:id/deliveries/retry', 'webhookdeliveries.retry', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/webhooks/:id/deliveries/discard', 'webhookdeliveries.discard', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId', 'webhookdeliveries.displayItem', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId', 'webhookdeliveries.delete', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId/retry', 'webhookdeliveries.trynow', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
         ]);
 
         // The routes an alfa plugin adds, under v1/alfa/ext/<element>/, after every core route: the plugin the

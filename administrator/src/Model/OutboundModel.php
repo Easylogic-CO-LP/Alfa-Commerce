@@ -175,12 +175,14 @@ class OutboundModel extends AlfaListModel
             $query->where('1 = 0');
         }
 
-        // The change is recorded as UTC; the state holds the shop's local bounds.
+        // The change is recorded as UTC; the state holds the shop's local bounds, or UTC ones from the REST API
+        // (filter.date_zone).
         AlfaHelper::applyDateRange(
             query: $query,
             column: 'd.created',
             localStart: (string) $this->getState('filter.date_start', ''),
             localEnd: (string) $this->getState('filter.date_end', ''),
+            zone: AlfaHelper::boundsZone(stated: $this->getState('filter.date_zone')),
         );
 
         $search = trim((string) $this->getState('filter.search', ''));
