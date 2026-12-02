@@ -57,7 +57,7 @@
  *   // Read logs with filters
  *   $logs = $this->loadLogs($orderId, 0, [
  *       'status' => 'completed',
- *       'created_on' => ['>=', '2025-01-01'],
+ *       'created_on' => ['>=', $sinceUtc],
  *   ]);
  *
  *   // Delete logs

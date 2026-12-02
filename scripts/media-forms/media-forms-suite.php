@@ -21,7 +21,9 @@
  *   MF5  no macOS ._ file anywhere in the package
  *   MF6  every registration names a .min file: the joomla.asset.json uris, the registrations in PHP code
  *        (registerAndUseScript, registerAndUseStyle, registerScript, registerStyle, HTMLHelper script and stylesheet,
- *        addScript, addStyleSheet) and a media path written in a shipped script
+ *        addScript, addStyleSheet) and a media path written in a shipped script. The update's lists of files to
+ *        remove (the OBSOLETE_FILES and OBSOLETE_LANGUAGE_FILES constants of script.php) are not read: a path there
+ *        names a file an earlier release installed, for the update to delete, and nothing loads it
  *   MF7  every .min a registry names is in the package, with its .gz
  *   MF8  in a repository checkout (build/media-min/media-min.lock.json present): every .min is the one the build made
  *        from its source as the source is now; a built package has no lock, and the arm is skipped
@@ -68,10 +70,13 @@ final class MfPackage
     public function __construct(private string $where)
     {
         if (is_dir($where)) {
+            // The Joomla tree scripts/phpstan-fetch-joomla.sh lays at a checkout's root for PHPStan is not the package.
+            $joomla = rtrim($where, '/') . '/joomla';
             $iterator = new RecursiveIteratorIterator(
                 new RecursiveCallbackFilterIterator(
                     new RecursiveDirectoryIterator($where, FilesystemIterator::SKIP_DOTS),
-                    static fn (SplFileInfo $f): bool => $f->getFilename() !== '.git' && $f->getFilename() !== 'node_modules',
+                    static fn (SplFileInfo $f): bool => $f->getFilename() !== '.git' && $f->getFilename() !== 'node_modules'
+                        && rtrim($f->getPathname(), '/') !== $joomla,
                 ),
             );
 
@@ -143,6 +148,9 @@ final class MfPackage
         return (string) file_get_contents(rtrim($this->where, '/') . '/' . $path);
     }
 }
+
+/** The installer's lists of files an update removes: their paths name files to delete, never ones to load. */
+const MF_REMOVAL_LISTS = ['OBSOLETE_FILES', 'OBSOLETE_LANGUAGE_FILES'];
 
 /**
  * Every finding of one package, by arm.
@@ -282,10 +290,37 @@ function mf_judge(MfPackage $package): array
 
         if ($isPhp) {
             $code = '';
+            $tokens = @token_get_all($text);
+            $count = \count($tokens);
 
-            foreach (@token_get_all($text) as $token) {
+            for ($i = 0; $i < $count; $i++) {
+                $token = $tokens[$i];
+
                 if (\is_array($token) && \in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
                     continue;
+                }
+
+                // A removal list (const OBSOLETE_FILES = [...];) is set aside up to its closing semicolon.
+                if (\is_array($token) && $token[0] === T_CONST) {
+                    $next = $i + 1;
+
+                    while ($next < $count && \is_array($tokens[$next]) && $tokens[$next][0] === T_WHITESPACE) {
+                        $next++;
+                    }
+
+                    if ($next < $count && \is_array($tokens[$next]) && \in_array($tokens[$next][1], MF_REMOVAL_LISTS, true)) {
+                        $depth = 0;
+
+                        for ($i = $next; $i < $count; $i++) {
+                            $depth += \in_array($tokens[$i], ['[', '(', '{'], true) ? 1 : (\in_array($tokens[$i], [']', ')', '}'], true) ? -1 : 0);
+
+                            if ($tokens[$i] === ';' && $depth === 0) {
+                                break;
+                            }
+                        }
+
+                        continue;
+                    }
                 }
 
                 $code .= \is_array($token) ? $token[1] : $token;
@@ -406,6 +441,7 @@ $clean = static function () use ($write, $wipe): void {
     $write('media/js/lib.min.js.gz', gzencode("var l=1;\n", 9));
     $write('media/joomla.asset.json', '{"assets":[{"name":"x.a","type":"script","uri":"com_x/a.min.js"}]}');
     $write('site/src/A.php', "<?php\n// \$wa->registerAndUseScript('x.c', 'media/com_x/js/c.js');\n\$wa->registerAndUseScript('x.a', 'media/com_x/js/a.min.js');\n");
+    $write('joomla/administrator/components/com_x/script.php', "<?php\nHTMLHelper::_('script', 'com_x/legacy.js');\n");
 };
 $faults = [
     'MF2' => static function () use ($write): void { $write('media/js/b.js', "var b;\n"); },
@@ -436,8 +472,16 @@ $write('media/js/c.min.js', "x\n");
 $write('media/js/c.min.js.gz', gzencode("x\n", 9));
 $judged = mf_judge(new MfPackage($plant));
 $selfTest['MF6 script'] = \count($judged['MF6']) === 1 && str_contains($judged['MF6'][0], 'frame.css');
+
+// An installer's removal list is not read; a registration in the same file, after it, still is.
+$clean();
+$write('script.php', "<?php\nclass X\n{\n    public const OBSOLETE_FILES = [\n        'media/com_x/js/old.js' => ['0'],\n    ];\n}\n");
+$selfTest['MF6 removal list'] = mf_judge(new MfPackage($plant))['MF6'] === [];
+$write('script.php', "<?php\nclass X\n{\n    public const OBSOLETE_FILES = [\n        'media/com_x/js/old.js' => ['0'],\n    ];\n    public function f(\$wa)\n    {\n        \$wa->addScript('media/com_x/js/new.js');\n    }\n}\n");
+$judged = mf_judge(new MfPackage($plant));
+$selfTest['MF6 after a removal list'] = $judged['MF6'] === ['script.php: \'media/com_x/js/new.js\''];
 $wipe();
-$check('[MF0] each planted fault is found by its own arm and no other, a commented registration is not one, and a clean package passes',
+$check('[MF0] each planted fault is found by its own arm and no other, a commented registration is not one, nor is an update\'s removal list or a checkout\'s PHPStan Joomla tree, and a clean package passes',
     !\in_array(false, $selfTest, true), array_keys(array_filter($selfTest, static fn (bool $ok): bool => !$ok)));
 
 // The package under test.

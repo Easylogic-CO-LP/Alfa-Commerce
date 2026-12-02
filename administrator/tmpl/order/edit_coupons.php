@@ -65,7 +65,7 @@ $action    = static fn (string $task): string => Route::_('index.php?option=com_
                                 <?php if ((int) $coupon->free_shipping === 1) : ?>
                                     <?php echo Text::_('COM_ALFA_FREE_SHIPPING'); ?>
                                 <?php else : ?>
-                                    −<?php echo Money::of((float) $coupon->value_tax_incl, $order->currency)->format(); ?>
+                                    &minus;<?php echo Money::of((float) $coupon->value_tax_incl, $order->currency)->format(); ?>
                                 <?php endif; ?>
                             </td>
                             <?php if ($canChange) : ?>

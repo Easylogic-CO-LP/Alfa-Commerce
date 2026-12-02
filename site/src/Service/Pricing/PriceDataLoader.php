@@ -76,9 +76,10 @@ class PriceDataLoader
     protected $dateHelper;
 
     /**
-     * The rows loadBatch() loaded in this process, by product set and pricing context.
+     * The rows loadBatch() loaded in this process, by product set and pricing context: the prices, the discounts, the
+     * taxes, the rules as matched and the products excluded from the rules.
      *
-     * @var array<string, array{0: array, 1: array, 2: array}>
+     * @var array<string, array{0: array, 1: array, 2: array, 3: array, 4: array}>
      * @since  2.0.0
      */
     private static array $loaded = [];

@@ -97,7 +97,7 @@
 
     // A rule as the sentence names it: its name, and the rate the engine applied when it has one (the chips' own rule).
     const ruleLabel = (discount) => (Number(discount.percent) > 0
-        ? discount.name + ' −' + Number(discount.percent) + '%'
+        ? discount.name + ' \u2212' + Number(discount.percent) + '%'
         : discount.name);
 
     // The sentence under the after-discounts figure: the rules applied now, or, once the row carries a sale, the
@@ -492,7 +492,7 @@
             // one rule. A sale/override row is a fixed amount carrying a real,
             // money-derived rate, and it keeps it.
             chip.textContent = Number(discount.percent) > 0
-                ? discount.name + ' −' + Number(discount.percent) + '%'
+                ? discount.name + ' \u2212' + Number(discount.percent) + '%'
                 : discount.name;
 
             return chip;

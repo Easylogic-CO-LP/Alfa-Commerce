@@ -142,7 +142,7 @@ class DocumentChargesField extends FormField
                         ? 'COM_ALFA_DOCUMENTS_MODAL_CHARGE_WITH_SHIPPING'
                         : 'COM_ALFA_DOCUMENTS_MODAL_CHARGE_WITH_GOODS'),
                     amount:   (float) $charge->remaining_incl,
-                    sign:     '−',
+                    sign:     "\u{2212}",
                     open:     !Money::of(abs((float) $charge->remaining_incl), $orderCurrency)->isZero(),
                     pickable: false,
                 );

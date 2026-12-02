@@ -144,7 +144,7 @@ if ($hasMoney) {
 									<?php echo Text::_('COM_ALFA_DISCOUNTS'); ?>
 								</td>
 								<td class="text-end pe-3 border-0 text-danger">
-									−<?php echo $order->total_discounts_tax_incl->format(); ?>
+									&minus;<?php echo $order->total_discounts_tax_incl->format(); ?>
 								</td>
 							</tr>
 						<?php endif; ?>
@@ -206,7 +206,7 @@ if ($hasMoney) {
 									<?php echo Text::_('COM_ALFA_REFUNDED'); ?>
 								</td>
 								<td class="text-end pe-3 border-0">
-									−<?php echo $refunded->format(); ?>
+									&minus;<?php echo $refunded->format(); ?>
 								</td>
 							</tr>
 						<?php endif; ?>
@@ -219,7 +219,7 @@ if ($hasMoney) {
 									<small class="d-block text-muted"><?php echo Text::_('COM_ALFA_CHARGED_BACK_HINT'); ?></small>
 								</td>
 								<td class="text-end pe-3 border-0">
-									−<?php echo $chargedBack->format(); ?>
+									&minus;<?php echo $chargedBack->format(); ?>
 								</td>
 							</tr>
 						<?php endif; ?>

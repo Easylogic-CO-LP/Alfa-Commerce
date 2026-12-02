@@ -151,7 +151,7 @@ class DiscountController extends FormController
 
             echo new JsonResponse(['html' => $row->getInput('combination_id')]);
         } catch (Throwable $e) {
-            $this->app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (int) $e->getCode() : 500, true);
+            $this->app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (string) $e->getCode() : '500', true);
             echo new JsonResponse($e);
         }
 

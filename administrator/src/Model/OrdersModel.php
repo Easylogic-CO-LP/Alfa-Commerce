@@ -419,15 +419,6 @@ class OrdersModel extends AlfaListModel
     }
 
     /**
-     * Get store id.
-     *
-     * Serializes ALL filter.* state keys (sorted) instead of naming them one
-     * by one: plugin-injected filters (onAlfaAdminListFilters + onAlfaAdminListQuery)
-     * become part of the cache identity automatically.
-     *
-     * @since  1.0.0
-     */
-    /**
      * The filter form, without the dispute filter while the shop has recorded no card dispute: a filter that
      * can match nothing only puzzles the reader.
      *
@@ -465,6 +456,15 @@ class OrdersModel extends AlfaListModel
         return (int) $db->setQuery($query)->loadResult() === 1;
     }
 
+    /**
+     * Get store id.
+     *
+     * Serializes ALL filter.* state keys (sorted) instead of naming them one
+     * by one: plugin-injected filters (onAlfaAdminListFilters + onAlfaAdminListQuery)
+     * become part of the cache identity automatically.
+     *
+     * @since  1.0.0
+     */
     protected function getStoreId($id = '')
     {
         // toArray(), not getProperties(): the API app injects a plain Registry

@@ -206,7 +206,7 @@ $statusConfig = [
         <div class="d-flex justify-content-between align-items-center my-3">
             <h6 class="text-muted small text-uppercase mb-0 fw-semibold">
                 <span class="icon-eye me-1"></span>
-				<?php echo Text::_('COM_ALFA_SEO_GOOGLE_PREVIEW'); ?>
+				<?php echo Text::_('COM_ALFA_SEO_SEARCH_PREVIEW'); ?>
             </h6>
 
             <button type="button"
@@ -245,7 +245,7 @@ $statusConfig = [
     <div class="card-body p-3" data-seo-preview-result>
 
         <div class="mb-4">
-            <div class="seo-google-preview p-3 rounded">
+            <div class="seo-search-preview p-3 rounded">
                 <div class="seo-preview-url mb-1">
                     <span style="color: var(--seo-text-muted, #5f6368);">https://</span>
                     <span style="color: var(--seo-text, #202124);"

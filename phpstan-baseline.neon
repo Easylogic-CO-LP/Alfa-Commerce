@@ -43,24 +43,6 @@ parameters:
 			path: administrator/src/Controller/CategoryController.php
 
 		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/CategoryController.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/CurrencyController.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/DiscountController.php
-
-		-
 			message: '#^Method Joomla\\CMS\\Application\\CMSApplicationInterface\:\:getMessageQueue\(\) invoked with 1 parameter, 0 required\.$#'
 			identifier: arguments.count
 			count: 1
@@ -75,7 +57,7 @@ parameters:
 		-
 			message: '#^Unreachable statement \- code above always terminates\.$#'
 			identifier: deadCode.unreachable
-			count: 3
+			count: 2
 			path: administrator/src/Controller/ItemController.php
 
 		-
@@ -87,12 +69,6 @@ parameters:
 		-
 			message: '#^Offset ''\#__alfa…'' on array\{''\#__alfa_categories''\: array\{''parent_id''\}, ''\#__alfa_item_field_values''\: array\{''item_field_id''\}\} on left side of \?\? does not exist\.$#'
 			identifier: nullCoalesce.offset
-			count: 1
-			path: administrator/src/Controller/ManufacturerController.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
 			count: 1
 			path: administrator/src/Controller/ManufacturerController.php
 
@@ -151,28 +127,10 @@ parameters:
 			path: administrator/src/Controller/OrderstatusController.php
 
 		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/OrderstatusController.php
-
-		-
 			message: '#^Result of method Alfa\\Component\\Alfa\\Administrator\\Controller\\PanelController\:\:pluginTask\(\) \(void\) is used\.$#'
 			identifier: method.void
 			count: 1
 			path: administrator/src/Controller/PanelController.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/PaymentController.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/PlaceController.php
 
 		-
 			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Controller\\SeoController\:\:calculateScore\(\) should return int but returns float\.$#'
@@ -193,48 +151,6 @@ parameters:
 			path: administrator/src/Controller/SeoController.php
 
 		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/ShipmentController.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/TaxController.php
-
-		-
-			message: '#^Negated boolean expression is always true\.$#'
-			identifier: booleanNot.alwaysTrue
-			count: 1
-			path: administrator/src/Controller/Traits/HasFailedCopyRedirect.php
-
-		-
-			message: '#^Result of \|\| is always true\.$#'
-			identifier: booleanOr.alwaysTrue
-			count: 1
-			path: administrator/src/Controller/Traits/HasFailedCopyRedirect.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/UserController.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Controller/UsergroupController.php
-
-		-
-			message: '#^PHPDoc tag @var above a method has no effect\.$#'
-			identifier: varTag.misplaced
-			count: 1
-			path: administrator/src/Event/Fields/PrepareDomEvent.php
-
-		-
 			message: '#^PHPDoc tag @return with type void is incompatible with native type int\.$#'
 			identifier: return.phpDocType
 			count: 1
@@ -245,12 +161,6 @@ parameters:
 			identifier: booleanAnd.rightAlwaysFalse
 			count: 1
 			path: administrator/src/Event/ItemFields/Surfaces.php
-
-		-
-			message: '#^PHPDoc tag @return with type object is not subtype of native type Alfa\\Component\\Alfa\\Site\\Service\\Order\\Order\.$#'
-			identifier: return.phpDocType
-			count: 1
-			path: administrator/src/Event/Orders/OrderPlacedEvent.php
 
 		-
 			message: '#^PHPDoc tag @return with type mixed is not subtype of native type Alfa\\Component\\Alfa\\Site\\Service\\Order\\Order\.$#'
@@ -325,18 +235,6 @@ parameters:
 			path: administrator/src/Field/Traits/HasMultilingualNamesTrait.php
 
 		-
-			message: '#^Caught class libphonenumber\\NumberParseException not found\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Filter/TelephoneFilter.php
-
-		-
-			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Filter\\TelephoneFilter\:\:storeFormat\(\) has invalid return type libphonenumber\\PhoneNumberFormat\.$#'
-			identifier: class.notFound
-			count: 2
-			path: administrator/src/Filter/TelephoneFilter.php
-
-		-
 			message: '#^Right side of && is always false\.$#'
 			identifier: booleanAnd.rightAlwaysFalse
 			count: 1
@@ -400,12 +298,6 @@ parameters:
 			message: '#^Strict comparison using \=\=\= between int\<1, max\> and 0 will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1
-			path: administrator/src/Helper/MediaHelper.php
-
-		-
-			message: '#^Variable \$finalThumbnail might not be defined\.$#'
-			identifier: variable.undefined
-			count: 3
 			path: administrator/src/Helper/MediaHelper.php
 
 		-
@@ -883,12 +775,6 @@ parameters:
 			path: administrator/src/Model/ToolsmediaModel.php
 
 		-
-			message: '#^Call to function in_array\(\) with arguments string, array\{\} and true will always evaluate to false\.$#'
-			identifier: function.impossibleType
-			count: 1
-			path: administrator/src/Model/UsergroupModel.php
-
-		-
 			message: '#^Offset ''prices'' on array\{prices\: array\{''base_price_show'', ''base_price_show…'', ''base_price_with…'', ''base_price_with…'', ''discount_amount_show'', ''discount_amount…'', ''tax_amount_show'', ''tax_amount_show…'', \.\.\.\}\} on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
 			count: 1
@@ -899,18 +785,6 @@ parameters:
 			identifier: return.type
 			count: 1
 			path: administrator/src/Model/UsersModel.php
-
-		-
-			message: '#^PHPDoc tag @return with type float is incompatible with native type Alfa\\Component\\Alfa\\Site\\Service\\Pricing\\Money\.$#'
-			identifier: return.phpDocType
-			count: 2
-			path: administrator/src/Plugin/PaymentsPlugin.php
-
-		-
-			message: '#^Caught class libphonenumber\\NumberParseException not found\.$#'
-			identifier: class.notFound
-			count: 1
-			path: administrator/src/Rule/TelephoneRule.php
 
 		-
 			message: '#^Property Alfa\\Component\\Alfa\\Administrator\\Service\\Cart\\CartSubject\:\:\$actor on left side of \?\? is not nullable nor uninitialized\.$#'
@@ -973,12 +847,6 @@ parameters:
 			path: administrator/src/Service/Document/DocumentIssuer.php
 
 		-
-			message: '#^Parameter \#3 \$basePath of static method Joomla\\CMS\\Layout\\LayoutHelper\:\:render\(\) expects string, null given\.$#'
-			identifier: argument.type
-			count: 3
-			path: administrator/src/Service/Document/DocumentRenderer.php
-
-		-
 			message: '#^Offset ''grants'' does not exist on array\{shipping\: array\<int, float\>, fees\: array\<int, float\>, rules\: array\<int, float\>\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
@@ -999,7 +867,7 @@ parameters:
 		-
 			message: '#^Offset ''line_type'' on array\{line_type\: ''fee'', id_order_item\: null, id_source\: mixed, name\: mixed, quantity\: 1, unit_price_tax_excl\: mixed, unit_price_tax_incl\: mixed, tax_rate\: mixed, \.\.\.\}\|array\{line_type\: ''shipping'', id_order_item\: null, id_source\: mixed, name\: mixed, quantity\: 1, unit_price_tax_excl\: mixed, unit_price_tax_incl\: mixed, tax_rate\: mixed, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
-			count: 2
+			count: 1
 			path: administrator/src/Service/Document/OrderChargeLines.php
 
 		-
@@ -1039,21 +907,15 @@ parameters:
 			path: administrator/src/Service/Inventory/InventoryService.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between non\-empty\-string and '''' will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
+			message: '#^Dead catch \- TypeError is never thrown in the try block\.$#'
+			identifier: catch.neverThrown
 			count: 1
-			path: administrator/src/Service/ItemFields/ItemFieldDisplayResolver.php
+			path: administrator/src/Service/Order/DisputeLedger.php
 
 		-
 			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Service\\Order\\EmailService\:\:discoverSequence\(\) should return array\<int, array\{type\: string, name\?\: string\}\> but returns array\<string\>\.$#'
 			identifier: return.type
 			count: 1
-			path: administrator/src/Service/Order/EmailService.php
-
-		-
-			message: '#^Parameter \#3 \$basePath of static method Joomla\\CMS\\Layout\\LayoutHelper\:\:render\(\) expects string, null given\.$#'
-			identifier: argument.type
-			count: 3
 			path: administrator/src/Service/Order/EmailService.php
 
 		-
@@ -1066,23 +928,11 @@ parameters:
 			message: '#^Dead catch \- TypeError is never thrown in the try block\.$#'
 			identifier: catch.neverThrown
 			count: 1
-			path: administrator/src/Service/Order/DisputeLedger.php
-
-		-
-			message: '#^Dead catch \- TypeError is never thrown in the try block\.$#'
-			identifier: catch.neverThrown
-			count: 1
 			path: administrator/src/Service/Order/PaymentLedger.php
 
 		-
 			message: '#^Offset ''amount'' on non\-empty\-array on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
-			count: 1
-			path: administrator/src/Service/Order/PaymentLedger.php
-
-		-
-			message: '#^PHPDoc tag @return with type float is incompatible with native type Alfa\\Component\\Alfa\\Site\\Service\\Pricing\\Money\.$#'
-			identifier: return.phpDocType
 			count: 1
 			path: administrator/src/Service/Order/PaymentLedger.php
 
@@ -1169,12 +1019,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: administrator/src/Service/Order/Transition.php
-
-		-
-			message: '#^Call to an undefined method Alfa\\Component\\Alfa\\Administrator\\Service\\Projection\\ProjectionInterface\:\:deleteForItems\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: administrator/src/Service/Projection/ProjectionManager.php
 
 		-
 			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Service\\Search\\CatalogSearchPayload\:\:enrichers\(\) should return array\<string, callable\(Alfa\\Component\\Alfa\\Administrator\\Service\\Search\\CatalogSearchHit\)\: array\<string, string\|null\>\> but returns array\{image\?\: Closure\(Alfa\\Component\\Alfa\\Administrator\\Service\\Search\\CatalogSearchHit\)\: array\{image\: mixed\}, price\?\: Closure\(Alfa\\Component\\Alfa\\Administrator\\Service\\Search\\CatalogSearchHit\)\: array\{price\: non\-empty\-array\|null, price_base\: non\-empty\-array\|null, price_discount_percent\: string\|null\}\}\.$#'
@@ -1411,12 +1255,6 @@ parameters:
 			path: administrator/src/View/Carts/HtmlView.php
 
 		-
-			message: '#^Property Alfa\\Component\\Alfa\\Administrator\\View\\Inventoryaudit\\HtmlView\:\:\$report \(array\{findings\: array\<string, array\>, classifications\: array\<string, array\>, scanned\: array\{units\: int, rows\: int\}\}\) does not accept default value of type array\{\}\.$#'
-			identifier: property.defaultValue
-			count: 1
-			path: administrator/src/View/Inventoryaudit/HtmlView.php
-
-		-
 			message: '#^Offset ''checkedAt'' does not exist on array\{status\: string\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
@@ -1441,258 +1279,6 @@ parameters:
 			path: administrator/src/View/Tools/_integrity.php
 
 		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/CartrulesController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/CartrulesController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/CartrulesController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/CatalogitemsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/CatalogitemsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/CatalogitemsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/CategoriesController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/CategoriesController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/CategoriesController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/CurrenciesController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/CurrenciesController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/CurrenciesController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/DiscountsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/DiscountsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/DiscountsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/DocumentsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/DocumentsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/DocumentsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/DocumenttypesController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/DocumenttypesController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/DocumenttypesController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/FormfieldgroupsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/FormfieldgroupsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/FormfieldgroupsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/FormfieldsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/FormfieldsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/FormfieldsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/InventorymovementsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/InventorymovementsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/InventorymovementsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/ItemfieldsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/ItemfieldsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/ItemfieldsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/ItemsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/ItemsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/ItemsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/LocationsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/LocationsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/LocationsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/ManufacturersController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/ManufacturersController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/ManufacturersController.php
-
-		-
 			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\AdminModel\:\:deleteOrderItem\(\)\.$#'
 			identifier: method.notFound
 			count: 1
@@ -1705,166 +1291,10 @@ parameters:
 			path: api/src/Controller/OrderopsController.php
 
 		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/OrdersController.php
-
-		-
-			message: '#^Method Joomla\\CMS\\MVC\\Controller\\ApiController\:\:edit\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 1
-			path: api/src/Controller/OrdersController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/OrdersController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/OrdersController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/OrderstatusesController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/OrderstatusesController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/OrderstatusesController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/PaymentmethodsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/PaymentmethodsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/PaymentmethodsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/PlacesController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/PlacesController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/PlacesController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/ShipmentmethodsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/ShipmentmethodsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/ShipmentmethodsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/TaxesController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/TaxesController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/TaxesController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/UsergroupsController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/UsergroupsController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/UsergroupsController.php
-
-		-
-			message: '#^Cannot call method getItem\(\) on Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: api/src/Controller/UsersController.php
-
-		-
-			message: '#^Method Joomla\\Session\\SessionInterface\:\:clear\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
-			path: api/src/Controller/UsersController.php
-
-		-
-			message: '#^Parameter \#2 \$value of method Joomla\\Application\\WebApplicationInterface\:\:setHeader\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 3
-			path: api/src/Controller/UsersController.php
-
-		-
 			message: '#^Method Joomla\\CMS\\Application\\CMSApplicationInterface\:\:getMessageQueue\(\) invoked with 1 parameter, 0 required\.$#'
 			identifier: arguments.count
 			count: 1
 			path: modules/mod_alfa_cart/src/Helper/AlfaCartHelper.php
-
-		-
-			message: '#^Method Alfa\\Module\\AlfaItems\\Site\\Helper\\AlfaItemsHelper\:\:tabRows\(\) should return array\<int, array\{label\: string, source\: string, categories\: array\<int\>, limit\: int, ordering\: string, link\: bool, look\: array\<string, int\|string\>\}\> but returns list\<array\{label\: string, source\: string, categories\: list\<int\<min, \-1\>\|int\<1, max\>\>, limit\: int, ordering\: ''a\.id ASC''\|''a\.id DESC''\|''a\.ordering ASC''\|''a\.ordering DESC''\|''name ASC''\|''name DESC''\|''pf\.discount_amount…''\|''pf\.discount_percent…''\|''pf\.final_price ASC''\|''pf\.final_price DESC'', link\: bool, look\: array\{base\: array, bp\: array\}\}\>\.$#'
-			identifier: return.type
-			count: 1
-			path: modules/mod_alfa_items/src/Helper/AlfaItemsHelper.php
 
 		-
 			message: '#^PHPDoc tag @var for constant Alfa\\Module\\AlfaItems\\Site\\Helper\\CardLook\:\:DEFAULTS with type array\<string, int\|string\|null\> is not subtype of value array\{display\: ''grid'', columns\: 4, gap\: 16, perView\: 3, spacing\: 16, autoplay\: 0, loop\: false, arrows\: true, \.\.\.\}\.$#'
@@ -1883,12 +1313,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: modules/mod_easy_articles/src/Helper/EasyArticlesHelper.php
-
-		-
-			message: '#^Caught class libphonenumber\\NumberParseException not found\.$#'
-			identifier: class.notFound
-			count: 1
-			path: plugins/alfa-form-fields/tel/src/Rule/AlfatelRule.php
 
 		-
 			message: '#^Right side of && is always false\.$#'
@@ -2131,22 +1555,10 @@ parameters:
 			path: site/src/Service/Cart/CartOpener.php
 
 		-
-			message: '#^Parameter \#1 \$app of class Alfa\\Component\\Alfa\\Site\\Service\\Cart\\CartLinePresenter constructor expects Joomla\\CMS\\Application\\CMSApplication, Joomla\\CMS\\Application\\CMSApplicationInterface given\.$#'
-			identifier: argument.type
-			count: 1
-			path: site/src/Service/Cart/CartOpener.php
-
-		-
 			message: '#^Parameter \#1 \$app of class Alfa\\Component\\Alfa\\Site\\Service\\Cart\\CartPluginDispatch constructor expects Joomla\\CMS\\Application\\CMSApplication, Joomla\\CMS\\Application\\CMSApplicationInterface given\.$#'
 			identifier: argument.type
 			count: 1
 			path: site/src/Service/Cart/CartOpener.php
-
-		-
-			message: '#^Call to function is_object\(\) with Joomla\\CMS\\Extension\\PluginInterface will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
-			count: 2
-			path: site/src/Service/Cart/CartPluginDispatch.php
 
 		-
 			message: '#^Right side of && is always false\.$#'
@@ -2183,12 +1595,6 @@ parameters:
 			identifier: parameterByRef.type
 			count: 1
 			path: site/src/Service/CartRules/CartRulesEngine.php
-
-		-
-			message: '#^Property Alfa\\Component\\Alfa\\Site\\Service\\Checkout\\OrderPlacement\:\:\$completedTotals \(array\<string, Alfa\\Component\\Alfa\\Site\\Service\\Pricing\\Money\>\|null\) does not accept array\<string, Alfa\\Component\\Alfa\\Site\\Service\\Pricing\\Money\|array\<string\>\|float\|string\|null\>\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: site/src/Service/Checkout/OrderPlacement.php
 
 		-
 			message: '#^Strict comparison using \!\=\= between mixed and null will always evaluate to true\.$#'

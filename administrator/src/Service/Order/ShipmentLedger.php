@@ -887,7 +887,7 @@ class ShipmentLedger
         $data['shipping_charge_basis'] = $basis?->value;
         // A carrier's write states the parts its order froze, or none; an entered charge's are the calculation's.
         $parts = $entered
-            ? ($itemsCharge?->parts ?? [])
+            ? ($itemsCharge->parts ?? [])
             : ShippingTaxPart::listOf(value: $data['shipping_tax_parts'] ?? null, currency: OrderCurrency::of(orderId: $orderId));
 
         // A further parcel a carrier writes at no charge on an order whose charge was split (cost(0, 0, the order's

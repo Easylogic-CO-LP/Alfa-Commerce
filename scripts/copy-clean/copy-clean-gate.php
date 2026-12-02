@@ -24,11 +24,13 @@
  * reaches a rule the list does not name, or the list names one no planted line reaches.
  *
  * Scope: exactly the files the package ships, enumerated the way the export does
- * (PackageHelper::enumerateShippedFiles; never tests/, never libraries/). Each file is read with the
+ * (PackageHelper::enumerateShippedFiles; never tests/, never libraries/), less the third-party libraries shipped as
+ * their releases made them (media/<extension>/js|css/libraries/). Each file is read with the
  * tokenizer of its type (PHP token_get_all; a JS lexer that knows strings, template literals and regex
  * literals; CSS, SQL, XML/HTML/SVG and INI lexers), and only comments and human-read texts are judged:
  * comments, string literals, template text, XML attribute values and text, SQL schema COMMENTs and seed
- * strings, language-file values. Code is never judged.
+ * strings, language-file values. Code is never judged, and neither is a template's namespace declaration (xmlns): its
+ * URI is an identifier.
  *
  * What stays on purpose (real data, a glyph the screen shows, a name that IS code) is listed in
  * copy-clean-allow.json beside this file, one entry per file + rule + exact token or line text, with
@@ -199,16 +201,37 @@ function cc_php_spans(string $src): array
     return $spans;
 }
 
-/** A template's inline HTML chunk: its <!-- --> comments, and the rest as text. */
+/**
+ * A template's inline HTML chunk: its <!-- --> comments, and the rest as text, less the namespace declarations
+ * (xmlns="..." and xmlns:prefix="..."): a namespace URI is an identifier a reader of the markup matches byte for byte
+ * (an email's Office namespace, which desktop mail clients need), never text a person reads.
+ */
 function cc_html_chunk_spans(string $text, int $offset): array
 {
     $spans = [];
     $pos   = 0;
+    $texts = static function (int $from, int $to) use ($text, $offset, &$spans): void {
+        $at = $from;
+
+        if (preg_match_all('/\\bxmlns(?::[A-Za-z][\\w.-]*)?\\s*=\\s*("[^"]*"|\'[^\']*\')/', substr($text, $from, $to - $from), $m, PREG_OFFSET_CAPTURE)) {
+            foreach ($m[0] as [$declaration, $start]) {
+                if ($from + $start > $at) {
+                    $spans[] = [CC_TEXT, 'template-text', $offset + $at, $offset + $from + $start];
+                }
+
+                $at = $from + $start + \strlen($declaration);
+            }
+        }
+
+        if ($to > $at) {
+            $spans[] = [CC_TEXT, 'template-text', $offset + $at, $offset + $to];
+        }
+    };
 
     if (preg_match_all('/<!--.*?-->/s', $text, $m, PREG_OFFSET_CAPTURE)) {
         foreach ($m[0] as [$c, $at]) {
             if ($at > $pos) {
-                $spans[] = [CC_TEXT, 'template-text', $offset + $pos, $offset + $at];
+                $texts($pos, $at);
             }
 
             $spans[] = [CC_COMMENT, 'html-comment', $offset + $at, $offset + $at + \strlen($c)];
@@ -217,7 +240,7 @@ function cc_html_chunk_spans(string $text, int $offset): array
     }
 
     if ($pos < \strlen($text)) {
-        $spans[] = [CC_TEXT, 'template-text', $offset + $pos, $offset + \strlen($text)];
+        $texts($pos, \strlen($text));
     }
 
     return $spans;
@@ -591,6 +614,12 @@ function cc_ini_spans(string $src): array
 /** The lexer for a shipped file, by its extension; null when the type holds no comment or text. */
 function cc_spans_for(string $path, string $src): ?array
 {
+    // A third-party library shipped as its release made it (media/<extension>/js|css/libraries/) is not Alfa's copy:
+    // its comments and strings are its authors', and a new release replaces them whole.
+    if (preg_match('#(^|/)media/[^/]+/(?:js|css)/libraries/#', $path) === 1) {
+        return null;
+    }
+
     return match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
         'php'                => cc_php_spans($src),
         'js', 'mjs'          => cc_js_spans($src),
@@ -761,7 +790,7 @@ $reached = [];
 $plant = static function (string $file, string $src) use ($namesRegex, &$reached): array {
     $rules = [];
 
-    foreach (cc_spans_for($file, $src) as $span) {
+    foreach (cc_spans_for($file, $src) ?? [] as $span) {
         foreach (cc_judge_span($src, $span, $namesRegex) as $f) {
             $rules[] = $f[0];
         }
@@ -784,6 +813,10 @@ $check('[CC0j] a name inside a path in a comment is R5', $plant('a.php', "<?php\
 $check('[CC0k] a name hidden inside an ordinary word is not', $plant('a.php', "<?php\n// survival of the access rules\n") === []);
 $check('[CC0l] a ruling key and an owner ruling in a comment are R6', $plant('a.php', "<?php\n// stays (owner ruling OD21, w10a-q7)\n") === ['R6']);
 $check('[CC0m] a @since date is not a process date', $plant('a.php', "<?php\n/**\n * @since 2026-09-24\n */\n") === []);
+$check('[CC0o] a namespace URI in a template is not judged, the text beside it is', $plant('a.php', "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n<p>Sent by Microsoft</p>\n") === ['R5']
+    && $plant('a.php', "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n") === []);
+$check('[CC0p] a third-party library under media/<extension>/js/libraries/ is not judged', $plant('media/com_x/js/libraries/lib.min.js', "/* one \u{2014} two, Microsoft */\n") === []
+    && $plant('media/com_x/js/lib.min.js', "/* one \u{2014} two */\n") === ['R2']);
 $reached = array_values(array_unique($reached));
 sort($reached);
 $check('[CC0n] the planted lines reach exactly the rules CC_RULE_IDS names', $reached === CC_RULE_IDS, 'reached: ' . implode(', ', $reached));
