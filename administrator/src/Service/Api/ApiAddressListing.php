@@ -116,6 +116,7 @@ final class ApiAddressListing
                     accounts: self::accounts(groups: $groups),
                     mediaType: $declaration->mediaType,
                     maxBody: $declaration->maxBody,
+                    defaultFormat: !$declaration->formatDeclared,
                 );
             }
         }

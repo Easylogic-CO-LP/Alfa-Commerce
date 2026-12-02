@@ -33,6 +33,8 @@ final class ApiAddress
      * @param list<array{id: int, name: string, username: string, superUser: bool}> $accounts The accounts in those groups with an enabled token, each once.
      * @param string $mediaType The one media type it answers.
      * @param int|null $maxBody The largest body it takes, in bytes; null when the server's own limit applies.
+     * @param bool $defaultFormat Whether it answers Joomla's default format (JSON:API) because it names none: an
+     *                            extension's route that declares no format.
      *
      * @since  2.3.0
      */
@@ -49,6 +51,7 @@ final class ApiAddress
         public readonly array $accounts,
         public readonly string $mediaType,
         public readonly ?int $maxBody,
+        public readonly bool $defaultFormat = false,
     ) {
     }
 
