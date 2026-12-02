@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
 use Alfa\Component\Alfa\Api\View\PublishesStoredFigures;
+use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
@@ -82,6 +83,7 @@ class JsonApiView extends BaseApiView
         'label_list_slots',
         'label_item_slots',
         'new_label',
+        'new_until',
         'new_label_corner',
         'own_labels',
         'shipments',
@@ -238,6 +240,14 @@ class JsonApiView extends BaseApiView
         // ('' not shown there), corner and period (UTC, null for no limit): the shape a write sends.
         if (\is_object($item) && property_exists($item, ItemLabels::NEW_COLUMN)) {
             $item->{ItemLabels::NEW_COLUMN} = ItemLabels::newChoice($item->{ItemLabels::NEW_COLUMN});
+        }
+
+        // The date it stays new until as the shop (UTC, as the product's publish dates read), null for the days of its
+        // categories or of the shop.
+        if (\is_object($item) && property_exists($item, NewProducts::UNTIL_COLUMN)) {
+            $item->{NewProducts::UNTIL_COLUMN} = (string) $item->{NewProducts::UNTIL_COLUMN} !== '' && (int) $item->{NewProducts::UNTIL_COLUMN} > 0
+                ? (string) $item->{NewProducts::UNTIL_COLUMN}
+                : null;
         }
 
         if (\is_object($item) && property_exists($item, 'new_label_corner')) {

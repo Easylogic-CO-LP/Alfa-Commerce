@@ -61,6 +61,19 @@
             <option value="1">JYES</option>
         </field>
 
+        <!-- The days the category's products count as new for (CategoryNewDays): empty takes the parent's, and at the
+             top the shop's (Options > General > Products); 0 for none by days. A product in several categories takes
+             the longest; its own New until and its New choice stand before them. CategoryModel stores an empty value as
+             NULL and refuses anything but a whole number of days. -->
+        <field
+                name="new_days"
+                type="number"
+                min="0"
+                step="1"
+                label="COM_ALFA_FORM_LBL_CATEGORY_NEW_DAYS"
+                description="COM_ALFA_FORM_DESC_CATEGORY_NEW_DAYS"
+        />
+
         <field
                 name="checked_out"
                 type="hidden"

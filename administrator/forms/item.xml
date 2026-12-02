@@ -450,7 +450,8 @@
 
     <!-- The product's labels (ItemLabels): the shop's labels it ticks (#__alfa_item_labels, each in a corner and at a
          place of the product page of its own when wanted), its choice for the automatic New label (the row's new_label
-         column: empty as the shop, 1 always, 0 never), the New label's corner and its own labels, each shown between
+         column: empty as the shop, 1 always, 0 never), the date it stays new until as the shop (new_until), the New
+         label's corner and its own labels, each shown between
          its dates (both in label_settings). The New label's corner is offered while the label sits in the image
          somewhere and names the corner it keeps (ItemModel::placeNewLabel()). Its own tab (the edit template draws
          every fieldset beyond the core ones as one). -->
@@ -464,6 +465,13 @@
             <option value="1">JYES</option>
             <option value="0">JNO</option>
         </field>
+
+        <!-- How long the product counts as new while its choice is as the shop: until this date (UTC, the row's
+             new_until column), whatever the days; empty for the days of its categories, else the shop's
+             (NewProducts). ItemModel::describeNewUntil() says under it what an empty date gives this product. -->
+        <field name="new_until" type="calendar" translateformat="true" showtime="true" filter="user_utc"
+               showon="new_label!:0,1"
+               label="COM_ALFA_FORM_LBL_ITEM_NEW_UNTIL" description="COM_ALFA_FORM_DESC_ITEM_NEW_UNTIL"/>
 
         <field name="new_label_corner" type="labelcorner" none="COM_ALFA_LABEL_CORNER_AS_LABEL" default="" showon="new_label!:0"
                label="COM_ALFA_FORM_LBL_ITEM_NEW_LABEL_CORNER" description="COM_ALFA_FORM_DESC_ITEM_NEW_LABEL_CORNER"/>

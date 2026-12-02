@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Api\View\Categories;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
@@ -53,6 +54,8 @@ class JsonApiView extends BaseApiView
         'meta_desc',
         'state',
         'featured',
+        // The days its products count as new for (0: none by days); null as its parent, at the top as the shop.
+        'new_days',
         'meta_data',
         'robots',
         'list_options',
@@ -134,6 +137,10 @@ class JsonApiView extends BaseApiView
             $counts = $this->productCounts[(int) $item->id] ?? CategoryAncestry::productCounts(categoryIds: [(int) $item->id])[(int) $item->id];
             $item->item_count = $counts['own'];
             $item->item_count_descendants = $counts['descendants'];
+        }
+
+        if (\is_object($item) && property_exists($item, CategoryNewDays::COLUMN)) {
+            $item->{CategoryNewDays::COLUMN} = CategoryNewDays::stored($item->{CategoryNewDays::COLUMN});
         }
 
         return parent::prepareItem($item);

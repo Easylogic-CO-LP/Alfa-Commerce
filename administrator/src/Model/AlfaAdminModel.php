@@ -238,9 +238,9 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
-     * The publish dates of a form as the REST API reads them: Joomla's Date parsing, never the date order of the
-     * operator's language (a calendar's translateformat), in the form and in every subform it holds, whose rows are
-     * filtered by a form of their own (a product's own labels and their periods).
+     * The publish dates of a form, and a product's New until, as the REST API reads them: Joomla's Date parsing, never
+     * the date order of the operator's language (a calendar's translateformat), in the form and in every subform it
+     * holds, whose rows are filtered by a form of their own (a product's own labels and their periods).
      *
      * @param Form $form The form.
      *
@@ -248,7 +248,7 @@ abstract class AlfaAdminModel extends AdminModel
      */
     private static function apiPublishDates(Form $form): void
     {
-        foreach (['publish_up', 'publish_down'] as $name) {
+        foreach (['publish_up', 'publish_down', 'new_until'] as $name) {
             if ($form->getFieldAttribute($name, 'translateformat') === 'true') {
                 $form->setFieldAttribute($name, 'translateformat', 'false');
             }
