@@ -24,6 +24,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Joomla\CMS\Uri\Uri;
 use Throwable;
 
 /**
@@ -160,6 +161,22 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
+     * Whether Back leads to the Webhooks list: no page to go back to, or that list itself.
+     *
+     * @since  2.3.0
+     */
+    private function backIsWebhooks(): bool
+    {
+        if ($this->returnAddress === '') {
+            return true;
+        }
+
+        $back = new Uri($this->returnAddress);
+
+        return $back->getVar('option') === 'com_alfa' && $back->getVar('view') === 'webhooks' && (string) $back->getVar('layout', '') === '';
+    }
+
+    /**
      * The toolbar: the way back first, then Delete for the finished entries checked.
      *
      * @since  2.3.0
@@ -177,9 +194,11 @@ class HtmlView extends BaseHtmlView
             ->url($this->returnAddress !== '' ? $this->returnAddress : Route::_('index.php?option=com_alfa&view=webhooks'))
             ->icon('icon-arrow-left');
 
-        // Webhooks, whatever page this one opened from.
-        $toolbar->link(Text::_('COM_ALFA_TITLE_WEBHOOKS'), 'index.php?option=com_alfa&view=webhooks')
-            ->icon('icon-share-alt');
+        // Webhooks, only while Back leads elsewhere: two buttons to the same list would be one too many.
+        if (!$this->backIsWebhooks()) {
+            $toolbar->link(Text::_('COM_ALFA_TITLE_WEBHOOKS'), 'index.php?option=com_alfa&view=webhooks')
+                ->icon('icon-share-alt');
+        }
 
         $toolbar->delete('outbound.delete')
             ->message('COM_ALFA_TASKS_DELETE_CONFIRM')
