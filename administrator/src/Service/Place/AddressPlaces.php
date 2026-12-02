@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Place;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
@@ -180,11 +181,14 @@ final class AddressPlaces
             }
         }
 
-        $count = static fn (array $pairs): array => $db->setQuery(
-            'SELECT ' . $db->quoteName('place') . ', COUNT(*) AS ' . $db->quoteName('holders')
+        $count = static fn (array $pairs): array => KeyedColumn::read(
+            db: $db,
+            query: 'SELECT ' . $db->quoteName('place') . ', COUNT(*) AS ' . $db->quoteName('holders')
             . ' FROM (' . implode(' UNION ', $pairs) . ') AS ' . $db->quoteName('held')
             . ' GROUP BY ' . $db->quoteName('place'),
-        )->loadAssocList('place', 'holders') ?: [];
+            key: 'place',
+            column: 'holders',
+        );
 
         $orders = $count($orderPairs);
         $holders = [];

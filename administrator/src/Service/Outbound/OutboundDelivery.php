@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Outbound;
 use Alfa\Component\Alfa\Administrator\Event\Outbound\OutboundChange;
 use Alfa\Component\Alfa\Administrator\Event\Outbound\OutboundDeliverEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
@@ -483,8 +484,9 @@ final class OutboundDelivery
 
         if ($orders !== []) {
             $topics = OutboundTopics::ORDERS;
-            $first = $db->setQuery(
-                $db->getQuery(true)
+            $first = KeyedColumn::read(
+                db: $db,
+                query: $db->getQuery(true)
                     ->select($db->quoteName('subject_id') . ', MIN(' . $db->quoteName('id') . ') AS ' . $db->quoteName('first_id'))
                     ->from($db->quoteName(OutboundFeed::DELIVERIES))
                     ->where($db->quoteName('consumer_id') . ' = :consumer')
@@ -494,7 +496,9 @@ final class OutboundDelivery
                     ->group($db->quoteName('subject_id'))
                     ->bind(':consumer', $consumerId, ParameterType::INTEGER)
                     ->bind(':state', $pending),
-            )->loadAssocList('subject_id', 'first_id') ?: [];
+                key: 'subject_id',
+                column: 'first_id',
+            );
         }
 
         $out = [];

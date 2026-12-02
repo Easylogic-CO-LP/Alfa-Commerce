@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
@@ -432,7 +433,7 @@ class DiscountModel extends AlfaAdminModel
             ->from($db->quoteName($table, 'a'))
             ->whereIn($db->quoteName('a.id'), $ids);
         MultilingualHelper::addMultilingualJoinToQuery(query: $query, mainAlias: 'a', mainPrimaryColumn: 'id', langTableBase: $table, langPrimaryColumn: $langKey, fields: ['name']);
-        $names = $db->setQuery($query)->loadAssocList('id', 'name') ?: [];
+        $names = KeyedColumn::read(db: $db, query: $query, key: 'id', column: 'name');
 
         return array_map(
             static fn (int $id): string => trim((string) ($names[$id] ?? '')) !== '' ? htmlspecialchars((string) $names[$id], ENT_QUOTES, 'UTF-8') : '#' . $id,

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Pricing;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
@@ -282,12 +283,15 @@ final class DiscountReach
         $both = RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'))
             . ' AND ' . RuleReach::sharedUnitSql(ruleA: (string) $discountId, ruleB: $db->quoteName('d.id'), itemId: $db->quoteName('a.id'));
         $otherIds = array_map(static fn (object $other): int => (int) $other->id, $others);
-        $counts = $db->setQuery(
-            'SELECT ' . $db->quoteName('d.id') . ', COUNT(*) AS n FROM ' . $db->quoteName('#__alfa_discounts', 'd')
+        $counts = KeyedColumn::read(
+            db: $db,
+            query: 'SELECT ' . $db->quoteName('d.id') . ', COUNT(*) AS n FROM ' . $db->quoteName('#__alfa_discounts', 'd')
             . ' INNER JOIN ' . $items . ' ON ' . $published . ' AND ' . $own . ' AND ' . $both
             . ' WHERE ' . $db->quoteName('d.id') . ' IN (' . implode(',', $otherIds) . ')'
             . ' GROUP BY ' . $db->quoteName('d.id'),
-        )->loadAssocList('id', 'n') ?: [];
+            key: 'id',
+            column: 'n',
+        );
         $stacks = [];
 
         foreach ($others as $other) {

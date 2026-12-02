@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PriceChange;
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
@@ -1542,18 +1543,24 @@ class PriceIndexSyncService
         $units = (int) $db->setQuery(
             'SELECT COUNT(*) FROM ' . self::unitsSql() . ' AS u',
         )->loadResult();
-        $rows = $db->setQuery(
-            'SELECT i.context_id, COUNT(*) AS n FROM ' . $index . ' AS i WHERE ' . $covering . ' GROUP BY i.context_id',
-        )->loadAssocList('context_id', 'n') ?: [];
+        $rows = KeyedColumn::read(
+            db: $db,
+            query: 'SELECT i.context_id, COUNT(*) AS n FROM ' . $index . ' AS i WHERE ' . $covering . ' GROUP BY i.context_id',
+            key: 'context_id',
+            column: 'n',
+        );
         // A row covering now of a unit that is not one: a product unpublished or gone, a combination unpublished or gone,
         // or a combination no longer priced apart (the product's row is its price).
-        $stale = $db->setQuery(
-            'SELECT i.context_id, COUNT(*) AS n FROM ' . $index . ' AS i'
+        $stale = KeyedColumn::read(
+            db: $db,
+            query: 'SELECT i.context_id, COUNT(*) AS n FROM ' . $index . ' AS i'
             . ' LEFT JOIN ' . $items . ' AS a ON a.id = i.item_id AND a.state = 1'
             . ' LEFT JOIN ' . $combinations . ' AS oc ON oc.id = i.combination_id AND oc.item_id = i.item_id AND oc.state = 1 AND ' . self::ownPriceSql(combinationAlias: 'oc')
             . ' WHERE ' . $covering . ' AND (a.id IS NULL OR (i.combination_id > 0 AND oc.id IS NULL))'
             . ' GROUP BY i.context_id',
-        )->loadAssocList('context_id', 'n') ?: [];
+            key: 'context_id',
+            column: 'n',
+        );
         // The periods of the live generations: no future start without the period before it (an ended period may have
         // been removed by the tidy), no end without the period after it.
         $live = ' INNER JOIN ' . $db->quoteName(self::CONTEXTS_TABLE) . ' AS lc ON lc.id = i.context_id AND lc.is_live = 1';
@@ -1977,12 +1984,15 @@ class PriceIndexSyncService
         }
 
         $digests = self::readableSetKeys(context: $context);
-        $sets = $db->setQuery(
-            $db->getQuery(true)
+        $sets = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['digest', 'id']))
                 ->from($db->quoteName(self::SETS_TABLE))
                 ->whereIn($db->quoteName('digest'), $digests, ParameterType::STRING),
-        )->loadAssocList('digest', 'id') ?: [];
+            key: 'digest',
+            column: 'id',
+        );
 
         // The visitor's own context: the first currency class, place class and set the search below tries.
         $ownSet = (int) ($sets[$digests[0] ?? ''] ?? 0);
@@ -3718,10 +3728,13 @@ class PriceIndexSyncService
             return [];
         }
 
-        $ids = $db->setQuery(
-            'SELECT ' . implode(', ', $db->quoteName(['id', 'digest'])) . ' FROM ' . $db->quoteName(self::SETS_TABLE)
+        $ids = KeyedColumn::read(
+            db: $db,
+            query: 'SELECT ' . implode(', ', $db->quoteName(['id', 'digest'])) . ' FROM ' . $db->quoteName(self::SETS_TABLE)
             . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', array_map('intval', array_keys($sets))) . ')',
-        )->loadAssocList('digest', 'id') ?: [];
+            key: 'digest',
+            column: 'id',
+        );
         $out = [];
 
         foreach ($this->accountGroupListsOf(userIds: $users) as $userId => $list) {

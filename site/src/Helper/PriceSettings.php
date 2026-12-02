@@ -10,6 +10,7 @@
 namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Exception;
 use Joomla\CMS\Component\ComponentHelper;
@@ -239,7 +240,7 @@ class PriceSettings
                 ->whereIn($db->quoteName('usergroup_id'), $groups)
                 ->where('prices_enable = 1')
                 ->order([$db->quoteName('usergroup_id'), $db->quoteName('id')]);
-            $displays = $db->setQuery($query)->loadAssocList('usergroup_id', 'prices_display') ?: [];
+            $displays = KeyedColumn::read(db: $db, query: $query, key: 'usergroup_id', column: 'prices_display');
 
             if ($displays === []) {
                 return self::global();

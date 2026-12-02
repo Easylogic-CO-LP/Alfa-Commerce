@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
@@ -270,12 +271,15 @@ class PlacesModel extends AlfaListModel
             }
 
             $db = $this->getDatabase();
-            $currencyNames = $inherited === [] ? [] : ($db->setQuery(
-                $db->getQuery(true)
+            $currencyNames = $inherited === [] ? [] : KeyedColumn::read(
+                db: $db,
+                query: $db->getQuery(true)
                     ->select($db->quoteName(['id', 'name']))
                     ->from($db->quoteName('#__alfa_currencies'))
                     ->whereIn($db->quoteName('id'), array_values(array_unique($inherited))),
-            )->loadAssocList('id', 'name') ?: []);
+                key: 'id',
+                column: 'name',
+            );
 
             foreach ($items as $item) {
                 $item->currency_inherited = (string) ($currencyNames[$inherited[(int) $item->id] ?? 0] ?? '');

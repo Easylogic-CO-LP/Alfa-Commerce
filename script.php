@@ -3679,11 +3679,16 @@ class com_alfaInstallerScript extends InstallerScript
         $table = $db->replacePrefix('#__alfa_items_prices');
 
         try {
-            $types = $db->setQuery(
+            // Each column's type by its name, read row by row: the installer leans on no class of the component it installs.
+            $types = [];
+
+            foreach ($db->setQuery(
                 'SELECT ' . $db->quoteName('COLUMN_NAME') . ', ' . $db->quoteName('DATA_TYPE') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
                 . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE() AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table)
                 . ' AND ' . $db->quoteName('COLUMN_NAME') . ' IN (' . $db->quote('value') . ', ' . $db->quote('override_value') . ')',
-            )->loadAssocList('COLUMN_NAME', 'DATA_TYPE') ?: [];
+            )->loadAssocList() ?: [] as $row) {
+                $types[(string) $row['COLUMN_NAME']] = (string) $row['DATA_TYPE'];
+            }
             $clauses = [];
 
             if (strtolower((string) ($types['value'] ?? 'decimal')) !== 'decimal') {

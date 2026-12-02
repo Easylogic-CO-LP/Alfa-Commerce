@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -340,12 +341,15 @@ final class TaskStaff
         $users = [];
 
         if ($userIds !== []) {
-            $users = $db->setQuery(
-                $db->getQuery(true)
+            $users = KeyedColumn::read(
+                db: $db,
+                query: $db->getQuery(true)
                     ->select($db->quoteName(['id', 'name']))
                     ->from($db->quoteName('#__users'))
                     ->whereIn($db->quoteName('id'), array_keys($userIds)),
-            )->loadAssocList('id', 'name') ?: [];
+                key: 'id',
+                column: 'name',
+            );
         }
 
         return ['rows' => $rows, 'users' => $users];
@@ -591,11 +595,14 @@ final class TaskStaff
             return [];
         }
 
-        $lists = $db->setQuery(
-            'SELECT c.id, s.group_list FROM ' . $db->quoteName('#__alfa_price_contexts', 'c')
+        $lists = KeyedColumn::read(
+            db: $db,
+            query: 'SELECT c.id, s.group_list FROM ' . $db->quoteName('#__alfa_price_contexts', 'c')
             . ' INNER JOIN ' . $db->quoteName('#__alfa_price_group_sets', 's') . ' ON s.id = c.group_set_id'
             . ' WHERE c.id IN (' . implode(',', $contextIds) . ')',
-        )->loadAssocList('id', 'group_list') ?: [];
+            key: 'id',
+            column: 'group_list',
+        );
         $ids = [];
 
         foreach ($lists as $list) {
@@ -604,12 +611,15 @@ final class TaskStaff
             }
         }
 
-        $titles = $ids === [] ? [] : ($db->setQuery(
-            $db->getQuery(true)
+        $titles = $ids === [] ? [] : KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['id', 'title']))
                 ->from($db->quoteName('#__usergroups'))
                 ->whereIn($db->quoteName('id'), array_keys($ids)),
-        )->loadAssocList('id', 'title') ?: []);
+            key: 'id',
+            column: 'title',
+        );
         $groups = [];
 
         foreach ($lists as $contextId => $list) {

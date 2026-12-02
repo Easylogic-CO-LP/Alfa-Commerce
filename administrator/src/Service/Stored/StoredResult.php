@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stored;
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -209,12 +210,15 @@ abstract class StoredResult
             $names[$piece] = $this->rowsName(section: $section, piece: $piece);
         }
 
-        $values = $db->setQuery(
-            $db->getQuery(true)
+        $values = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['name', 'value']))
                 ->from($db->quoteName('#__alfa_meta'))
                 ->whereIn($db->quoteName('name'), array_values($names), ParameterType::STRING),
-        )->loadAssocList('name', 'value') ?: [];
+            key: 'name',
+            column: 'value',
+        );
         $rows = [];
 
         foreach ($names as $name) {

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -453,12 +454,15 @@ final class CategoryPickerPolicy
 
         try {
             $db = Factory::getContainer()->get('DatabaseDriver');
-            $rows = $db->setQuery(
-                $db->getQuery(true)
+            $rows = KeyedColumn::read(
+                db: $db,
+                query: $db->getQuery(true)
                     ->select($db->quoteName(['id_category', 'name']))
                     ->from($db->quoteName('#__alfa_categories_' . MultilingualHelper::getDefaultLanguageTag()))
                     ->whereIn($db->quoteName('id_category'), $ids),
-            )->loadAssocList('id_category', 'name') ?: [];
+                key: 'id_category',
+                column: 'name',
+            );
         } catch (Throwable) {
             return [];
         }
