@@ -68,10 +68,13 @@ $wa->useStyle('com_alfa.combinations')
     ->useScript('com_alfa.showon-builder')
     // Drag-to-reorder handles for the option + variation lists (vendored).
     ->useScript('com_alfa.sortable')
-    // The dialogs of this screen (the unsaved-changes guard, a refusal): Joomla's own dialog element.
-    ->useScript('joomla.dialog');
+    // The popups of this screen (the unsaved-changes guard, a refusal, the bulk questions): the administrator's own.
+    ->useScript('com_alfa.dialogs');
 
 Text::script('COM_ALFA_COMBINATION_DIRTY_TITLE');
+Text::script('COM_ALFA_COMBINATION_DIRTY_GUARD');
+Text::script('COM_ALFA_COMBINATION_DIRTY_CHANGED');
+Text::script('JACTION_DELETE');
 Text::script('COM_ALFA_COMBINATION_DIRTY_SAVE_NOW');
 Text::script('COM_ALFA_COMBINATION_NAV_DIRTY');
 Text::script('COM_ALFA_COMBI_REFUSED_TITLE');
@@ -876,19 +879,6 @@ $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock',
                 ?>
             <?php endif; ?>
 
-            <?php // The body of the guard dialog: the product has unsaved changes, so an editor that saves
-                  // directly cannot open yet. The script lists the changed fields in it. ?>
-            <template id="dialog-save-first">
-                <div class="dialog-body">
-                    <p><?php echo Text::_('COM_ALFA_COMBINATION_DIRTY_GUARD'); ?></p>
-                    <p class="mb-1"><?php echo Text::_('COM_ALFA_COMBINATION_DIRTY_CHANGED'); ?></p>
-                    <ul data-changed-fields></ul>
-                </div>
-            </template>
-            <?php // The body of a refusal: the endpoint's words, a long list of order lines scrolling inside it. ?>
-            <template id="dialog-refused">
-                <div class="dialog-body dialog-refusal" data-refusal-text></div>
-            </template>
         </fieldset>
     </div>
 </div>

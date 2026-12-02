@@ -943,23 +943,3 @@ body:has(.studio) {
   line-height: 1.5;
   color: var(--body-color, #212529);
 }
-
-/* The dialogs the Studio scripts open (Joomla's dialog element, the body from a template of the page). A list in
-   one may be long, so it scrolls inside the dialog instead of growing it past the screen. */
-
-:where(#alfa-app) .dialog-body {
-  padding: 1rem 1.25rem;
-}
-
-:where(#alfa-app) .dialog-body ul {
-  margin: 0;
-  padding-inline-start: 1.25rem;
-  max-block-size: 40vh;
-  overflow: auto;
-}
-
-:where(#alfa-app) .dialog-refusal {
-  max-block-size: 70vh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}

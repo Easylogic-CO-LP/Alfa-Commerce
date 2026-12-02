@@ -225,7 +225,7 @@
             if (typeof Joomla !== 'undefined' && Joomla.renderMessages) {
                 Joomla.renderMessages({ error: [message] });
             } else {
-                alert(message);
+                Alfa.alert(message);
             }
         },
 
@@ -397,24 +397,31 @@
                 const isNew   = card.dataset.isNew === '1';
                 const message = this.getText(this.config.messages.deleteConfirm, 'Delete this image?');
 
-                if (!confirm(message)) return;
-
-                if (isNew) {
-                    const sourceInput = card.querySelector(this.config.sourceInputSelector);
-                    if (sourceInput && sourceInput.value.startsWith('blob:')) {
-                        this.fileMap.delete(sourceInput.value);
+                // Asked first in the administrator's own popup; the image goes on yes.
+                Alfa.confirm(message, { confirm: this.getText('JACTION_DELETE', 'Delete'), icon: 'icon-trash' }).then((yes) => {
+                    if (yes) {
+                        this.removeCard(card, isNew);
                     }
-                    card.remove();
-                    this.updatePlaceholder();
-                    this.updateFileInputOrder();
-                } else {
-                    const deleteFlag = card.querySelector(this.config.deleteFlagSelector);
-                    if (deleteFlag) {
-                        deleteFlag.checked = true;
-                        card.classList.add(this.config.deletedCardClass);
-                    }
-                }
+                });
             });
+        },
+
+        removeCard(card, isNew) {
+            if (isNew) {
+                const sourceInput = card.querySelector(this.config.sourceInputSelector);
+                if (sourceInput && sourceInput.value.startsWith('blob:')) {
+                    this.fileMap.delete(sourceInput.value);
+                }
+                card.remove();
+                this.updatePlaceholder();
+                this.updateFileInputOrder();
+            } else {
+                const deleteFlag = card.querySelector(this.config.deleteFlagSelector);
+                if (deleteFlag) {
+                    deleteFlag.checked = true;
+                    card.classList.add(this.config.deletedCardClass);
+                }
+            }
         },
 
         //  Thumbnail picker
@@ -582,7 +589,7 @@
                     if (task.endsWith('.cancel')) return;
 
                     e.preventDefault();
-                    alert(mediaThumbnailErrorMsg);
+                    Alfa.alert(mediaThumbnailErrorMsg);
                     actualErrors[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }
             });

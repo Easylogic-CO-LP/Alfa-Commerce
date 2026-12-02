@@ -133,9 +133,9 @@ document.addEventListener('DOMContentLoaded', () => {
         .then((r) => r.json())
         .then((json) => {
           if (json && json.success) { window.location.reload(); }
-          else { alert((json && json.message) || 'Request failed'); if (button) { button.disabled = false; } }
+          else { Alfa.alert((json && json.message) || 'Request failed'); if (button) { button.disabled = false; } }
         })
-        .catch((e) => { alert(e.message || 'Request failed'); if (button) { button.disabled = false; } });
+        .catch((e) => { Alfa.alert(e.message || 'Request failed'); if (button) { button.disabled = false; } });
     };
     const uploadBtn = document.getElementById('combo-download-upload');
     uploadBtn.addEventListener('click', () => {

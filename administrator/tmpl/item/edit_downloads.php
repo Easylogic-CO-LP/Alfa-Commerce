@@ -25,10 +25,14 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Session\Session;
+
+// The administrator's own popup for the questions and failures below.
+Dialogs::load();
 
 $itemId = (int) ($this->item->id ?? 0);
 // Item-wide files only; variant files are managed inside each Studio.
@@ -183,7 +187,7 @@ $downloads = array_values(array_filter(
                         if (json && json.success) {
                             window.location.reload();
                         } else {
-                            alert((json && json.message) || 'Request failed');
+                            Alfa.alert((json && json.message) || 'Request failed');
 
                             if (button) {
                                 button.disabled = false;
@@ -191,7 +195,7 @@ $downloads = array_values(array_filter(
                         }
                     })
                     .catch(function (error) {
-                        alert(error.message || 'Request failed');
+                        Alfa.alert(error.message || 'Request failed');
 
                         if (button) {
                             button.disabled = false;
@@ -205,7 +209,7 @@ $downloads = array_values(array_filter(
                 var fileInput = document.getElementById('download-upload-file');
 
                 if (!fileInput.files.length) {
-                    alert(<?php echo json_encode(Text::_('COM_ALFA_DOWNLOADS_ERROR_NO_FILE')); ?>);
+                    Alfa.alert(<?php echo json_encode(Text::_('COM_ALFA_DOWNLOADS_ERROR_NO_FILE')); ?>);
                     return;
                 }
 
@@ -235,15 +239,23 @@ $downloads = array_values(array_filter(
                     send('replace', formData, null);
                 });
 
+                // Asked first in the administrator's own popup; the file goes on yes.
                 row.querySelector('[data-action="delete"]').addEventListener('click', function () {
-                    if (!confirm(<?php echo json_encode(Text::_('COM_ALFA_DOWNLOADS_CONFIRM_DELETE')); ?>)) {
-                        return;
-                    }
+                    var button = this;
 
-                    var formData = new FormData();
-                    formData.append('id', downloadId);
+                    Alfa.confirm(<?php echo json_encode(Text::_('COM_ALFA_DOWNLOADS_CONFIRM_DELETE')); ?>, {
+                        confirm: <?php echo json_encode(Text::_('JACTION_DELETE')); ?>,
+                        icon: 'icon-trash'
+                    }).then(function (yes) {
+                        if (!yes) {
+                            return;
+                        }
 
-                    send('delete', formData, this);
+                        var formData = new FormData();
+                        formData.append('id', downloadId);
+
+                        send('delete', formData, button);
+                    });
                 });
             });
         })();

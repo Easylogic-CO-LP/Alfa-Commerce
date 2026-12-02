@@ -607,7 +607,7 @@
                     + ' data-entity="'    + esc(entityType) + '"'
                     + ' data-entity-id="' + esc(entityId)   + '"'
                     + (action.tooltip ? ' title="' + esc(action.tooltip) + '"' : '')
-                    + (action.requires_confirmation ? ' data-confirm="' + esc(action.confirmation_message || 'Are you sure?') + '"' : '')
+                    + (action.requires_confirmation ? ' data-confirm="' + esc(action.confirmation_message || action.label) + '"' : '')
                     // Fields the action posts, e.g. the figure its confirmation named.
                     + ' data-fields="' + esc(JSON.stringify(action.data || {})) + '"'
                     + '>'
@@ -633,16 +633,26 @@
         var btn = event.target.closest('button[data-action]');
         if (!btn) return;
 
-        var confirmMsg = btn.getAttribute('data-confirm');
-        if (confirmMsg && !confirm(confirmMsg)) return;
+        var open = function () {
+            Alfa.openAction({
+                context: btn.getAttribute('data-entity'),
+                id:      parseInt(btn.getAttribute('data-entity-id'), 10),
+                action:  btn.getAttribute('data-action'),
+                data:    JSON.parse(btn.getAttribute('data-fields') || '{}'),
+                title:   (btn.textContent || '').trim(),
+                mutates: btn.getAttribute('data-mutates') === '1'
+            });
+        };
 
-        Alfa.openAction({
-            context: btn.getAttribute('data-entity'),
-            id:      parseInt(btn.getAttribute('data-entity-id'), 10),
-            action:  btn.getAttribute('data-action'),
-            data:    JSON.parse(btn.getAttribute('data-fields') || '{}'),
-            title:   (btn.textContent || '').trim(),
-            mutates: btn.getAttribute('data-mutates') === '1'
+        // Asked first in the administrator's own popup; the action opens on yes.
+        var confirmMsg = btn.getAttribute('data-confirm');
+        if (!confirmMsg) {
+            open();
+            return;
+        }
+
+        Alfa.confirm(confirmMsg).then(function (yes) {
+            if (yes) open();
         });
     }
 

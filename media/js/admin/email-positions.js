@@ -160,22 +160,32 @@
             const defaults = suffix ? map[suffix] : null;
             if (!defaults) return;
 
+            const restore = function () {
+                Object.keys(defaults).forEach(function (position) {
+                    const html = defaults[position];
+                    const elId = fieldId + '_' + suffix + '_' + position;
+
+                    if (position === 'subject') {
+                        const inp = document.getElementById(elId);
+                        if (inp) inp.value = html;
+                        return;
+                    }
+                    const ed = window.tinymce && window.tinymce.get(elId);
+                    if (ed) { ed.setContent(html); return; }
+                    const ta = document.getElementById(elId);
+                    if (ta) ta.value = html;
+                });
+            };
+
+            // Asked first in the administrator's own popup.
             const msg = (window.Joomla && Joomla.Text) ? Joomla.Text._('COM_ALFA_ORDEREMAIL_RESTORE_DEFAULTS_CONFIRM') : '';
-            if (msg && !window.confirm(msg)) return;
+            if (!msg) {
+                restore();
+                return;
+            }
 
-            Object.keys(defaults).forEach(function (position) {
-                const html = defaults[position];
-                const elId = fieldId + '_' + suffix + '_' + position;
-
-                if (position === 'subject') {
-                    const inp = document.getElementById(elId);
-                    if (inp) inp.value = html;
-                    return;
-                }
-                const ed = window.tinymce && window.tinymce.get(elId);
-                if (ed) { ed.setContent(html); return; }
-                const ta = document.getElementById(elId);
-                if (ta) ta.value = html;
+            Alfa.confirm(msg).then(function (yes) {
+                if (yes) restore();
             });
         });
     }
