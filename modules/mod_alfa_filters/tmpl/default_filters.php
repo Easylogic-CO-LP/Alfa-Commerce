@@ -196,10 +196,10 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
         // ShowOn: the SERVER has already decided visibility and pruned the state; a facet
         // that reaches this loop is one the rule allows. These attributes only let the
         // browser engine re-evaluate live as the shopper ticks, using the very same rule.
-        // The rule sits on the group, which it hides; the name sits on the options alone,
-        // because the engine reads every input inside it as `<name>.value`, and the
-        // group's search box is not one of the field's values.
-        $optionsAttr = ' data-showon-name="' . $esc($fieldData['name'] ?? '') . '"'
+        // The rule sits on the group, which it hides; the name, the field's number, sits on
+        // the options alone, because the engine reads every input inside it as `<number>.value`,
+        // and the group's search box is not one of the field's values.
+        $optionsAttr = ' data-showon-name="' . (int) $fieldId . '"'
             . ' data-showon-type="' . $esc($fieldData['type'] ?? '') . '"';
 
         if (!empty($fieldData['showon'])) {

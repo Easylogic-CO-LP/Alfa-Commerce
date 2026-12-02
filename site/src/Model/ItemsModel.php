@@ -3726,7 +3726,7 @@ class ItemsModel extends UrlListModel
      * because the ShowOn resolver needs to know what WOULD render in order to decide
      * what may be hidden, and calling the public method there would recurse.
      *
-     * @return array<int, array{id: int, name: string, label: string, type: string, render_as: string, showon: array|null, showon_effect: string, values: array<int, array{id: int, name: string, count: int, params: array}>}>
+     * @return array<int, array{id: int, label: string, type: string, render_as: string, showon: array|null, showon_effect: string, values: array<int, array{id: int, name: string, count: int, params: array}>}>
      * @since  2.0.0
      */
     private function buildFacetValues(): array
@@ -3999,10 +3999,9 @@ class ItemsModel extends UrlListModel
             $groupsByValue += (array) ($reported['groups'] ?? []);
 
             $result[$fieldId] = [
-                'id' => $fieldId,
-                // The machine name is the ShowOn operand prefix (`size.value`) and the
+                // The field's number is the ShowOn operand prefix (`7.value`) and the
                 // `data-showon-name` the browser engine reads its state from.
-                'name' => (string) $field->field_name,
+                'id' => $fieldId,
                 'label' => $fieldLabels[$fieldId]['name'] ?? $field->field_name,
                 'type' => $field->type,
                 'render_as' => (string) $fieldParams->get('filter_render_as', 'checkboxes'),
@@ -4531,7 +4530,7 @@ class ItemsModel extends UrlListModel
 
             $selected = array_values(array_unique(array_map('intval', (array) ($active[$fieldId] ?? []))));
 
-            $bag->put((string) $facet['name'], [
+            $bag->put((string) (int) $fieldId, [
                 // Mirror the browser StateReader exactly (none -> null, one -> scalar,
                 // many -> array) so the server prune and the client engine can never
                 // reach different conclusions from the same selection.

@@ -1281,6 +1281,166 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
+     * The visibility rules name a field by its number (7.value) where they named it by its key (colour.value): a key is
+     * a label the shop may change, and a rule keeps working whatever it says. The rules are those of the checkout fields
+     * (#__alfa_form_fields) and of the item fields, the products' and the variants' own among them
+     * (#__alfa_item_fields, #__alfa_item_field_overrides, #__alfa_item_combination_field_params), each in its params'
+     * showon. Every operand that names a field of its family by key is given that field's number
+     * ({@see self::operandsByNumber()}); a row is written back only when one changed. An operand that is a number
+     * already, or names no field of the family (a field deleted since, or a surface of the checkout such as
+     * invoice_differs), stays as it is, so a second run changes nothing. A family whose fields carry no key any more
+     * has its rules by number already. A table that refuses is named in a warning and the maintenance log, keeps its
+     * rules as they are and the shop works; the next installation carries them. It never fails the installation.
+     *
+     * @return  bool False when a table refused, so the keys its rules name must stay.
+     * @since   2.3.0
+     */
+    private function showonRulesByNumber(): bool
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $families = [
+            '#__alfa_form_fields' => ['#__alfa_form_fields' => ['id']],
+            '#__alfa_item_fields' => [
+                '#__alfa_item_fields' => ['id'],
+                '#__alfa_item_field_overrides' => ['item_id', 'field_id'],
+                '#__alfa_item_combination_field_params' => ['scope', 'scope_id', 'field_id'],
+            ],
+        ];
+        $columnsOf = static fn (string $table): array => array_map('strval', $db->setQuery(
+            'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+            . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+            . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($db->replacePrefix($table)),
+        )->loadColumn() ?: []);
+        $done = true;
+
+        foreach ($families as $fieldsTable => $ruleTables) {
+            try {
+                if (!\in_array('field_name', $columnsOf($fieldsTable), true)) {
+                    continue;
+                }
+
+                // A key that is a number names no field by key: such an operand is read as the number it is.
+                $ids = [];
+
+                foreach ($db->setQuery('SELECT ' . $db->quoteName(['id', 'field_name']) . ' FROM ' . $db->quoteName($fieldsTable))->loadObjectList() ?: [] as $field) {
+                    $key = (string) $field->field_name;
+
+                    if ($key !== '' && !ctype_digit($key)) {
+                        $ids[$key] ??= (int) $field->id;
+                    }
+                }
+
+                if ($ids === []) {
+                    continue;
+                }
+
+                $rewritten = 0;
+
+                foreach ($ruleTables as $table => $primary) {
+                    $columns = $columnsOf($table);
+
+                    if (!\in_array('params', $columns, true) || array_diff($primary, $columns) !== []) {
+                        continue;
+                    }
+
+                    $rows = $db->setQuery(
+                        'SELECT ' . $db->quoteName([...$primary, 'params']) . ' FROM ' . $db->quoteName($table)
+                        . ' WHERE ' . $db->quoteName('params') . ' LIKE ' . $db->quote('%showon%'),
+                    )->loadAssocList() ?: [];
+
+                    foreach ($rows as $row) {
+                        $params = json_decode((string) $row['params'], true);
+
+                        if (!\is_array($params) || empty($params['showon'])) {
+                            continue;
+                        }
+
+                        $stored = $params['showon'];
+                        $rule = \is_string($stored) ? json_decode($stored, true) : $stored;
+
+                        if (!\is_array($rule)) {
+                            continue;
+                        }
+
+                        $byNumber = self::operandsByNumber(node: $rule, ids: $ids);
+
+                        if ($byNumber === $rule) {
+                            continue;
+                        }
+
+                        $params['showon'] = \is_string($stored) ? json_encode($byNumber, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : $byNumber;
+                        $where = array_map(static fn (string $column): string => $db->quoteName($column) . ' = ' . $db->quote((string) $row[$column]), $primary);
+                        $db->setQuery(
+                            'UPDATE ' . $db->quoteName($table)
+                            . ' SET ' . $db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))
+                            . ' WHERE ' . implode(' AND ', $where),
+                        )->execute();
+                        $rewritten++;
+                    }
+                }
+
+                if ($rewritten > 0) {
+                    self::maintenanceLog(
+                        line: sprintf('Update to %s: %d visibility rules of %s name their fields by number.', self::SCHEMA_VERSION, $rewritten, $db->replacePrefix($fieldsTable)),
+                        priority: \Joomla\CMS\Log\Log::INFO,
+                    );
+                }
+            } catch (\Throwable $e) {
+                $message = $this->installerText(
+                    key:      'COM_ALFA_INSTALL_SHOWON_BY_NUMBER_FAILED',
+                    fallback: 'Alfa Commerce %1$s could not make the visibility rules of %2$s name their fields by number: %3$s. The rules and the fields\' keys stay as they are; the next installation carries them.',
+                    values:   [$this->packageVersion, $db->replacePrefix($fieldsTable), $e->getMessage()],
+                );
+                Factory::getApplication()->enqueueMessage($message, 'warning');
+                self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
+                $done = false;
+            }
+        }
+
+        return $done;
+    }
+
+    /**
+     * A visibility rule whose operands name their fields by number: colour.value becomes 7.value when the field keyed
+     * colour is 7, in every group at any depth. An operand that is a number already, or whose key names no field, is
+     * left as it is. For example, {"rules": [{"operand": "colour.value"}, {"match": "any", "rules": [{"operand":
+     * "size.value"}, {"operand": "invoice_differs.value"}]}]} with colour 7 and size 9 gives 7.value, 9.value and
+     * invoice_differs.value.
+     *
+     * @param   array               $node  The rule, or a group of it.
+     * @param   array<string, int>  $ids   The family's fields: key => number.
+     *
+     * @return  array The rule with its operands by number.
+     * @since   2.3.0
+     */
+    private static function operandsByNumber(array $node, array $ids): array
+    {
+        if (!\is_array($node['rules'] ?? null)) {
+            return $node;
+        }
+
+        foreach ($node['rules'] as $index => $child) {
+            if (!\is_array($child)) {
+                continue;
+            }
+
+            if (isset($child['rules'])) {
+                $node['rules'][$index] = self::operandsByNumber(node: $child, ids: $ids);
+
+                continue;
+            }
+
+            [$field, $facet] = explode('.', (string) ($child['operand'] ?? ''), 2) + [1 => 'value'];
+
+            if (!ctype_digit($field) && isset($ids[$field])) {
+                $node['rules'][$index]['operand'] = $ids[$field] . '.' . $facet;
+            }
+        }
+
+        return $node;
+    }
+
+    /**
      * Drop the columns no code reads ({@see self::LEFTOVER_COLUMNS} and the status texts of every language's
      * status table, {@see self::LEFTOVER_STATUS_TEXT_COLUMNS}), each only where the table still has it.
      *
@@ -2051,8 +2211,9 @@ class com_alfaInstallerScript extends InstallerScript
             return true;
         }
 
-        // 0. The columns no code reads are gone, the tables and columns this release adds are there, then the Alfa tables
-        //    are at this package's schema: say so among them.
+        // 0. The visibility rules name their fields by number, the columns no code reads are gone, the tables and columns
+        //    this release adds are there, then the Alfa tables are at this package's schema: say so among them.
+        $this->showonRulesByNumber();
         $this->dropLeftoverColumns(keep: $this->discountTagPlaces() ? [] : ['#__alfa_discounts']);
         $this->recreateItemLabels();
         $this->createMissingTables();

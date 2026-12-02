@@ -160,9 +160,10 @@ final class Surfaces
     /**
      * Build the showon DOM-attribute string for a field: conditional visibility,
      * the same contract as the checkout form. Carried in the descriptor so the
-     * surface keeps its field's show/hide behaviour wherever it renders.
+     * surface keeps its field's show/hide behaviour wherever it renders. The name is
+     * the field's number, the prefix of its address in a rule (12.value).
      *
-     * @param object $field The field definition (field_name, type, params_decoded).
+     * @param object $field The field definition (id, type, params_decoded).
      *
      * @return string The data-showon-* attribute string (always at least name/type).
      *
@@ -175,7 +176,7 @@ final class Surfaces
         $rule = is_array($rule) ? json_encode($rule) : (string) $rule;
         $effect = (string) ($params['showon_effect'] ?? 'hide');
 
-        $attr = ' data-showon-name="' . htmlspecialchars((string) ($field->field_name ?? ''), ENT_QUOTES, 'UTF-8') . '"';
+        $attr = ' data-showon-name="' . (int) ($field->id ?? 0) . '"';
         $attr .= ' data-showon-type="' . htmlspecialchars((string) ($field->type ?? ''), ENT_QUOTES, 'UTF-8') . '"';
 
         if ($rule !== '' && $rule !== '[]' && $rule !== '{}' && $rule !== 'null') {

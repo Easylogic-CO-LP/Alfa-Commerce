@@ -86,17 +86,19 @@ final class SubmitAuthority
      */
     public static function hiddenFields(array $fields, array $values, array $extra = []): array
     {
+        // A rule addresses a field by its number (12.value); the form and the posted values name it by its name.
+        $addresses = [];
         $rules = [];
-        $names = array_keys($extra);
 
         foreach ($fields as $field) {
             $name = (string) ($field->field_name ?? '');
+            $id = (int) ($field->id ?? 0);
 
-            if ($name === '') {
+            if ($name === '' || $id <= 0) {
                 continue;
             }
 
-            $names[] = $name;
+            $addresses[$name] = (string) $id;
             $rule = self::ruleOf($field);
 
             if ($rule !== null) {
@@ -110,7 +112,7 @@ final class SubmitAuthority
 
         // $extra surfaces answer but are never themselves targets: they carry no
         // definition and so cannot be removed from the form.
-        return array_map('strval', array_keys(self::hidden($names, $rules, $values + $extra)));
+        return array_map('strval', array_keys(self::hidden(addresses: $addresses, rules: $rules, values: $values, extra: $extra)));
     }
 
     /**
@@ -118,15 +120,17 @@ final class SubmitAuthority
      * hidden field stops contributing its value, exactly how the JS engine
      * parks a hidden field's inputs before the next pass reads the DOM.
      *
-     * @param string[] $names Every active field name in the section.
+     * @param array<string, string> $addresses Every active field of the section: its name => its number, the prefix
+     *                                          of its address in a rule.
      * @param array $rules Field name => rule tree, for the fields that carry one.
-     * @param array $values The section's posted values.
+     * @param array $values The section's posted values, by field name.
+     * @param array $extra Non-field surfaces of the same scope, by the name a rule addresses them with.
      *
      * @return array<string, true> The hidden field names, as a set.
      *
      * @since  2.0.0
      */
-    private static function hidden(array $names, array $rules, array $values): array
+    private static function hidden(array $addresses, array $rules, array $values, array $extra): array
     {
         $evaluator = new RuleEvaluator();
         $hidden = [];
@@ -134,12 +138,16 @@ final class SubmitAuthority
         for ($pass = 0; $pass < self::MAX_PASSES; $pass++) {
             $bag = new StateBag();
 
+            foreach ($extra as $name => $value) {
+                $bag->put(field: (string) $name, slice: ['value' => self::normalise($value)]);
+            }
+
             // Every active field carries `.value`: null is a real "not set",
             // never an absent address, so a leaf reading a field of this section
             // is always decisive (and one reading another section stays neutral).
-            foreach ($names as $name) {
+            foreach ($addresses as $name => $address) {
                 $bag->put(
-                    field: $name,
+                    field: $address,
                     slice: ['value' => isset($hidden[$name]) ? null : self::normalise($values[$name] ?? null)],
                 );
             }
