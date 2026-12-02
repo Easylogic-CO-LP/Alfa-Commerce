@@ -766,7 +766,7 @@ namespace {
     // The shop: three levels of categories, one of them hidden from this visitor; manufacturers, one hidden, one
     // without a logo; labels; products spread over them.
     Shop::$categories = [
-        1 => ['name' => 'Shoes', 'parent' => 0, 'visible' => true, 'alt' => 'A row of shoes', 'desc' => '<p>Every <b>shoe</b> we sell.{alfafield colour}{loadposition promo}</p>'],
+        1 => ['name' => 'Shoes', 'parent' => 0, 'visible' => true, 'alt' => 'A row of shoes', 'desc' => '<p>Every <b>shoe</b> we sell.{afield 3}{loadposition promo}</p>'],
         2 => ['name' => 'Bags', 'parent' => 0, 'visible' => true, 'alt' => '', 'desc' => ''],
         3 => ['name' => 'Wholesale', 'parent' => 0, 'visible' => false, 'alt' => '', 'desc' => ''],
         4 => ['name' => 'Running', 'parent' => 1, 'visible' => true, 'alt' => '', 'desc' => ''],
@@ -1016,7 +1016,7 @@ namespace {
     is_true('[CT5] and the category\'s name where the image has none', str_contains($html, 'alt="Bags"'));
     is_true('[CT5] a category without a name is named by its id', str_contains($html, 'alt="Category 8"'));
     is_true('[CT5] the description is drawn as text', str_contains($html, 'Every shoe we sell.') && !str_contains($html, '<b>shoe</b>'));
-    is_true('[CT5] without its content plugins\' tokens', !str_contains($html, 'alfafield') && !str_contains($html, 'loadposition'));
+    is_true('[CT5] without its content plugins\' tokens', !str_contains($html, 'afield') && !str_contains($html, 'loadposition'));
     is_true('[CT5] the count is drawn in words', str_contains($html, ' products</p>'));
 
     Shop::reset();

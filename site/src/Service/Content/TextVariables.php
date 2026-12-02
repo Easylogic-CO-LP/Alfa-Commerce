@@ -212,6 +212,7 @@ final class TextVariables
         $pageItemId = $page !== null ? (int) ($page->id ?? 0) : 0;
         $named = [];
         $fieldIds = [];
+        $details = false;
         $methods = [];
         $units = [];
         $skus = [];
@@ -262,6 +263,8 @@ final class TextVariables
 
                     if ($token->name === TextTokens::FIELD) {
                         $fieldIds[$token->id] = true;
+                    } else {
+                        $details = true;
                     }
             }
         }
@@ -287,7 +290,7 @@ final class TextVariables
             'categories' => $categories,
             'values' => $fieldIds === [] || $itemIds === [] ? [] : FieldValues::of(itemIds: $itemIds, fieldIds: array_keys($fieldIds), pageItemId: $pageItemId),
             'labels' => $fieldIds === [] ? [] : FieldValues::labels(fieldIds: array_keys($fieldIds)),
-            'details' => $itemIds === [] ? [] : ProductDetails::of(itemIds: $itemIds, pageItem: $page),
+            'details' => !$details || $itemIds === [] ? [] : ProductDetails::of(itemIds: $itemIds, pageItem: $page),
             'payment' => isset($methods[TextTokens::PAYMENT]) ? ProductMethods::of(kind: ProductMethods::PAYMENT, item: $page) : [],
             'shipment' => isset($methods[TextTokens::SHIPPING]) ? ProductMethods::of(kind: ProductMethods::SHIPMENT, item: $page) : [],
             'cards' => $numbered === [] && $skus === [] && $categories === [] ? ['units' => [], 'skus' => [], 'categories' => []] : ProductCards::of(units: $numbered, skus: $skus, categories: array_values($categories)),

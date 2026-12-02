@@ -1,47 +1,50 @@
 <?php
 
 /**
- * A SHOP'S PRODUCTS IN A TEXT: {alfaitem ID}, {alfaitem sku=SKU} AND {alfacategory ID}.
+ * A SHOP'S PRODUCTS IN A TEXT: {aitem ID}, {aitem ID variant=ID}, {aitem sku=SKU} AND {acategory ID ...}.
  *
- * The content plugin Content - Alfa Commerce Products (plg_content_alfaitems) replaces a token in a text that runs
- * Joomla's content plugins with the card the shop's lists draw for a product (the listing's own card, with its price
- * and its add to cart), or with a category's first products as a grid of those cards, in the category's own order,
- * and a link to the category. What the visitor may not see draws nothing, the products and categories of a text are
- * read one read per kind whatever the number of tokens, and the cards' assets reach only a page that draws one. Every
- * arm runs the real path: the text through HTMLHelper::_('content.prepare') with the plugin as installed and enabled,
- * on a page of the site.
+ * Alfa Commerce's system plugin draws the shop's variables in a text that runs Joomla's content plugins (TextVariables,
+ * through the layouts tokens/aitem.php and tokens/acategory.php): the card the shop's lists draw for a product (the
+ * listing's own card, with its price and its add to cart), opening on a variant when one is named, or a category's
+ * first products as a grid of those cards, and a link to the category. What the visitor may not see draws nothing, the
+ * products and categories of a text are read one read per kind whatever the number of variables, and the cards' assets
+ * reach only a page that draws one. Every arm runs the real path: the text through HTMLHelper::_('content.prepare') with
+ * the system plugin as installed and enabled, on a page of the site.
  *
- *   [AI1] ★ the grammar: {alfaitem ID}, {alfaitem sku=SKU} in any letter case or in quotes, {alfacategory ID}; markup
- *         an editor put inside the braces and a non-breaking space are read through; a paragraph holding a token alone
- *         gives way to its card; a token that says anything else prints nothing; a text without a token is left as it
- *         is.
+ *   [AI1] ★ the grammar: {aitem ID}, {aitem sku=SKU} in any letter case or in quotes, {acategory ID}; markup an editor
+ *         put inside the braces and a non-breaking space are read through; a paragraph holding a card alone gives way to
+ *         it; a variable that says anything else prints nothing; a text without a variable is left as it is.
  *   [AI2] ★ the card is the listing's own: exactly the card the shop's listing view draws for the product, in the
  *         listing's grid under the root .alfa-products, with its buy form while the shop sells online.
  *   [AI3] ★ visibility as the shop's: an unpublished product, one past its publish window, one restricted to another
- *         group, one out of stock while it hides such products, and one that does not exist print nothing, by id and by
- *         SKU; of two products with one SKU the one the visitor may see shows.
- *   [AI4] ★ a category: its first products in its own order (its listing option, else the Options'), as many as the
- *         plugin's option says, its subcategories' products as the shop includes them, then a link to its page; two
+ *         group, one out of stock while it hides such products, and one that does not exist print nothing, by number
+ *         and by SKU.
+ *   [AI4] ★ a category: its first products in its own order (its listing option, else the Options'), as many as count=
+ *         says (8 without it), its subcategories' products as the shop includes them, then a link to its page; two
  *         categories of two orders in one text each keep their own; an unpublished category, one under an unpublished
  *         category, one restricted to another group, and one with no product to show print nothing.
- *   [AI5] ★ bounded: a text of many tokens reads the SKUs, the categories, the categories' first products and the cards
- *         with one statement each, as a text of few does; the same text again reads none.
- *   [AI6] the display limits: a product beyond Alfaitems::PRODUCTS_PER_TEXT and a category beyond
- *         Alfaitems::CATEGORIES_PER_TEXT print nothing, even when the visitor may see them.
- *   [AI7] ★ the assets: a page whose tokens draw nothing gets none of the cards' styles or scripts; a page that draws a
- *         card gets the listing's styles and, while the shop sells online, the buy form's scripts and the form token.
- *   [AI8] ★ the tokens are taken out where no card is drawn: in the search index's context, and by the one helper of
+ *   [AI5] ★ bounded: a text of many variables reads the SKUs, the categories, the categories' first products and the
+ *         cards with one statement each, as a text of few does; the same text again reads none.
+ *   [AI6] the display limits: a card beyond TextVariables::CARDS_PER_TEXT and a category beyond
+ *         TextVariables::CATEGORIES_PER_TEXT print nothing, even when the visitor may see them.
+ *   [AI7] ★ the assets: a page whose variables draw nothing gets none of the cards' styles or scripts; a page that draws
+ *         a card gets the listing's styles and, while the shop sells online, the buy form's scripts and the form token.
+ *   [AI8] ★ the variables are taken out where no card is drawn: in the search index's context, and by the one helper of
  *         the texts shown without the content plugins (AlfaHelper::withoutPluginTokens(), metaDescription()).
+ *   [AI9] ★ a variant: {aitem ID variant=ID} draws the card opening on that variant (its link carries the variant's
+ *         values), {aitem sku=SKU} of a variant's SKU the same card; an unpublished variant prints nothing; a number and
+ *         sku= in one variable: the first written counts.
+ *   [AI10] ★ a category's choices: order= of the shop's sorts, featured=1 only its featured products, link=0 no link.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: categories (two published, a subcategory, an unpublished one, one under it, one restricted to the Super
- * Users group) and products of this run's own, named and priced for their cards; all written inside the fixture
- * transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The visitor is a guest. The
- * categories' cache is not used while the run's categories are read (they are rolled back), and the plugin's count and
- * the Options' order are put back as they were.
+ * Users group) and products of this run's own, one with three variants, named and priced for their cards, their SKUs in
+ * the shop's SKU registry; all written inside the fixture transaction and rolled back. Nothing survives the run and no
+ * shop stock is read or moved. The visitor is a guest. The categories' cache is not used while the run's categories are
+ * read (they are rolled back), and the Options' order is put back as it was.
  *
- *   cd <docroot> && php administrator/components/com_alfa/tests/content/alfaitems-suite.php
+ *   cd <docroot> && php administrator/components/com_alfa/tests/content/card-variables-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -67,7 +70,7 @@ use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
-use Alfa\Plugin\Content\Alfaitems\Extension\Alfaitems;
+use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -103,10 +106,13 @@ $app->getLanguage()->load('com_alfa', JPATH_SITE);
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
-if (!PluginHelper::isEnabled('content', 'alfaitems')) {
-    fwrite(STDERR, "Content - Alfa Commerce Products (plg_content_alfaitems) is not installed and enabled on this site.\n");
+if (!PluginHelper::isEnabled('system', 'alfasync')) {
+    fwrite(STDERR, "System - Alfa Commerce (plg_system_alfasync) is not installed and enabled on this site.\n");
     exit(2);
 }
+
+// The system plugin draws the variables on onContentPrepare: subscribed as a web request subscribes it.
+PluginHelper::importPlugin('system', 'alfasync');
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
@@ -223,17 +229,15 @@ $listed = static function (array $itemIds) use ($app): array {
     return array_map(static fn (object $row): int => (int) $row->id, array_values(array_filter((array) $model->getItems(), 'is_object')));
 };
 
-/** A layout of the plugin drawn with its data, as the plugin draws it. */
-$layout = static function (string $name, array $displayData): string {
-    ob_start();
+/** A variable's layout of the component drawn with its data, as the engine draws it. */
+$layout = static fn (string $name, array $displayData): string => TextVariables::draw(name: $name, displayData: $displayData);
 
-    try {
-        include PluginHelper::getLayoutPath(type: 'content', name: 'alfaitems', layout: $name);
-    } finally {
-        $html = (string) ob_get_clean();
-    }
-
-    return $html;
+/** A fixture product's SKU, and its variants', in the shop's SKU registry, as the writers of a SKU keep it. */
+$register = static function (string $sku, int $itemId, int $combinationId) use ($db): void {
+    $db->setQuery(
+        'INSERT INTO ' . $db->quoteName('#__alfa_skus') . ' (' . implode(', ', $db->quoteName(['sku', 'item_id', 'combination_id'])) . ')'
+        . ' VALUES (' . $db->quote($sku) . ', ' . $itemId . ', ' . $combinationId . ')',
+    )->execute();
 };
 
 /** The product ids of a text's cards, in their order. */
@@ -254,8 +258,6 @@ $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'AI' . $run);
 $params = ComponentHelper::getParams('com_alfa');
 $kept = ['cache_categories' => $params->get('cache_categories'), 'items_ordering' => $params->get('items_ordering')];
-$plugin = $app->bootPlugin('alfaitems', 'content');
-$keptCount = $plugin->params->get('category_count');
 $fx->begin();
 
 try {
@@ -273,12 +275,12 @@ try {
     $fx->restrictToGroup(itemId: $restricted, groupId: $fx->superUserGroupId());
     // Tracked, no stock, no backorder, hidden while out of stock: the listing hides it.
     $soldOut = $fx->item(columns: ['state' => 1, 'manage_stock' => 1, 'stock_action' => 2, 'backorder' => 'deny', 'id_category_default' => $category]);
-    $dupHidden = $fx->item(columns: ['state' => 0, 'manage_stock' => 0, 'id_category_default' => $category, 'sku' => 'ai-' . $run . '-twice']);
-    $dupShown = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category, 'sku' => 'ai-' . $run . '-twice']);
+    $register(strtoupper($sku), $own, 0);
+    $register('ai-' . $run . '-hidden', $hidden, 0);
     $missing = (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) + 1000 FROM ' . $db->quoteName('#__alfa_items'))->loadResult();
 
     // [AI7] first, on a page that has drawn no card yet: tokens that draw nothing add no asset.
-    $nothing = $prepare('<p>[{alfaitem ' . $hidden . '}|{alfaitem ' . $missing . '}]</p>');
+    $nothing = $prepare('<p>[{aitem ' . $hidden . '}|{aitem ' . $missing . '}]</p>');
     check(
         '[AI7] ★ a page whose tokens draw nothing gets none of the cards\' styles or scripts',
         [$nothing, $assetActive('style', 'com_alfa.list'), $assetActive('script', 'com_alfa.item.variant')],
@@ -288,29 +290,29 @@ try {
     // [AI1] The grammar.
     $card = $cardOf($own);
     check('[AI1] fixture: the listing draws the product\'s card', [$card !== '', $cardIds($card)], [true, [$own]]);
-    $wrapped = $layout('item', ['itemId' => $own, 'card' => $card]);
+    $wrapped = $layout('aitem', ['itemId' => $own, 'variantId' => 0, 'card' => $card]);
     check(
-        '[AI1] ★ {alfaitem ID} and {alfaitem sku=SKU} in other letter case draw the card; a paragraph holding a token alone gives way to it',
-        $prepare('<p>{alfaitem ' . $own . '}</p><p>Then {ALFAITEM&nbsp;' . $own . '} and {alfaitem <b>sku</b>=' . strtoupper($sku) . '}.</p>'),
+        '[AI1] ★ {aitem ID} and {aitem sku=SKU} in other letter case draw the card; a paragraph holding a card alone gives way to it',
+        $prepare('<p>{aitem ' . $own . '}</p><p>Then {AITEM&nbsp;' . $own . '} and {aitem <b>sku</b>=' . $sku . '}.</p>'),
         $wrapped . '<p>Then ' . $wrapped . ' and ' . $wrapped . '.</p>',
     );
     check(
         '[AI1] a SKU in quotes is read as the SKU',
-        $prepare('{alfaitem sku="' . $sku . '"}'),
+        $prepare('{aitem sku="' . $sku . '"}'),
         $wrapped,
     );
     check(
-        '[AI1] ★ a token that says anything else prints nothing',
-        $prepare('[{alfaitem}|{alfaitem 0}|{alfaitem 1.5}|{alfacategory sku=' . $sku . '}|{alfaitem ' . $own . ' ' . $own . '}]'),
+        '[AI1] ★ a variable that says anything else prints nothing',
+        $prepare('[{aitem}|{aitem 0}|{aitem 1.5}|{acategory sku=' . $sku . '}|{aitem ' . $own . ' ' . $own . '}]'),
         '[||||]',
     );
-    check('[AI1] a text without a token is left as it is', $prepare('<p>{alfaitems ' . $own . '} and {S M} stay.</p>'), '<p>{alfaitems ' . $own . '} and {S M} stay.</p>');
+    check('[AI1] a text without a variable is left as it is', $prepare('<p>{aitems ' . $own . '} and {S M} stay.</p>'), '<p>{aitems ' . $own . '} and {S M} stay.</p>');
 
     // [AI2] The listing's own card.
     check('[AI2] ★ the card is exactly the one the shop\'s listing view draws, in the listing\'s grid under .alfa-products', [
         str_starts_with(trim($wrapped), '<div class="alfa-products">'),
         str_contains($wrapped, '<div class="list-container">'),
-        str_contains($prepare('{alfaitem ' . $own . '}'), $card),
+        str_contains($prepare('{aitem ' . $own . '}'), $card),
     ], [true, true, true]);
     check(
         '[AI2] with its buy form posting to the cart while the shop sells online, a plain block in catalogue-only mode',
@@ -319,16 +321,11 @@ try {
     );
 
     // [AI3] Visibility.
-    check('[AI3] fixture: the listing lists none of the hidden products', $listed([$hidden, $expired, $restricted, $soldOut, $dupHidden]), []);
+    check('[AI3] fixture: the listing lists none of the hidden products', $listed([$hidden, $expired, $restricted, $soldOut]), []);
     check(
         '[AI3] ★ an unpublished product, one past its window, one restricted, one sold out while hidden and one that does not exist print nothing',
-        $prepare('[{alfaitem ' . $hidden . '}|{alfaitem ' . $expired . '}|{alfaitem ' . $restricted . '}|{alfaitem ' . $soldOut . '}|{alfaitem ' . $missing . '}|{alfaitem sku=ai-' . $run . '-hidden}|{alfaitem sku=no-such-' . $run . '}]'),
+        $prepare('[{aitem ' . $hidden . '}|{aitem ' . $expired . '}|{aitem ' . $restricted . '}|{aitem ' . $soldOut . '}|{aitem ' . $missing . '}|{aitem sku=ai-' . $run . '-hidden}|{aitem sku=no-such-' . $run . '}]'),
         '[||||||]',
-    );
-    check(
-        '[AI3] ★ of two products with one SKU, the one the visitor may see shows',
-        $cardIds($prepare('{alfaitem sku=ai-' . $run . '-twice}')),
-        [$dupShown],
     );
 
     // [AI4] Categories.
@@ -371,29 +368,27 @@ try {
         $name($itemId, $label);
     }
 
-    $plugin->params->set('category_count', 2);
     $includes = (bool) $app->getParams('com_alfa')->get('include_subcategories', 1);
-    $grids = $prepare('{alfacategory ' . $byName . '}{alfacategory ' . $bySetting . '}');
+    $grids = $prepare('{acategory ' . $byName . ' count=2}{acategory ' . $bySetting . ' count=2}');
     preg_match_all('/<div class="alfa-products">(.*?)<p class="products-more">\s*<a href="([^"]*)">(.*?)<\/a>/s', $grids, $parts, PREG_SET_ORDER);
 
     check(
-        '[AI4] ★ each category shows its first products in its own order, as many as the option says, its subcategories\' as the shop includes them',
+        '[AI4] ★ each category shows its first products in its own order, as many as count= says, its subcategories\' as the shop includes them',
         array_map(static fn (array $part): array => $cardIds($part[1]), $parts),
         [$includes ? [$aardvark, $alpha] : [$alpha, $beta], [$beta2, $alpha2]],
     );
     check(
         '[AI4] ★ then a link to each category\'s page, naming it',
-        array_map(static fn (array $part): array => [html_entity_decode($part[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'), str_contains($part[3], Text::sprintf('PLG_CONTENT_ALFAITEMS_CATEGORY_LINK', ''))], $parts),
+        array_map(static fn (array $part): array => [html_entity_decode($part[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'), str_contains($part[3], Text::sprintf('COM_ALFA_VARIABLE_CATEGORY_LINK', ''))], $parts),
         [
             [Route::_('index.php?option=com_alfa&view=items&category_id=' . $byName, false), true],
             [Route::_('index.php?option=com_alfa&view=items&category_id=' . $bySetting, false), true],
         ],
     );
 
-    $plugin->params->set('category_count', 3);
     check(
         '[AI4] a larger count shows more of the same order',
-        $cardIds($prepare('{alfacategory ' . $byName . '}')),
+        $cardIds($prepare('{acategory ' . $byName . ' count=3}')),
         $includes ? [$aardvark, $alpha, $beta] : [$alpha, $beta, $gamma],
     );
 
@@ -415,55 +410,54 @@ try {
     CategoryHelper::clearCache();
     check(
         '[AI4] ★ an unpublished category, one under an unpublished category, one restricted and one with no product to show print nothing',
-        $prepare('[{alfacategory ' . $unpublished . '}|{alfacategory ' . $under . '}|{alfacategory ' . $closed . '}|{alfacategory ' . $empty . '}|{alfacategory ' . ($missing + 7) . '}]'),
+        $prepare('[{acategory ' . $unpublished . '}|{acategory ' . $under . '}|{acategory ' . $closed . '}|{acategory ' . $empty . '}|{acategory ' . ($missing + 7) . '}]'),
         '[||||]',
     );
 
     // [AI5] One statement per kind.
-    $plugin->params->set('category_count', 2);
-    $few = '{alfaitem ' . $own . '}{alfaitem sku=' . $sku . '}{alfacategory ' . $byName . '}';
+    $few = '{aitem ' . $own . '}{aitem sku=' . $sku . '}{acategory ' . $byName . ' count=2}';
     $many = '';
 
-    foreach ([$own, $dupShown, $alpha, $beta, $gamma, $hidden, $expired, $missing] as $itemId) {
-        $many .= '{alfaitem ' . $itemId . '}|';
+    foreach ([$own, $alpha2, $alpha, $beta, $gamma, $hidden, $expired, $missing] as $itemId) {
+        $many .= '{aitem ' . $itemId . '}|';
     }
 
-    foreach ([$sku, 'ai-' . $run . '-twice', 'ai-' . $run . '-hidden', 'no-such-' . $run] as $named) {
-        $many .= '{alfaitem sku=' . $named . '}|';
+    foreach ([$sku, 'ai-' . $run . '-hidden', 'no-such-' . $run] as $named) {
+        $many .= '{aitem sku=' . $named . '}|';
     }
 
     foreach ([$byName, $bySetting, $closed] as $categoryId) {
-        $many .= '{alfacategory ' . $categoryId . '}|';
+        $many .= '{acategory ' . $categoryId . ' count=2}|';
     }
 
     [, $fewReads] = $reads(static fn (): string => $prepare($few));
     [$manyText, $manyReads] = $reads(static fn (): string => $prepare($many . $many));
     [$again, $againReads] = $reads(static fn (): string => $prepare($many . $many, 'com_content.article', false));
     check('[AI5] ★ a text of few tokens reads the SKUs, the categories, their first products and the cards once each', $fewReads, ['skus' => 1, 'categories' => 1, 'first' => 1, 'cards' => 1]);
-    check('[AI5] ★ and a text of thirty tokens, each named twice, the same', $manyReads, ['skus' => 1, 'categories' => 1, 'first' => 1, 'cards' => 1]);
+    check('[AI5] ★ and a text of many variables, each named twice, the same', $manyReads, ['skus' => 1, 'categories' => 1, 'first' => 1, 'cards' => 1]);
     check('[AI5] ★ the same text again reads none of them, and reads the same', [$againReads, $again === $manyText], [['skus' => 0, 'categories' => 0, 'first' => 0, 'cards' => 0], true]);
 
     // [AI6] The display limits.
     $limit = '';
 
-    for ($i = 1; $i <= Alfaitems::PRODUCTS_PER_TEXT; $i++) {
-        $limit .= '{alfaitem ' . ($missing + 100 + $i) . '}';
+    for ($i = 1; $i <= TextVariables::CARDS_PER_TEXT; $i++) {
+        $limit .= '{aitem ' . ($missing + 100 + $i) . '}';
     }
 
     $categories = '';
 
-    for ($i = 1; $i <= Alfaitems::CATEGORIES_PER_TEXT; $i++) {
-        $categories .= '{alfacategory ' . ($missing + 100 + $i) . '}';
+    for ($i = 1; $i <= TextVariables::CATEGORIES_PER_TEXT; $i++) {
+        $categories .= '{acategory ' . ($missing + 100 + $i) . '}';
     }
 
     check(
         '[AI6] a product beyond the products a text names, and a category beyond its categories, print nothing even when shown to the visitor',
-        $prepare($limit . '[{alfaitem ' . $own . '}]' . $categories . '[{alfacategory ' . $byName . '}]'),
+        $prepare($limit . '[{aitem ' . $own . '}]' . $categories . '[{acategory ' . $byName . '}]'),
         '[][]',
     );
 
     // [AI7] A page that draws a card.
-    $prepare('{alfaitem ' . $own . '}');
+    $prepare('{aitem ' . $own . '}');
     $sells = ShopMode::sellsOnline();
     check(
         '[AI7] ★ a page that draws a card gets the listing\'s styles, and while the shop sells online the buy form\'s scripts and the form token',
@@ -479,21 +473,64 @@ try {
 
     // [AI8] Where no card is drawn.
     check(
-        '[AI8] ★ in the search index\'s context the tokens are taken out, the paragraph that held one alone with it',
-        $prepare('<p>{alfaitem ' . $own . '}</p><p>Words {alfacategory ' . $byName . '} stay.</p>', 'com_finder.indexer'),
+        '[AI8] ★ in the search index\'s context the variables are taken out, the paragraph that held one alone with it',
+        $prepare('<p>{aitem ' . $own . '}</p><p>Words {acategory ' . $byName . '} stay.</p>', 'com_finder.indexer'),
         '<p>Words  stay.</p>',
     );
     check(
         '[AI8] ★ the texts shown without the content plugins drop them through the one helper',
         [
-            AlfaHelper::withoutPluginTokens(html: '<p>A {alfaitem 12} B {alfaitem sku=AB-12} C {alfacategory 5} D {alfaitems 3}</p>'),
-            AlfaHelper::metaDescription(text: '<p>Soft {alfaitem 12}wool{alfacategory 5}.</p>'),
+            AlfaHelper::withoutPluginTokens(html: '<p>A {aitem 12} B {aitem sku=AB-12} C {acategory 5 count=2} D {aitems 3}</p>'),
+            AlfaHelper::metaDescription(text: '<p>Soft {aitem 12}wool{acategory 5}.</p>'),
         ],
-        ['<p>A  B  C  D {alfaitems 3}</p>', 'Soft wool.'],
+        ['<p>A  B  C  D {aitems 3}</p>', 'Soft wool.'],
+    );
+
+    // [AI9] A variant.
+    $tone = $fx->choiceField(values: ['Grey', 'Navy', 'Olive'], categoryId: $category);
+    $toneId = (int) $tone['field_id'];
+    $multi = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category, 'sku' => 'ai-' . $run . '-multi']);
+    $fx->price(itemId: $multi, combinationId: null, value: 12.0);
+    $register('ai-' . $run . '-multi', $multi, 0);
+    $variantOf = [];
+
+    foreach ([['Grey', 1, 'gry'], ['Navy', 1, 'nav'], ['Olive', 0, 'olv']] as $ordering => [$valueName, $state, $code]) {
+        $variantOf[$valueName] = $fx->combination(itemId: $multi, columns: ['state' => $state, 'ordering' => $ordering, 'sku' => 'ai-' . $run . '-' . $code]);
+        $fx->linkValues(combinationId: $variantOf[$valueName], valueIds: [$tone['values'][$valueName]]);
+        $register('ai-' . $run . '-' . $code, $multi, $variantOf[$valueName]);
+    }
+
+    $navy = $prepare('{aitem ' . $multi . ' variant=' . $variantOf['Navy'] . '}');
+    check(
+        '[AI9] ★ {aitem ID variant=ID} draws the product\'s card opening on that variant: its link carries the variant\'s value',
+        [$cardIds($navy), str_contains($navy, 'sel[' . $toneId . ']=' . (int) $tone['values']['Navy'])],
+        [[$multi], true],
+    );
+    check(
+        '[AI9] ★ a variant\'s SKU draws the same card; an unpublished variant, by number or by SKU, prints nothing',
+        [$prepare('{aitem sku=AI-' . $run . '-NAV}') === $navy, $prepare('[{aitem ' . $multi . ' variant=' . $variantOf['Olive'] . '}|{aitem sku=ai-' . $run . '-olv}]')],
+        [true, '[|]'],
+    );
+    check(
+        '[AI9] ★ a number and sku= in one variable: the first written counts',
+        [$prepare('{aitem sku=ai-' . $run . '-nav ' . $multi . '}') === $navy, $prepare('{aitem ' . $multi . ' sku=ai-' . $run . '-nav}') === $prepare('{aitem ' . $multi . '}')],
+        [true, true],
+    );
+
+    // [AI10] A category's choices.
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_items') . ' SET ' . $db->quoteName('featured') . ' = 1 WHERE ' . $db->quoteName('id') . ' = ' . $gamma)->execute();
+    $plain = $prepare('{acategory ' . $byName . ' count=2 order=name-desc link=0}');
+    check(
+        '[AI10] ★ order= of the shop\'s sorts, featured=1 only its featured products, link=0 no link to the category',
+        [
+            $cardIds($plain),
+            str_contains($plain, 'products-more'),
+            $cardIds($prepare('{acategory ' . $byName . ' featured=1}')),
+        ],
+        [$includes ? [$gamma, $beta] : [$gamma, $beta], false, [$gamma]],
     );
 } finally {
     $fx->rollback();
-    $keptCount === null ? $plugin->params->remove('category_count') : $plugin->params->set('category_count', $keptCount);
 
     foreach ($kept as $key => $value) {
         $value === null ? $params->remove($key) : $params->set($key, $value);
@@ -520,6 +557,6 @@ if ($busy !== '') {
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
 
-echo "\nalfaitem and alfacategory tokens: {$pass} passed, {$fail} failed\n";
+echo "\ncard variables: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

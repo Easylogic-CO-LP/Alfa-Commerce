@@ -3,13 +3,15 @@
 /**
  * THE EDITOR BUTTONS: WHAT EACH MODAL PUTS IN A TEXT, FOR THE SCREEN THE EDITOR WRITES ON.
  *
- * The Alfa product button (plg_editors-xtd_alfaitems) puts {alfaitem ID} or {alfacategory ID} where the editor's cursor
- * is, from the products modal and the categories modal. The Product field button (plg_editors-xtd_alfafields) puts a
- * field's token, {alfafield key}, where the editor's cursor is. Which product the token names follows the text: a product's own texts name the page's product (no item=)
- * and the modal shows that product's values beside each field; a page section's body names the product of each page it
- * is drawn on, or one product chosen; any other text (an article, a category's or a manufacturer's description) names
- * the product chosen in the products modal first, by its number (item=ID), and the modal shows its values. Every arm
- * runs the real path: the button as the editor asks it, and the modals rendered by their views from a request.
+ * Alfa Commerce's system plugin sets up two buttons on the administrator's editors (EditorButtons). The Alfa product
+ * button puts {aitem ID}, {aitem ID variant=ID} or {acategory ID ...} where the editor's cursor is, from the products
+ * modal and the categories modal. The Product field button puts a field by its number where the editor's cursor is:
+ * {afield ID}, or with show=value or show=label. Which product the variable names follows the text: a product's own
+ * texts name the page's product (no item=) and the modal shows that product's values beside each field; a page
+ * section's body names the product of each page it is drawn on, or one product chosen; any other text (an article, a
+ * category's or a manufacturer's description) names the product chosen in the products modal first, by its number
+ * (item=ID), and the modal shows its values. Every arm runs the real path: the buttons as the editor asks them, and the
+ * modals rendered by their views from a request.
  *
  *   [EB1] ★ the Product field button opens, on a product's screen, the fields of that product; on a page section's,
  *         the fields with no product; in an article and in a category's or a manufacturer's description, the
@@ -17,26 +19,30 @@
  *   [EB2] ★ the products modal of that first step: a product's name leads to the fields of that product, carrying the
  *         screen and the editor, and sends nothing to the editor itself; its search keeps the step; the same modal
  *         opened by a form's product field still picks the product by its id.
- *   [EB3] ★ the fields modal on a product's screen: each field puts {alfafield key} with no item=, and a column shows
- *         this product's saved values of it, in the product's order, or No value.
- *   [EB4] ★ the fields modal for a product chosen: each field puts {alfafield key item=ID}, the note names the product,
+ *   [EB3] ★ the fields modal on a product's screen: each field puts {afield ID} with no item=, its Value and Name
+ *         buttons show=value and show=label, and a column shows this product's values of it, in the product's order, or
+ *         No value.
+ *   [EB4] ★ the fields modal for a product chosen: each field puts {afield ID item=ID}, the note names the product,
  *         the column shows its values, and another product can be chosen.
- *   [EB5] ★ the fields modal in a page section's body: {alfafield key} with no item= and no column, and a product can
- *         be chosen; with one chosen there, item=ID, and the page's product can be named again.
+ *   [EB5] ★ the fields modal in a page section's body: {afield ID} with no item= and no column, and a product can be
+ *         chosen; with one chosen there, item=ID, and the page's product can be named again.
  *   [EB6] the fields modal in a text of no product, with no product chosen: no field to put, the products offered.
  *   [EB7] the fields modal's search, ordering and pages keep the screen, the product and the editor.
  *   [EB8] ★ the Alfa product button is offered on every editor of the administrator, an article's, a product's and a
  *         screen's whose texts the Product field button leaves alone, and opens the products for that editor.
- *   [EB9] ★ its products modal: a product's name puts {alfaitem ID}, by the product's id; the categories are offered
- *         for the same editor; its search keeps the editor.
- *   [EB10] ★ its categories modal: a category's name puts {alfacategory ID}, by the category's id; the products are
- *         offered back for the same editor; its search keeps the editor.
+ *   [EB9] ★ its products modal: a product's name puts {aitem ID}, by the product's number, and each published variant
+ *         under it {aitem ID variant=ID}; an unpublished variant is not offered; the categories are offered for the same
+ *         editor; its search keeps the editor.
+ *   [EB10] ★ its categories modal: a category's name puts {acategory ID}, by the category's number, and the choices
+ *         above the list are written into it by the page's script (each name carries its base, the choices their
+ *         options); the products are offered back for the same editor; its search keeps the editor.
+ *   [EB11] a button the editor's field leaves out by its name (alfafield, alfaitem) is not offered.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
- * Fixtures: one published category, two products of this run's own, and two informational choice fields scoped to the
- * category, one with values on the first product and one with none; all written inside the fixture transaction and
- * rolled back. Nothing survives the run and no shop stock is read or moved. The user is the first Super User.
+ * Fixtures: one published category, three products of this run's own (one with a published and an unpublished
+ * variant), and two informational choice fields scoped to the category, one with values on the first product and one
+ * with none, and a third the variants are made of; all written inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The user is the first Super User.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/editor-buttons-suite.php
  *
@@ -59,6 +65,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\EditorButtons;
 use Joomla\CMS\Editor\Button\Button;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -104,8 +111,8 @@ if ($installedTemplates !== []) {
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
-if (!PluginHelper::isEnabled('editors-xtd', 'alfafields') || !PluginHelper::isEnabled('editors-xtd', 'alfaitems')) {
-    fwrite(STDERR, "Button - Alfa Commerce Fields (plg_editors-xtd_alfafields) and Button - Alfa Commerce Products (plg_editors-xtd_alfaitems) are not both installed and enabled on this site.\n");
+if (!PluginHelper::isEnabled('system', 'alfasync')) {
+    fwrite(STDERR, "System - Alfa Commerce (plg_system_alfasync) is not installed and enabled on this site.\n");
     exit(2);
 }
 
@@ -171,18 +178,17 @@ $onScreen = static function (array $request) use ($app): void {
     }
 };
 
-/** An editor button's link as a plugin builds it for an editor on the screen of the request, or null for none. */
-$buttonLink = static function (string $element, string $editor) use ($app): ?array {
-    $plugin = $app->bootPlugin($element, 'editors-xtd');
-    $button = (new ReflectionMethod($plugin, 'button'))->invoke($plugin, $editor);
+/** An editor button's link as Alfa Commerce builds it for an editor on the screen of the request, or null for none. */
+$buttonLink = static function (string $name, string $editor, array $disabled = []): ?array {
+    foreach ((new ReflectionMethod(EditorButtons::class, 'buttons'))->invoke(null, $editor, $disabled) as $button) {
+        if ($button instanceof Button && $button->getButtonName() === $name) {
+            parse_str((string) parse_url((string) $button->get('link'), PHP_URL_QUERY), $query);
 
-    if (!$button instanceof Button) {
-        return null;
+            return $query;
+        }
     }
 
-    parse_str((string) parse_url((string) $button->get('link'), PHP_URL_QUERY), $query);
-
-    return $query;
+    return null;
 };
 
 /** A modal as its view renders it from the request: its HTML, and the view, or the failure. */
@@ -283,6 +289,15 @@ try {
     $carry($own, [$colour['values']['Blue & Grey'], $colour['values']['Red']]);
     $carry($other, [$colour['values']['Red'], $size['values']['XL']]);
 
+    $tone = $fx->choiceField(values: ['Grey', 'Olive'], categoryId: $category);
+    $variants = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category, 'sku' => 'eb-' . $run . '-multi']);
+    $grey = $fx->combination(itemId: $variants, columns: ['state' => 1, 'sku' => 'EB-' . $run . '-GRY']);
+    $olive = $fx->combination(itemId: $variants, columns: ['state' => 0, 'sku' => 'EB-' . $run . '-OLV']);
+    $fx->linkValues(combinationId: $grey, valueIds: [$tone['values']['Grey']]);
+    $fx->linkValues(combinationId: $olive, valueIds: [$tone['values']['Olive']]);
+    $colourId = (int) $colour['field_id'];
+    $sizeId = (int) $size['field_id'];
+
     $keyOf = static fn (array $field): string => (string) $db->setQuery(
         'SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $field['field_id'],
     )->loadResult();
@@ -304,7 +319,7 @@ try {
         'manufacturer' => ['option' => 'com_alfa', 'view' => 'manufacturer', 'layout' => 'edit', 'id' => 0],
     ] as $screen => $request) {
         $onScreen($request);
-        $query = $buttonLink('alfafields', $editor);
+        $query = $buttonLink(EditorButtons::FIELD, $editor);
         $steps[$screen] = $query === null ? null : [
             'view' => $query['view'] ?? '',
             'layout' => $query['layout'] ?? '',
@@ -326,7 +341,7 @@ try {
         ],
     );
     $onScreen(['option' => 'com_alfa', 'view' => 'orders']);
-    check('[EB1] on a screen whose texts do not run the content plugins it is not offered', $buttonLink('alfafields', $editor), null);
+    check('[EB1] on a screen whose texts do not run the content plugins it is not offered', $buttonLink(EditorButtons::FIELD, $editor), null);
 
     // [EB2] The products of the first step.
     $chooser = $modal('Items', ['fields' => 1, 'context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => 'id:' . $own]]);
@@ -355,9 +370,12 @@ try {
     $ownFields = $modal('Itemfields', ['context' => 'com_alfa.item', 'item' => $own, 'editor' => $editor] + $mine);
     check('[EB3] fixture: the fields modal draws in this process', $ownFields['error'], null);
     check(
-        '[EB3] ★ each field puts {alfafield key} with no item=',
+        '[EB3] ★ each field puts {afield ID} with no item=, its Value and Name buttons show=value and show=label',
         $tokens($ownFields['html']),
-        ['{alfafield ' . $colourKey . '}' => (int) $colour['field_id'], '{alfafield ' . $sizeKey . '}' => (int) $size['field_id']],
+        [
+            '{afield ' . $colourId . '}' => $colourId, '{afield ' . $colourId . ' show=value}' => $colourId, '{afield ' . $colourId . ' show=label}' => $colourId,
+            '{afield ' . $sizeId . '}' => $sizeId, '{afield ' . $sizeId . ' show=value}' => $sizeId, '{afield ' . $sizeId . ' show=label}' => $sizeId,
+        ],
     );
     check(
         '[EB3] ★ a column shows this product\'s saved values in its order, or No value',
@@ -368,17 +386,20 @@ try {
 
     $newProduct = $modal('Itemfields', ['context' => 'com_alfa.item', 'item' => 0, 'editor' => $editor] + $mine);
     check(
-        '[EB3] a product not saved yet: the same tokens, and no column',
+        '[EB3] a product not saved yet: the same variables, and no column',
         [array_keys($tokens($newProduct['html'])), str_contains($newProduct['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES'))],
-        [['{alfafield ' . $colourKey . '}', '{alfafield ' . $sizeKey . '}'], false],
+        [array_keys($tokens($ownFields['html'])), false],
     );
 
     // [EB4] A product chosen.
     $chosen = $modal('Itemfields', ['context' => 'com_content.article', 'item' => $other, 'editor' => $editor] + $mine);
     check(
-        '[EB4] ★ each field puts {alfafield key item=ID}',
+        '[EB4] ★ each field puts {afield ID item=ID}',
         array_keys($tokens($chosen['html'])),
-        ['{alfafield ' . $colourKey . ' item=' . $other . '}', '{alfafield ' . $sizeKey . ' item=' . $other . '}'],
+        [
+            '{afield ' . $colourId . ' item=' . $other . '}', '{afield ' . $colourId . ' show=value item=' . $other . '}', '{afield ' . $colourId . ' show=label item=' . $other . '}',
+            '{afield ' . $sizeId . ' item=' . $other . '}', '{afield ' . $sizeId . ' show=value item=' . $other . '}', '{afield ' . $sizeId . ' show=label item=' . $other . '}',
+        ],
     );
     check(
         '[EB4] ★ the column shows the chosen product\'s values',
@@ -403,7 +424,7 @@ try {
             str_contains($section['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES')),
             \count($links($section['html'], 'items')),
         ],
-        [['{alfafield ' . $colourKey . '}', '{alfafield ' . $sizeKey . '}'], false, 1],
+        [array_keys($tokens($ownFields['html'])), false, 1],
     );
 
     $sectionChosen = $modal('Itemfields', ['context' => 'com_alfa.pagesection', 'item' => $other, 'editor' => $editor] + $mine);
@@ -413,7 +434,7 @@ try {
             array_keys($tokens($sectionChosen['html'])),
             array_map(static fn (array $query): int => (int) ($query['item'] ?? 0), $links($sectionChosen['html'], 'itemfields')),
         ],
-        [['{alfafield ' . $colourKey . ' item=' . $other . '}', '{alfafield ' . $sizeKey . ' item=' . $other . '}'], [0]],
+        [array_keys($tokens($chosen['html'])), [0]],
     );
 
     // [EB6] A text of no product, no product chosen.
@@ -440,7 +461,7 @@ try {
         'module' => ['option' => 'com_modules', 'view' => 'module', 'layout' => 'edit', 'id' => 1],
     ] as $screen => $request) {
         $onScreen($request);
-        $query = $buttonLink('alfaitems', $editor);
+        $query = $buttonLink(EditorButtons::PRODUCT, $editor);
         $offered[$screen] = $query === null ? null : [$query['view'] ?? '', $query['layout'] ?? '', (int) ($query['fields'] ?? 0), $query['editor'] ?? ''];
     }
 
@@ -453,7 +474,13 @@ try {
     // [EB9] Its products.
     $products = $modal('Items', ['editor' => $editor, 'filter' => ['search' => 'id:' . $own]]);
     check('[EB9] fixture: the products modal draws in this process', $products['error'], null);
-    check('[EB9] ★ a product\'s name puts {alfaitem ID}, by the product\'s id', $tokens($products['html']), ['{alfaitem ' . $own . '}' => $own]);
+    check('[EB9] ★ a product\'s name puts {aitem ID}, by the product\'s number', $tokens($products['html']), ['{aitem ' . $own . '}' => $own]);
+    $withVariants = $modal('Items', ['editor' => $editor, 'filter' => ['search' => 'id:' . $variants]]);
+    check(
+        '[EB9] ★ each published variant under it puts {aitem ID variant=ID}; an unpublished one is not offered',
+        $tokens($withVariants['html']),
+        ['{aitem ' . $variants . '}' => $variants, '{aitem ' . $variants . ' variant=' . $grey . '}' => $variants],
+    );
     check(
         '[EB9] ★ the categories are offered for the same editor, and the search keeps the editor',
         [
@@ -468,7 +495,16 @@ try {
     // [EB10] Its categories.
     $categories = $modal('Categories', ['editor' => $editor, 'filter' => ['search' => 'id:' . $category]]);
     check('[EB10] fixture: the categories modal draws in this process', $categories['error'], null);
-    check('[EB10] ★ a category\'s name puts {alfacategory ID}, by the category\'s id', $tokens($categories['html']), ['{alfacategory ' . $category . '}' => $category]);
+    check('[EB10] ★ a category\'s name puts {acategory ID}, by the category\'s number', $tokens($categories['html']), ['{acategory ' . $category . '}' => $category]);
+    check(
+        '[EB10] ★ the choices above the list are written into it by the page\'s script: the name carries its base, the choices their options',
+        [
+            str_contains($categories['html'], 'data-variable-base="acategory ' . $category . '"'),
+            preg_match_all('/data-variable-option="(count|order|featured|link)"/', $categories['html']),
+            $app->getDocument()->getWebAssetManager()->isAssetActive('script', 'com_alfa.variable-options'),
+        ],
+        [true, 4, true],
+    );
     check(
         '[EB10] ★ the products are offered back for the same editor, and the search keeps the editor',
         [
@@ -476,6 +512,14 @@ try {
             ($action($categories['html'])['editor'] ?? ''),
         ],
         [[['modal', $editor, 0]], $editor],
+    );
+
+    // [EB11] A button the editor's field leaves out.
+    $onScreen(['option' => 'com_alfa', 'view' => 'item', 'layout' => 'edit', 'id' => $own]);
+    check(
+        '[EB11] a button the editor\'s field leaves out by its name is not offered',
+        [$buttonLink(EditorButtons::FIELD, $editor, [EditorButtons::FIELD]), $buttonLink(EditorButtons::PRODUCT, $editor, [EditorButtons::PRODUCT]), $buttonLink(EditorButtons::PRODUCT, $editor, [EditorButtons::FIELD]) !== null],
+        [null, null, true],
     );
 } finally {
     $fx->rollback();

@@ -1,57 +1,57 @@
 <?php
 
 /**
- * A PRODUCT'S SPECIFICATION VALUES IN A TEXT: {alfafield KEY} AND {alfafield KEY item=ID}.
+ * A PRODUCT'S FIELDS AND DETAILS IN A TEXT: {afield ID}, {afield ID item=ID show=...} AND {aproduct DETAIL}.
  *
- * The content plugin Content - Alfa Commerce Fields (plg_content_alfafields) replaces a token in a text that runs
- * Joomla's content plugins with the values a product carries for the informational field whose machine name the token
- * gives, as the product's specifications list them. On a product page (the context com_alfa.item, the product view)
- * a token without item= names the page's product; with item= it names that product in any text. A token whose field
- * the product has no value of, whose product the visitor cannot open or that names no product prints nothing. The
- * values of a text's products come in one read, never one per token. Every arm runs the real path: the text through
- * HTMLHelper::_('content.prepare') with the plugin as installed and enabled.
+ * Alfa Commerce's system plugin draws the shop's variables in a text that runs Joomla's content plugins
+ * (TextVariables, through the layouts tokens/afield.php and tokens/aproduct.php). {afield 3} shows the name of field 3
+ * and the values a product carries for it; show=value the values only, show=label the name only. On a product page
+ * (the context com_alfa.item, the page's product set by its view) a variable without item= names the page's product;
+ * with item= it names that product in any text. A field the product has no value of, a product the visitor cannot
+ * open or a variable that names no product prints nothing. A field the customer chooses shows the values the product
+ * offers, its published variants' and its options'. The values of a text's products come in one read, never one per
+ * variable. Every arm runs the real path: the text through HTMLHelper::_('content.prepare') with the system plugin
+ * as installed and enabled.
  *
- *   [AF1] ★ own product: on its page, a token without item= shows the page's product's values in the product's order,
- *         joined as the specifications join them, in the plugin's layout; a key is read without regard to case and a
+ *   [AF1] ★ own product: on its page, {afield N show=value} shows the page's product's values in the product's order,
+ *         joined as its specifications join them; {afield N} its name and its values; show=label its name only; a
  *         name is escaped.
- *   [AF2] ★ item=ID: in an article, a token shows the product it names; an unpublished product, a product restricted to
- *         another group and a product that does not exist print nothing.
- *   [AF3] ★ unknown key: a key no field has, the key of a field that is not a specification, a token without item=
- *         outside a product page, and a product page's token on another view print nothing; a text without a token is
- *         left as it is.
- *   [AF4] ★ many tokens, one query: forty tokens naming five products and three keys read the specification values in
- *         one statement; the same text again reads none.
- *   [AF5] the display limit: the products a text names beyond the first Alfafields::PRODUCTS_PER_TEXT print nothing
- *         and are not read; the page's product is not counted and still shows.
+ *   [AF2] ★ item=ID: in an article, a variable shows the product it names; an unpublished product, a product restricted
+ *         to another group and a product that does not exist print nothing.
+ *   [AF3] ★ nothing to show: a number no field has, a field the product does not carry, a variable without item=
+ *         outside a product page, and a product page's variable on another view print nothing; a text without a
+ *         variable is left as it is.
+ *   [AF4] ★ many variables, one query: forty variables naming five products and three fields read the products' field
+ *         values in one batch; the same text again reads none.
+ *   [AF5] the display limit: the products a text names beyond the first TextVariables::PRODUCTS_PER_TEXT print
+ *         nothing and are not read; the page's product is not counted and still shows.
  *   [AF6] ★ a meta description made from a text (AlfaHelper::metaDescription()) keeps its words and drops every
- *         plugin token ({alfafield}, {loadmodule}, {loadmoduleid}, {loadposition}, {emailcloak=off}) and the markup;
- *         the product page with no meta description of its own describes itself that way, before the plugins run, so
- *         neither a token nor a value it shows reaches it; the category and manufacturer pages use the same helper.
+ *         variable and plugin token ({afield}, {loadmodule}, {loadmoduleid}, {loadposition}, {emailcloak=off}) and
+ *         the markup; the product page with no meta description of its own describes itself that way, before the
+ *         plugins run; the category and manufacturer pages use the same helper.
  *   [AF7] ★ a value of a product named with item= reads exactly as the product's Specifications table names it, in a
- *         language other than the default: a value named in the default language only shows that name, a value named
- *         in no language its number, and every value the same in both.
- *   [AF8] ★ a product's, category's or manufacturer's text shown outside its own page never shows a plugin token as
- *         typed: the one helper keeps the HTML and takes the tokens out (AlfaHelper::withoutPluginTokens()); the
- *         search's plain text (PlainText::fromHtml()) drops them, so the search index's document and a search
- *         result's line hold none and a search for "alfafield" finds no product by them; the search module's
- *         result lines, the catalogue module's category cards and the manufacturers list use the helper; the
- *         translated read the REST API answers with still returns the text as stored. Only the plugins' own tags
- *         are tokens: text the shop writes in braces, such as "sizes {S M}", stays.
+ *         language other than the default.
+ *   [AF8] ★ a product's, category's or manufacturer's text shown outside its own page never shows a variable as typed
+ *         (AlfaHelper::withoutPluginTokens(), the search's PlainText::fromHtml(), the search index's document, the
+ *         modules and the manufacturers list); the REST API's translated read returns the text as stored. Only the
+ *         variables and Joomla's own tags are tokens: "sizes {S M}" stays.
  *   [AF9] ★ a category's page and a manufacturer's page run their description through the content plugins, in the
- *         contexts com_alfa.category and com_alfa.manufacturer, once in a request, after their meta description was
- *         made from the text as written: a token naming a product with item= shows its values there, and one naming
- *         no product shows nothing.
+ *         contexts com_alfa.category and com_alfa.manufacturer, once in a request, after their meta description.
+ *   [AF10] ★ a field the customer chooses shows the values the product offers: its published variants' values, each
+ *         once, in the variants' order; an unpublished variant's value does not show.
+ *   [AF11] ★ {aproduct DETAIL}: the product's SKU, weight with its unit and the page language's decimal mark, and its
+ *         dimensions; a weight of 0 and sizes of 0 print nothing, their name included.
+ *   [AF12] ★ a line or a paragraph a variable leaves empty goes; the shop's own words beside a variable stay.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: one published category, four products of this run's own (two published, one priced for its page, one
- * unpublished, one published and restricted to the Super Users group) and four choice fields scoped to the category,
- * three of them informational, with the specification values the products carry; all written inside the fixture
- * transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The visitor is a guest.
- * The category path of the product page is not stored in the categories' cache while the page arm runs (its category
- * is rolled back). [AF7] reads in a second content language when the site has one, else in the default language.
+ * unpublished, one published and restricted to the Super Users group), a fifth with two variants (one unpublished),
+ * and five choice fields scoped to the category, three of them informational, with the values the products carry; all
+ * written inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved.
+ * The visitor is a guest. [AF7] reads in a second content language when the site has one, else in the default.
  *
- *   cd <docroot> && php administrator/components/com_alfa/tests/content/alfafields-suite.php
+ *   cd <docroot> && php administrator/components/com_alfa/tests/content/field-variables-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -80,8 +80,10 @@ use Alfa\Component\Alfa\Administrator\Service\Search\SearchEntity;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
-use Alfa\Component\Alfa\Site\Service\Catalog\SpecificationValues;
-use Alfa\Plugin\Content\Alfafields\Extension\Alfafields;
+use Alfa\Component\Alfa\Site\Helper\PageProduct;
+use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
+use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -116,10 +118,13 @@ $app->getLanguage()->load('com_alfa', JPATH_SITE);
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
-if (!PluginHelper::isEnabled('content', 'alfafields')) {
-    fwrite(STDERR, "Content - Alfa Commerce Fields (plg_content_alfafields) is not installed and enabled on this site.\n");
+if (!PluginHelper::isEnabled('system', 'alfasync')) {
+    fwrite(STDERR, "System - Alfa Commerce (plg_system_alfasync) is not installed and enabled on this site.\n");
     exit(2);
 }
+
+// The system plugin draws the variables on onContentPrepare: subscribed as a web request subscribes it.
+PluginHelper::importPlugin('system', 'alfasync');
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
@@ -147,7 +152,7 @@ function check(string $what, $got, $want): void
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
 }
 
-echo "A product's specification values in a text\n", str_repeat('=', 70), "\n";
+echo "A product's fields and details in a text\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
 $census = static function () use ($oracle, $p): array {
@@ -164,18 +169,20 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
-/** The request of a page: the product view of a product, or another view. */
+/** The request of a page: the product view of a product (its view sets the page's product), or another view. */
 $onPage = static function (string $option, string $view, int $id) use ($app): void {
     $input = $app->getInput();
     $input->set('option', $option);
     $input->set('view', $view);
     $input->set('id', $id);
+    PageProduct::set($option === 'com_alfa' && $view === 'item' && $id > 0 ? (object) ['id' => $id] : null);
 };
 
 /** A text as the content plugins leave it, in a context, with nothing remembered from an earlier arm. */
 $prepare = static function (string $text, string $context, bool $fresh = true): string {
     if ($fresh) {
-        SpecificationValues::forget();
+        FieldValues::forget();
+        ProductDetails::forget();
     }
 
     return (string) HTMLHelper::_('content.prepare', $text, '', $context);
@@ -195,7 +202,10 @@ $reads = static function (callable $call) use ($db): array {
     return [$result, \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => str_contains($sql, 'alfa_item_info_values')))];
 };
 
-$span = static fn (string $html): string => '<span class="spec-field-values">' . $html . '</span>';
+/** A field variable's markup: the values only, the name only, or both, as tokens/afield.php draws them. */
+$span = static fn (array $field, string $html): string => '<span class="afield" data-field-id="' . (int) $field['field_id'] . '"><span class="afield-values">' . $html . '</span></span>';
+$both = static fn (array $field, string $label, string $html): string => '<span class="afield" data-field-id="' . (int) $field['field_id'] . '"><span class="afield-label">' . $label . '</span>: <span class="afield-values">' . $html . '</span></span>';
+$named = static fn (array $field, string $label): string => '<span class="afield" data-field-id="' . (int) $field['field_id'] . '"><span class="afield-label">' . $label . '</span></span>';
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
@@ -273,104 +283,108 @@ try {
     $carry($hidden, [$colour['values']['Red']]);
     $carry($restricted, [$colour['values']['Red']]);
 
-    $keyOf = static fn (array $field): string => (string) $db->setQuery(
-        'SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $field['field_id'],
-    )->loadResult();
-    $colourKey = $keyOf($colour);
-    $sizeKey = $keyOf($size);
-    $materialKey = $keyOf($material);
-    $fabricKey = $keyOf($fabric);
+    $colourId = (int) $colour['field_id'];
+    $sizeId = (int) $size['field_id'];
+    $materialId = (int) $material['field_id'];
+    $fabricId = (int) $fabric['field_id'];
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
     $missing = (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) + 1000 FROM ' . $db->quoteName('#__alfa_items'))->loadResult();
+    $noField = (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) + 1000 FROM ' . $db->quoteName('#__alfa_item_fields'))->loadResult();
 
     // The fields and values exist before any product is read: the catalogue keeps what a product carries per request.
     ItemFieldsHelper::clearCache();
+    $colourName = htmlspecialchars(FieldValues::labels(fieldIds: [$colourId])[$colourId] ?? '', ENT_QUOTES, 'UTF-8');
 
     // [AF1] The page's own product.
     $onPage('com_alfa', 'item', $own);
     check(
-        '[AF1] ★ on its page, a token without item= shows the product\'s values in its order, joined as its specifications join them',
-        $prepare('<p>Colour: {alfafield ' . $colourKey . '}.</p>', 'com_alfa.item'),
-        '<p>Colour: ' . $span('Red, Blue') . '.</p>',
+        '[AF1] ★ on its page, show=value shows the product\'s values in its order, joined as its specifications join them',
+        $prepare('<p>Colour: {afield ' . $colourId . ' show=value}.</p>', 'com_alfa.item'),
+        '<p>Colour: ' . $span($colour, 'Red, Blue') . '.</p>',
     );
     check(
-        '[AF1] ★ the key is read without regard to letter case, and a value\'s name is escaped',
-        $prepare('{alfafield ' . strtoupper($sizeKey) . '}', 'com_alfa.item'),
-        $span('XL &amp; XXL'),
+        '[AF1] ★ without show= the field\'s name and its values; show=label its name only',
+        [$prepare('<p>{afield ' . $colourId . '}</p>', 'com_alfa.item'), $prepare('<p>{afield ' . $colourId . ' show=label}</p>', 'com_alfa.item')],
+        ['<p>' . $both($colour, $colourName, 'Red, Blue') . '</p>', '<p>' . $named($colour, $colourName) . '</p>'],
+    );
+    check(
+        '[AF1] ★ a value\'s name is escaped',
+        $prepare('{afield ' . $sizeId . ' show=value}', 'com_alfa.item'),
+        $span($size, 'XL &amp; XXL'),
     );
 
     // [AF2] item=ID anywhere.
     $onPage('com_content', 'article', 1);
     check(
         '[AF2] ★ in an article, item= shows the product it names',
-        $prepare('A {alfafield ' . $colourKey . ' item=' . $other . '} B {alfafield ' . $colourKey . ' item=' . $own . '}', 'com_content.article'),
-        'A ' . $span('Blue') . ' B ' . $span('Red, Blue'),
+        $prepare('A {afield ' . $colourId . ' item=' . $other . ' show=value} B {afield ' . $colourId . ' show=value item=' . $own . '}', 'com_content.article'),
+        'A ' . $span($colour, 'Blue') . ' B ' . $span($colour, 'Red, Blue'),
     );
     check(
         '[AF2] ★ an unpublished product, a product restricted to another group and a product that does not exist print nothing',
-        $prepare('[{alfafield ' . $colourKey . ' item=' . $hidden . '}|{alfafield ' . $colourKey . ' item=' . $restricted . '}|{alfafield ' . $colourKey . ' item=' . $missing . '}]', 'com_content.article'),
+        $prepare('[{afield ' . $colourId . ' item=' . $hidden . '}|{afield ' . $colourId . ' item=' . $restricted . '}|{afield ' . $colourId . ' item=' . $missing . '}]', 'com_content.article'),
         '[||]',
     );
 
-    // [AF3] Unknown keys and tokens that name no product.
+    // [AF3] Nothing to show.
     $onPage('com_alfa', 'item', $own);
     check(
-        '[AF3] ★ a key no field has and the key of a field that is not a specification print nothing',
-        $prepare('[{alfafield no-such-key-' . $run . '}|{alfafield ' . $materialKey . '}]', 'com_alfa.item'),
+        '[AF3] ★ a number no field has and a field the product does not offer print nothing',
+        $prepare('[{afield ' . $noField . '}|{afield ' . $materialId . '}]', 'com_alfa.item'),
         '[|]',
     );
     $onPage('com_content', 'article', 1);
     check(
-        '[AF3] ★ a token without item= outside a product page prints nothing',
-        $prepare('[{alfafield ' . $colourKey . '}]', 'com_content.article'),
+        '[AF3] ★ a variable without item= outside a product page prints nothing',
+        $prepare('[{afield ' . $colourId . '}]', 'com_content.article'),
         '[]',
     );
     $onPage('com_alfa', 'items', 0);
     check(
-        '[AF3] a product page\'s token drawn on another view names no product',
-        $prepare('[{alfafield ' . $colourKey . '}]', 'com_alfa.item'),
+        '[AF3] a product page\'s variable drawn on another view names no product',
+        $prepare('[{afield ' . $colourId . '}]', 'com_alfa.item'),
         '[]',
     );
-    check('[AF3] a text without a token is left as it is', $prepare('<p>{alfafields ' . $colourKey . '} stays.</p>', 'com_content.article'), '<p>{alfafields ' . $colourKey . '} stays.</p>');
+    check('[AF3] a text without a variable is left as it is', $prepare('<p>{afields ' . $colourId . '} stays.</p>', 'com_content.article'), '<p>{afields ' . $colourId . '} stays.</p>');
 
-    // [AF4] Many tokens, one query.
+    // [AF4] Many variables, one query.
     $onPage('com_content', 'article', 1);
     $products = [$own, $other, $hidden, $restricted, $missing];
-    $keys = [$colourKey, $sizeKey, 'no-such-key-' . $run];
+    $fields = [$colourId, $sizeId, $noField];
     $text = '';
 
     for ($i = 0; $i < 40; $i++) {
-        $text .= '{alfafield ' . $keys[$i % 3] . ' item=' . $products[$i % 5] . '}|';
+        $text .= '{afield ' . $fields[$i % 3] . ' show=value item=' . $products[$i % 5] . '}|';
     }
 
     [$first, $firstReads] = $reads(static fn (): string => $prepare($text, 'com_content.article'));
     [$again, $againReads] = $reads(static fn (): string => $prepare($text, 'com_content.article', false));
-    check('[AF4] ★ forty tokens naming five products and three keys read the specification values in one statement', $firstReads, 1);
+    check('[AF4] ★ forty variables naming five products and three fields read the products\' values in one statement', $firstReads, 1);
     check('[AF4] ★ the same text again reads none, and reads the same', [$againReads, $again], [0, $first]);
-    // The first fifteen tokens name each pair of a key and a product once: only the product's own values show.
+    // The first fifteen variables name each pair of a field and a product once: only the product's own values show.
     check(
-        '[AF4] and each token shows its own product\'s values, or nothing',
+        '[AF4] and each variable shows its own product\'s values, or nothing',
         \array_slice(explode('|', $first), 0, 15),
-        [$span('Red, Blue'), '', '', '', '', '', $span('Blue'), '', '', '', $span('XL &amp; XXL'), '', '', '', ''],
+        [$span($colour, 'Red, Blue'), '', '', '', '', '', $span($colour, 'Blue'), '', '', '', $span($size, 'XL &amp; XXL'), '', '', '', ''],
     );
 
     // [AF5] The display limit.
     $onPage('com_alfa', 'item', $own);
     $text = '';
 
-    for ($i = 1; $i <= Alfafields::PRODUCTS_PER_TEXT; $i++) {
-        $text .= '{alfafield ' . $colourKey . ' item=' . ($missing + $i) . '}';
+    for ($i = 1; $i <= TextVariables::PRODUCTS_PER_TEXT; $i++) {
+        $text .= '{afield ' . $colourId . ' item=' . ($missing + $i) . '}';
     }
 
-    [$limited, $limitedReads] = $reads(static fn (): string => $prepare($text . '[{alfafield ' . $colourKey . ' item=' . $other . '}|{alfafield ' . $colourKey . '}]', 'com_alfa.item'));
-    check('[AF5] a product named beyond the display limit prints nothing; the page\'s own product still shows', $limited, '[|' . $span('Red, Blue') . ']');
+    [$limited, $limitedReads] = $reads(static fn (): string => $prepare($text . '[{afield ' . $colourId . ' item=' . $other . '}|{afield ' . $colourId . ' show=value}]', 'com_alfa.item'));
+    check('[AF5] a product named beyond the display limit prints nothing; the page\'s own product still shows', $limited, '[|' . $span($colour, 'Red, Blue') . ']');
     check('[AF5] the products of the text are still read in one statement', $limitedReads, 1);
 
     // [AF6] The meta description made from a text.
-    $written = '<p>Soft wool {alfafield ' . $colourKey . '} jumper{alfafield ' . $colourKey . ' item=' . $other . '}.</p>'
+    $written = '<p>Soft wool {afield ' . $colourId . '} jumper{afield ' . $colourId . ' item=' . $other . '}.</p>'
         . '<p>{loadmodule mod_custom,Promo}{loadmoduleid 5} {loadposition banner}{emailcloak=off}</p>';
     check('[AF6] ★ a meta description made from a text keeps its words and drops every plugin token and the markup', AlfaHelper::metaDescription(text: $written), 'Soft wool jumper.');
-    check('[AF6] a text of tokens only makes none, so the menu item\'s stays', AlfaHelper::metaDescription(text: '<p>{alfafield ' . $colourKey . '}</p>{loadposition banner}'), '');
+    check('[AF6] a text of tokens only makes none, so the menu item\'s stays', AlfaHelper::metaDescription(text: '<p>{afield ' . $colourId . '}</p>{loadposition banner}'), '');
 
     // The product page itself: the own product has no meta description of its own, and the tokens in its short
     // description, in every language.
@@ -430,9 +444,8 @@ try {
 
     try {
         ItemFieldsHelper::clearCache();
-        $named = $prepare('{alfafield ' . $fabricKey . ' item=' . $other . '}', 'com_content.article');
+        $fabricText = $prepare('{afield ' . $fabricId . ' item=' . $other . ' show=value}', 'com_content.article');
         ItemFieldsHelper::clearCache();
-        $fabricId = (int) $fabric['field_id'];
         $table = array_values(array_map(
             static fn (object $value): string => (string) $value->display_name,
             array_filter(
@@ -451,23 +464,23 @@ try {
         ['Linen', '#' . (int) $fabric['values']['Unnamed']],
     );
     check(
-        '[AF7] ★ and every value of the token reads exactly as the table names it' . ($third !== '' ? ' (one named only in ' . $third . ')' : ''),
-        $named,
-        $span(htmlspecialchars(implode(', ', $table), ENT_QUOTES, 'UTF-8')),
+        '[AF7] ★ and every value of the variable reads exactly as the table names it' . ($third !== '' ? ' (one named only in ' . $third . ')' : ''),
+        $fabricText,
+        $span($fabric, htmlspecialchars(implode(', ', $table), ENT_QUOTES, 'UTF-8')),
     );
 
     // [AF8] A text shown outside its own page.
-    $html = '<p>Soft <b>wool</b> {alfafield ' . $colourKey . '}{loadmoduleid 5}</p><p>{loadposition banner} warm.</p>';
-    check('[AF8] ★ the one helper keeps the HTML and takes every plugin token out', AlfaHelper::withoutPluginTokens(html: $html), '<p>Soft <b>wool</b> </p><p> warm.</p>');
+    $html = '<p>Soft <b>wool</b> {afield ' . $colourId . '}{loadmoduleid 5}</p><p>{loadposition banner} warm.</p>';
+    check('[AF8] ★ the one helper keeps the HTML and takes every variable and plugin token out', AlfaHelper::withoutPluginTokens(html: $html), '<p>Soft <b>wool</b> </p><p> warm.</p>');
     check('[AF8] ★ the search\'s plain text drops them too', PlainText::fromHtml($html), 'Soft wool warm.');
     check(
         '[AF8] ★ only the plugins\' own tags are tokens: text the shop writes in braces stays',
         [
-            AlfaHelper::withoutPluginTokens(html: '<p>Sizes {S M}, {1} and {alfafields x}{loadposition banner}</p>'),
-            PlainText::fromHtml('<p>Sizes {S M} {alfafield ' . $colourKey . '}</p>'),
+            AlfaHelper::withoutPluginTokens(html: '<p>Sizes {S M}, {1} and {afields x}{loadposition banner}{aitem 12}{acategory 5 count=2}{apayment}</p>'),
+            PlainText::fromHtml('<p>Sizes {S M} {afield ' . $colourId . ' show=value}</p>'),
             AlfaHelper::metaDescription(text: '<p>Sizes {S M}{emailcloak=off}</p>'),
         ],
-        ['<p>Sizes {S M}, {1} and {alfafields x}</p>', 'Sizes {S M}', 'Sizes S M'],
+        ['<p>Sizes {S M}, {1} and {afields x}</p>', 'Sizes {S M}', 'Sizes S M'],
     );
 
     // The search index's document of the own product, whose short and full descriptions hold tokens in every
@@ -482,8 +495,8 @@ try {
     $indexed = (new SearchDocumentBuilder($db))->buildDocument($own, $default);
     $indexText = $indexed === null ? null : $indexed->descriptions->short . ' | ' . $indexed->descriptions->full;
     check(
-        '[AF8] ★ the search index\'s document holds the texts\' words and no token: a search for "alfafield" finds no product by them',
-        $indexText === null ? null : [$indexText, (bool) preg_match('/alfafield|loadmodule|loadposition|emailcloak/i', $indexText)],
+        '[AF8] ★ the search index\'s document holds the texts\' words and no variable: a search for "afield" finds no product by them',
+        $indexText === null ? null : [$indexText, (bool) preg_match('/afield|loadmodule|loadposition|emailcloak/i', $indexText)],
         ['Soft wool jumper. | Soft wool warm.', false],
     );
     $hit = CatalogSearchHit::fromRow(SearchEntity::ITEM, (object) ['id' => $own, 'name' => 'Jumper', 'short_desc' => $written]);
@@ -510,16 +523,16 @@ try {
 
     // [AF9] A category's page and a manufacturer's page.
     $onPage('com_alfa', 'items', 0);
-    SpecificationValues::forget();
-    $described = '<p>In {alfafield ' . $colourKey . ' item=' . $other . '}{alfafield ' . $colourKey . '}.</p>';
+    FieldValues::forget();
+    $described = '<p>In {afield ' . $colourId . ' item=' . $other . ' show=value}{afield ' . $colourId . '}.</p>';
     $prepared = [
         ContentPrepare::CATEGORY_CONTEXT => ContentPrepare::text(text: $described, context: ContentPrepare::CATEGORY_CONTEXT),
         ContentPrepare::MANUFACTURER_CONTEXT => ContentPrepare::text(text: $described, context: ContentPrepare::MANUFACTURER_CONTEXT),
     ];
     check(
-        '[AF9] ★ on a category\'s or a manufacturer\'s page a token naming a product shows its values, one naming no product nothing',
+        '[AF9] ★ on a category\'s or a manufacturer\'s page a variable naming a product shows its values, one naming no product nothing',
         $prepared,
-        array_fill_keys([ContentPrepare::CATEGORY_CONTEXT, ContentPrepare::MANUFACTURER_CONTEXT], '<p>In ' . $span('Blue') . '.</p>'),
+        array_fill_keys([ContentPrepare::CATEGORY_CONTEXT, ContentPrepare::MANUFACTURER_CONTEXT], '<p>In ' . $span($colour, 'Blue') . '.</p>'),
     );
     $memo = (new ReflectionProperty(ContentPrepare::class, 'prepared'))->getValue();
     check(
@@ -541,6 +554,57 @@ try {
     }
 
     check('[AF9] ★ both pages run the plugins on the description after their meta description was made from it as written', $order, array_fill_keys(array_keys($pages), true));
+
+    // [AF10] A field the customer chooses: the values the product offers.
+    $tone = $fx->choiceField(values: ['Grey', 'Navy', 'Olive'], categoryId: $category);
+    $toneId = (int) $tone['field_id'];
+    $variants = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
+
+    foreach ([['Navy', 1, 1], ['Grey', 1, 2], ['Olive', 0, 3], ['Navy', 1, 4]] as [$valueName, $state, $ordering]) {
+        $fx->linkValues(combinationId: $fx->combination(itemId: $variants, columns: ['state' => $state, 'ordering' => $ordering]), valueIds: [$tone['values'][$valueName]]);
+    }
+
+    ItemFieldsHelper::clearCache();
+    $onPage('com_content', 'article', 1);
+    check(
+        '[AF10] ★ a field the customer chooses shows the values its published variants offer, each once, in the variants\' order; an unpublished variant\'s value does not show',
+        $prepare('{afield ' . $toneId . ' item=' . $variants . ' show=value}', 'com_content.article'),
+        $span($tone, 'Navy, Grey'),
+    );
+
+    // [AF11] A product's details.
+    $detailed = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category, 'sku' => 'AF-' . $run . '-SKU', 'weight' => 0.6, 'width' => 40, 'height' => 30, 'depth' => 5]);
+    $bare = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
+    $mark = Joomla\CMS\Language\Text::_('DECIMALS_SEPARATOR');
+    $detail = static fn (string $name, string $label, string $value): string => '<span class="aproduct" data-detail="' . $name . '">'
+        . ($label === '' ? '' : '<span class="aproduct-label">' . $label . '</span>: ')
+        . '<span class="aproduct-value">' . $value . '</span></span>';
+    check(
+        '[AF11] ★ the SKU, the weight with its unit and the decimal mark of the page\'s language, the dimensions',
+        [
+            $prepare('{aproduct sku item=' . $detailed . ' show=value}', 'com_content.article'),
+            $prepare('{aproduct weight item=' . $detailed . '}', 'com_content.article'),
+            $prepare('{aproduct dimensions item=' . $detailed . ' show=value}', 'com_content.article'),
+        ],
+        [
+            $detail('sku', '', 'AF-' . $run . '-SKU'),
+            $detail('weight', htmlspecialchars(Joomla\CMS\Language\Text::_('COM_ALFA_VARIABLE_DETAIL_WEIGHT'), ENT_QUOTES, 'UTF-8'), htmlspecialchars(Joomla\CMS\Language\Text::sprintf('COM_ALFA_VARIABLE_UNIT_KG', '0' . $mark . '6'), ENT_QUOTES, 'UTF-8')),
+            $detail('dimensions', '', htmlspecialchars(Joomla\CMS\Language\Text::sprintf('COM_ALFA_VARIABLE_UNIT_CM', '40 x 30 x 5'), ENT_QUOTES, 'UTF-8')),
+        ],
+    );
+    check(
+        '[AF11] ★ a weight of 0 and sizes of 0 print nothing, their name included',
+        $prepare('[{aproduct weight item=' . $bare . '}|{aproduct dimensions item=' . $bare . '}]', 'com_content.article'),
+        '[|]',
+    );
+
+    // [AF12] The lines a variable leaves empty.
+    $onPage('com_alfa', 'item', $own);
+    check(
+        '[AF12] ★ a paragraph a variable leaves empty goes; one that shows stays, and so do the shop\'s own words beside an empty one',
+        $prepare("<p>{afield " . $colourId . " show=value}</p>\n<p>{afield " . $fabricId . "}</p>\n<p>Fit: {afield " . $fabricId . " show=value}</p>", 'com_alfa.item'),
+        '<p>' . $span($colour, 'Red, Blue') . "</p>\n<p>Fit: </p>",
+    );
 } finally {
     $fx->rollback();
 }
@@ -562,6 +626,6 @@ if ($busy !== '') {
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
 
-echo "\nalfafield tokens: {$pass} passed, {$fail} failed\n";
+echo "\nfield and product variables: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

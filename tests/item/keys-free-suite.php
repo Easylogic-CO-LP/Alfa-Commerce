@@ -1,24 +1,22 @@
 <?php
 
 /**
- * A FIELD'S KEY AND A SECTION'S KEY ARE SET ONCE: WRITTEN WHILE THE RECORD IS NEW, READ ONLY FROM ITS FIRST SAVE ON.
+ * A FIELD'S KEY AND A SECTION'S KEY ARE FREE LABELS: THE SHOP CHANGES THEM AT ANY TIME, NOTHING NAMES A RECORD BY ONE.
  *
- * A text's {alfafield key} token names an item field by its key (field_name), and the product page's link to a page
- * section (#section-key) and a template override name the section by its key (section_key). ItemfieldModel and
- * PagesectionModel keep the key a record was first saved with: their forms show it read only once the record has an
- * id, and a save that sends another key is refused before anything is written, so a token or a link never breaks.
- * Every arm saves through the models, as the edit screens and the REST API do.
+ * A text names a field by its number ({afield 3}), a link and a template name a page section by its number
+ * (#section-12) and a field's template file by its number (item/field/3.php). So the key of a field (field_name) and of
+ * a section (section_key) is a label: the forms offer it on a saved record as on a new one, a save that sends another
+ * key keeps it, and nothing searches or rewrites a text or a file when it changes. A key stays unique: one another
+ * record holds is given -2, -3. Every arm saves through the models, as the edit screens and the REST API do.
  *
- *   [KL1] ★ a new item field takes the key typed for it, else one made from its name; its form offers the key while
- *         the field is new.
- *   [KL2] ★ once saved, the field's form shows the key read only, as it shows the type, and describes it in plain
- *         words: set once, the token that names it, an example.
- *   [KL3] ★ a save of the saved field that sends another key is refused, saying which key stays, and nothing of it is
- *         written; a save that sends no key, the same key, or the same in other letter case keeps the key.
- *   [KL4] ★ a page section: its form offers the key while it is new and shows it read only once saved; a save that
- *         sends another key is refused and writes nothing; one that sends none or the same keeps it, and says nothing
- *         of a key given to another section.
- *   [KL5] the descriptions of both keys are drawn in words, not as their language keys.
+ *   [KF1] ★ a new item field takes the key typed for it, else one made from its name; its form offers the key.
+ *   [KF2] ★ once saved, the field's form still offers the key, the type stays read only, and the key's description
+ *         says in plain words that it is a label and the field is named by its number, with an example.
+ *   [KF3] ★ a save of the saved field that sends another key saves it; one that sends no key at all keeps the stored
+ *         key; one that sends an empty key makes it from the name; another field's key is given -2.
+ *   [KF4] ★ a page section: its form offers the key once saved; a save that sends another key saves it; one that sends
+ *         none keeps the stored key, whatever the title becomes; another section's key is given -2 and the save says so.
+ *   [KF5] the descriptions are drawn in words, and the refusals of a changed key are gone from the language.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -26,7 +24,7 @@
  * transaction and rolled back. The language tables of the page sections are made before it opens (a table made inside
  * it would commit it). Nothing survives the run and no shop stock is read or moved.
  *
- *   cd <docroot> && php administrator/components/com_alfa/tests/item/key-lock-suite.php
+ *   cd <docroot> && php administrator/components/com_alfa/tests/item/keys-free-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -125,7 +123,7 @@ function check(string $what, $got, $want): void
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
 }
 
-echo "A field's key and a section's key are set once\n", str_repeat('=', 70), "\n";
+echo "A field's key and a section's key are free labels\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
 $census = static function () use ($oracle, $p): array {
@@ -148,7 +146,7 @@ MultilingualHelper::ensureLangSchema(tableName: '#__alfa_item_fields', primaryCo
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'KL' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'KF' . $run);
 $default = MultilingualHelper::getDefaultLanguageTag();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $fx->begin();
@@ -194,130 +192,107 @@ try {
         'required' => 0,
         'filterable' => 0,
         'searchable' => 0,
-        'name_' . $default => 'Key lock ' . $run,
+        'name_' . $default => 'Key free ' . $run,
         'field_name' => '',
         'categories' => [$category],
         'values' => [],
         'deleted_value_ids' => '',
     ];
 
-    // [KL1] A new field's key.
-    $typed = $save('Itemfield', 'itemfield', $field(['field_name' => 'kl-typed-' . $run]));
-    $made = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key Lock Made ' . $run]));
-    check('[KL1] fixture: both fields were saved', [$typed['saved'], $typed['error'], $made['saved'], $made['error']], [true, '', true, '']);
+    // [KF1] A new field's key.
+    $typed = $save('Itemfield', 'itemfield', $field(['field_name' => 'kf-typed-' . $run]));
+    $made = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key Free Made ' . $run]));
+    check('[KF1] fixture: both fields were saved', [$typed['saved'], $typed['error'], $made['saved'], $made['error']], [true, '', true, '']);
     check(
-        '[KL1] ★ a new field takes the key typed for it, else one made from its name',
+        '[KF1] ★ a new field takes the key typed for it, else one made from its name',
         [$stored('#__alfa_item_fields', 'field_name', $typed['id']), $stored('#__alfa_item_fields', 'field_name', $made['id'])],
-        ['kl-typed-' . $run, 'key-lock-made-' . $run],
+        ['kf-typed-' . $run, 'key-free-made-' . $run],
     );
 
     $newForm = $formOf('Itemfield', 'itemfield', 0);
-    check('[KL1] ★ the form of a new field offers its key', $newForm === null ? null : [(string) $newForm->getFieldAttribute('field_name', 'readonly', ''), (string) $newForm->getFieldAttribute('type', 'readonly', '')], ['', '']);
+    check('[KF1] ★ the form of a new field offers its key', $newForm === null ? null : [(string) $newForm->getFieldAttribute('field_name', 'readonly', ''), (string) $newForm->getFieldAttribute('type', 'readonly', '')], ['', '']);
 
-    // [KL2] The saved field's form.
+    // [KF2] The saved field's form.
     $savedForm = $formOf('Itemfield', 'itemfield', $typed['id']);
     check(
-        '[KL2] ★ once saved, the form shows the key read only, as it shows the type',
+        '[KF2] ★ once saved, the form still offers the key; the type stays read only',
         $savedForm === null ? null : [(string) $savedForm->getFieldAttribute('field_name', 'readonly', ''), (string) $savedForm->getFieldAttribute('type', 'readonly', '')],
-        ['true', 'true'],
+        ['', 'true'],
     );
-    $keyHtml = '';
-
-    if ($savedForm !== null) {
-        $savedForm->setValue('field_name', null, 'kl-typed-' . $run);
-        $keyHtml = $savedForm->renderField('field_name');
-    }
-
-    check('[KL2] ★ and the key is drawn as a read-only box holding the stored key', [str_contains($keyHtml, 'readonly'), str_contains($keyHtml, 'kl-typed-' . $run)], [true, true]);
 
     $description = Text::_('COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME');
     check(
-        '[KL2] ★ its description says in plain words that it is set once, names the token and gives an example',
-        [
-            $savedForm === null ? null : $savedForm->getFieldAttribute('field_name', 'description'),
-            str_contains($description, '{alfafield colour}'),
-            str_contains($description, 'set once'),
-        ],
-        ['COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME', true, true],
+        '[KF2] ★ its description says the key is a label and the field is named by its number, with an example',
+        [str_contains($description, '{afield 3}'), str_contains($description, 'label'), str_contains($description, 'set once')],
+        [true, true, false],
     );
 
-    // [KL3] Saves of the saved field.
-    $kept = 'kl-typed-' . $run;
-    $other = $save('Itemfield', 'itemfield', $field(['id' => $typed['id'], 'field_name' => 'kl-other-' . $run, 'name_' . $default => 'Renamed ' . $run]));
-    check('[KL3] ★ a save that sends another key is refused, saying which key stays', [$other['saved'], str_contains($other['error'], $kept)], [false, true]);
+    // [KF3] Saves of the saved field.
+    $changed = $save('Itemfield', 'itemfield', $field(['id' => $typed['id'], 'field_name' => 'kf-other-' . $run, 'name_' . $default => 'Renamed ' . $run]));
     check(
-        '[KL3] ★ and nothing of it is written: the key and the name stay',
-        [$stored('#__alfa_item_fields', 'field_name', $typed['id']), MultilingualHelper::getTranslatedValue(id: $typed['id'], tableName: '#__alfa_item_fields', primaryColumnName: 'id_item_field', field: 'name', langTag: $default)],
-        [$kept, 'Key lock ' . $run],
+        '[KF3] ★ a save that sends another key saves it, with the rest of the save',
+        [$changed['saved'], $changed['error'], $stored('#__alfa_item_fields', 'field_name', $typed['id']), MultilingualHelper::getTranslatedValue(id: $typed['id'], tableName: '#__alfa_item_fields', primaryColumnName: 'id_item_field', field: 'name', langTag: $default)],
+        [true, '', 'kf-other-' . $run, 'Renamed ' . $run],
     );
 
-    $none = $save('Itemfield', 'itemfield', $field(['id' => $typed['id'], 'field_name' => '', 'name_' . $default => 'Kept by none ' . $run]));
-    $same = $save('Itemfield', 'itemfield', $field(['id' => $typed['id'], 'field_name' => $kept]));
-    $upper = $save('Itemfield', 'itemfield', $field(['id' => $typed['id'], 'field_name' => strtoupper($kept)]));
+    $withoutKey = $field(['id' => $typed['id'], 'name_' . $default => 'Kept by none ' . $run]);
+    unset($withoutKey['field_name']);
+    $none = $save('Itemfield', 'itemfield', $withoutKey);
+    check('[KF3] ★ a save that sends no key at all keeps the stored one', [$none['saved'], $stored('#__alfa_item_fields', 'field_name', $typed['id'])], [true, 'kf-other-' . $run]);
+
+    $emptied = $save('Itemfield', 'itemfield', $field(['id' => $typed['id'], 'field_name' => '', 'name_' . $default => 'From Name ' . $run]));
+    $taken = $save('Itemfield', 'itemfield', $field(['id' => $made['id'], 'field_name' => 'from-name-' . $run]));
     check(
-        '[KL3] ★ a save that sends no key, the same key, or the same in capitals saves and keeps the key',
-        [$none['saved'], $same['saved'], $upper['saved'], $stored('#__alfa_item_fields', 'field_name', $typed['id'])],
-        [true, true, true, $kept],
+        '[KF3] ★ an empty key is made from the name; another field\'s key is given -2',
+        [$emptied['saved'], $stored('#__alfa_item_fields', 'field_name', $typed['id']), $taken['saved'], $stored('#__alfa_item_fields', 'field_name', $made['id'])],
+        [true, 'from-name-' . $run, true, 'from-name-' . $run . '-2'],
     );
 
-    // [KL4] A page section.
+    // [KF4] A page section.
     $section = static fn (array $over): array => $over + [
         'id' => 0,
-        'type' => 'text',
         'state' => 1,
         'categories' => [],
-        'title_' . $default => 'Key lock section ' . $run,
+        'title_' . $default => 'Key free section ' . $run,
         'body_' . $default => '<p>Kept.</p>',
     ];
 
     $first = $save('Pagesection', 'pagesection', $section([]));
     $sectionKey = $first['saved'] ? $stored(PageSectionRecords::TABLE, 'section_key', $first['id']) : '';
-    check('[KL4] fixture: the section was saved, its key made from its title', [$first['saved'], $first['error'], $sectionKey], [true, '', 'key-lock-section-' . $run]);
+    check('[KF4] fixture: the section was saved, its key made from its title', [$first['saved'], $first['error'], $sectionKey], [true, '', 'key-free-section-' . $run]);
 
-    $newSectionForm = $formOf('Pagesection', 'pagesection', 0);
     $savedSectionForm = $formOf('Pagesection', 'pagesection', $first['id']);
     check(
-        '[KL4] ★ a new section\'s form offers the key; once saved it is read only',
-        [
-            $newSectionForm === null ? null : (string) $newSectionForm->getFieldAttribute('section_key', 'readonly', ''),
-            $savedSectionForm === null ? null : (string) $savedSectionForm->getFieldAttribute('section_key', 'readonly', ''),
-        ],
-        ['', 'true'],
+        '[KF4] ★ a saved section\'s form offers the key',
+        $savedSectionForm === null ? null : (string) $savedSectionForm->getFieldAttribute('section_key', 'readonly', ''),
+        '',
     );
 
     $rekeyed = $save('Pagesection', 'pagesection', $section(['id' => $first['id'], 'section_key' => 'moved-' . $run, 'title_' . $default => 'Moved ' . $run]));
-    check('[KL4] ★ a save that sends another key is refused, saying which key stays', [$rekeyed['saved'], str_contains($rekeyed['error'], $sectionKey)], [false, true]);
-    check(
-        '[KL4] ★ and nothing of it is written',
-        [$stored(PageSectionRecords::TABLE, 'section_key', $first['id']), MultilingualHelper::getTranslatedValue(id: $first['id'], tableName: PageSectionRecords::TABLE, primaryColumnName: PageSectionRecords::LANG_PK, field: 'title', langTag: $default)],
-        [$sectionKey, 'Key lock section ' . $run],
-    );
+    check('[KF4] ★ a save that sends another key saves it', [$rekeyed['saved'], $rekeyed['error'], $stored(PageSectionRecords::TABLE, 'section_key', $first['id'])], [true, '', 'moved-' . $run]);
 
     $sectionNone = $save('Pagesection', 'pagesection', $section(['id' => $first['id'], 'title_' . $default => 'Retitled ' . $run]));
-    $sectionSame = $save('Pagesection', 'pagesection', $section(['id' => $first['id'], 'section_key' => $sectionKey]));
+    check('[KF4] ★ a save that sends no key keeps the stored one, whatever the title becomes', [$sectionNone['saved'], $stored(PageSectionRecords::TABLE, 'section_key', $first['id'])], [true, 'moved-' . $run]);
+
+    $second = $save('Pagesection', 'pagesection', $section(['section_key' => 'moved-' . $run, 'title_' . $default => 'Second ' . $run]));
     check(
-        '[KL4] ★ a save that sends no key, or the same, keeps it, whatever the title becomes',
-        [$sectionNone['saved'], $sectionSame['saved'], $stored(PageSectionRecords::TABLE, 'section_key', $first['id'])],
-        [true, true, $sectionKey],
-    );
-    check(
-        '[KL4] and says nothing of a key given to another section',
-        \count(array_filter(array_merge($sectionNone['said'], $sectionSame['said']), static fn (string $message): bool => str_contains($message, $sectionKey))),
-        0,
+        '[KF4] ★ another section\'s key is given -2, and the save says so',
+        [$second['saved'], $stored(PageSectionRecords::TABLE, 'section_key', $second['id']), \count(array_filter($second['said'], static fn (string $message): bool => str_contains($message, 'moved-' . $run . '-2')))],
+        [true, 'moved-' . $run . '-2', 1],
     );
 
-    // [KL5] The descriptions in words.
+    // [KF5] The descriptions in words.
     $sectionDescription = Text::_('COM_ALFA_FORM_DESC_PAGESECTION_KEY');
     check(
-        '[KL5] both descriptions are drawn in words, and the section\'s says the key is set once',
+        '[KF5] both descriptions are drawn in words, the section\'s names the link by number; the refusals of a changed key are gone',
         [
             $description !== 'COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME',
             $sectionDescription !== 'COM_ALFA_FORM_DESC_PAGESECTION_KEY',
-            str_contains($sectionDescription, 'set once'),
-            Text::_('COM_ALFA_ITEMFIELD_KEY_KEPT') !== 'COM_ALFA_ITEMFIELD_KEY_KEPT',
-            Text::_('COM_ALFA_PAGESECTION_KEY_KEPT') !== 'COM_ALFA_PAGESECTION_KEY_KEPT',
+            str_contains($sectionDescription, '#section-12'),
+            Text::_('COM_ALFA_ITEMFIELD_KEY_KEPT'),
+            Text::_('COM_ALFA_PAGESECTION_KEY_KEPT'),
         ],
-        [true, true, true, true, true],
+        [true, true, true, 'COM_ALFA_ITEMFIELD_KEY_KEPT', 'COM_ALFA_PAGESECTION_KEY_KEPT'],
     );
 } finally {
     $fx->rollback();
@@ -341,6 +316,6 @@ if ($busy !== '') {
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
 
-echo "\nkeys set once: {$pass} passed, {$fail} failed\n";
+echo "\nkeys free: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

@@ -134,13 +134,27 @@ final class FieldValues
     private static function names(object $field, object $data): array
     {
         $fieldId = (int) ($field->id ?? 0);
-        $values = !empty($field->informational)
-            ? array_filter((array) ($data->informational ?? []), static fn (mixed $value): bool => \is_object($value) && (int) ($value->item_field_id ?? 0) === $fieldId)
-            : (array) ($field->values ?? []);
+        $values = [];
+
+        if (!empty($field->informational)) {
+            $values = (array) ($data->informational ?? []);
+        } else {
+            // The values its published variants carry, in the variants' order, then its options', in theirs.
+            foreach ((array) ($data->combinations ?? []) as $combination) {
+                foreach ((array) ($combination->values ?? []) as $value) {
+                    $values[] = $value;
+                }
+            }
+
+            foreach ((array) ($data->options ?? []) as $option) {
+                $values[] = $option->value ?? null;
+            }
+        }
+
         $names = [];
 
         foreach ($values as $value) {
-            if (\is_object($value)) {
+            if (\is_object($value) && (int) ($value->item_field_id ?? 0) === $fieldId) {
                 $names[(int) ($value->id ?? 0)] ??= trim((string) ($value->display_name ?? ''));
             }
         }
