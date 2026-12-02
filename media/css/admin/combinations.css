@@ -943,3 +943,42 @@ body:has(.studio) {
   line-height: 1.5;
   color: var(--body-color, #212529);
 }
+
+/* Each location's figure under the summary of stock kept at several locations: a click opens the variant's Edit
+   window at that location's box. */
+
+:where(#alfa-app) .combinations .stock-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  margin-top: 0.25rem;
+}
+
+:where(#alfa-app) .combinations .stock-place {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.72rem;
+  color: var(--alfa-ink-soft, #6c757d);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+:where(#alfa-app) .combinations .stock-place:hover,
+:where(#alfa-app) .combinations .stock-place:focus-visible {
+  color: var(--alfa-ink, #212529);
+}
+
+/* A refused delete in the administrator's own popup (layout combinations.deleterefused): each variant held back with
+   its button, then what to do. Joomla puts its dialog at the end of the page, outside the component's root, so these
+   rules are scoped under the dialog element. */
+
+:where(joomla-dialog) .delete-refused-variant {
+  margin-block-end: 0.75rem;
+}
+
+:where(joomla-dialog) .delete-refused-what {
+  margin: 0.75rem 0 0;
+  color: var(--bs-secondary-color, #6c757d);
+}

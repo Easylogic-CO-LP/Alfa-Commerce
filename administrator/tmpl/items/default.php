@@ -19,6 +19,7 @@
     use Joomla\CMS\Router\Route;
     use Alfa\Component\Alfa\Administrator\Helper\Actions;
     use Alfa\Component\Alfa\Administrator\Helper\Columns;
+    use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
     use Joomla\CMS\Layout\LayoutHelper;
     use Joomla\CMS\Language\Text;
     use Joomla\CMS\Session\Session;
@@ -229,13 +230,29 @@
                                         // filled this in"; the variant count says where the real
                                         // codes live, mirroring the Stock column's "per variant".
                                         $variantCount = (int) $item->combination_count;
+                                        // Up to the editor's bound the count is the list's inline editor of the
+                                        // variants' SKUs, a box per variant, as the other cells' editors.
+                                        $skusInline = $canEdit && $variantCount <= ItemListCells::SKU_VARIANTS;
                                     ?>
                                     <span class="cell text-muted"
-                                          title="<?php echo $this->escape(Text::_('COM_ALFA_INLINE_SKU_VARIANT_OWNED')); ?>">
+                                          title="<?php echo $this->escape(Text::_($skusInline ? 'COM_ALFA_INLINE_SKU_VARIANTS_HINT' : 'COM_ALFA_INLINE_SKU_VARIANT_OWNED')); ?>">
                                         <?php if ((string) $item->sku !== '') : ?>
                                             <span class="cell-value"><?php echo $this->escape($item->sku); ?></span>
                                         <?php endif; ?>
-                                        <span class="cell-meta"><?php echo Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', $variantCount); ?></span>
+                                        <span class="cell-meta">
+                                            <?php if ($skusInline) : ?>
+                                                <?php echo LayoutHelper::render('inline.field', [
+                                                    'view'    => 'item',
+                                                    'element' => 'sku',
+                                                    'id'      => (int) $item->id,
+                                                    'type'    => 'skus',
+                                                    'display' => Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', $variantCount),
+                                                    'canEdit' => true,
+                                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                            <?php else : ?>
+                                                <?php echo Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', $variantCount); ?>
+                                            <?php endif; ?>
+                                        </span>
                                     </span>
                                 <?php else : ?>
                                     <?php echo LayoutHelper::render('inline.field', [

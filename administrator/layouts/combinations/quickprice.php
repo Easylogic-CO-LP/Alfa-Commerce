@@ -90,8 +90,8 @@ $quickDiscounts = !empty(($priceCoef['sets'][$quickRules] ?? $priceCoef)['discou
 ?>
 <?php if ($quickLocked && $openEdit) : ?>
     <!-- 2+ price rows: the grid must not clobber them; the chip opens
-         this row's Edit, where the full price matrix is managed. -->
-    <span class="quick-adjust is-locked" data-open-edit role="button" tabindex="0"
+         this row's Edit on its Prices tab, where the full price matrix is managed. -->
+    <span class="quick-adjust is-locked" data-open-edit data-open-tab="combo-pricing" role="button" tabindex="0"
           title="<?php echo $esc(Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_LOCKED_DESC')); ?>">
         <span class="icon-lock" aria-hidden="true"></span>
         <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_LOCKED'); ?>

@@ -395,7 +395,7 @@ class HtmlView extends FormView
 
     /**
      * The price window's toolbar: Save writes the prices through the item save (item.savePrices) and keeps the window
-     * open; Open in the product leaves the list for the product form; Close closes the window (item-window.js). A
+     * open; Open in the product leaves the list for the product form, on its Prices & variants tab; Close closes the window (item-window.js). A
      * window shown read only (another user holds the product) has no Save.
      *
      * @since  2.3.0
@@ -414,11 +414,9 @@ class HtmlView extends FormView
         }
 
         if ($window->exists) {
+            // On the product form's tab the window is about.
             $toolbar->linkButton('price-window-product', 'COM_ALFA_PRICE_WINDOW_OPEN_PRODUCT')
-                ->url(Route::_(AlfaHelper::withReturn(
-                    url: 'index.php?option=com_alfa&task=item.edit&id=' . $window->itemId,
-                    return: base64_encode('index.php?option=com_alfa&view=items'),
-                ), false))
+                ->url($window->productLink())
                 ->icon('icon-edit')
                 ->target('_top');
         }
@@ -432,7 +430,8 @@ class HtmlView extends FormView
 
     /**
      * The stock window's toolbar: Save writes the stock through the item save (item.saveStock) and keeps the window
-     * open; Open in the product leaves the list for the product form; Close closes the window (item-window.js). A
+     * open; Open in the product leaves the list for the product form, on the tab of its variants or of its own stock;
+     * Close closes the window (item-window.js). A
      * window shown read only (another user holds the product) has no Save.
      *
      * @since  2.3.0
@@ -451,11 +450,9 @@ class HtmlView extends FormView
         }
 
         if ($window->exists) {
+            // On the product form's tab the window is about.
             $toolbar->linkButton('stock-window-product', 'COM_ALFA_STOCK_WINDOW_OPEN_PRODUCT')
-                ->url(Route::_(AlfaHelper::withReturn(
-                    url: 'index.php?option=com_alfa&task=item.edit&id=' . $window->itemId,
-                    return: base64_encode('index.php?option=com_alfa&view=items'),
-                ), false))
+                ->url($window->productLink())
                 ->icon('icon-edit')
                 ->target('_top');
         }
