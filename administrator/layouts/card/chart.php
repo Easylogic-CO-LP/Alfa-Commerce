@@ -69,7 +69,7 @@ $cell = static function (array $row, array $column) use ($e): string {
     $value = $row[$column['key']] ?? null;
 
     if ($value === null || $value === '') {
-        return '<span class="dash-card-sub">&mdash;</span>';
+        return '<span class="dash-card-sub">-</span>';
     }
 
     // `money` arrives ALREADY FORMATTED by the provider that knew the currency; this

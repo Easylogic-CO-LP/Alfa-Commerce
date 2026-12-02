@@ -370,7 +370,7 @@ try {
                                             <?php endif; ?>
                                         </td>
                                         <td class="text-end text-muted"><?php echo $figureOf((float) $stockLocation['reserved']); ?></td>
-                                        <td class="text-end text-muted"><?php echo $stockLocation['published'] ? $figureOf((float) $stockLocation['available']) : '&mdash;'; ?></td>
+                                        <td class="text-end text-muted"><?php echo $stockLocation['published'] ? $figureOf((float) $stockLocation['available']) : '-'; ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                                 </tbody>
@@ -396,7 +396,7 @@ try {
                                            value="<?php echo $figureOf((float) $soleLocation['physical']); ?>">
                                     <div class="form-text">
                                         <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_RESERVED'); ?> <?php echo $figureOf((float) $soleLocation['reserved']); ?>
-                                        - <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_AVAILABLE'); ?> <?php echo $soleLocation['published'] ? $figureOf((float) $soleLocation['available']) : '&mdash;'; ?>
+                                        - <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_AVAILABLE'); ?> <?php echo $soleLocation['published'] ? $figureOf((float) $soleLocation['available']) : '-'; ?>
                                     </div>
                                 <?php else : ?>
                                     <input type="number" step="any" class="form-control form-control-sm"

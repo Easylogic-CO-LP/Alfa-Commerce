@@ -137,7 +137,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                     <?php if ($desc !== ''): ?>
                                         <span class="text-muted small"><?php echo $this->escape(mb_strlen($desc) > 120 ? mb_substr($desc, 0, 120) . '...' : $desc); ?></span>
                                     <?php else: ?>
-                                        <span class="text-muted">&mdash;</span>
+                                        <span class="text-muted">-</span>
                                     <?php endif; ?>
                                 </td>
 

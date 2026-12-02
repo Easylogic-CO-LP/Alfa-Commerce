@@ -63,7 +63,7 @@ $labelSpan = 5;
 
 // The em dash is what an unpriced line reads: a line whose item left the catalogue has no offer to price, so no money
 // column applies to it.
-$dash = '<span class="text-muted">&mdash;</span>';
+$dash = '<span class="text-muted">-</span>';
 
 /** One popup URL, for adding (line 0) or for re-configuring an existing line. */
 $popupUrl = static fn (int $lineId): string => Route::_(sprintf(

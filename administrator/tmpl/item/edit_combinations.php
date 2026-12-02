@@ -654,7 +654,7 @@ $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock',
                                                 <input type="number" step="0.00000001" class="form-control form-control-sm row-amount"
                                                        name="jform[options][<?php echo $valueId; ?>][amount]"
                                                        value="<?php echo $optionRow->amount !== null ? $this->escape($optionRow->amount) : ''; ?>"
-                                                       placeholder="&mdash;">
+                                                       placeholder="-">
                                                 <?php
                                                 // Net/gross base for a fixed-amount delta. Defaults from the
                                                 // global config; a percentage ignores it.

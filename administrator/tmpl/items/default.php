@@ -208,12 +208,12 @@
                             <td class="d-none d-md-table-cell">
                                 <?php echo !empty($item->categories)
                                     ? $this->escape(implode(', ', array_column($item->categories, 'name')))
-                                    : '<span class="text-muted">&ndash;</span>'; ?>
+                                    : '<span class="text-muted">-</span>'; ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php echo !empty($item->manufacturers)
                                     ? $this->escape(implode(', ', array_column($item->manufacturers, 'name')))
-                                    : '<span class="text-muted">&ndash;</span>'; ?>
+                                    : '<span class="text-muted">-</span>'; ?>
                             </td>
                             <?php
                                 $hasVariants = (int) ($item->combination_count ?? 0) > 0;

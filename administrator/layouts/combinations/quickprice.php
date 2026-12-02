@@ -119,7 +119,7 @@ $quickDiscounts = !empty(($priceCoef['sets'][$quickRules] ?? $priceCoef)['discou
         <input type="number" step="0.00000001" class="form-control form-control-sm" data-quick-value
                name="<?php echo $base; ?>[quick][value]"
                value="<?php echo $quickRow !== null ? $esc($quickRow['value']) : ''; ?>"
-               placeholder="&mdash;">
+               placeholder="-">
         <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
             <?php echo CycleButton::values($base . '[quick][target]', $quickTarget, [
                 'final' => Text::_('COM_ALFA_PRICES_TARGET_GROSS'),
