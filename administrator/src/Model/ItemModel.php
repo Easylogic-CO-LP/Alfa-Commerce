@@ -1348,6 +1348,22 @@ class ItemModel extends AlfaAdminModel
             }
         }
 
+        // The variants' SKU boxes a screen posts beside their prices or stock (the items list's windows): only the SKUs
+        // changed on the page, a malformed one refused here before anything is written. A SKU another product or variant
+        // holds is refused by the registry at the end of the save, as the variants grid's is.
+        $skuCells = $pk > 0 ? ItemFieldsAdminHelper::changedSkus(
+            itemId: $pk,
+            cells: ItemFieldsAdminHelper::skuCells(payload: \is_array($data['combination_sku_cells'] ?? null) ? $data['combination_sku_cells'] : []),
+        ) : [];
+
+        if ($skuCells !== []) {
+            $cellRefusals = ItemFieldsAdminHelper::skuRefusals(itemId: $pk, skus: $skuCells, markup: true);
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: $cellRefusals);
+            }
+        }
+
         // The posted quantity rules, parsed exactly and normalised in $data.
         $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form);
 
@@ -1709,6 +1725,9 @@ class ItemModel extends AlfaAdminModel
 
                 // The variants' stock by location alone, likewise, by the variant's Edit window's writer.
                 ItemFieldsAdminHelper::saveLocationStockCells(itemId: $currentId, cells: $locationCells);
+
+                // The variants' changed SKUs alone; the registry below judges them with the rest of the product's.
+                ItemFieldsAdminHelper::writeSkus(itemId: $currentId, skus: $skuCells);
             } catch (RuntimeException $combinationError) {
                 if ($levelLost()) {
                     throw $combinationError;

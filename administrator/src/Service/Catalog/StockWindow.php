@@ -11,12 +11,14 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 
@@ -77,6 +79,20 @@ final class StockWindow
     public const VARIANTS_LIST = 'list';
 
     /**
+     * The product form's tab of a product's variants (the tab ids of tmpl/item/edit.php): Prices & variants.
+     *
+     * @since  2.3.0
+     */
+    public const PRODUCT_TAB_VARIANTS = 'combinations';
+
+    /**
+     * The product form's tab of a product's own stock: Stock.
+     *
+     * @since  2.3.0
+     */
+    public const PRODUCT_TAB_STOCK = 'logistics';
+
+    /**
      * @param int $itemId The product.
      * @param bool $exists Whether it exists.
      * @param string $name Its name, for staff.
@@ -97,6 +113,7 @@ final class StockWindow
      *                                                                                             stock by location.
      * @param int[] $enabledLocationIds The enabled locations.
      * @param array<int, string> $locationTitles Location titles by id.
+     * @param string $sku The product's own SKU, what a variant's empty SKU box shows.
      *
      * @since  2.3.0
      */
@@ -118,6 +135,7 @@ final class StockWindow
         public readonly array $stockByCombination,
         public readonly array $enabledLocationIds,
         public readonly array $locationTitles,
+        public readonly string $sku = '',
     ) {
     }
 
@@ -134,7 +152,7 @@ final class StockWindow
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $product = $itemId <= 0 ? null : $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['a.id', 'a.checked_out', 'a.checked_out_time', 'a.manage_stock']))
+                ->select($db->quoteName(['a.id', 'a.checked_out', 'a.checked_out_time', 'a.manage_stock', 'a.sku']))
                 ->select($db->quoteName('u.name', 'editor'))
                 ->from($db->quoteName('#__alfa_items', 'a'))
                 ->join('LEFT', $db->quoteName('#__users', 'u'), $db->quoteName('u.id') . ' = ' . $db->quoteName('a.checked_out'))
@@ -221,6 +239,7 @@ final class StockWindow
                     ->select($db->quoteName(['id', 'title']))
                     ->from($db->quoteName('#__alfa_inventory_locations')),
             )->loadAssocList('id', 'title') ?: [],
+            sku: trim((string) ($product->sku ?? '')),
         );
     }
 
@@ -275,6 +294,21 @@ final class StockWindow
     public function editable(): bool
     {
         return $this->exists && $this->heldBy === 0;
+    }
+
+    /**
+     * The address of the product form opened on the tab the window is about, raw: the variants' tab for a product with
+     * variants, else the tab of its own stock. Joomla's tabs open the tab its fragment names. Back from the form to the
+     * products list.
+     *
+     * @since  2.3.0
+     */
+    public function productLink(): string
+    {
+        return Route::_(AlfaHelper::withReturn(
+            url: 'index.php?option=com_alfa&task=item.edit&id=' . $this->itemId,
+            return: base64_encode('index.php?option=com_alfa&view=items'),
+        ), false) . '#' . ($this->variants === self::VARIANTS_NONE ? self::PRODUCT_TAB_STOCK : self::PRODUCT_TAB_VARIANTS);
     }
 
     /**

@@ -262,7 +262,7 @@
         const reopen = JSON.parse(wanted);
 
         if (reopen.studio !== undefined) {
-            triggers()[reopen.studio]?.click();
+            openStudio(triggers()[reopen.studio], reopen.tab || '', reopen.location || '');
         } else if (reopen.popup) {
             document.querySelector('[data-bs-toggle="modal"][data-bs-target="' + reopen.popup + '"]')?.click();
         }
@@ -287,7 +287,32 @@
         nav.querySelector('.studio-next').addEventListener('click', () => navigate(1));
     };
 
-    const showVariant = (index, tabId) => {
+    // Once the Studio dialog is on screen: a box focused before it would lose its focus to the dialog as it opens.
+    const whenShown = (then) => {
+        const shell = modal();
+
+        if (shell && shell.classList.contains('show')) {
+            then();
+        } else if (shell) {
+            shell.addEventListener('shown.bs.modal', then, { once: true });
+        }
+    };
+
+    // The variant's stock box at a location (data-stock-location, layout combinations.locationstock), in view and
+    // focused, so the figure asked for is the one being typed.
+    const focusLocation = (view, locationId) => {
+        const box = view.contentDocument?.querySelector('[data-stock-location="' + CSS.escape(String(locationId)) + '"]');
+
+        if (!box) {
+            return;
+        }
+
+        box.scrollIntoView({ block: 'center', behavior: 'instant' });
+        box.focus();
+        box.select();
+    };
+
+    const showVariant = (index, tabId, locationId) => {
         const list = triggers();
         const trigger = list[index];
         const view = frame();
@@ -300,12 +325,22 @@
         currentIndex = index;
         studioDirty = false;
 
-        if (view.dataset.current === trigger.dataset.src && tabId) {
+        const loaded = view.dataset.current === trigger.dataset.src;
+
+        if (loaded && tabId) {
             // The same variant is already loaded: its window switches to the asked tab itself.
             view.contentDocument?.querySelector('#combinationStudioTabs [aria-controls="' + tabId + '"]')?.click();
         }
 
-        if (view.dataset.current !== trigger.dataset.src) {
+        if (locationId) {
+            if (loaded) {
+                whenShown(() => focusLocation(view, locationId));
+            } else {
+                view.addEventListener('load', () => whenShown(() => focusLocation(view, locationId)), { once: true });
+            }
+        }
+
+        if (!loaded) {
             // The next variant opens on the tab the current one shows, at the same point of the page. The
             // tab is read from the studio's own tabset, its direct children only: a tab nested in one of
             // them (a per-language editor has its own tabs) is active too and would be taken for it. The
@@ -358,7 +393,10 @@
 
         // Unsaved Studio edits: asked first in the administrator's own popup.
         if (studioDirty) {
-            Alfa.confirm(Joomla.Text._('COM_ALFA_COMBINATION_NAV_DIRTY')).then((yes) => {
+            Alfa.confirm(Joomla.Text._('COM_ALFA_COMBINATION_NAV_DIRTY'), {
+                title: Joomla.Text._('COM_ALFA_COMBINATION_NAV_DIRTY_TITLE'),
+                confirm: Joomla.Text._('COM_ALFA_COMBINATION_NAV_DIRTY_GO'),
+            }).then((yes) => {
                 if (yes) {
                     showVariant(next);
                 }
@@ -603,17 +641,112 @@
         Alfa.loader.showThen(function () { form.submit(); });
     };
 
-    // Locked price chip (2+ price rows) -> open that row's Edit, where the full
-    // price matrix lives. Delegates to the row's own Edit button (dirty-guard,
-    // nav and modal show all handled there).
-    const openRowEdit = (chip) => chip.closest('tr')?.querySelector('[data-studio-open]')?.click();
+    // A variant's Edit window (the Studio), from its row's Edit trigger: on the tab asked for (the Images tab for the
+    // grid's image, the Stock or Prices tab for a locked cell, data-open-tab) and, for a location's figure, at that
+    // location's box (data-open-location). Without a tab the next variant opens on the tab the current one shows.
+    // While the product has unsaved changes the guard asks to save it first: the Studio saves directly, and the page
+    // is drawn again after its save.
+    function openStudio(trigger, tabId, locationId) {
+        if (!trigger) {
+            return;
+        }
 
+        const index = triggers().indexOf(trigger);
+
+        if (isItemFormDirty()) {
+            guard({ studio: index, tab: tabId || '', location: locationId || '' });
+
+            return;
+        }
+
+        ensureHeaderNav();
+        showVariant(index, tabId || '', locationId || '');
+        modalOpen = true;
+        modalApi()?.show();
+    }
+
+    // A locked cell (stock kept at several locations, several price rows, stock not tracked) opens its row's Edit
+    // window where its figures are changed.
+    const openRowEdit = (cell) => openStudio(
+        cell.closest('tr')?.querySelector('[data-studio-open]'),
+        cell.dataset.openTab || '',
+        cell.dataset.openLocation || '',
+    );
+
+    // A locked cell is a span with the role of a button: Enter and Space open it as a click does. A real button
+    // (a location's figure) is opened by its own click.
     document.addEventListener('keydown', (event) => {
-        if ((event.key === 'Enter' || event.key === ' ') && event.target.closest('[data-open-edit]')) {
+        const cell = event.target.closest('[data-open-edit]');
+
+        if ((event.key === 'Enter' || event.key === ' ') && cell && cell.tagName !== 'BUTTON') {
             event.preventDefault();
-            openRowEdit(event.target.closest('[data-open-edit]'));
+            openRowEdit(cell);
         }
     });
+
+    // THE DELETE OF VARIANTS, asked the moment it is pressed: the server judges it by the item save's own rule
+    // (item.combinationDeleteCheck). The variants nothing holds back leave the grid and are deleted when the product is
+    // saved, which judges them again before it deletes anything; for the others the administrator's own popup says
+    // why and what to do, with a button that opens each one's stock (the markup the server drew for it, layout
+    // combinations.deleterefused). When the check cannot be asked (the network), the delete is left to the save's own
+    // check.
+    const markRemoved = (row) => {
+        const id = parseInt(row.dataset.combinationId || '0', 10);
+        const deleted = document.getElementById('deleted-combination-ids');
+
+        if (id > 0 && deleted) {
+            deleted.value = deleted.value ? deleted.value + ',' + id : String(id);
+        }
+
+        row.remove();
+    };
+
+    const deleteRows = async (rows, button) => {
+        const ids = rows.map((row) => String(row.dataset.combinationId || '')).filter((id) => id !== '' && id !== '0');
+        const params = new URLSearchParams();
+        let json = null;
+
+        params.set(Joomla.getOptions('csrf.token', ''), '1');
+        params.set('id', document.querySelector('[data-field-settings]')?.dataset.itemId || '0');
+        ids.forEach((id) => params.append('ids[]', id));
+
+        if (button) {
+            button.disabled = true;
+        }
+
+        try {
+            const response = await fetch('index.php?option=com_alfa&task=item.combinationDeleteCheck&format=json', {
+                method: 'POST',
+                body: params,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+
+            json = await response.json();
+        } catch (error) {
+            json = null;
+        }
+
+        if (button) {
+            button.disabled = false;
+        }
+
+        if (refused(json)) {
+            if (json.message) {
+                refusedDialog(json.message, false);
+            }
+
+            return;
+        }
+
+        const allowed = json && json.data && Array.isArray(json.data.allowed) ? json.data.allowed.map(String) : ids;
+
+        rows.filter((row) => allowed.includes(String(row.dataset.combinationId))).forEach(markRemoved);
+        updateBulkBar();
+
+        if (json && json.data && json.data.refused) {
+            Alfa.alert(String(json.data.html || ''), { title: Joomla.Text._('COM_ALFA_COMBI_DELETE_REFUSED_TITLE'), html: true });
+        }
+    };
 
     document.addEventListener('click', (event) => {
         const lockedOpen = event.target.closest('[data-open-edit]');
@@ -624,26 +757,11 @@
             return;
         }
 
-        // The grid's image: the variant's window on its Images tab, through the row's own Edit trigger.
+        // The grid's image: the variant's window on its Images tab.
         const images = event.target.closest('[data-studio-images]');
 
         if (images) {
-            const imagesTrigger = images.closest('tr')?.querySelector('[data-studio-open]');
-
-            if (!imagesTrigger) {
-                return;
-            }
-
-            if (isItemFormDirty()) {
-                guard({ studio: triggers().indexOf(imagesTrigger) });
-
-                return;
-            }
-
-            ensureHeaderNav();
-            showVariant(triggers().indexOf(imagesTrigger), 'combo-media');
-            modalOpen = true;
-            modalApi()?.show();
+            openStudio(images.closest('tr')?.querySelector('[data-studio-open]'), 'combo-media', '');
 
             return;
         }
@@ -651,18 +769,19 @@
         const trigger = event.target.closest('[data-studio-open]');
 
         if (trigger) {
-            if (isItemFormDirty()) {
-                // The Studio saves directly to the database; an unsaved item form
-                // would silently lose its changes on the post-save re-render.
-                guard({ studio: triggers().indexOf(trigger) });
+            openStudio(trigger, '', '');
 
-                return;
-            }
+            return;
+        }
 
-            ensureHeaderNav();
-            showVariant(triggers().indexOf(trigger));
-            modalOpen = true;
-            modalApi()?.show();
+        // A refused delete's dialog: the variant's window on its Stock tab, where its stock is brought to zero.
+        const openStock = event.target.closest('[data-delete-open-stock]');
+
+        if (openStock) {
+            const row = document.querySelector('tr[data-combination-id="' + CSS.escape(openStock.dataset.deleteOpenStock) + '"]');
+
+            openStock.closest('joomla-dialog')?.close();
+            openStudio(row?.querySelector('[data-studio-open]'), 'combo-logistics', '');
 
             return;
         }
@@ -671,14 +790,10 @@
 
         if (remove) {
             const row = remove.closest('[data-combination-id]');
-            const id = parseInt(row.dataset.combinationId || '0', 10);
-            const deleted = document.getElementById('deleted-combination-ids');
 
-            if (id > 0 && deleted) {
-                deleted.value = deleted.value ? deleted.value + ',' + id : String(id);
+            if (row) {
+                deleteRows([row], remove);
             }
-
-            row.remove();
         }
     });
 
@@ -1595,21 +1710,16 @@
                 return;
             }
 
+            // Asked in the administrator's own popup, then checked as one row's delete is: the rows nothing holds
+            // back leave the grid, the hard delete happens on item save.
             Alfa.confirm(Joomla.Text._('COM_ALFA_COMBI_BULK_DELETE_CONFIRM').replace('%d', String(rows.length)), {
+                title: Joomla.Text._('COM_ALFA_COMBI_BULK_DELETE_TITLE'),
                 confirm: Joomla.Text._('JACTION_DELETE'),
                 icon: 'icon-trash',
             }).then((yes) => {
-                if (!yes) {
-                    return;
+                if (yes) {
+                    deleteRows(rows, null);
                 }
-
-                // Reuse the single-row delete path: id lands in the deleted-ids input
-                // and the row leaves the DOM; the hard delete happens on item save.
-                for (const row of rows) {
-                    row.querySelector('[data-combination-remove]')?.click();
-                }
-
-                updateBulkBar();
             });
         }
     });

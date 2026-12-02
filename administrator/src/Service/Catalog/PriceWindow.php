@@ -11,11 +11,13 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 
@@ -56,6 +58,14 @@ final class PriceWindow
     public const KEPT_POST = 'com_alfa.edit.item.prices.data';
 
     /**
+     * The product form's tab the window is about (the tab ids of tmpl/item/edit.php): Prices & variants, which holds
+     * the product's price rows and its variants' prices.
+     *
+     * @since  2.3.0
+     */
+    public const PRODUCT_TAB = 'combinations';
+
+    /**
      * No variant.
      *
      * @since  2.3.0
@@ -89,6 +99,7 @@ final class PriceWindow
      * @param array $combinations The variants shown: every one for the grid, the first LISTED_VARIANTS for the list.
      * @param array<int, ItemPriceFigure> $figures The listed variants' prices, by variant id.
      * @param array<int, string> $stock The grid's variants' stock, by variant id; '' for one that does not track it.
+     * @param string $sku The product's own SKU, what a variant's empty SKU box shows.
      *
      * @since  2.3.0
      */
@@ -105,6 +116,7 @@ final class PriceWindow
         public readonly array $combinations,
         public readonly array $figures,
         public readonly array $stock,
+        public readonly string $sku = '',
     ) {
     }
 
@@ -121,7 +133,7 @@ final class PriceWindow
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $product = $itemId <= 0 ? null : $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['a.id', 'a.checked_out', 'a.checked_out_time', 'a.manage_stock']))
+                ->select($db->quoteName(['a.id', 'a.checked_out', 'a.checked_out_time', 'a.manage_stock', 'a.sku']))
                 ->select($db->quoteName('u.name', 'editor'))
                 ->from($db->quoteName('#__alfa_items', 'a'))
                 ->join('LEFT', $db->quoteName('#__users', 'u'), $db->quoteName('u.id') . ' = ' . $db->quoteName('a.checked_out'))
@@ -195,6 +207,7 @@ final class PriceWindow
             combinations: array_values($combinations),
             figures: $figures,
             stock: $stock,
+            sku: trim((string) ($product->sku ?? '')),
         );
     }
 
@@ -206,5 +219,19 @@ final class PriceWindow
     public function editable(): bool
     {
         return $this->exists && $this->heldBy === 0;
+    }
+
+    /**
+     * The address of the product form opened on the tab the window is about (PRODUCT_TAB), raw: Joomla's tabs open the
+     * tab its fragment names. Back from the form to the products list.
+     *
+     * @since  2.3.0
+     */
+    public function productLink(): string
+    {
+        return Route::_(AlfaHelper::withReturn(
+            url: 'index.php?option=com_alfa&task=item.edit&id=' . $this->itemId,
+            return: base64_encode('index.php?option=com_alfa&view=items'),
+        ), false) . '#' . self::PRODUCT_TAB;
     }
 }

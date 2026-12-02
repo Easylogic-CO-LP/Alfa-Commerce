@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Joomla\CMS\Factory;
@@ -28,6 +29,15 @@ use Joomla\Database\ParameterType;
  */
 final class ItemListCells
 {
+    /**
+     * Display bound: the most variants the list's SKU editor shows, a box each, as many as the price window edits
+     * together (PriceWindow::GRID_VARIANTS); a product with more changes its variants' SKUs in its stock window or in
+     * the product.
+     *
+     * @since  2.3.0
+     */
+    public const SKU_VARIANTS = PriceWindow::GRID_VARIANTS;
+
     /**
      * The Stock cell that opens a product's stock window (layout inventory.stock): the total of its stock, with how many
      * variants hold it when it has variants, and the way into the window for a user who may change it.

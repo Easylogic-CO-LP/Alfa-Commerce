@@ -276,10 +276,14 @@ try {
             <?php // The three codes share the width in thirds, as on the product form, and stack on a phone. ?>
             <div class="row g-3">
                 <div class="col-12 col-md-4">
-                    <label class="form-label small mb-0 text-muted"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></label>
-                    <input type="text" class="form-control form-control-sm" name="<?php echo $base; ?>[sku]"
-                           value="<?php echo $view->escape($combination->sku); ?>"
-                           placeholder="<?php echo $parentPlaceholder('sku', '-'); ?>">
+                    <label class="form-label small mb-0 text-muted" for="studio-sku-<?php echo $combinationId; ?>"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></label>
+                    <?php // The box the variants grid and the items list's windows draw a variant's SKU with. ?>
+                    <?php echo \Joomla\CMS\Layout\LayoutHelper::render('combinations.sku', [
+                        'combination' => $combination,
+                        'base'        => $base,
+                        'placeholder' => (string) ($item->sku ?? ''),
+                        'id'          => 'studio-sku-' . $combinationId,
+                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                 </div>
                 <div class="col-12 col-md-4">
                     <label class="form-label small mb-0 text-muted"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_GTIN'); ?></label>
@@ -334,6 +338,20 @@ try {
                         }
 
                         $figureOf = static fn (float $quantity): string => $view->escape(InventoryAvailabilityService::formatQuantity(value: $quantity));
+
+                        // A tracked variant's figure at a location: the box the items list's stock window draws for
+                        // it too (combinations.locationstock), under this window's own keys; reserved has its column.
+                        $locationStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.locationstock', null, ['component' => 'com_alfa', 'client' => 1]);
+                        $stockBox = static fn (array $stockLocation, string $align): string => $locationStockLayout->render([
+                            'locationId'   => (int) $stockLocation['location_id'],
+                            'enabled'      => !empty($stockLocation['published']),
+                            'figures'      => ['physical' => (float) $stockLocation['physical'], 'reserved' => (float) $stockLocation['reserved']],
+                            'name'         => 'jform[combination_inventory_stock]',
+                            'baselineName' => 'jform[combination_inventory_stock_baseline]',
+                            'reserved'     => false,
+                            'align'        => $align,
+                            'label'        => ($combination->label ?? '') . ', ' . $stockLocation['title'],
+                        ]);
                         ?>
                         <?php if ($hasBreakdown) : ?>
                             <table class="table table-sm mt-2 mb-1">
@@ -357,12 +375,7 @@ try {
                                         </td>
                                         <td class="text-end">
                                             <?php if ($tracksStock) : ?>
-                                                <input type="number" step="any" class="form-control form-control-sm text-end"
-                                                       name="jform[combination_inventory_stock][<?php echo $stockLocationId; ?>]"
-                                                       value="<?php echo $figureOf((float) $stockLocation['physical']); ?>">
-                                                <input type="hidden"
-                                                       name="jform[combination_inventory_stock_baseline][<?php echo $stockLocationId; ?>]"
-                                                       value="<?php echo $figureOf((float) $stockLocation['physical']); ?>">
+                                                <?php echo $stockBox($stockLocation, 'text-end'); ?>
                                             <?php else : ?>
                                                 <input type="number" step="any" class="form-control form-control-sm text-end"
                                                        name="jform[combination_opening_stock][<?php echo $stockLocationId; ?>]"
@@ -388,12 +401,7 @@ try {
                             <div class="mb-2">
                                 <label class="form-label small mb-0 text-muted"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?></label>
                                 <?php if ($tracksStock) : ?>
-                                    <input type="number" step="any" class="form-control form-control-sm"
-                                           name="jform[combination_inventory_stock][<?php echo $soleLocationId; ?>]"
-                                           value="<?php echo $figureOf((float) $soleLocation['physical']); ?>">
-                                    <input type="hidden"
-                                           name="jform[combination_inventory_stock_baseline][<?php echo $soleLocationId; ?>]"
-                                           value="<?php echo $figureOf((float) $soleLocation['physical']); ?>">
+                                    <?php echo $stockBox($soleLocation, ''); ?>
                                     <div class="form-text">
                                         <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_RESERVED'); ?> <?php echo $figureOf((float) $soleLocation['reserved']); ?>
                                         - <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_AVAILABLE'); ?> <?php echo $soleLocation['published'] ? $figureOf((float) $soleLocation['available']) : '-'; ?>

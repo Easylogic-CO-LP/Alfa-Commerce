@@ -47,6 +47,8 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\Database\ParameterType;
 use RuntimeException;
 use Throwable;
 
@@ -2362,6 +2364,114 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * Why deleting combinations of a product would be refused, read now and before anything is written: what holds
+     * every deletion back (the product itself still holds stock, or its stock figures disagree with its stock records)
+     * and, for each combination, the stock it still holds or the open order lines that still need its stock. The
+     * variants grid asks it as its delete is pressed (item.combinationDeleteCheck) and the item save asks it again
+     * before it writes (combinationSaveRefusals()), so a delete refused at the button is refused at the save too. Only
+     * current combinations of the product are judged. Order history alone refuses nothing: the save archives such a
+     * combination. The product and variant names the texts carry are escaped, their order lines linked.
+     *
+     * @param int $itemId The product.
+     * @param int[] $combinationIds The combinations to delete.
+     *
+     * @return array{product: string[], variants: array<int, string>} What holds every deletion back, and one text for
+     *                                                                   each combination held back, by id.
+     *
+     * @since  2.3.0
+     */
+    public static function combinationDeleteRefusals(int $itemId, array $combinationIds): array
+    {
+        if ($itemId <= 0) {
+            return ['product' => [], 'variants' => []];
+        }
+
+        $deletedIds = self::deletableIds(
+            existing: self::loadCombinationRows(itemId: $itemId),
+            deletedCombinationIds: implode(',', array_map('intval', $combinationIds)),
+        );
+
+        if ($deletedIds === []) {
+            return ['product' => [], 'variants' => []];
+        }
+
+        return self::deleteRefusalsOf(itemId: $itemId, deletedIds: $deletedIds, inventory: new InventoryService());
+    }
+
+    /**
+     * The variants grid's delete check answered (item.combinationDeleteCheck): of the variants chosen, the ones nothing
+     * holds back, and for the others the body of the dialog that says why and what to do, drawn by the layout
+     * combinations.deleterefused (an administrator template's override first). What holds the product back holds every
+     * variant chosen back. Nothing is written.
+     *
+     * @param int $itemId The product.
+     * @param int[] $combinationIds The variants chosen.
+     *
+     * @return array{allowed: list<int>, refused: bool, html: string}
+     *
+     * @since  2.3.0
+     */
+    public static function combinationDeleteAnswer(int $itemId, array $combinationIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $combinationIds), static fn (int $id): bool => $id > 0)));
+        $refusals = self::combinationDeleteRefusals(itemId: $itemId, combinationIds: $ids);
+
+        if ($refusals['product'] === [] && $refusals['variants'] === []) {
+            return ['allowed' => $ids, 'refused' => false, 'html' => ''];
+        }
+
+        $held = $refusals['product'] !== [] ? $ids : array_map('intval', array_keys($refusals['variants']));
+        $labels = array_intersect_key(self::combinationLabels(itemId: $itemId), $refusals['variants']);
+
+        return [
+            'allowed' => array_values(array_diff($ids, $held)),
+            'refused' => true,
+            // The popup keeps the line breaks of what it shows: the layout's line breaks between its tags go.
+            'html' => trim((string) preg_replace('/>[ \t]*\R\s*</', '><', LayoutHelper::render('combinations.deleterefused', [
+                'product' => $refusals['product'],
+                'variants' => $refusals['variants'],
+                'labels' => $labels,
+            ], null, ['component' => 'com_alfa', 'client' => 1]))),
+        ];
+    }
+
+    /**
+     * The refusals of combinationDeleteRefusals() for combinations already known to be current combinations of the
+     * product.
+     *
+     * @param int $itemId The product.
+     * @param int[] $deletedIds Current combinations of the product.
+     * @param InventoryService $inventory The inventory service.
+     *
+     * @return array{product: string[], variants: array<int, string>}
+     *
+     * @since  2.3.0
+     */
+    private static function deleteRefusalsOf(int $itemId, array $deletedIds, InventoryService $inventory): array
+    {
+        $product = [];
+        $productStock = self::heldBlockers(blockers: $inventory->retirementBlockers(itemId: $itemId, combinationIds: [0]));
+
+        if ($productStock !== []) {
+            $product[] = self::stockHeldText(itemId: $itemId, key: 'COM_ALFA_COMBI_CHANGE_PARENT_STOCK', blockers: $productStock, markup: true);
+        }
+
+        try {
+            $inventory->assertProjectionsAgree(itemId: $itemId);
+        } catch (InventoryProjectionMismatchException $e) {
+            $product[] = Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE');
+        }
+
+        return [
+            'product' => $product,
+            'variants' => self::deletionBlockedTexts(
+                itemId: $itemId,
+                blockers: $inventory->retirementBlockers(itemId: $itemId, combinationIds: $deletedIds),
+            ),
+        ];
+    }
+
+    /**
      * Why the combinations grid would refuse a save, decided before anything is
      * written: the item form runs it before the product row is saved, so a
      * refused grid never leaves a half-saved product behind.
@@ -2408,22 +2518,8 @@ class ItemFieldsAdminHelper
         $refusals = [];
 
         if ($deletedIds !== []) {
-            $productStock = self::heldBlockers(blockers: $inventory->retirementBlockers(itemId: $itemId, combinationIds: [0]));
-
-            if ($productStock !== []) {
-                $refusals[] = self::stockHeldText(itemId: $itemId, key: 'COM_ALFA_COMBI_CHANGE_PARENT_STOCK', blockers: $productStock, markup: true);
-            }
-
-            try {
-                $inventory->assertProjectionsAgree(itemId: $itemId);
-            } catch (InventoryProjectionMismatchException $e) {
-                $refusals[] = Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE');
-            }
-
-            array_push($refusals, ...self::deletionBlockedTexts(
-                itemId: $itemId,
-                blockers: $inventory->retirementBlockers(itemId: $itemId, combinationIds: $deletedIds),
-            ));
+            $deleteRefusals = self::deleteRefusalsOf(itemId: $itemId, deletedIds: $deletedIds, inventory: $inventory);
+            array_push($refusals, ...$deleteRefusals['product'], ...array_values($deleteRefusals['variants']));
         }
 
         foreach (self::gridStockEdits(itemId: $itemId, existing: $existing, payload: $payload, deletedIds: $deletedIds) as $combinationId => $edit) {
@@ -3175,6 +3271,182 @@ class ItemFieldsAdminHelper
         foreach ($warnings as $warning) {
             Factory::getApplication()->enqueueMessage($warning, 'warning');
         }
+    }
+
+    /**
+     * The variants' SKU boxes as a screen that changes other figures of the variants posts them beside those (the items
+     * list's price and stock windows): each variant's SKU as typed (sku) and as its box was drawn (sku_baseline), any
+     * other key dropped.
+     *
+     * @param array $payload The posted boxes, by combination id.
+     *
+     * @return array<int, array{sku: string, sku_baseline: ?string}> By combination id; sku_baseline null when the box
+     *                                                                posted none.
+     *
+     * @since  2.3.0
+     */
+    public static function skuCells(array $payload): array
+    {
+        $cells = [];
+
+        foreach ($payload as $combinationId => $row) {
+            $combinationId = (int) $combinationId;
+
+            if ($combinationId <= 0 || !\is_array($row) || !\array_key_exists('sku', $row) || !\is_scalar($row['sku'])) {
+                continue;
+            }
+
+            $baseline = $row['sku_baseline'] ?? null;
+            $cells[$combinationId] = ['sku' => (string) $row['sku'], 'sku_baseline' => \is_scalar($baseline) ? (string) $baseline : null];
+        }
+
+        return $cells;
+    }
+
+    /**
+     * A SKU as typed into a box, as it is stored: an identifier, never markup, so tags are stripped, and trimmed.
+     *
+     * @param string $typed What was typed.
+     *
+     * @since  2.3.0
+     */
+    public static function skuText(string $typed): string
+    {
+        return trim(InputFilter::getInstance()->clean($typed, 'string'));
+    }
+
+    /**
+     * The SKU boxes that change a SKU: a box of a current combination of the product, posted otherwise than it was
+     * drawn and otherwise than the SKU stored now. A box posted back as it was drawn changes nothing, so a SKU changed
+     * elsewhere while the box was open is not put back; a box of a combination deleted or archived meanwhile is passed
+     * over, as the variants grid passes it over.
+     *
+     * @param int $itemId The product.
+     * @param array<int, array{sku: string, sku_baseline: ?string}> $cells skuCells().
+     *
+     * @return array<int, string> The new SKU of each changed combination, as stored, by combination id.
+     *
+     * @since  2.3.0
+     */
+    public static function changedSkus(int $itemId, array $cells): array
+    {
+        if ($itemId <= 0 || $cells === []) {
+            return [];
+        }
+
+        $existing = self::loadCombinationRows(itemId: $itemId);
+        $changed = [];
+
+        foreach ($cells as $combinationId => $cell) {
+            if (!isset($existing[$combinationId])) {
+                continue;
+            }
+
+            $sku = self::skuText(typed: (string) $cell['sku']);
+
+            if ($cell['sku_baseline'] !== null && $sku === self::skuText(typed: $cell['sku_baseline'])) {
+                continue;
+            }
+
+            if ($sku !== trim((string) $existing[$combinationId]->sku)) {
+                $changed[(int) $combinationId] = $sku;
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * What changed SKUs (changedSkus()) the save would refuse before anything is written: a SKU longer than the
+     * catalogue's columns hold, or one with a control character. Each refusal names its variant. An empty SKU is taken:
+     * the variant then has none of its own. A SKU another product or variant holds is refused inside the save, by the
+     * SKU registry (SkuIndex::keep()), as the product form's is.
+     *
+     * @param int $itemId The product.
+     * @param array<int, string> $skus changedSkus().
+     * @param bool $markup Whether the texts are shown as markup (the variant names escaped) or as plain text.
+     *
+     * @return string[] Translated refusal texts; empty when the save may run.
+     *
+     * @since  2.3.0
+     */
+    public static function skuRefusals(int $itemId, array $skus, bool $markup): array
+    {
+        $refusals = [];
+        $labels = null;
+
+        foreach ($skus as $combinationId => $sku) {
+            if ($sku === '' || SkuIndex::wellFormed(sku: $sku)) {
+                continue;
+            }
+
+            $labels ??= self::combinationLabels(itemId: $itemId);
+            $label = $labels[$combinationId] ?? ('#' . $combinationId);
+
+            $refusals[] = Text::sprintf(
+                'COM_ALFA_STOCK_WINDOW_VARIANT_REFUSED',
+                $markup ? self::escapedText(text: $label) : $label,
+                mb_strlen($sku) > SkuIndex::MAX_LENGTH
+                    ? Text::sprintf('COM_ALFA_INLINE_SKU_TOO_LONG', SkuIndex::MAX_LENGTH)
+                    : Text::_('COM_ALFA_SKU_INVALID'),
+            );
+        }
+
+        return $refusals;
+    }
+
+    /**
+     * Write changed SKUs (changedSkus()): for each variant its SKU and who changed it, nothing else of it, in one
+     * transaction. The caller keeps the SKU registry in its own transaction afterwards (SkuIndex::keep()): a SKU another
+     * product or variant holds, or that two of these variants take, refuses the caller's whole save there and nothing
+     * of it is kept, as the product form's save refuses it.
+     *
+     * @param int $itemId The product.
+     * @param array<int, string> $skus changedSkus().
+     *
+     * @return int How many variants' SKUs were written.
+     *
+     * @since  2.3.0
+     */
+    public static function writeSkus(int $itemId, array $skus): int
+    {
+        if ($itemId <= 0 || $skus === []) {
+            return 0;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $userId = (int) Factory::getApplication()->getIdentity()?->id;
+        $written = 0;
+
+        $db->transactionStart(true);
+
+        try {
+            foreach ($skus as $combinationId => $sku) {
+                $combinationId = (int) $combinationId;
+
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->update($db->quoteName('#__alfa_item_combinations'))
+                        ->set($db->quoteName('sku') . ' = :sku')
+                        ->set($db->quoteName('modified_by') . ' = :user')
+                        ->where($db->quoteName('id') . ' = :id')
+                        ->where($db->quoteName('item_id') . ' = :item')
+                        ->bind(':sku', $sku)
+                        ->bind(':user', $userId, ParameterType::INTEGER)
+                        ->bind(':id', $combinationId, ParameterType::INTEGER)
+                        ->bind(':item', $itemId, ParameterType::INTEGER),
+                )->execute();
+                $written++;
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        return $written;
     }
 
     /**
@@ -4170,7 +4442,7 @@ class ItemFieldsAdminHelper
      * @param int $itemId The owning item.
      * @param array $blockers The inventory service's retirement blockers of the deleted combinations.
      *
-     * @return string[] Translated texts, one per blocked combination.
+     * @return array<int, string> Translated texts, one per blocked combination, by combination id.
      *
      * @since  2.0.0
      */
@@ -4198,11 +4470,12 @@ class ItemFieldsAdminHelper
             );
             $openLinesText = InventoryUnitRetirementException::openLinesText(itemId: $itemId, blockers: [$blocker], markup: true);
 
-            $texts[] = match (true) {
+            $text = match (true) {
                 $openLinesText === null => $stockText,
                 self::holdsStock(blocker: $blocker) => $stockText . ' ' . $openLinesText,
                 default => $openLinesText,
             };
+            $texts[$combinationId] = isset($texts[$combinationId]) ? $texts[$combinationId] . ' ' . $text : $text;
         }
 
         return $texts;

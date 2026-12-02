@@ -35,6 +35,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
@@ -274,11 +275,36 @@ class ItemController extends FormController
                 return;
             }
 
-            if ($field === 'sku') {
-                // Variants carry their own SKU; the item-level one is inert
-                // once they exist, so it must not be offered for editing.
-                $this->assertItemHasNoCombinations(itemId: $id);
+            if ($field === 'sku' && $this->countCombinations(itemId: $id) > 0) {
+                // Variants carry their own SKU; the item-level one is inert once they exist, so the editor offers the
+                // variants' SKUs, one box each, as the per-location stock editor offers a box per location.
+                $variants = $this->inlineSkuVariants(itemId: $id);
+                $placeholder = trim((string) $this->loadItemColumn(itemId: $id, column: 'sku'));
+                $layouts = ['component' => 'com_alfa', 'client' => 1];
 
+                $inner = LayoutHelper::render(
+                    'inline.skus',
+                    [
+                        'variants' => array_map(static fn (object $variant): array => [
+                            'id' => (int) $variant->id,
+                            'label' => (string) $variant->label,
+                            'sku' => (string) $variant->sku,
+                        ], $variants),
+                        'placeholder' => $placeholder !== '' ? $placeholder : '-',
+                        'hint' => Text::_('COM_ALFA_INLINE_SKU_VARIANTS_HINT'),
+                    ],
+                    null,
+                    $layouts,
+                );
+
+                $this->sendInlineJson(true, '', [
+                    'html' => LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts),
+                ]);
+
+                return;
+            }
+
+            if ($field === 'sku') {
                 $this->sendInlineJson(true, '', [
                     'html' => $this->renderInlineScalarEditor(
                         value:     (string) $this->loadItemColumn(itemId: $id, column: 'sku'),
@@ -386,9 +412,13 @@ class ItemController extends FormController
                 return;
             }
 
-            if ($field === 'sku') {
-                $this->assertItemHasNoCombinations(itemId: $id);
+            if ($field === 'sku' && $this->countCombinations(itemId: $id) > 0) {
+                $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $this->saveInlineVariantSkus(itemId: $id, payload: $payload)]);
 
+                return;
+            }
+
+            if ($field === 'sku') {
                 // An identifier, never markup: tags are stripped outright rather
                 // than reusing the form's safehtml, which would let them reach
                 // order-line snapshots. A SKU names one product or variant: the
@@ -771,20 +801,104 @@ class ItemController extends FormController
     }
 
     /**
-     * Refuse any inline edit of a field a variant owns for itself.
+     * The variants the list's SKU editor offers for a product: its current variants in the grid's order, with their
+     * labels, while they are no more than the editor shows (ItemListCells::SKU_VARIANTS); a product with more changes
+     * its variants' SKUs in its windows or in the product.
      *
      * @param int $itemId The product.
      *
+     * @return list<object> The variants (id, label, sku).
      *
-     * @throws RuntimeException When the product has combinations.
+     * @throws RuntimeException When the product has more variants than the editor shows.
      *
-     * @since  2.0.0
+     * @since  2.3.0
      */
-    private function assertItemHasNoCombinations(int $itemId): void
+    private function inlineSkuVariants(int $itemId): array
     {
-        if ($this->countCombinations(itemId: $itemId) > 0) {
+        $variants = array_values(ItemFieldsAdminHelper::getCombinations(itemId: $itemId, limit: ItemListCells::SKU_VARIANTS + 1));
+
+        if (\count($variants) > ItemListCells::SKU_VARIANTS) {
+            throw new RuntimeException(Text::sprintf('COM_ALFA_INLINE_SKU_VARIANTS_TOO_MANY', ItemListCells::SKU_VARIANTS));
+        }
+
+        return $variants;
+    }
+
+    /**
+     * The list's SKU editor of a product with variants, Save: each variant's SKU as typed (values, by variant id) and as
+     * its box was drawn (baselines), only the SKUs changed in the editor written, by the writer the items list's windows
+     * use (ItemFieldsAdminHelper::writeSkus()), with the product's SKU registry in one transaction: a SKU another product
+     * or variant holds, or that two variants take, refuses the whole edit and nothing is written, as the product form's
+     * save refuses it. The search document folds the SKUs into its text, so the product is marked first and rebuilt
+     * after the write.
+     *
+     * @param int $itemId The product.
+     * @param array $payload The editor's post: values and baselines.
+     *
+     * @return string The cell's new display: how many variants carry their own SKU.
+     *
+     * @throws RuntimeException When the edit is refused; nothing is written.
+     *
+     * @since  2.3.0
+     */
+    private function saveInlineVariantSkus(int $itemId, array $payload): string
+    {
+        $values = $payload['values'] ?? null;
+        $baselines = \is_array($payload['baselines'] ?? null) ? $payload['baselines'] : [];
+
+        if (!\is_array($values) || $values === []) {
             throw new RuntimeException(Text::_('COM_ALFA_INLINE_SKU_VARIANT_OWNED'));
         }
+
+        // Only the variants the editor offered: a box for any other id is not one this request may write.
+        $offered = array_map(static fn (object $variant): int => (int) $variant->id, $this->inlineSkuVariants(itemId: $itemId));
+        $cells = [];
+
+        foreach ($values as $combinationId => $value) {
+            if (!\in_array((int) $combinationId, $offered, true) || !\is_scalar($value)) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_SKU_VARIANT_OWNED'));
+            }
+
+            $baseline = $baselines[$combinationId] ?? null;
+            $cells[(int) $combinationId] = ['sku' => (string) $value, 'sku_baseline' => \is_scalar($baseline) ? (string) $baseline : null];
+        }
+
+        $skus = ItemFieldsAdminHelper::changedSkus(itemId: $itemId, cells: $cells);
+        $refusals = ItemFieldsAdminHelper::skuRefusals(itemId: $itemId, skus: $skus, markup: false);
+
+        if ($refusals !== []) {
+            throw new RuntimeException(implode(' ', $refusals));
+        }
+
+        $display = Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', \count($offered));
+
+        if ($skus === []) {
+            return $display;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $change = ProjectionManager::markChange(itemId: $itemId);
+        $skusBefore = SkuIndex::skusOf(itemId: $itemId);
+        $db->transactionStart(true);
+
+        try {
+            ItemFieldsAdminHelper::writeSkus(itemId: $itemId, skus: $skus);
+            SkuIndex::keep(itemId: $itemId, before: $skusBefore);
+            TransactionState::commitLevel(db: $db);
+        } catch (SkuInUseException $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            // The registry's sentence carries the SKU escaped for markup; the list shows it as text.
+            throw new RuntimeException(html_entity_decode(ErrorText::of($e), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 0, $e);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        } finally {
+            ProjectionManager::rebuildChanged(change: $change);
+        }
+
+        return $display;
     }
 
     /**
@@ -930,6 +1044,48 @@ class ItemController extends FormController
         } catch (RuntimeException $e) {
             // Depth lock and friends: surfaced verbatim in the generator UI.
             echo new \Joomla\CMS\Response\JsonResponse($e);
+        }
+
+        $app->close();
+    }
+
+    /**
+     * The variants grid's delete, asked the moment it is pressed (AJAX, a POST with the form token, for staff who may
+     * edit products): whether the variants chosen may be deleted now, by the item save's own rule
+     * (ItemFieldsAdminHelper::combinationDeleteAnswer()). Answered as JSON {allowed, refused, html}: the variants
+     * nothing holds back, whether any is held back, and then the body of the dialog that says why and what to do
+     * (layout combinations.deleterefused). Nothing is written here; the item save judges the same again before it
+     * deletes anything, so a variant that took stock since is still refused there.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  2.3.0
+     */
+    public function combinationDeleteCheck(): void
+    {
+        $this->checkToken();
+
+        $app = Factory::getApplication();
+
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
+            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
+        }
+
+        $itemId = RequestScalar::int($this->input, 'id');
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', (array) $this->input->get('ids', [], 'array')),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
+
+        try {
+            echo new JsonResponse(ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $itemId, combinationIds: $ids));
+        } catch (ExecutionFailureException | ConnectionFailureException $e) {
+            echo $this->databaseRefused(endpoint: 'combinationDeleteCheck', itemId: $itemId, failure: $e);
+        } catch (RuntimeException $e) {
+            echo new JsonResponse($e);
         }
 
         $app->close();
@@ -1505,9 +1661,10 @@ class ItemController extends FormController
     }
 
     /**
-     * The items list's price window, Save: the product's own price rows and its variants' price cells, written by the
-     * item save (ItemWriteService, the product form's model path: the price rows' refusals, the grid's refusals for the
-     * cells, the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
+     * The items list's price window, Save: the product's own price rows, its variants' price cells and the SKUs changed
+     * in their boxes, written by the item save (ItemWriteService, the product form's model path: the price rows'
+     * refusals, the grid's refusals for the cells, the SKU registry's refusal of a SKU another product or variant holds,
+     * the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
      * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product another
      * user holds checked out is refused. A save made on prices changed elsewhere since the window read them is refused
      * (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row removes
@@ -1543,7 +1700,17 @@ class ItemController extends FormController
             'combination_price_cells' => ItemFieldsAdminHelper::priceCells(
                 payload: \is_array($jform['combination_price_cells'] ?? null) ? $jform['combination_price_cells'] : [],
             ),
+            'combination_sku_cells' => ItemFieldsAdminHelper::skuCells(
+                payload: \is_array($jform['combination_sku_cells'] ?? null) ? $jform['combination_sku_cells'] : [],
+            ),
         ];
+
+        // Work bound: never more variants than the window draws in its grid (PriceWindow::GRID_VARIANTS).
+        if (max(\count($data['combination_price_cells']), \count($data['combination_sku_cells'])) > PriceWindow::GRID_VARIANTS) {
+            $this->setRedirect(Route::_($back, false), Text::sprintf('COM_ALFA_PRICE_WINDOW_TOO_MANY', PriceWindow::GRID_VARIANTS), 'error');
+
+            return;
+        }
 
         // The rows by the product form's own rule: their periods stored as UTC, and an editor emptied of every row
         // removes them.
@@ -1591,8 +1758,9 @@ class ItemController extends FormController
 
     /**
      * The items list's stock window, Save: the product's own stock as the product form's stock field posts it (the
-     * plain figure, or the figure of each location, with the figures they were drawn with) and its variants' stock, a
-     * cell each on a shop with one enabled location, a figure at each location on a shop with several, written by the
+     * plain figure, or the figure of each location, with the figures they were drawn with), its variants' stock, a
+     * cell each on a shop with one enabled location, a figure at each location on a shop with several, and the SKUs
+     * changed in the variants' boxes (refused by the SKU registry when another product or variant holds one), written by the
      * item save (ItemWriteService, the product form's model path: the stock adapter for the product's own stock, the
      * grid's writer for the cells, the variant's Edit window's writer for the figures by location, one transaction). Every change is a stock instruction to the
      * stock ledger (an adjustment converged to the figure typed), never a write of a stock column; a figure posted back
@@ -1636,10 +1804,17 @@ class ItemController extends FormController
             'combination_location_stock' => ItemFieldsAdminHelper::locationStockCells(
                 payload: \is_array($jform['combination_location_stock'] ?? null) ? $jform['combination_location_stock'] : [],
             ),
+            'combination_sku_cells' => ItemFieldsAdminHelper::skuCells(
+                payload: \is_array($jform['combination_sku_cells'] ?? null) ? $jform['combination_sku_cells'] : [],
+            ),
         ];
 
-        // Work bound: never more figures than the window draws (StockWindow::CELLS).
-        if (\count($data['combination_stock_cells']) + ItemFieldsAdminHelper::locationStockFigures(cells: $data['combination_location_stock']) > StockWindow::CELLS) {
+        // Work bound: never more figures than the window draws (StockWindow::CELLS), nor more SKU boxes than it has
+        // variants, at most one a cell.
+        if (
+            \count($data['combination_stock_cells']) + ItemFieldsAdminHelper::locationStockFigures(cells: $data['combination_location_stock']) > StockWindow::CELLS
+            || \count($data['combination_sku_cells']) > StockWindow::CELLS
+        ) {
             $this->setRedirect(Route::_($back, false), Text::sprintf('COM_ALFA_STOCK_WINDOW_TOO_MANY', StockWindow::CELLS), 'error');
 
             return;

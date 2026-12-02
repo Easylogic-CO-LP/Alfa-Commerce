@@ -24,8 +24,10 @@ use Joomla\CMS\Router\Route;
 // figure can express its stock (one enabled location, stock held nowhere else);
 // the input posts back with the figure it was rendered with, so an untouched
 // figure moves nothing on save. Otherwise the cell is a read-only summary that
-// opens the Studio, where stock is edited per location. Each row's cell is drawn
-// by the layout combinations.quickstock, as the items list's stock window draws it.
+// opens the Studio on its Stock tab, where stock is edited per location; each
+// location's figure under it opens the Studio at that location's box. Each row's
+// cell is drawn by the layout combinations.quickstock, as the items list's stock
+// window draws it.
 $stockDb = Factory::getContainer()->get('DatabaseDriver');
 $stockByCombination = ItemFieldsAdminHelper::combinationStockByLocation(itemId: (int) $this->item->id);
 $enabledLocationIds = LocationPolicy::enabledIds(db: $stockDb);
@@ -84,6 +86,11 @@ Text::script('JCANCEL');
 Text::script('COM_ALFA_COMBI_GENERATE_NONE');
 Text::script('COM_ALFA_COMBI_BULK_STOCK_PROMPT');
 Text::script('COM_ALFA_COMBI_BULK_DELETE_CONFIRM');
+// The popups' titles and actions: the bulk delete, a refused delete, leaving a variant with unsaved changes.
+Text::script('COM_ALFA_COMBI_BULK_DELETE_TITLE');
+Text::script('COM_ALFA_COMBI_DELETE_REFUSED_TITLE');
+Text::script('COM_ALFA_COMBINATION_NAV_DIRTY_TITLE');
+Text::script('COM_ALFA_COMBINATION_NAV_DIRTY_GO');
 Text::script('COM_ALFA_SHOWON_BADGE_CUSTOM');
 Text::script('COM_ALFA_SHOWON_BADGE_GLOBAL');
 Text::script('COM_ALFA_SHOWON_BADGE_INVALID');
@@ -353,6 +360,11 @@ $quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice',
 
 // Each row's stock cell: the layout the items list's stock window draws its cells with too.
 $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock', null, ['component' => 'com_alfa', 'client' => 1]);
+
+// Each row's variant name and its SKU box: the layouts the items list's price and stock windows draw theirs with too
+// (the SKU box also in the variant's Edit window).
+$variantLayout = new \Joomla\CMS\Layout\FileLayout('combinations.variant', null, ['component' => 'com_alfa', 'client' => 1]);
+$skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['component' => 'com_alfa', 'client' => 1]);
 ?>
 
 <div class="row">
@@ -505,14 +517,15 @@ $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock',
                                             ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                         </td>
                                         <td>
-                                            <span class="variant-label"><?php echo $this->escape($combination->label); ?></span>
-                                            <div class="signature"><?php echo $this->escape($combination->signature); ?></div>
+                                            <?php echo $variantLayout->render(['combination' => $combination, 'badge' => false]); ?>
                                         </td>
                                         <td><?php echo $nameControl($combination); ?></td>
                                         <td>
-                                            <input type="text" class="form-control form-control-sm" name="<?php echo $base; ?>[sku]"
-                                                   value="<?php echo $this->escape($combination->sku); ?>"
-                                                   placeholder="<?php echo $this->escape(($this->item->sku ?? '') !== '' ? $this->item->sku : '-'); ?>">
+                                            <?php echo $skuLayout->render([
+                                                'combination' => $combination,
+                                                'base'        => $base,
+                                                'placeholder' => (string) ($this->item->sku ?? ''),
+                                            ]); ?>
                                         </td>
                                         <td>
                                             <?php echo $quickStockLayout->render([

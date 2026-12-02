@@ -10,31 +10,34 @@
 // No direct access
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
-use Joomla\CMS\Router\Route;
 
 /**
- * The stock window's variants, each with its SKU to know it by, while their cells (a variant's at each location) fit
- * StockWindow::CELLS: on a shop with one enabled location the variants grid's own stock cells
- * (combinations/quickstock.php, as in the product form), posted under jform[combination_stock_cells]; on a shop with
- * several, the variant's figure at each location as its Edit window edits them (combinations/locationstock.php),
- * posted under jform[combination_location_stock]. Past that bound, the first StockWindow::LISTED_VARIANTS with their
- * stock on hand, read only, and the way into the product, where they are all changed.
+ * The stock window's variants, each named as the variants grid names it (combinations/variant.php), while their cells
+ * (a variant's at each location) fit StockWindow::CELLS: each variant's SKU box (combinations/sku.php), posted under
+ * jform[combination_sku_cells] with the SKU it drew, and on a shop with one enabled location the variants grid's own
+ * stock cells (combinations/quickstock.php, as in the product form), posted under jform[combination_stock_cells]; on a
+ * shop with several, the variant's figure at each location as its Edit window edits them (combinations/locationstock.php),
+ * posted under jform[combination_location_stock]. Past that bound, the first StockWindow::LISTED_VARIANTS with their SKU
+ * and their stock on hand, read only, and the way into the product's Variants tab, where they are all changed.
  *
- * The item save writes the cells alone, through the stock ledger, nothing else of a variant.
+ * The item save writes the cells alone, the stock through the stock ledger, and a changed SKU, nothing else of a
+ * variant.
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Item\HtmlView $this
  */
 $window = $this->stockWindow;
-$unpublished = static fn (object $combination): bool => (int) ($combination->state ?? 0) !== CombinationState::PUBLISHED;
-$productLink = Route::_(AlfaHelper::withReturn(
-    url: 'index.php?option=com_alfa&task=item.edit&id=' . $window->itemId,
-    return: base64_encode('index.php?option=com_alfa&view=items'),
-));
+// The variants' names and SKU boxes are the variants grid's own layouts, an administrator template's override first.
+$variantLayout = new FileLayout('combinations.variant', null, ['component' => 'com_alfa', 'client' => 1]);
+$skuLayout = new FileLayout('combinations.sku', null, ['component' => 'com_alfa', 'client' => 1]);
+$skuCell = static fn (object $combination): string => $skuLayout->render([
+    'combination' => $combination,
+    'base'        => 'jform[combination_sku_cells][' . (int) $combination->id . ']',
+    'placeholder' => $window->sku,
+    'baseline'    => true,
+]);
 ?>
 <fieldset id="fieldset-variant-stock" class="options-form">
     <legend><?php echo Text::_('COM_ALFA_STOCK_WINDOW_VARIANTS'); ?></legend>
@@ -67,14 +70,8 @@ $productLink = Route::_(AlfaHelper::withReturn(
             <?php foreach ($window->combinations as $combination) : ?>
                 <?php $combinationId = (int) $combination->id; ?>
                 <tr data-combination-id="<?php echo $combinationId; ?>">
-                    <td>
-                        <span class="variant-label"><?php echo $this->escape($combination->label); ?></span>
-                        <?php if ($unpublished($combination)) : ?>
-                            <span class="badge bg-secondary fw-normal"><?php echo Text::_('JUNPUBLISHED'); ?></span>
-                        <?php endif; ?>
-                        <div class="signature"><?php echo $this->escape($combination->signature); ?></div>
-                    </td>
-                    <td><?php echo $this->escape((string) $combination->sku); ?></td>
+                    <td><?php echo $variantLayout->render(['combination' => $combination]); ?></td>
+                    <td><?php echo $skuCell($combination); ?></td>
                     <?php if ((int) ($combination->manage_stock ?? $window->tracking ?? 0) !== 1) : ?>
                         <?php // No stock is counted for this variant; tracking is switched on in its Edit, in the product. ?>
                         <td colspan="<?php echo \count($window->locations); ?>"><span class="chip"><?php echo Text::_('COM_ALFA_COMBI_STOCK_NOT_TRACKED'); ?></span></td>
@@ -116,14 +113,8 @@ $productLink = Route::_(AlfaHelper::withReturn(
             <?php foreach ($window->combinations as $combination) : ?>
                 <?php $combinationId = (int) $combination->id; ?>
                 <tr data-combination-id="<?php echo $combinationId; ?>">
-                    <td>
-                        <span class="variant-label"><?php echo $this->escape($combination->label); ?></span>
-                        <?php if ($unpublished($combination)) : ?>
-                            <span class="badge bg-secondary fw-normal"><?php echo Text::_('JUNPUBLISHED'); ?></span>
-                        <?php endif; ?>
-                        <div class="signature"><?php echo $this->escape($combination->signature); ?></div>
-                    </td>
-                    <td><?php echo $this->escape((string) $combination->sku); ?></td>
+                    <td><?php echo $variantLayout->render(['combination' => $combination]); ?></td>
+                    <td><?php echo $skuCell($combination); ?></td>
                     <td>
                         <?php echo $quickStockLayout->render([
                             'combination'        => $combination,
@@ -143,7 +134,7 @@ $productLink = Route::_(AlfaHelper::withReturn(
 <?php else : ?>
     <p>
         <?php echo Text::sprintf('COM_ALFA_STOCK_WINDOW_LISTED', $window->variantCount, $window->editableVariants); ?>
-        <a href="<?php echo $productLink; ?>" target="_top"><?php echo Text::_('COM_ALFA_STOCK_WINDOW_OPEN_PRODUCT'); ?></a>
+        <a href="<?php echo $this->escape($window->productLink()); ?>" target="_top"><?php echo Text::_('COM_ALFA_STOCK_WINDOW_OPEN_PRODUCT'); ?></a>
     </p>
     <div class="table-responsive">
         <table class="table table-sm align-middle mb-0 combinations">
@@ -158,13 +149,7 @@ $productLink = Route::_(AlfaHelper::withReturn(
             <?php foreach ($window->combinations as $combination) : ?>
                 <?php $onHand = $window->onHand($combination); ?>
                 <tr data-combination-id="<?php echo (int) $combination->id; ?>">
-                    <td>
-                        <span class="variant-label"><?php echo $this->escape($combination->label); ?></span>
-                        <?php if ($unpublished($combination)) : ?>
-                            <span class="badge bg-secondary fw-normal"><?php echo Text::_('JUNPUBLISHED'); ?></span>
-                        <?php endif; ?>
-                        <div class="signature"><?php echo $this->escape($combination->signature); ?></div>
-                    </td>
+                    <td><?php echo $variantLayout->render(['combination' => $combination]); ?></td>
                     <td><?php echo $this->escape((string) $combination->sku); ?></td>
                     <td>
                         <?php if ($onHand === '') : ?>
