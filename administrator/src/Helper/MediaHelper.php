@@ -1763,9 +1763,9 @@ class MediaHelper
     /**
      * Whether making an image's thumbnail fits the memory this process has left: its size and type as Joomla's image
      * helper reads them from the file's header, nothing decoded (Image::getImageFileProperties()), decodeNeed() for
-     * them, against memory_limit (Joomla's MediaHelper::toBytes()) less the process's real usage. An image whose size
-     * cannot be read, and a process with no memory limit, are not refused here (the writer falls back as it does for any
-     * image it cannot resize).
+     * them, against memory_limit (read by CmsMediaHelper::toBytes(), Joomla's media helper) less the process's real
+     * usage. An image whose size cannot be read, and a process with no memory limit, are not refused here (the writer
+     * falls back as it does for any image it cannot resize).
      *
      * @param string $file Absolute path of the image.
      * @param int|null $boxWidth The box's width; null for the site's.
