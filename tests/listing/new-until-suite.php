@@ -396,12 +396,13 @@ try {
     $list = implode(',', $products);
 
     // [NU4] What each save wrote.
+    // Read as objects: loadAssocList() with a column gives the whole row in place of a NULL value.
     $column = static function (string $name) use ($db, $p, $list, $products): array {
-        $byId = $db->setQuery("SELECT id, `{$name}` FROM `{$p}alfa_items` WHERE id IN ({$list})")->loadAssocList('id', $name);
+        $byId = $db->setQuery("SELECT id, `{$name}` FROM `{$p}alfa_items` WHERE id IN ({$list})")->loadObjectList('id');
         $out = [];
 
         foreach ($products as $tag => $id) {
-            $value = $byId[$id] ?? null;
+            $value = isset($byId[$id]) ? $byId[$id]->{$name} : null;
             $out[$tag] = $value === null ? null : ($name === NewProducts::CATEGORY_DAYS_COLUMN ? (int) $value : (string) $value);
         }
 
