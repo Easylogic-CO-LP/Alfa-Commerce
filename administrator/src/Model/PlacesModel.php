@@ -260,7 +260,25 @@ class PlacesModel extends AlfaListModel
 
             $names = PlaceTree::names(placeIds: $chains === [] ? [] : array_merge(...array_values($chains)));
 
+            // A place without a currency of its own shows the one of the nearest place above it that has one.
+            $inherited = [];
+
             foreach ($items as $item) {
+                if ((int) $item->currency_id === 0 && (int) $item->parent_id > 0 && ($currency = PlaceTree::currencyOf(placeId: (int) $item->id)) > 0) {
+                    $inherited[(int) $item->id] = $currency;
+                }
+            }
+
+            $db = $this->getDatabase();
+            $currencyNames = $inherited === [] ? [] : ($db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['id', 'name']))
+                    ->from($db->quoteName('#__alfa_currencies'))
+                    ->whereIn($db->quoteName('id'), array_values(array_unique($inherited))),
+            )->loadAssocList('id', 'name') ?: []);
+
+            foreach ($items as $item) {
+                $item->currency_inherited = (string) ($currencyNames[$inherited[(int) $item->id] ?? 0] ?? '');
                 $chain = $chains[(int) $item->id] ?? [(int) $item->id];
                 $item->depth = isset($item->tree_depth) ? (int) $item->tree_depth : max(0, \count($chain) - 1);
                 $item->path = implode(' / ', array_map(static fn (int $place): string => $names[$place] ?? '', $chain));
