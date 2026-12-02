@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FormErrors;
@@ -390,7 +391,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     private function addedCardOptions(): array
     {
-        $params = $this->app->getParams('com_alfa');
+        $params = PageParams::of($this->app);
 
         $placement = (string) $params->get('cart_added_pos', 'top-right');
         $effect = (string) $params->get('cart_added_effect', 'slide');
@@ -1215,7 +1216,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
         } else {
             // Honours the cart_items slot variant + template overrides, matching the full-page render.
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_items_layout', ''), view: 'cart', slot: 'cart_items'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_items_layout', ''), view: 'cart', slot: 'cart_items'),
                 displayData: $snapshot,
             );
         }
@@ -1248,7 +1249,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         if (!$isEmpty) {
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_select_payment_layout', ''), view: 'cart', slot: 'select_payment'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_select_payment_layout', ''), view: 'cart', slot: 'select_payment'),
                 displayData: $snapshot,
             );
         }
@@ -1281,7 +1282,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         if (!$isEmpty) {
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_select_shipment_layout', ''), view: 'cart', slot: 'select_shipment'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_select_shipment_layout', ''), view: 'cart', slot: 'select_shipment'),
                 displayData: $snapshot,
             );
         }

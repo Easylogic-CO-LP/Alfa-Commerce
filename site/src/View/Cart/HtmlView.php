@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\View\Cart;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Event\Payments\OrderProcessViewEvent as PaymentsOrderProcessViewEvent;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
@@ -182,7 +183,7 @@ class HtmlView extends BaseHtmlView
         $model = $this->getModel();
 
         $this->state = $model->getState();
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // EVERY PAGE OF THIS VIEW IS ONE VISITOR'S OWN: the cart, the checkout details typed, the coupon and the
         // methods chosen, the order of the session, at addresses every visitor shares. None is ever stored in Joomla's

@@ -11,11 +11,11 @@ namespace Alfa\Component\Alfa\Site\Model;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Site\Pagination\AlfaPagination;
 use Alfa\Component\Alfa\Site\Service\Facet\FilterKeyWhitelist;
 use Joomla\CMS\Application\SiteApplication;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\MVC\Model\ListModel;
@@ -310,9 +310,7 @@ abstract class UrlListModel extends ListModel
      */
     protected function usePlaceholder(string $param): bool
     {
-        $params = method_exists($this->app, 'getParams')
-            ? $this->app->getParams('com_alfa')
-            : ComponentHelper::getParams('com_alfa');
+        $params = PageParams::of($this->app);
 
         return (bool) $params->get($param, 1);
     }

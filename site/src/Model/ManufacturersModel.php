@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\Model;
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper as AdminAlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -75,8 +76,8 @@ class ManufacturersModel extends UrlListModel
     {
         parent::populateState($ordering, $direction);
 
-        // getParams() exists only on SiteApplication: the active menu item's options merged over the component's.
-        if (method_exists($this->app, 'getParams') && self::menuFeaturedOnly(params: $this->app->getParams('com_alfa'))) {
+        // The active menu item's options over the component's; the option is a menu item's alone, so off the site it is never set.
+        if (self::menuFeaturedOnly(params: PageParams::of($this->app))) {
             $this->setState('filter.featured', 1);
         }
     }

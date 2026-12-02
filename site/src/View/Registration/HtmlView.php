@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\View\Registration;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Exception;
 use Joomla\CMS\Factory;
@@ -53,7 +54,7 @@ class HtmlView extends BaseHtmlView
     {
         $app = Factory::getApplication();
 
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // Alternative main layout: only the default is swappable; explicit request
         // layouts (the "complete" redirect target) always win.

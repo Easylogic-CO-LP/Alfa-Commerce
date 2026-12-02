@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\View\Manufacturer;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
@@ -57,7 +58,7 @@ class HtmlView extends BaseHtmlView
             throw new Exception(Text::_('JGLOBAL_RESOURCE_NOT_FOUND'), 404);
         }
 
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // Alternative main layout: explicit menu/request layout wins, otherwise the
         // menu-merged params (menu item, then global config) decide.

@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Model;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemListPrepareEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemListSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemsListPrepareEvent;
@@ -451,11 +452,7 @@ class ItemsModel extends UrlListModel
      */
     private function includesSubcategories(): bool
     {
-        $app = Factory::getApplication();
-
-        return (bool) (method_exists($app, 'getParams')
-            ? $app->getParams('com_alfa')->get('include_subcategories', 1)
-            : ComponentHelper::getParams('com_alfa')->get('include_subcategories', 1));
+        return (bool) PageParams::of(Factory::getApplication())->get('include_subcategories', 1);
     }
 
     /**
@@ -713,7 +710,7 @@ class ItemsModel extends UrlListModel
         }
 
         $category = $this->getCategoryListOptions();
-        $params = $this->app->getParams('com_alfa');
+        $params = PageParams::of($this->app);
 
         // Digits-only per tier: the form rules guard saves, but the DB can be
         // written directly, and a garbage value casting to int 0 would MEAN
@@ -865,7 +862,7 @@ class ItemsModel extends UrlListModel
 
         $tiers = [
             $this->getCategoryListOptions()['items_limits'] ?? null,
-            $this->app->getParams('com_alfa')->get('items_limits'),
+            PageParams::of($this->app)->get('items_limits'),
         ];
 
         foreach ($tiers as $raw) {
@@ -925,7 +922,7 @@ class ItemsModel extends UrlListModel
      */
     private function getMenuPresets($item = null): array
     {
-        $presets = $item ? $item->getParams()->get('presets') : $this->app->getParams('com_alfa')->get('presets');
+        $presets = $item ? $item->getParams()->get('presets') : PageParams::of($this->app)->get('presets');
 
         if (empty($presets)) {
             return [];
@@ -1071,13 +1068,9 @@ class ItemsModel extends UrlListModel
         // field affects only this bar: the module renders its facets from
         // getAvailableItemFieldValues(), never from this form.
         //
-        // getParams() exists only on SiteApplication and this model also runs
-        // headlessly (API catalogue, search service); same fallback the category
-        // filter uses above.
-        $app = \Joomla\CMS\Factory::getApplication();
-        $facetsParams = method_exists($app, 'getParams')
-            ? $app->getParams('com_alfa')
-            : ComponentHelper::getParams('com_alfa');
+        // This model also runs headlessly (API catalogue, search service), where
+        // PageParams answers the component's own options.
+        $facetsParams = PageParams::of(\Joomla\CMS\Factory::getApplication());
 
         if (!$facetsParams->get('show_items_field_facets', 1)) {
             $form->removeField('fields', 'filter');

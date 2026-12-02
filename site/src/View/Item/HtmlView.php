@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\View\Item;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\Surfaces;
@@ -123,7 +124,7 @@ class HtmlView extends BaseHtmlView
             PageCache::excludeResponse();
         }
 
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         $this->category_id = RequestScalar::int($input, 'category_id', 0);
 

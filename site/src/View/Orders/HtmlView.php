@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\View\Orders;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Factory;
@@ -88,7 +89,7 @@ class HtmlView extends BaseHtmlView
         }
 
         $model = $this->getModel();
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
 

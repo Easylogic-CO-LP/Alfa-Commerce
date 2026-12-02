@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\View\Blank;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -37,7 +38,7 @@ class HtmlView extends BaseHtmlView
     {
         // A content-less landing page has no model. Pull the merged
         // component/menu params straight from the application.
-        $this->params = Factory::getApplication()->getParams('com_alfa');
+        $this->params = PageParams::of(Factory::getApplication());
 
         $this->_prepareDocument();
 

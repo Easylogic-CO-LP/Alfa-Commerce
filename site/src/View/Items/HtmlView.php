@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\View\Items;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\Search\ResultSetRenderEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
@@ -214,7 +215,7 @@ class HtmlView extends BaseHtmlView
             // (option change). A related product's card on a product page
             // (context=related) takes the Options, as it was drawn (cardsFor()); a
             // listing's card the menu item's, then the Options.
-            $this->prepareCards(params: $related ? ComponentHelper::getParams('com_alfa') : $this->app->getParams('com_alfa'));
+            $this->prepareCards(params: $related ? ComponentHelper::getParams('com_alfa') : PageParams::of($this->app));
 
             // THE CARD KEEPS ITS PLACE IN THE RESULT SET: the swap sends the position the card
             // it replaces carried, and the card renders it back through the same call. Only a whole
@@ -233,7 +234,7 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        $this->params = $this->app->getParams('com_alfa');
+        $this->params = PageParams::of($this->app);
 
         $itemsModel = $this->getModel();
 

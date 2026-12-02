@@ -12,10 +12,15 @@ namespace Alfa\Component\Alfa\Administrator\Service\Search;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Site\Model\CategoriesModel;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
+use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
+use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\Database\DatabaseInterface;
 use Throwable;
 
@@ -436,11 +441,7 @@ final class CatalogSearchService
     private function itemRows(string $keyword, int $limit, bool $withLayouts, bool $withImage, bool $withPrice, SearchIntent $intent): array
     {
         try {
-            $model = $this->mvcFactory->createModel('Items', 'Site', ['ignore_request' => true]);
-
-            if (!$model) {
-                return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE, 'partial' => false];
-            }
+            $model = Models::create(ItemsModel::class, ['ignore_request' => true], $this->mvcFactory);
 
             // Under `ignore_request` the constructor marks state as already set, so
             // populateState() NEVER runs on this model: the setters below are the only
@@ -465,22 +466,19 @@ final class CatalogSearchService
             // provider and what the payload says is what the model shows, never a constant. A caller that declares
             // intent=search renders its own results: this read backs a rendered result set, so a provider may mint a
             // handle for it. No other intent carries a context.
-            $order = method_exists($model, 'shownOrder') ? $model->shownOrder() : ResultSetContext::RELEVANCE;
-
-            if (method_exists($model, 'setResultSetContext')) {
-                $model->setResultSetContext($intent === SearchIntent::SEARCH ? new ResultSetContext(order: $order, offset: 0) : null);
-            }
+            $order = $model->shownOrder();
+            $model->setResultSetContext($intent === SearchIntent::SEARCH ? new ResultSetContext(order: $order, offset: 0) : null);
 
             $items = $model->getItems();
 
-            $attribution = method_exists($model, 'getResultAttribution') ? $model->getResultAttribution() : null;
+            $attribution = $model->getResultAttribution();
 
             return [
                 'rows' => \is_array($items) ? $items : [],
                 'eventId' => $attribution?->handle,
                 'responseSpecific' => (bool) $attribution?->responseSpecific,
                 'order' => $order,
-                'partial' => method_exists($model, 'searchPartial') && $model->searchPartial(),
+                'partial' => $model->searchPartial(),
             ];
         } catch (Throwable $e) {
             $this->log('Items search failed', ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
@@ -523,12 +521,10 @@ final class CatalogSearchService
      */
     private function auxiliaryRows(SearchEntity $entity, string $keyword, string $lang, int $limit, SearchIntent $intent): array
     {
-        $modelName = $entity === SearchEntity::CATEGORY ? 'Categories' : 'Manufacturers';
-
         $ranked = $this->engineEntityIds(entity: $entity, keyword: $keyword, lang: $lang, intent: $intent);
 
         if ($ranked === null) {
-            return $this->rows(entity: $modelName, keyword: $keyword, limit: $limit);
+            return $this->rows(entity: $entity, keyword: $keyword, limit: $limit);
         }
 
         if ($ranked === []) {
@@ -536,11 +532,7 @@ final class CatalogSearchService
         }
 
         try {
-            $model = $this->mvcFactory->createModel($modelName, 'Site', ['ignore_request' => true]);
-
-            if (!$model) {
-                return [];
-            }
+            $model = $this->entityModel($entity);
 
             $model->getState('list.ordering');
 
@@ -639,6 +631,22 @@ final class CatalogSearchService
     }
 
     /**
+     * The Site list model an auxiliary entity is read through, request-blind (`ignore_request`, see {@see rows()}).
+     *
+     * @param SearchEntity $entity CATEGORY or MANUFACTURER.
+     *
+     * @return CategoriesModel|ManufacturersModel
+     *
+     * @since  2.3.0
+     */
+    private function entityModel(SearchEntity $entity): ListModel
+    {
+        return $entity === SearchEntity::CATEGORY
+            ? Models::create(CategoriesModel::class, ['ignore_request' => true], $this->mvcFactory)
+            : Models::create(ManufacturersModel::class, ['ignore_request' => true], $this->mvcFactory);
+    }
+
+    /**
      * Search one auxiliary entity's Site list model: the LIKE path, and the permanent
      * fallback of {@see auxiliaryRows()}.
      *
@@ -648,7 +656,7 @@ final class CatalogSearchService
      * state as already set, so `populateState()` never runs and cannot overwrite the
      * setters below.
      *
-     * @param string $entity Model name: `Categories` or `Manufacturers`.
+     * @param SearchEntity $entity CATEGORY or MANUFACTURER.
      * @param string $keyword Cleaned keyword.
      * @param int $limit Maximum rows.
      *
@@ -656,14 +664,10 @@ final class CatalogSearchService
      *
      * @since  2.0.0
      */
-    private function rows(string $entity, string $keyword, int $limit): array
+    private function rows(SearchEntity $entity, string $keyword, int $limit): array
     {
         try {
-            $model = $this->mvcFactory->createModel($entity, 'Site', ['ignore_request' => true]);
-
-            if (!$model) {
-                return [];
-            }
+            $model = $this->entityModel($entity);
 
             $model->getState('list.ordering');
 
@@ -676,7 +680,7 @@ final class CatalogSearchService
 
             return \is_array($items) ? $items : [];
         } catch (Throwable $e) {
-            $this->log(\sprintf('%s search failed', $entity), ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
+            $this->log(\sprintf('%s search failed', $entity->value), ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
 
             return [];
         }

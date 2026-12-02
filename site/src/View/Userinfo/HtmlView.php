@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\View\Userinfo;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -54,7 +55,7 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // Alternative main layout: explicit menu/request layout wins, otherwise the
         // menu-merged params (menu item, then global config) decide.

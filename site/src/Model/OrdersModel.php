@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Model;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -43,7 +44,7 @@ class OrdersModel extends ListModel
     protected function populateState($ordering = null, $direction = null)
     {
         $app = Factory::getApplication();
-        $params = $app->getParams('com_alfa');
+        $params = PageParams::of($app);
 
         $this->setState('params', $params);
         $this->setState('customer.id', (int) $app->getIdentity()->id);

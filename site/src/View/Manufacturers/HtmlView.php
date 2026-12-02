@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\View\Manufacturers;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Factory;
@@ -56,7 +57,7 @@ class HtmlView extends BaseHtmlView
         $this->state = $this->get('State');
         $this->items = $this->get('Items');
         $this->pagination = $this->get('Pagination');
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // Alternative main layout: explicit menu/request layout wins, otherwise the
         // menu-merged params (menu item, then global config) decide.

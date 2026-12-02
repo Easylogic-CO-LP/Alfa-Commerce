@@ -895,24 +895,6 @@ parameters:
 			path: administrator/src/Service/Order/Transition.php
 
 		-
-			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\ModelInterface\:\:getItems\(\)\.$#'
-			identifier: method.notFound
-			count: 3
-			path: administrator/src/Service/Search/CatalogSearchService.php
-
-		-
-			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\ModelInterface\:\:getState\(\)\.$#'
-			identifier: method.notFound
-			count: 3
-			path: administrator/src/Service/Search/CatalogSearchService.php
-
-		-
-			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\ModelInterface\:\:setState\(\)\.$#'
-			identifier: method.notFound
-			count: 15
-			path: administrator/src/Service/Search/CatalogSearchService.php
-
-		-
 			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\Service\\Stats\\DashboardStatsService\:\:excludeCompleted\(\) is unused\.$#'
 			identifier: method.unused
 			count: 1
@@ -929,12 +911,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: administrator/src/Setup/TourSeeder.php
-
-		-
-			message: '#^Call to an undefined method Joomla\\CMS\\Toolbar\\ToolbarButton\:\:url\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: administrator/src/Toolbar/PanelToolbar.php
 
 		-
 			message: '#^Method Alfa\\Component\\Alfa\\Administrator\\View\\AlfaHtmlView\:\:display\(\) with return type void returns null but should not return anything\.$#'
@@ -1039,12 +1015,6 @@ parameters:
 			path: plugins/system/alfasync/src/Extension/Alfasync.php
 
 		-
-			message: '#^Call to an undefined method Joomla\\CMS\\Application\\CMSWebApplicationInterface\:\:getParams\(\)\.$#'
-			identifier: method.notFound
-			count: 4
-			path: site/src/Controller/CartController.php
-
-		-
 			message: '#^If condition is always true\.$#'
 			identifier: if.alwaysTrue
 			count: 1
@@ -1147,12 +1117,6 @@ parameters:
 			path: site/src/Model/ItemModel.php
 
 		-
-			message: '#^Call to an undefined method Joomla\\CMS\\Application\\CMSApplication\:\:getParams\(\)\.$#'
-			identifier: method.notFound
-			count: 3
-			path: site/src/Model/ItemsModel.php
-
-		-
 			message: '#^Parameter \#1 \$ids of method Alfa\\Component\\Alfa\\Site\\Model\\ItemsModel\:\:getRecordsByIds\(\) expects array\<int\>, array\<string\> given\.$#'
 			identifier: argument.type
 			count: 2
@@ -1193,24 +1157,6 @@ parameters:
 			identifier: identical.alwaysFalse
 			count: 1
 			path: site/src/Model/UrlListModel.php
-
-		-
-			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\ModelInterface\:\:getItems\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: site/src/Service/Cart/CartHydrator.php
-
-		-
-			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\ModelInterface\:\:setPricingIntent\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: site/src/Service/Cart/CartHydrator.php
-
-		-
-			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\ModelInterface\:\:setState\(\)\.$#'
-			identifier: method.notFound
-			count: 5
-			path: site/src/Service/Cart/CartHydrator.php
 
 		-
 			message: '#^Cannot call method touch\(\) on null\.$#'
