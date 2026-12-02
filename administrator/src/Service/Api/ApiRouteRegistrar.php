@@ -515,6 +515,7 @@ final class ApiRouteRegistrar
                 default => ApiRequestEvent::KIND_RAW,
             },
             maxBody: $maxBody,
+            formatDeclared: \array_key_exists('format', $defaults),
         );
     }
 

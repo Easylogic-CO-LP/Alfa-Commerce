@@ -31,6 +31,7 @@ final class ApiRouteDeclaration
      * @param string $mediaType The one media type it answers.
      * @param string $kind ApiRequestEvent::KIND_JSONAPI, KIND_JSON or KIND_RAW.
      * @param int $maxBody The largest body it takes, in bytes.
+     * @param bool $formatDeclared Whether the route names its format; false when it takes Joomla's default, JSON:API.
      *
      * @since  2.3.0
      */
@@ -45,6 +46,7 @@ final class ApiRouteDeclaration
         public readonly string $mediaType,
         public readonly string $kind,
         public readonly int $maxBody,
+        public readonly bool $formatDeclared = true,
     ) {
     }
 

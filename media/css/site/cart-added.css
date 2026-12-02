@@ -7,7 +7,10 @@
 
 /* Add-to-cart confirmation card (the `cart.added` layout). The layout's attributes
    choose placement and entrance, the script stamps the open/closing state; only
-   opacity and transform animate. Phones always get a bottom sheet. */
+   opacity and transform animate. Phones always get a bottom sheet. The script
+   appends the card to the body, outside the shop's wrapper: every token it reads
+   carries the palette's own light value, so it reads even where a template
+   declares the tokens on the wrapper alone. */
 :where(.cart-added) {
     --cart-added-offset-y: 16px;
     --cart-added-offset-x: 16px;
@@ -69,8 +72,8 @@
     display: grid;
     gap: 14px;
     padding: 18px 20px;
-    color: var(--alfa-surface-color);
-    background: var(--alfa-surface);
+    color: var(--alfa-surface-color, inherit);
+    background: var(--alfa-surface, #ffffff);
     border-radius: 6px;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
 }
@@ -87,7 +90,7 @@
 }
 
 :where(.cart-added)[data-outcome="rejected"] .cart-added-title {
-    color: var(--alfa-error-color);
+    color: var(--alfa-error-color, #b91c1c);
 }
 
 :where(.cart-added) .cart-added-close {
@@ -129,14 +132,14 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    color: var(--alfa-muted-color);
+    color: var(--alfa-muted-color, #6b7280);
 }
 
 :where(.cart-added) .cart-added-meta {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
-    color: var(--alfa-muted-color);
+    color: var(--alfa-muted-color, #6b7280);
 }
 
 :where(.cart-added) .cart-added-summary {
