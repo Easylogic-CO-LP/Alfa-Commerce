@@ -36,12 +36,19 @@
  *   [PF2] ★ a variant's price row that takes more than 100% off, more than the product's lowest price off, or writes
  *         its amount below zero is refused, named by its row; 100% off, the lowest price off and an increase are not;
  *         with no lowest price known no amount is judged.
- *   [PF3] ★ the product's lowest price is its own price rows' lowest, a row's sale where it has one; none without rows.
+ *   [PF3] ★ the product's lowest price is its own price rows' lowest, a row's sale where it has one, before tax and
+ *         with the product's tax; none without rows.
  *   [PF4] ★ the variants grid's price cell is judged the same way, named by its variant; an option's price change too.
  *   [PF5] ★ a cart rule that takes more than 100% off, or a value below zero, is refused by its table; 100% and an
  *         amount are not.
  *   [PF6] the editor says under a sale more than 100% off that a sale can take the whole price, never more, and the
  *         percent input stops at 100; prices.js keeps the sentence live.
+ *   [PF7] ★ a decrease on the final price is judged against the product's final price, with the tax it takes where its
+ *         form shows its final price: an amount between the net and the final price is taken, one above the final
+ *         refused naming it, in a variant's price row, the variants grid and an option.
+ *   [PF8] ★ the variants grid is judged against the product's prices as the same save leaves them: the rows it writes
+ *         (raised, lowered, one switched off), and the item save hands them over; an option's check reads the rows
+ *         the save wrote before it.
  *   [API] ★ the item form loaded for the REST API keeps Joomla's Date parsing on its publish dates: an ISO UTC
  *         value with seconds, T and Z is stored unchanged, an offset is that moment, text without an offset is read
  *         in the API user's zone, as before; the item screen's own form keeps the operator's language order.
@@ -75,10 +82,12 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
@@ -443,7 +452,9 @@ Factory::$language = $english;
 $app->loadLanguage($english);
 $english->load('com_alfa', JPATH_ADMINISTRATOR);
 
-$adjust = static fn (string $operation, string $value): array => ['_mode' => 'adjust', 'operation' => $operation, 'value' => $value, 'adjust_target' => 'start'];
+$adjust = static fn (string $operation, string $value, string $target = 'start'): array => ['_mode' => 'adjust', 'operation' => $operation, 'value' => $value, 'adjust_target' => $target];
+$before = static fn (string $amount): string => Text::sprintf('COM_ALFA_PRICE_FLOOR_BEFORE_TAX', $amount);
+$withTax = static fn (string $amount): string => Text::sprintf('COM_ALFA_PRICE_FLOOR_WITH_TAX', $amount);
 check('[PF1] ★ a sale below zero (150% off) and a price below zero are refused, named by their rows; a sale of 0 and a price of 0 are not',
     ItemModel::priceRefusals(rows: [
         ['value' => '100', 'override_value' => '-50', 'override_type' => 'start'],
@@ -453,8 +464,8 @@ check('[PF1] ★ a sale below zero (150% off) and a price below zero are refused
     ]),
     [Text::sprintf('COM_ALFA_PRICES_SALE_BELOW_ZERO', 1, '-50'), Text::sprintf('COM_ALFA_PRICES_VALUE_BELOW_ZERO', 2, '-1')]);
 check('[PF2] ★ a variant\'s row taking more than 100% off, more than the lowest price off, or written below zero is refused; 100% off, the lowest price off and an increase are not',
-    ItemModel::priceRefusals(rows: [$adjust('-%', '150'), $adjust('-%', '100'), $adjust('-', '120'), $adjust('-', '100'), $adjust('+', '-5'), $adjust('+', '500'), $adjust('%', '150')], lowest: '100.00000000'),
-    [Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', 1, '150'), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '120', '100.00'), Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', 5, '-5')]);
+    ItemModel::priceRefusals(rows: [$adjust('-%', '150'), $adjust('-%', '100'), $adjust('-', '120'), $adjust('-', '100'), $adjust('+', '-5'), $adjust('+', '500'), $adjust('%', '150')], lowest: ['net' => '100.00000000', 'final' => '124.00000000']),
+    [Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', 1, '150'), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '120', $before('100.00')), Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', 5, '-5')]);
 check('[PF2] with no lowest price known, no amount is judged', ItemModel::priceRefusals(rows: [$adjust('-', '120')]), []);
 
 $floor = ['error' => 'not run'];
@@ -472,40 +483,74 @@ try {
 
     $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$itemId}, " . $db->quote('pf-' . $run) . ', ' . $db->quote('PF-' . $run) . ', 1)')->execute();
     $combinationId = (int) $db->insertid();
-    echo 'fixture ids: alfa_items=' . $itemId . ' alfa_item_combinations=' . $combinationId . " (inside the rolled-back transaction)\n";
+
+    // The product's tax, known: the shop's own taxes off inside the transaction, and the run's 24% naming the product.
+    $db->setQuery("UPDATE `{$p}alfa_taxes` SET state = 0 WHERE state = 1")->execute();
+    $names = [];
+
+    foreach ($db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: ['en-GB'] as $tag) {
+        $names['name_' . MultilingualHelper::normaliseTag(tag: (string) $tag)] = 'PF disposable tax ' . $run;
+    }
+
+    $taxData = ['id' => 0, 'state' => 1, 'behavior' => 0, 'value' => '24', 'categories' => [$category], 'items' => [$itemId], 'manufacturers' => [0], 'places' => [0], 'usergroups' => [0], 'users' => [0]] + $names;
+    $app->getInput()->post->set('jform', $taxData);
+    $taxModel = $factory->createModel('Tax', 'Administrator', ['ignore_request' => true]);
+
+    if (!$taxModel->save($taxData)) {
+        throw new \RuntimeException('tax save refused: ' . $taxModel->getError());
+    }
+
+    PriceDataLoader::forgetLoaded();
+    echo 'fixture ids: alfa_items=' . $itemId . ' alfa_item_combinations=' . $combinationId . ' alfa_taxes=' . (int) $taxModel->getState('tax.id') . " (inside the rolled-back transaction)\n";
 
     $label = (string) ((new \ReflectionMethod(ItemFieldsAdminHelper::class, 'combinationLabels'))->invoke(null, $itemId)[$combinationId] ?? ('#' . $combinationId));
-    $cell = static fn (string $mode, string $operation, string $value): array => ItemFieldsAdminHelper::combinationSaveRefusals(
+    $cell = static fn (string $mode, string $operation, string $value, string $target = 'start', ?array $productRows = null): array => ItemFieldsAdminHelper::combinationSaveRefusals(
         itemId: $itemId,
-        payload: [$combinationId => ['quick' => ['mode' => $mode, 'operation' => $operation, 'value' => $value, 'target' => 'start']]],
+        payload: [$combinationId => ['quick' => ['mode' => $mode, 'operation' => $operation, 'value' => $value, 'target' => $target]]],
         deletedCombinationIds: '',
+        productRows: $productRows,
     );
-    $option = static fn (string $operation, string $amount): array => array_map(
+    $lowest = PriceFloor::lowestOf(itemId: $itemId);
+    $option = static fn (string $operation, string $amount, string $applyOn = 'start'): array => array_map(
         static fn (object $refusal): string => (string) $refusal->sentence,
-        (new \ReflectionMethod(ItemOptionService::class, 'deltaRefusals'))->invoke(null, ['operation' => $operation, 'amount' => $amount, 'apply_on' => null], '/options/0', 0, PriceFloor::lowestOf(itemId: $itemId)),
+        (new \ReflectionMethod(ItemOptionService::class, 'deltaRefusals'))->invoke(null, ['operation' => $operation, 'amount' => $amount, 'apply_on' => $applyOn], '/options/0', 0, $lowest),
     );
+    $active = static fn (string $value, string $status = '1'): array => ['id' => 0, 'value' => $value, 'override_value' => '', 'override_type' => 'start', 'price_status' => $status];
     $floor = [
-        'lowest' => [PriceFloor::lowestOf(itemId: $itemId), PriceFloor::lowestOf(itemId: 0)],
+        'lowest' => [$lowest, PriceFloor::lowestOf(itemId: 0)],
         'label' => htmlspecialchars($label, ENT_QUOTES, 'UTF-8'),
         'grid' => [$cell('adjust', '-%', '150'), $cell('adjust', '-', '90'), $cell('adjust', '+', '-5'), $cell('price', '+', '-3'), $cell('adjust', '-', '80'), $cell('adjust', '-%', '100')],
         'options' => [$option('-%', '150'), $option('-', '90'), $option('-', '-5'), $option('-', '80'), $option('%', '150')],
+        'final' => [
+            'rows' => ItemModel::priceRefusals(rows: [$adjust('-', '90', 'final'), $adjust('-', '99.2', 'final'), $adjust('-', '100', 'final'), $adjust('-', '90', 'start')], lowest: $lowest),
+            'grid' => [$cell('adjust', '-', '90', 'final'), $cell('adjust', '-', '100', 'final')],
+            'options' => [$option('-', '90', 'final'), $option('-', '100', 'final')],
+        ],
+        'saved' => [
+            'raised' => $cell('adjust', '-', '90', 'start', [$active('150')]),
+            'lowered' => $cell('adjust', '-', '60', 'start', [$active('50')]),
+            'off' => $cell('adjust', '-', '90', 'start', [$active('150'), $active('10', '0')]),
+            'none' => $cell('adjust', '-', '500', 'start', []),
+        ],
     ];
 } catch (\Throwable $e) {
     $floor = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
     $db->transactionRollback();
+    PriceDataLoader::forgetLoaded();
 }
 
 if (isset($floor['error'])) {
     check('[PF3] the fixtures and the readings', $floor, 'readings');
 } else {
     $v = $floor['label'];
-    check('[PF3] ★ the product\'s lowest price is its rows\' lowest, a row\'s sale where it has one (a price of 100, a sale of 80); none without rows', $floor['lowest'], ['80.00000000', null]);
+    check('[PF3] ★ the product\'s lowest price is its rows\' lowest, a row\'s sale where it has one (a price of 100, a sale of 80), before tax and with its 24% tax; none without rows',
+        $floor['lowest'], [['net' => '80.00000000', 'final' => '99.20000000'], null]);
     check('[PF4] ★ the variants grid\'s price cell taking more than 100% off, more than the lowest price off, written below zero, or a price below zero is refused, named by its variant; the lowest price off and 100% off are not',
         $floor['grid'],
         [
             [Text::sprintf('COM_ALFA_COMBI_ADJUST_PERCENT_RANGE', $v, '150')],
-            [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '90', '80.00')],
+            [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '90', $before('80.00'))],
             [Text::sprintf('COM_ALFA_COMBI_ADJUST_SIGNED', $v, '-5')],
             [Text::sprintf('COM_ALFA_COMBI_PRICE_BELOW_ZERO', $v, '-3')],
             [],
@@ -515,12 +560,32 @@ if (isset($floor['error'])) {
         $floor['options'],
         [
             [Text::sprintf('COM_ALFA_OPTION_PERCENT_RANGE', '', '150')],
-            [Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', '', '90', '80.00')],
+            [Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', '', '90', $before('80.00'))],
             [Text::sprintf('COM_ALFA_OPTION_AMOUNT_SIGNED', '', '-5')],
             [],
             [],
         ]);
+    check('[PF7] ★ a decrease on the final price is judged against the final price with the product\'s tax (99.20): 90 and 99.20 off are taken, 100 off is refused naming it; 90 off the net price (80) is refused',
+        $floor['final']['rows'],
+        [Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '100', $withTax('99.20')), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 4, '90', $before('80.00'))]);
+    check('[PF7] ★ the variants grid and an option on the final price take 90 off and refuse 100 off, naming the final price with tax',
+        [$floor['final']['grid'], $floor['final']['options']],
+        [
+            [[], [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '100', $withTax('99.20'))]],
+            [[], [Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', '', '100', $withTax('99.20'))]],
+        ]);
+    check('[PF8] ★ the variants grid is judged against the prices the same save writes: 90 off is taken when the save raises the price to 150, 60 off refused when it lowers it to 50 (the stored 80 would say the reverse), a row the save switches off is not counted, and a save that leaves no price row judges no amount',
+        $floor['saved'],
+        ['raised' => [], 'lowered' => [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '60', $before('50.00'))], 'off' => [], 'none' => []]);
 }
+
+$itemModelSource = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/ItemModel.php');
+check('[PF8] the item save hands the grid\'s two checks the product\'s rows it writes, and writes the product\'s rows before its options, whose check reads them',
+    [
+        substr_count($itemModelSource, "productRows: \\is_array(\$data['prices'] ?? null) ? \$data['prices'] : null") + substr_count($itemModelSource, "productRows:           \\is_array(\$data['prices'] ?? null) ? \$data['prices'] : null"),
+        strpos($itemModelSource, '$this->setPrices($currentId') !== false && strpos($itemModelSource, '$this->setPrices($currentId') < (int) strpos($itemModelSource, '$this->saveOptionLists(itemId:'),
+    ],
+    [2, true]);
 
 $cartRule = static function (string $action, string $value) use ($factory): array {
     $table = $factory->createTable('Cartrule', 'Administrator');

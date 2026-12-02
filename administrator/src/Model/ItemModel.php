@@ -1316,7 +1316,8 @@ class ItemModel extends AlfaAdminModel
         $priceCells = $pk > 0 ? ItemFieldsAdminHelper::priceCells(payload: \is_array($data['combination_price_cells'] ?? null) ? $data['combination_price_cells'] : []) : [];
 
         if ($priceCells !== []) {
-            $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $priceCells, deletedCombinationIds: '');
+            // Judged against the product's prices as this save leaves them.
+            $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $priceCells, deletedCombinationIds: '', productRows: \is_array($data['prices'] ?? null) ? $data['prices'] : null);
 
             if ($cellRefusals !== []) {
                 return $this->refuseSave(messages: array_values($cellRefusals));
@@ -3188,6 +3189,8 @@ class ItemModel extends AlfaAdminModel
                 itemId:                $pk,
                 payload:               (array) ($data['combinations'] ?? []),
                 deletedCombinationIds: (string) ($data['deleted_combination_ids'] ?? ''),
+                // The grid's price cells, judged against the product's prices as this save leaves them.
+                productRows:           \is_array($data['prices'] ?? null) ? $data['prices'] : null,
             ));
         }
 
@@ -3577,14 +3580,15 @@ class ItemModel extends AlfaAdminModel
      *
      * @param array $rows jform[prices] as the item screen's pre-save hook hands them, or the REST API's rows: the
      *                    dates as stored, UTC text.
-     * @param string|null $lowest The product's lowest price (PriceFloor::lowestOf()), for a variant's rows; null
+     * @param array{net: string, final: string}|null $lowest The product's lowest price (PriceFloor::lowestOf()), for a
+     *                                                       variant's rows, each judged on its own base; null
      *                            judges no decrease by an amount.
      *
      * @return string[] One refusal per figure, sale or period refused.
      *
      * @since  2.3.0
      */
-    public static function priceRefusals(array $rows, ?string $lowest = null): array
+    public static function priceRefusals(array $rows, ?array $lowest = null): array
     {
         $refusals = [];
         $position = 0;
@@ -3625,12 +3629,14 @@ class ItemModel extends AlfaAdminModel
                     }
                 }
             } elseif (isset($figures['value'])) {
-                $refusal = PriceFloor::changeRefusal(operation: \is_string($row['operation'] ?? null) ? $row['operation'] : null, figure: $figures['value'], lowest: $lowest);
+                // The base the change is taken off: the net price, or the final price with the product's tax.
+                $target = (string) ($row['adjust_target'] ?? $row['override_type'] ?? 'start') === 'final' ? 'final' : 'start';
+                $refusal = PriceFloor::changeRefusal(operation: \is_string($row['operation'] ?? null) ? $row['operation'] : null, figure: $figures['value'], lowest: $lowest, target: $target);
 
                 if ($refusal !== null) {
                     $refusals[] = match ($refusal) {
                         PriceFloor::PERCENT => Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', $position, $shown($row['value'])),
-                        PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', $position, $shown($row['value']), $shown(PriceFloor::shown((string) $lowest))),
+                        PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', $position, $shown($row['value']), $shown(PriceFloor::shownLowest(lowest: (array) $lowest, target: $target))),
                         default => Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', $position, $shown($row['value'])),
                     };
                 }
