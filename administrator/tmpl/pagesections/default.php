@@ -13,7 +13,6 @@ use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -74,9 +73,6 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                             <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_PAGESECTIONS_TITLE', 'title', $listDirn, $listOrder); ?>
                         </th>
                         <th scope="col" class="d-none d-md-table-cell">
-                            <?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_TYPE'); ?>
-                        </th>
-                        <th scope="col" class="d-none d-md-table-cell">
                             <?php echo Text::_('COM_ALFA_PAGESECTIONS_PLACEMENT'); ?>
                         </th>
                         <th scope="col" class="d-none d-md-table-cell">
@@ -91,15 +87,9 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                     <tbody <?php if (!empty($saveOrder)) : ?> class="js-draggable" data-url="<?php echo $saveOrderingUrl; ?>" data-direction="<?php echo strtolower($listDirn); ?>" <?php endif; ?>>
                     <?php foreach ($this->items as $i => $item) : ?>
                         <?php
-                            $type = PageSectionType::tryOf((string) $item->type) ?? PageSectionType::Text;
-
-                            // A section without a title of its own is named by its field or its block, else by its key.
+                            // A section without a title of its own is named by its one variable, else by its key.
                             $title = trim((string) $item->title);
-                            $shownAs = match ($type) {
-                                PageSectionType::Field => (string) $item->field_name,
-                                PageSectionType::PaymentMethods, PageSectionType::ShipmentMethods => Text::_($type->text()),
-                                default => '',
-                            };
+                            $shownAs = (string) ($item->shown_as ?? '');
                             $name = $title !== '' ? $title : ($shownAs !== '' ? $shownAs : (string) $item->section_key);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group="1" data-transition>
@@ -164,12 +154,6 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                 <?php endif; ?>
                             </td>
                             <td class="d-none d-md-table-cell">
-                                <?php echo Text::_($type->text()); ?>
-                                <?php if ($type === PageSectionType::Field) : ?>
-                                    <div class="small text-muted"><?php echo $this->escape((string) $item->field_name !== '' ? (string) $item->field_name : '#' . (int) $item->field_id); ?></div>
-                                <?php endif; ?>
-                            </td>
-                            <td class="d-none d-md-table-cell">
                                 <?php echo Text::_(PageSectionPlacement::of((string) $item->placement)->text()); ?>
                             </td>
                             <td class="d-none d-md-table-cell">
@@ -177,6 +161,12 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                     <span class="text-muted"><?php echo Text::_('COM_ALFA_PAGESECTIONS_ALL_PRODUCTS'); ?></span>
                                 <?php else : ?>
                                     <?php echo $this->escape(implode(', ', array_column((array) $item->categories, 'name'))); ?>
+                                    <?php if ((int) ($item->with_subcategories ?? 1) === 1) : ?>
+                                        <div class="small text-muted"><?php echo Text::_('COM_ALFA_PAGESECTIONS_WITH_SUBCATEGORIES'); ?></div>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                                <?php if ((array) ($item->excluded_categories ?? []) !== []) : ?>
+                                    <div class="small text-muted"><?php echo Text::sprintf('COM_ALFA_PAGESECTIONS_EXCEPT', $this->escape(implode(', ', array_column((array) $item->excluded_categories, 'name')))); ?></div>
                                 <?php endif; ?>
                             </td>
                             <?php echo Columns::cells($columnsByAnchor, 'categories', $item); ?>

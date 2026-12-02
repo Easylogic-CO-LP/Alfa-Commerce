@@ -9,7 +9,8 @@
  * default), in the Specifications section, or nowhere by itself. The field's plugin asks the item view event for the
  * slot the placement names ($event->placement()); the product's fields reach the template by machine name
  * ($item->fields, ItemField), each with its label, the values the item carries and render(); the page sections
- * (PageSections) carry the Specifications table, and a field is a section of its own through a Field page section.
+ * (PageSections) carry the Specifications table, and a field is a section of its own through a page section of its
+ * variable alone, {afield 12}.
  * A field the customer chooses has no placement, whatever its definition stores: it is drawn in the buy form while
  * the shop sells online, and in catalogue-only mode its values are a read-only row of the Specifications section
  * (ReadOnlyFields). The item field form offers the setting for an informational field only, and shows a note on the
@@ -19,8 +20,8 @@
  *   [FP2] ★ each informational field's surface lands in the slot its placement names, and in no other.
  *   [FP3] ★ render() draws the value's name as the placement would: a table row for the Specifications section, label
  *         and values elsewhere; a field not shown automatically still renders for an override.
- *   [FP4] ★ the page sections carry the Specifications table and a Field page section with its field's values, titled
- *         with the field's name.
+ *   [FP4] ★ the page sections carry the Specifications table and a page section of {afield N} alone with no title,
+ *         showing the field's values and titled with the field's name.
  *   [FP5] ★ a field the customer chooses draws its selector in the buy form while the shop sells online, and nowhere
  *         else, whatever place its definition stores; it answers no placement, FieldPlacement::of() reads none for
  *         it, and the item view event's placement() is its buy form.
@@ -41,8 +42,8 @@
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two categories; one published product of this run's own with a price and eight informational choice
- * fields, one per placement, each with one value the product carries as a specification, and a published Field page
- * section showing the field not shown automatically; another published product with two combinations of a size field
+ * fields, one per placement, each with one value the product carries as a specification, and a published page section
+ * of {afield N} alone showing the field not shown automatically
  * the customer chooses, whose definition stores each place in turn, under the title between the arms. All written
  * inside the fixture transaction and rolled back: nothing survives the run and no shop stock is read or moved. The
  * fields and their values are made before a product is read, and the catalogue's memo of what a product carries is
@@ -72,6 +73,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemViewEvent;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\ItemField;
@@ -81,6 +83,7 @@ use Alfa\Component\Alfa\Site\Helper\ReadOnlyFields;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
@@ -121,6 +124,14 @@ if ($installedTemplates !== []) {
 }
 
 $app->loadDocument();
+
+if (!PluginHelper::isEnabled('system', 'alfasync')) {
+    fwrite(STDERR, "System - Alfa Commerce (plg_system_alfasync) is not installed and enabled on this site.\n");
+    exit(2);
+}
+
+// The system plugin draws a section's variables on onContentPrepare: subscribed as a web request subscribes it.
+PluginHelper::importPlugin('system', 'alfasync');
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
@@ -168,6 +179,9 @@ $census = static function () use ($oracle, $p): array {
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'FP' . $run);
+
+// The page sections' language tables, made before the transaction opens: DDL commits implicitly.
+MultilingualHelper::ensureLangSchema(tableName: PageSectionRecords::TABLE, primaryColumnName: PageSectionRecords::LANG_PK, fields: PageSectionRecords::TEXTS);
 $fx->begin();
 
 try {
@@ -199,14 +213,17 @@ try {
 
     check('fixture: eight fields of this run were made, one per placement', \count($fields), \count(FieldPlacement::cases()));
 
-    // A published Field page section showing the field not shown automatically, with no title of its own.
-    $sectionKey = 'fp-' . $run;
-    $db->setQuery(
-        'INSERT INTO ' . $db->quoteName(PageSectionRecords::TABLE)
-        . ' (' . implode(', ', $db->quoteName(['section_key', 'type', 'field_id', 'state', 'modified', 'ordering'])) . ')'
-        . ' VALUES (' . $db->quote($sectionKey) . ', ' . $db->quote('field') . ', ' . $fields[FieldPlacement::Manual->value]['id'] . ', 1, '
-        . $db->quote(Factory::getDate()->toSql()) . ', 1000000)',
-    )->execute();
+    // A published page section of the field not shown automatically alone, with no title of its own: the product page
+    // titles it with the field's name. Saved as the screen saves it.
+    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+    $sectionModel = $factory->createModel('Pagesection', 'Administrator', ['ignore_request' => true]);
+    $defaultTag = MultilingualHelper::normaliseTag(tag: MultilingualHelper::getDefaultLanguageTag());
+    $sectionSaved = $sectionModel->save([
+        'id' => 0, 'state' => 1, 'categories' => [$category],
+        'body_' . $defaultTag => '<p>{afield ' . $fields[FieldPlacement::Manual->value]['id'] . '}</p>',
+    ]);
+    check('fixture: the page section of {afield N} alone saves without a title', [(bool) $sectionSaved, (string) $sectionModel->getError()], [true, '']);
+    $sectionKey = (string) (int) $sectionModel->getState('pagesection.id');
     PageSectionRecords::forget();
 
     // A field the customer chooses, placed under the title, on a product of its own with a combination per value.
@@ -225,7 +242,6 @@ try {
     $medium = $fx->combination(itemId: $variantItemId, columns: ['state' => 1]);
     $fx->linkValues(combinationId: $medium, valueIds: [(int) $size['values']['Size M ' . $run]]);
 
-    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
     $item = $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($itemId);
 
     /** The slots a field drew a surface in, and the layouts it drew there. */

@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\Language\Text;
+
 /**
  * The variables a shop writes in its texts, the one place that knows how they are written and read: a product's
  * descriptions, a page section's body, a category's or a manufacturer's description, a Joomla article.
@@ -410,6 +412,98 @@ final class TextTokens
         }
 
         return array_values($found);
+    }
+
+    /**
+     * What the shop is told of the variables of a text that are not recognised ({@see self::unrecognised()}), one line
+     * each in the administrator's language: the token as typed and why the page prints nothing for it, or prints it as
+     * typed. {afeild 3} is told it may mean {afield 3}; {alfafield yliko} that the variables start with a now.
+     *
+     * @param string $text The text, HTML.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public static function notices(string $text): array
+    {
+        $out = [];
+
+        foreach (self::unrecognised(text: $text) as ['typed' => $typed, 'reason' => $reason]) {
+            if ($reason !== self::NOT_A_VARIABLE) {
+                $out[] = Text::sprintf($reason, $typed);
+
+                continue;
+            }
+
+            $name = preg_match('/^\{([a-z][a-z_-]*)(.*)\}$/is', $typed, $parts) === 1 ? strtolower($parts[1]) : '';
+            $meant = self::meant(name: $name);
+
+            if (str_starts_with($name, 'alfa')) {
+                $out[] = Text::sprintf('COM_ALFA_TOKEN_NOT_A_VARIABLE_OLD', $typed, '{' . ($meant !== '' ? $meant : self::FIELD) . '}');
+            } elseif ($meant !== '' && $meant !== $name) {
+                $out[] = Text::sprintf(self::NOT_A_VARIABLE, $typed, '{' . $meant . ($parts[2] ?? '') . '}');
+            } else {
+                $out[] = Text::sprintf(self::UNREADABLE, $typed);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The one variable a text is made of, with nothing around it that shows ({ashipping} alone in its paragraph): what
+     * names a section left without a title. Null for a text of words, of two variables or of none, and for a variable
+     * that is not recognised.
+     *
+     * @param string $text The text, HTML.
+     *
+     * @since  2.3.0
+     */
+    public static function single(string $text): ?TextToken
+    {
+        if (!self::has($text, self::NAMES) || preg_match_all(self::pattern(names: self::NAMES), $text, $matches, PREG_SET_ORDER) !== 1) {
+            return null;
+        }
+
+        [$typed, $name, $said] = $matches[0];
+
+        if (self::shows(html: str_replace($typed, '', $text))) {
+            return null;
+        }
+
+        $token = self::parse(name: $name, said: $said, typed: $typed);
+
+        return $token instanceof TextToken ? $token : null;
+    }
+
+    /**
+     * Whether a text holds the whole block of one kind of methods, {apayment} or {ashipping} with no method's number and
+     * no show=: a section that shows it takes it out of the buy box. {ashipping show=label} or {ashipping 2} leaves the
+     * block in the buy box.
+     *
+     * @param string $text The text, HTML.
+     * @param string $name {@see self::PAYMENT} or {@see self::SHIPPING}.
+     *
+     * @since  2.3.0
+     */
+    public static function holdsBlock(string $text, string $name): bool
+    {
+        if (!\in_array($name, [self::PAYMENT, self::SHIPPING], true) || !self::has($text, [$name])) {
+            return false;
+        }
+
+        preg_match_all(self::pattern(names: [$name]), $text, $matches, PREG_SET_ORDER);
+
+        foreach ($matches as [$typed, $typedName, $said]) {
+            $token = self::parse(name: $typedName, said: $said, typed: $typed);
+
+            if ($token instanceof TextToken && $token->id === 0 && $token->show() === '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

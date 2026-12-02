@@ -19,7 +19,8 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\OutputFilter;
@@ -27,16 +28,15 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
-use Joomla\Database\ParameterType;
 use RuntimeException;
 use Throwable;
 
 /**
  * One of the shop's page sections: a section the product pages show under the gallery and the buy box, or at the place
- * of the page its placement names, with its title and body per language, its key, its type, the informational field a
- * field section shows, the categories it applies to, its publishing dates and its access level
- * ({@see PageSectionRecords}). Its place in the list is its place on the page, among the sections shown at the same
- * place.
+ * of the page its placement names, with its title and body per language, its key, the categories it applies to and
+ * whether they reach their subcategories, the categories it is not shown in, its publishing dates and its access level
+ * ({@see PageSectionRecords}). Its body is a text with variables each product fills with its own ({@see TextTokens}).
+ * Its place in the list is its place on the page, among the sections shown at the same place.
  *
  * @since  2.3.0
  */
@@ -95,7 +95,7 @@ class PagesectionModel extends AlfaAdminModel
     }
 
     /**
-     * The section with the categories it applies to.
+     * The section with the categories it applies to and those it is not shown in.
      *
      * @param int|null $pk The record id.
      *
@@ -109,16 +109,19 @@ class PagesectionModel extends AlfaAdminModel
 
         if ($item && !empty($item->id)) {
             $item->categories = array_map('intval', AlfaHelper::getAssocsFromDb((int) $item->id, PageSectionRecords::CATEGORIES, 'page_section_id', 'category_id'));
+            $item->excluded_categories = array_map('intval', AlfaHelper::getAssocsFromDb((int) $item->id, PageSectionRecords::EXCLUDED, 'page_section_id', 'category_id'));
         }
 
         return $item;
     }
 
     /**
-     * Method to save the form data: the row, its title and body per language and its categories, in one transaction.
-     * A new section's key is made from the title in the shop's default language when none is given, and a key another
-     * section holds is given -2, -3 ... and the operator told; a section saved before keeps its key, and a save that
-     * sends another is refused. A text section needs a title in the default language.
+     * Method to save the form data: the row, its title and body per language, its categories and those it is not shown
+     * in, in one transaction. The key is the one given, else the stored one, else made from the title in the shop's
+     * default language; a key another section holds is given -2, -3 ... and the operator told. A section needs a title
+     * in the default language, but for a body there that is one variable the page names (Shipping methods for
+     * {ashipping}, the field's name for {afield 3}). A variable of a body that is not recognised is told after the
+     * save, which it does not stop: the page prints nothing for it, or prints it as typed.
      *
      * @param array $data The form data.
      *
@@ -140,19 +143,21 @@ class PagesectionModel extends AlfaAdminModel
 
         $pk = (int) ($data['id'] ?? (int) $this->getState($this->getName() . '.id'));
         $isNew = $pk <= 0;
-        $type = PageSectionType::tryOf((string) ($data['type'] ?? PageSectionType::Text->value)) ?? PageSectionType::Text;
         $defaultTag = MultilingualHelper::getDefaultLanguageTag();
 
-        // A text section is drawn under its title, and the page leaves a section without one out. A write that leaves
-        // the title out (a REST PATCH of another field) keeps the stored one.
+        // The title and the body in the default language; a write that leaves one out (a REST PATCH of another field)
+        // keeps the stored one.
+        $stored = $isNew ? [] : MultilingualHelper::getMultilingualDataFlat(currentId: $pk, primaryColumnName: PageSectionRecords::LANG_PK, tableName: PageSectionRecords::TABLE);
         $titleKey = MultilingualHelper::buildLangFieldKey('title', $defaultTag);
-        $title = \array_key_exists($titleKey, $data) || $isNew
-            ? (string) ($data[$titleKey] ?? '')
-            : (string) (MultilingualHelper::getMultilingualDataFlat(currentId: $pk, primaryColumnName: PageSectionRecords::LANG_PK, tableName: PageSectionRecords::TABLE)[$titleKey] ?? '');
+        $bodyKey = MultilingualHelper::buildLangFieldKey('body', $defaultTag);
+        $title = (string) (\array_key_exists($titleKey, $data) || $isNew ? ($data[$titleKey] ?? '') : ($stored[$titleKey] ?? ''));
+        $body = (string) (\array_key_exists($bodyKey, $data) || $isNew ? ($data[$bodyKey] ?? '') : ($stored[$bodyKey] ?? ''));
 
-        if ($type === PageSectionType::Text && trim(strip_tags($title)) === '') {
+        // A section is drawn under its title, and the page leaves a section without one out: one variable alone is
+        // titled with its own name.
+        if (trim(strip_tags($title)) === '' && !SectionVariables::namesItself(body: $body)) {
             $code = MultilingualHelper::getDefaultLanguageCode();
-            $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_TEXT_NEEDS_TITLE', (string) (LanguageHelper::getLanguages('lang_code')[$code]->title ?? $code)));
+            $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_NEEDS_TITLE', (string) (LanguageHelper::getLanguages('lang_code')[$code]->title ?? $code)));
 
             return false;
         }
@@ -161,21 +166,23 @@ class PagesectionModel extends AlfaAdminModel
         // its number): the one given, else the stored one, else made from the title; never another section's.
         $givenKey = PageSectionRecords::key((string) ($data['section_key'] ?? ''));
         $key = $givenKey !== '' ? $givenKey : ($isNew ? '' : $this->storedKey(id: $pk));
-        $data['section_key'] = PageSectionRecords::freeKey(db: $this->alfaDriver(), key: $key !== '' ? $key : $this->keyFromData(data: $data, type: $type), id: $isNew ? 0 : $pk);
+        $data['section_key'] = PageSectionRecords::freeKey(db: $this->alfaDriver(), key: $key !== '' ? $key : $this->keyFromData(data: $data, body: $body), id: $isNew ? 0 : $pk);
 
-        // A NEW category must be available (not archived or trashed, not inside an archived or trashed category); one
-        // the section already names is kept. Refused before anything is written.
-        $categoryRefusal = CategoryPickerPolicy::refusalForSave(
-            recordId:     $isNew ? 0 : $pk,
-            posted:       (array) ($data['categories'] ?? []),
-            table:        PageSectionRecords::CATEGORIES,
-            recordColumn: 'page_section_id',
-        );
+        // A NEW category, of either list, must be available (not archived or trashed, not inside an archived or trashed
+        // category); one the section already names is kept. Refused before anything is written.
+        foreach (['categories' => PageSectionRecords::CATEGORIES, 'excluded_categories' => PageSectionRecords::EXCLUDED] as $field => $table) {
+            $categoryRefusal = CategoryPickerPolicy::refusalForSave(
+                recordId:     $isNew ? 0 : $pk,
+                posted:       (array) ($data[$field] ?? []),
+                table:        $table,
+                recordColumn: 'page_section_id',
+            );
 
-        if ($categoryRefusal !== null) {
-            $this->setError($categoryRefusal);
+            if ($categoryRefusal !== null) {
+                $this->setError($categoryRefusal);
 
-            return false;
+                return false;
+            }
         }
 
         // Alfa's before-save is asked before the transaction: no plugin code runs under it.
@@ -214,8 +221,11 @@ class PagesectionModel extends AlfaAdminModel
                 aliasFields:       [],
             );
 
-            // The categories it applies to: no row is every product, so an empty choice writes none.
-            AlfaHelper::setAssocsToDb($currentId, $data['categories'] ?? [], PageSectionRecords::CATEGORIES, 'page_section_id', 'category_id', false);
+            // The categories it applies to (no row is every product, so an empty choice writes none) and those it is not
+            // shown in. A form that chose none posts none; a REST PATCH that leaves a list out is given the stored one.
+            foreach (['categories' => PageSectionRecords::CATEGORIES, 'excluded_categories' => PageSectionRecords::EXCLUDED] as $field => $table) {
+                AlfaHelper::setAssocsToDb($currentId, $data[$field] ?? [], $table, 'page_section_id', 'category_id', false);
+            }
 
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
@@ -230,12 +240,16 @@ class PagesectionModel extends AlfaAdminModel
             $app->enqueueMessage(Text::sprintf('COM_ALFA_PAGESECTION_KEY_GIVEN_OTHER', $givenKey, $data['section_key']), 'warning');
         }
 
+        foreach ($this->variableNotices(data: $data) as $notice) {
+            $app->enqueueMessage($notice, 'warning');
+        }
+
         return true;
     }
 
     /**
-     * Method to delete one or more records, with their texts, their categories and the products' sections that replace
-     * them, in one transaction.
+     * Method to delete one or more records, with their texts, their categories of both lists and the products' sections
+     * that replace them, in one transaction.
      *
      * @param array &$pks An array of record primary keys.
      *
@@ -277,11 +291,13 @@ class PagesectionModel extends AlfaAdminModel
                 return false;
             }
 
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName(PageSectionRecords::CATEGORIES))
-                    ->whereIn($db->quoteName('page_section_id'), $pks),
-            )->execute();
+            foreach ([PageSectionRecords::CATEGORIES, PageSectionRecords::EXCLUDED] as $table) {
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->delete($db->quoteName($table))
+                        ->whereIn($db->quoteName('page_section_id'), $pks),
+                )->execute();
+            }
 
             // MULTILINGUAL: the per-language rows of the deleted sections, with them.
             MultilingualHelper::deleteMultilingualData(
@@ -403,15 +419,15 @@ class PagesectionModel extends AlfaAdminModel
 
     /**
      * The key made from the data, as the item field form makes a field's machine name: the title in the shop's default
-     * language first, then any other language's, transliterated in its language; else the machine name of the field a
-     * field section shows; else the type's own name.
+     * language first, then any other language's, transliterated in its language; else, for a body of one variable, its
+     * name (shipping-methods for {ashipping}); else section.
      *
      * @param array $data The form data (title_<language> keys).
-     * @param PageSectionType $type The section's type.
+     * @param string $body The body in the shop's default language.
      *
      * @since  2.3.0
      */
-    private function keyFromData(array $data, PageSectionType $type): string
+    private function keyFromData(array $data, string $body): string
     {
         $defaultTag = MultilingualHelper::getDefaultLanguageTag();
         $titles = [$defaultTag => (string) ($data[MultilingualHelper::buildLangFieldKey('title', $defaultTag)] ?? '')];
@@ -436,25 +452,34 @@ class PagesectionModel extends AlfaAdminModel
             }
         }
 
-        $fieldId = (int) ($data['field_id'] ?? 0);
+        $key = PageSectionRecords::key(OutputFilter::stringURLSafe(SectionVariables::untitled(db: $this->alfaDriver(), body: $body), self::languageCode($defaultTag)));
 
-        if ($type === PageSectionType::Field && $fieldId > 0) {
-            $db = $this->alfaDriver();
-            $fieldName = (string) $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName('field_name'))
-                    ->from($db->quoteName('#__alfa_item_fields'))
-                    ->where($db->quoteName('id') . ' = :id')
-                    ->bind(':id', $fieldId, ParameterType::INTEGER),
-            )->loadResult();
-            $key = PageSectionRecords::key($fieldName);
+        return $key !== '' ? $key : 'section';
+    }
 
-            if ($key !== '') {
-                return $key;
+    /**
+     * What the operator is told of the variables of the section's bodies that are not recognised, each once, in every
+     * language the save wrote ({@see TextTokens::notices()}).
+     *
+     * @param array $data The saved data (body_<language> keys).
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private function variableNotices(array $data): array
+    {
+        $notices = [];
+
+        foreach ($data as $name => $value) {
+            if (\is_string($value) && str_starts_with((string) $name, 'body_')) {
+                foreach (TextTokens::notices(text: $value) as $notice) {
+                    $notices[$notice] = true;
+                }
             }
         }
 
-        return $type === PageSectionType::Text ? 'section' : $type->value;
+        return array_keys($notices);
     }
 
     /**

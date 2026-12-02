@@ -14,18 +14,6 @@
         >
             <option value="">JOPTION_SELECT_PUBLISHED</option>
         </field>
-
-        <field name="type"
-               type="list"
-               label="COM_ALFA_FORM_LBL_PAGESECTION_TYPE"
-               onchange="this.form.submit();"
-        >
-            <option value="">COM_ALFA_PAGESECTIONS_TYPE_ANY</option>
-            <option value="text">COM_ALFA_PAGESECTION_TYPE_TEXT</option>
-            <option value="payment-methods">COM_ALFA_PAGESECTION_TYPE_PAYMENT_METHODS</option>
-            <option value="shipment-methods">COM_ALFA_PAGESECTION_TYPE_SHIPMENT_METHODS</option>
-            <option value="field">COM_ALFA_PAGESECTION_TYPE_FIELD</option>
-        </field>
     </fields>
 
     <fields name="list">

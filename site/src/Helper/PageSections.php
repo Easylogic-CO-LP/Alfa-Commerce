@@ -13,8 +13,12 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextToken;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
+use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
@@ -29,9 +33,21 @@ defined('_JEXEC') or die;
  * PageSectionRecords::forItem(): the product's categories, the visitor's access levels, the sections' publishing
  * dates), then the product's own sections of their own in the order of its Sections tab, then the sections plugins
  * contribute (the Sections surface) in contribution order. A product's section that replaces a page section stands in
- * its place, with its own title and body where they are written and the page section's own where they are empty, so a
- * body not translated into the page's language shows the page section's; the row's switch alone hides the page section
- * on the product's page. A section with nothing inside, or without a title, is not in the collection.
+ * its place; the row's switch alone hides the page section on the product's page.
+ *
+ * Which title and which body a page section shows, the product's or its own, in the page's language or in the shop's
+ * default one, is weighed in this order: the product's in the page's language, the page section's in the page's
+ * language, the product's in the default language, the page section's in the default language. A Greek title a
+ * product writes for a section therefore never hides the English title of the page section on an English page. A body
+ * in the default language stands only where the shop's Options show the default language for a missing translation.
+ *
+ * A page section's body is a text with variables ({afield 3}, {aproduct weight}, {ashipping}), drawn through Joomla's
+ * content plugins as an article's text is ({@see ContentPrepare}), where Alfa Commerce fills each variable with the
+ * product's own (TextVariables): a variable with nothing to show prints nothing, a line it leaves empty goes, and a
+ * section whose body shows nothing then is not shown, its title included. A section without a title whose body is one
+ * variable is titled with the variable's name, in the page's language: Shipping methods for {ashipping}, the field's
+ * name for {afield 3}. A section whose text holds the whole block of payment or shipping methods ({apayment},
+ * {ashipping}, without a method's number or show=) takes that block out of the buy form ({@see self::holds()}).
  *
  * A page section placed elsewhere on the page ({@see PageSectionPlacement}: under the title, the price or the short
  * description, in the description, beside add to cart, in the buy box) is not in the collection: it is a small block of
@@ -41,15 +57,8 @@ defined('_JEXEC') or die;
  * shown while the section it replaces is, so outside that section's dates, or to a visitor its access level does not
  * admit, neither is. The presentations, tabs and accordion, are those of the sections under the product only.
  *
- * What a page section shows is its type's ({@see PageSectionType}): a text section its title and body; a payment or
- * shipment methods section that block, framed as in the buy form (the layout item.methods), and the buy form then draws
- * no such block ({@see self::holds()}); a field section the values the product carries for its informational field
- * (the layout item.section_field), titled with the field's name when it has no title of its own.
- *
- * The texts the shop writes, the description and the bodies of the text sections and of the product's own, run
- * Joomla's content plugins as an article's text does ({@see ContentPrepare}): once per text in a request, and never
- * the text of a page section a product's section replaces with a body of its own. What a block, a field or a plugin
- * draws in a section is markup already and is left as it is.
+ * The texts the shop writes, the description and the bodies of the sections, run Joomla's content plugins once per text
+ * in a request. What a field or a plugin draws in a section is markup already and is left as it is.
  *
  * Every section has a stable key, from which the page derives its element ids (section-<key>): the page section's
  * number (section-12), description, specifications, own-<id> for a product's section of its own, field-<id> for a
@@ -118,9 +127,14 @@ final class PageSections
             }
         }
 
-        // The product's sections of their own, in the order of its tab.
+        // The product's sections of their own, in the order of its tab: each text in the page's language, else in the
+        // default language (the body as the Options say for a missing translation).
+        $fallsBack = MultilingualHelper::contentTextFallsBack();
+
         foreach ($own as $row) {
-            self::put($sections, 'own-' . (int) ($row->id ?? 0), trim((string) ($row->title ?? '')), ContentPrepare::text((string) ($row->body ?? '')), 'product');
+            $title = self::firstText([(string) ($row->title ?? ''), (string) ($row->default_title ?? '')]);
+            $body = self::firstBody($fallsBack ? [(string) ($row->body ?? ''), (string) ($row->default_body ?? '')] : [(string) ($row->body ?? '')]);
+            self::put($sections, 'own-' . (int) ($row->id ?? 0), $title, $body === null ? '' : ContentPrepare::text($body), 'product');
         }
 
         // The Sections surface: what plugins contribute, in contribution order.
@@ -139,36 +153,29 @@ final class PageSections
             self::put($sections, $key, $title, $body, $isField ? 'field' : 'plugin');
         }
 
-        return array_values(array_filter(
-            $sections,
-            static fn (array $section): bool => trim($section['body']) !== '' && $section['title'] !== '',
-        ));
+        return array_values(array_filter($sections, self::showsSection(...)));
     }
 
     /**
-     * Whether a page section of this type draws its block on the product's page, wherever it is placed: one the visitor
-     * is shown on it (the item's pageSections) that the product neither hides nor replaces with a body of its own. The
-     * buy form draws the payment or the shipment methods block only while no section holds it.
+     * Whether a page section the product's page shows draws the whole block of one kind of methods: one the visitor is
+     * shown on it (the item's pageSections) that the product does not hide, whose text standing on the page, the page
+     * section's or the product's own in its place, holds {apayment} or {ashipping} without a method's number or show=
+     * ({@see TextTokens::holdsBlock()}). The buy form draws that block only while no section holds it; a section that
+     * names only the methods' names, {ashipping show=label}, leaves the block in the buy form.
      *
      * @param object $item The product (pageSections, sections).
-     * @param PageSectionType $type The type, PaymentMethods or ShipmentMethods.
+     * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      *
      * @since  2.3.0
      */
-    public static function holds(object $item, PageSectionType $type): bool
+    public static function holds(object $item, string $variable): bool
     {
         [$replacing] = self::productRows($item);
 
         foreach ((array) ($item->pageSections ?? []) as $general) {
-            $general = (array) $general;
+            $chosen = self::chosen(general: (array) $general, replacing: $replacing);
 
-            if ((string) ($general['type'] ?? '') !== $type->value) {
-                continue;
-            }
-
-            $row = $replacing[(int) ($general['id'] ?? 0)] ?? null;
-
-            if ($row === null || (empty($row->{ItemSections::HIDDEN}) && !self::hasOwnBody($row))) {
+            if ($chosen !== null && TextTokens::holdsBlock(text: $chosen['raw'], name: $variable) && self::titleOf(item: $item, chosen: $chosen) !== '') {
                 return true;
             }
         }
@@ -202,7 +209,7 @@ final class PageSections
 
             $section = self::shown($item, $general, $replacing);
 
-            if ($section !== null && trim($section['body']) !== '' && $section['title'] !== '') {
+            if ($section !== null && self::showsSection($section)) {
                 $placed[$surface->value][] = $section;
             }
         }
@@ -214,7 +221,7 @@ final class PageSections
      * Draw the page sections placed elsewhere than under the product at their places: each a small block of its
      * title and its content (the layout item.section_block, overridable in a template's html/layouts/com_alfa/item/),
      * added to the slot of its place after what the slot holds. The product view calls it once the surfaces are
-     * complete, the payment and shipment methods' among them, whose block a methods section draws.
+     * complete, the payment and shipment methods' among them, whose block {apayment} or {ashipping} draws.
      *
      * @param object $item The product (pageSections, sections, fields, surfaces).
      *
@@ -258,9 +265,8 @@ final class PageSections
     }
 
     /**
-     * A page section as the product's page shows it: its key, its title and its body, the product's section that
-     * replaces it standing in its stead (its title and body where it wrote them, the page section's own where it did
-     * not), keyed by its number. Null for a section the product hides.
+     * A page section as the product's page shows it: its key (its number), its title and its body drawn
+     * ({@see self::chosen()}). Null for a section the product hides.
      *
      * @param object $item The product.
      * @param array $general The page section.
@@ -272,30 +278,140 @@ final class PageSections
      */
     private static function shown(object $item, array $general, array $replacing): ?array
     {
+        $chosen = self::chosen(general: $general, replacing: $replacing);
+
+        if ($chosen === null) {
+            return null;
+        }
+
+        return [
+            'key' => (string) $chosen['id'],
+            'title' => self::titleOf(item: $item, chosen: $chosen),
+            'body' => $chosen['raw'] === '' ? '' : ContentPrepare::text($chosen['raw']),
+            'source' => $chosen['source'],
+        ];
+    }
+
+    /**
+     * The title and the text a page section stands with on the product's page, before its variables are drawn: of the
+     * product's section that replaces it and its own, each weighed in the page's language first, then in the default
+     * language: the product's in the page's language, the page section's in the page's language, the product's in the
+     * default language, the page section's in the default language. A body counts where it shows something (an editor's
+     * empty paragraphs do not); one in the default language only where the Options show the default language for a
+     * missing translation. Null for a section the product hides.
+     *
+     * @param array $general The page section ({@see PageSectionRecords::published()}).
+     * @param array<int, object> $replacing The product's sections that replace a page section, by its id.
+     *
+     * @return array{id: int, title: string, raw: string, source: string}|null
+     *
+     * @since  2.3.0
+     */
+    private static function chosen(array $general, array $replacing): ?array
+    {
         $id = (int) ($general['id'] ?? 0);
 
         if ($id <= 0) {
             return null;
         }
 
-        $key = (string) $id;
-
-        $row = $replacing[(int) ($general['id'] ?? 0)] ?? null;
+        $row = $replacing[$id] ?? null;
 
         // The product hides this page section on its page.
         if ($row !== null && !empty($row->{ItemSections::HIDDEN})) {
             return null;
         }
 
-        // The product's title and body where it wrote them, the page section's own where it did not.
-        $title = trim((string) ($row->title ?? ''));
-        $title = $title !== '' ? $title : self::title($item, $general);
+        $title = self::firstText([
+            (string) ($row->title ?? ''),
+            (string) ($general['title'] ?? ''),
+            (string) ($row->default_title ?? ''),
+            (string) ($general['default_title'] ?? ''),
+        ]);
 
-        if ($row !== null && self::hasOwnBody($row)) {
-            return ['key' => $key, 'title' => $title, 'body' => ContentPrepare::text((string) $row->body), 'source' => 'product'];
+        $bodies = [
+            ['product', (string) ($row->body ?? '')],
+            ['general', (string) ($general['body'] ?? '')],
+        ];
+
+        if (MultilingualHelper::contentTextFallsBack()) {
+            $bodies[] = ['product', (string) ($row->default_body ?? '')];
+            $bodies[] = ['general', (string) ($general['default_body'] ?? '')];
         }
 
-        return ['key' => $key, 'title' => $title, 'body' => self::body($item, $general), 'source' => 'general'];
+        foreach ($bodies as [$source, $body]) {
+            if (ItemSections::hasContent([$body])) {
+                return ['id' => $id, 'title' => $title, 'raw' => $body, 'source' => $source];
+            }
+        }
+
+        return ['id' => $id, 'title' => $title, 'raw' => '', 'source' => 'general'];
+    }
+
+    /**
+     * A chosen section's title: its own, else, for a body that is one variable, the variable's name in the page's
+     * language ({@see self::variableTitle()}).
+     *
+     * @param object $item The product.
+     * @param array{id: int, title: string, raw: string, source: string} $chosen The section as chosen.
+     *
+     * @since  2.3.0
+     */
+    private static function titleOf(object $item, array $chosen): string
+    {
+        if ($chosen['title'] !== '') {
+            return $chosen['title'];
+        }
+
+        $token = TextTokens::single($chosen['raw']);
+
+        return $token === null ? '' : self::variableTitle(item: $item, token: $token);
+    }
+
+    /**
+     * The name of a variable, as a section of that variable alone is titled: a field's name for {afield 3}, the
+     * detail's for {aproduct weight}, Payment methods or Shipping methods for {apayment} and {ashipping}, a method's
+     * own name for {ashipping 2}. '' for a card or a category, which a section names with a title of its own.
+     *
+     * @param object $item The product.
+     * @param TextToken $token The variable.
+     *
+     * @since  2.3.0
+     */
+    private static function variableTitle(object $item, TextToken $token): string
+    {
+        return match ($token->name) {
+            TextTokens::FIELD => (string) (FieldValues::labels(fieldIds: [$token->id])[$token->id] ?? ''),
+            TextTokens::PRODUCT => Text::_('COM_ALFA_VARIABLE_DETAIL_' . strtoupper($token->detail)),
+            TextTokens::PAYMENT => self::methodTitle(item: $item, kind: ProductMethods::PAYMENT, id: $token->id, heading: 'COM_ALFA_ITEM_PAYMENT_METHODS'),
+            TextTokens::SHIPPING => self::methodTitle(item: $item, kind: ProductMethods::SHIPMENT, id: $token->id, heading: 'COM_ALFA_ITEM_SHIPMENT_METHODS'),
+            default => '',
+        };
+    }
+
+    /**
+     * The title of a section of methods alone: the block's heading for all of them, the method's name for one.
+     *
+     * @param object $item The product.
+     * @param string $kind {@see ProductMethods::PAYMENT} or {@see ProductMethods::SHIPMENT}.
+     * @param int $id The method, 0 for all.
+     * @param string $heading The block's heading, a language key.
+     *
+     * @since  2.3.0
+     */
+    private static function methodTitle(object $item, string $kind, int $id, string $heading): string
+    {
+        if ($id === 0) {
+            return Text::_($heading);
+        }
+
+        foreach (ProductMethods::of(kind: $kind, item: $item) as $method) {
+            if ((int) $method->id === $id) {
+                return trim((string) ($method->name ?? ''));
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -328,89 +444,56 @@ final class PageSections
     }
 
     /**
-     * Whether a product's section that replaces a page section has a body of its own in the page's language: text, or
-     * an element that shows without text. An empty body, an editor's empty paragraphs or a body not translated into the
-     * page's language shows the page section's own.
+     * Whether a section is shown: it has a title, and its body, once drawn, holds more than an emptied editor leaves
+     * (empty paragraphs, line breaks, spaces). A body its variables left with nothing is not shown; one a plugin filled
+     * with markup that shows without words, a module's box, is.
      *
-     * @param object $row The product's section (body).
+     * @param array{key: string, title: string, body: string, source: string} $section The section.
      *
      * @since  2.3.0
      */
-    private static function hasOwnBody(object $row): bool
+    private static function showsSection(array $section): bool
     {
-        return ItemSections::hasContent([(string) ($row->body ?? '')]);
+        return $section['title'] !== ''
+            && trim((string) preg_replace('#</?p\b[^>]*>|<br\s*/?>|&nbsp;|\x{00A0}#iu', '', $section['body'])) !== '';
     }
 
     /**
-     * A page section's title: its own, else its field's name for a field section, else its block's heading for a
-     * payment or shipment methods section.
+     * The first of these texts that is not empty, trimmed; '' when none is.
      *
-     * @param object $item The product.
-     * @param array $general The page section.
+     * @param list<string> $texts The texts, in the order they are weighed.
      *
      * @since  2.3.0
      */
-    private static function title(object $item, array $general): string
+    private static function firstText(array $texts): string
     {
-        $title = trim((string) ($general['title'] ?? ''));
+        foreach ($texts as $text) {
+            $text = trim($text);
 
-        if ($title !== '') {
-            return $title;
-        }
-
-        return match (PageSectionType::tryOf((string) ($general['type'] ?? ''))) {
-            PageSectionType::Field => (string) (self::field($item, (int) ($general['field_id'] ?? 0))->label ?? ''),
-            PageSectionType::PaymentMethods => Text::_('COM_ALFA_ITEM_PAYMENT_METHODS'),
-            PageSectionType::ShipmentMethods => Text::_('COM_ALFA_ITEM_SHIPMENT_METHODS'),
-            default => '',
-        };
-    }
-
-    /**
-     * A page section's body on this product's page, by its type.
-     *
-     * @param object $item The product.
-     * @param array $general The page section.
-     *
-     * @since  2.3.0
-     */
-    private static function body(object $item, array $general): string
-    {
-        $type = PageSectionType::tryOf((string) ($general['type'] ?? ''));
-
-        if ($type === PageSectionType::PaymentMethods || $type === PageSectionType::ShipmentMethods) {
-            return Layout::render('item.methods', [
-                'item' => $item,
-                'kind' => $type === PageSectionType::PaymentMethods ? 'payment' : 'shipment',
-                'heading' => false,
-            ]);
-        }
-
-        if ($type === PageSectionType::Field) {
-            $field = self::field($item, (int) ($general['field_id'] ?? 0));
-
-            if ($field === null || empty($field->informational) || ($field->value ?? []) === []) {
-                return '';
+            if ($text !== '') {
+                return $text;
             }
-
-            return Layout::render('item.section_field', ['field' => $field, 'values' => $field->value, 'item' => $item]);
         }
 
-        return ContentPrepare::text((string) ($general['body'] ?? ''));
+        return '';
     }
 
     /**
-     * One of the product's fields, by id: the entry the page reads ($item->fields), or null when the product does not
-     * carry the field.
+     * The first of these bodies that shows something; null when none does.
      *
-     * @param object $item The product.
-     * @param int $fieldId The field.
+     * @param list<string> $bodies The bodies, in the order they are weighed.
      *
      * @since  2.3.0
      */
-    private static function field(object $item, int $fieldId): ?object
+    private static function firstBody(array $bodies): ?string
     {
-        return $fieldId > 0 ? ItemFieldsHelper::find($item, $fieldId) : null;
+        foreach ($bodies as $body) {
+            if (ItemSections::hasContent([$body])) {
+                return $body;
+            }
+        }
+
+        return null;
     }
 
     /**
