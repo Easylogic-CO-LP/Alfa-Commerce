@@ -637,7 +637,7 @@
     {
       "name": "com_alfa.orders",
       "type": "style",
-      "uri": "com_alfa/site/orders.css",
+      "uri": "com_alfa/site/orders.min.css",
       "dependencies": [
         "com_alfa.general"
       ]
