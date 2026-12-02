@@ -11,22 +11,33 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
+use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
+use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
+use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
 use Alfa\Component\Alfa\Administrator\Service\Order\LinePricing;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StaffSettleResult;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\CartRules\CouponOutcome;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
@@ -38,6 +49,7 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
+use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
@@ -80,6 +92,13 @@ class OrderopsController extends OrdersController
      * @since  2.0.0
      */
     private const STATUS_TASK = 'changeStatus';
+
+    /**
+     * The tasks that issue a document or propose one, each asking Sales Documents create beside Orders edit.
+     *
+     * @since 2.3.0
+     */
+    private const DOCUMENT_TASKS = ['issueDocument', 'correction', 'issueCorrection'];
 
     /**
      * What a payment's change takes: its method, the provider's reference and the note, as the payment window changes
@@ -137,6 +156,11 @@ class OrderopsController extends OrdersController
             return ApiTaskAccess::asks($this->actionPermission(action: 'view'), AdminOrderModel::STATUS_CHANGE_ACTION);
         }
 
+        // Issuing a document asks what the Documents panel's Issue asks: Orders edit and Sales Documents create.
+        if (\in_array($task, self::DOCUMENT_TASKS, true)) {
+            return ApiTaskAccess::asks($this->actionPermission(action: 'edit'), AlfaHelper::permissionName(section: 'documents', action: 'create'));
+        }
+
         return ApiTaskAccess::asks($this->actionPermission(action: 'edit'));
     }
 
@@ -144,7 +168,8 @@ class OrderopsController extends OrdersController
      * Add a product line to an order.
      *
      * POST v1/alfa/orders/:id/lines
-     * {id_item, quantity, id_combination?, custom_unit_price_tax_incl?, manual_discount_percent?, manual_discount_scope?}
+     * {id_item, quantity, id_combination?, selection?, options?, payloads?, custom_unit_price_tax_incl?,
+     *  manual_discount_percent?, manual_discount_scope?}
      *
      * A new line is priced by today's canonical pipeline for its combination,
      * exactly as the order popup prices one. custom_unit_price_tax_incl is the
@@ -153,9 +178,11 @@ class OrderopsController extends OrdersController
      * product needs its id_combination, and the quantity is required: neither
      * is guessed.
      *
-     * A product with a required option cannot be added here: the body carries
-     * no options, and a line missing a required option is refused (409) as
-     * add-to-cart refuses it. A configuration payload is a separate API item.
+     * The product's configuration is chosen as the order popup chooses it
+     * ({@see self::lineConfiguration()}): selection (the variant's values),
+     * options and payloads, each by field id; a line missing a required option
+     * is refused (409) as add-to-cart refuses it. A variant named by
+     * id_combination alone needs no selection.
      *
      * @return static
      *
@@ -165,13 +192,7 @@ class OrderopsController extends OrdersController
     {
         $orderId = $this->requireOrderId();
         $body = $this->body();
-
-        // The configuration's own refusals are worded in the storefront
-        // catalogue (COM_ALFA_CART_INVALID_SELECTION has no admin twin); the
-        // admin wording is re-applied over it, as the order popup does.
-        $language = $this->app->getLanguage();
-        $language->load('com_alfa', JPATH_SITE);
-        $language->load('com_alfa', JPATH_ADMINISTRATOR, null, true);
+        $this->loadLineLanguage();
 
         if ((int) ($body['id_item'] ?? 0) <= 0) {
             throw new Save('id_item is required', 400);
@@ -189,7 +210,7 @@ class OrderopsController extends OrdersController
             'id_combination' => (int) ($body['id_combination'] ?? 0),
         ];
 
-        $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body));
+        $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)]);
 
         return $this->displayItem($orderId);
     }
@@ -198,7 +219,12 @@ class OrderopsController extends OrdersController
      * Change a line's quantity, price or discount.
      *
      * PATCH v1/alfa/orders/:id/lines/:lineId
-     * {quantity?, custom_unit_price_tax_incl?, manual_discount_percent?, manual_discount_scope?}
+     * {quantity?, custom_unit_price_tax_incl?, manual_discount_percent?, manual_discount_scope?, selection?, options?,
+     *  payloads?}
+     *
+     * selection, options and payloads reconfigure the line as the popup does: they are the line's whole configuration,
+     * every field of it sent ({@see self::lineConfiguration()}); a configuration that differs from the one sold asks a
+     * custom_unit_price_tax_incl (a price, or null to reprice), as the popup's Leave unchanged refuses it (409).
      *
      * The SAME contract as the admin popup (API parity), so the
      * stored row is identical whichever door the operation came through:
@@ -247,9 +273,67 @@ class OrderopsController extends OrdersController
             'quantity' => \array_key_exists('quantity', $body) ? $this->lineQuantity($body['quantity']) : (int) $line->quantity,
         ];
 
-        $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body));
+        $this->loadLineLanguage();
+        $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)]);
 
         return $this->displayItem($orderId);
+    }
+
+    /**
+     * The configuration a line body chooses, as the order popup posts it: selection, the variant's values
+     * ({"field id": value id}), options, the option values ({"field id": value id}), and payloads, a field plugin's
+     * payload ({"field id": payload}), read the one way a product's controls are read (VariantHelper::selectionOf()),
+     * every field and value by its id; null when the body chooses none. A line whose variant id_combination names sends
+     * no configuration; a line's configuration changed asks a price command, as the popup's does (the model's 409). A
+     * field that takes a file is not chosen here.
+     *
+     * @param array $body The decoded request body.
+     *
+     * @return array|null The configuration, in the shape the order model reads (OrderModel::saveOrderItem()).
+     *
+     * @throws Save 400 on a configuration that is not one.
+     *
+     * @since   2.3.0
+     */
+    private function lineConfiguration(array $body): ?array
+    {
+        if (array_intersect_key($body, array_flip(['selection', 'options', 'payloads'])) === []) {
+            return null;
+        }
+
+        if (\array_key_exists('id_combination', $body)) {
+            throw new Save('send the variant either as id_combination or by its values in selection, not both', 400);
+        }
+
+        foreach (['selection', 'options', 'payloads'] as $key) {
+            $map = $body[$key] ?? [];
+
+            if (!\is_array($map) || ($map !== [] && array_is_list($map))) {
+                throw new Save($key . ' must be an object by field id, {"12": 34}', 400);
+            }
+
+            foreach ($map as $fieldId => $value) {
+                if (!ctype_digit((string) $fieldId) || (int) $fieldId < 1 || ($key !== 'payloads' && (!\is_int($value) || $value < 1))) {
+                    throw new Save($key . ' must name each field by its id and each value by its id, {"12": 34}', 400);
+                }
+            }
+        }
+
+        return VariantHelper::selectionOf(selected: $body['selection'] ?? [], options: $body['options'] ?? [], payloads: $body['payloads'] ?? [])
+            + ['fullPayloads' => [], 'files' => [], 'payloadBaselines' => [], 'filesChosen' => []];
+    }
+
+    /**
+     * The wording of a line's configuration refusals: the storefront catalogue's (COM_ALFA_CART_INVALID_SELECTION has
+     * no admin twin), the admin wording re-applied over it, as the order popup does.
+     *
+     * @since   2.3.0
+     */
+    private function loadLineLanguage(): void
+    {
+        $language = $this->app->getLanguage();
+        $language->load('com_alfa', JPATH_SITE);
+        $language->load('com_alfa', JPATH_ADMINISTRATOR, null, true);
     }
 
     /**
@@ -1291,6 +1375,309 @@ class OrderopsController extends OrdersController
     }
 
     /**
+     * Pay the order from its customer's credit account: the payments panel's Pay from credit.
+     *
+     * POST v1/alfa/orders/:id/credit-payments {amount}
+     *
+     * The amount is in the credit account's money (the shop's currency), a number or a decimal string at most that
+     * money's scale, never rounded. The spend is the ledger's (CustomerCreditLedger::payOrder(), the one the button
+     * runs): refused 409 with its plain reason (a guest order, more than the order owes or the account holds, an order in
+     * another currency). Answers the order, with meta.credit_payment: the payment row's id, the amount and the account's
+     * balance after it.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function payFromCredit()
+    {
+        return $this->fieldVerb(function () {
+            $orderId = $this->requireOrderId();
+            $body = $this->body();
+
+            foreach (array_keys($body) as $key) {
+                if ((string) $key !== 'amount') {
+                    $this->refuseField(field: (string) $key, sentence: 'not a field of this request; it takes amount');
+                }
+            }
+
+            if (!\array_key_exists('amount', $body)) {
+                $this->refuseField(field: 'amount', sentence: 'required');
+            }
+
+            $wallet = Currency::getDefault();
+            $amount = $this->exactAmount(value: $body['amount'], field: 'amount', currency: $wallet);
+
+            if (!$amount->isPositive()) {
+                $this->refuseField(field: 'amount', sentence: 'an amount greater than zero');
+            }
+
+            try {
+                $result = CustomerCreditLedger::payOrder(orderId: $orderId, amount: $amount);
+            } catch (CreditNoteRefusedException $e) {
+                throw new Save($e->reason(), 409, $e);
+            } catch (RuntimeException $e) {
+                throw new Save(ErrorText::of($e), 409, $e);
+            }
+
+            $this->displayItem($orderId);
+            $this->app->getDocument()->addMeta('credit_payment', [
+                'payment_id' => (int) $result->payment_id,
+                'amount' => PublishedDecimal::money(Money::of((string) $result->entry->amount, $wallet)->abs()),
+                'balance_after' => PublishedDecimal::money(Money::of((string) $result->entry->balance_after, $wallet)),
+            ]);
+
+            return $this;
+        });
+    }
+
+    /**
+     * Issue a document on the order: the Documents panel's Issue Document form, run by its code
+     * (OrderDocumentIssue::issue()).
+     *
+     * POST v1/alfa/orders/:id/documents
+     * {doc_type, id_series?, lines: {"<line id>": quantity}, charges?: {"shipping": [ids], "fees": [ids]}, print_note?,
+     *  ...a sales document's: is_combined?, buyer_name?, buyer_vat_number?, buyer_tax_office?, buyer_activity?,
+     *  buyer_email?,
+     *  ...a credit's: id_corrects, credit_destination? ("credit_account", or "" to refund by hand), charges.amounts?,
+     *  ...where the type shows the movement block: movement_purpose?, carrier_name?, vehicle_number?}
+     *
+     * lines are the order's lines on a sales document and the corrected document's on a credit, each with its
+     * quantity. A buyer name or e-mail not sent is the one the form opens on (OrderModel::documentBuyer()). A field
+     * the type does not take is refused at its pointer (422), as the form does not show it. The issuer's refusals answer
+     * 409 in the operator's words, nothing issued; an external issuer (documents_issuer) answers 409 too. Answers the
+     * order, with meta.document (the issued document's id, number, type and total) and, for a credit note sent to the
+     * customer's account, meta.credit_pay_in: paid_in with the balance after it, already_paid_in, waits (the note's
+     * row offers the pay-in again) or refused, with the reason.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function issueDocument()
+    {
+        return $this->fieldVerb(function () {
+            $orderId = $this->requireOrderId();
+            $this->requireIssuer();
+            $body = $this->body();
+            $docType = $body['doc_type'] ?? null;
+
+            if (!\is_string($docType) || !\in_array($docType, DocumentHelper::types(), true)) {
+                $this->refuseField(field: 'doc_type', sentence: 'a document type\'s alias: ' . implode(', ', DocumentHelper::types()));
+            }
+
+            $isCredit = \in_array($docType, DocumentHelper::creditTypes(), true);
+            $isCombined = ($body['is_combined'] ?? false) === true || ($body['is_combined'] ?? 0) === 1;
+            $fields = ['doc_type', 'id_series', 'lines', 'charges', 'print_note'];
+            $fields = array_merge($fields, $isCredit ? ['id_corrects', 'credit_destination'] : array_merge(['is_combined'], VoidAndReplace::EDITABLE_BUYER));
+
+            if (AdminOrderModel::issueFormShowsMovement(docType: $docType, isCombined: $isCombined)) {
+                array_push($fields, 'movement_purpose', 'carrier_name', 'vehicle_number');
+            }
+
+            foreach (array_keys($body) as $key) {
+                if (!\in_array((string) $key, $fields, true)) {
+                    $this->refuseField(field: (string) $key, sentence: 'not a field of a ' . $docType . '; it takes ' . implode(', ', $fields));
+                }
+            }
+
+            foreach (['id_series', 'id_corrects'] as $key) {
+                if (\array_key_exists($key, $body) && (!\is_int($body[$key]) || $body[$key] < 0)) {
+                    $this->refuseField(field: $key, sentence: 'an id, a whole number');
+                }
+            }
+
+            if ($isCredit && (int) ($body['id_corrects'] ?? 0) <= 0) {
+                $this->refuseField(field: 'id_corrects', sentence: 'required: the id of the document the credit corrects');
+            }
+
+            if (\array_key_exists('credit_destination', $body) && !\in_array($body['credit_destination'], ['', 'credit_account'], true)) {
+                $this->refuseField(field: 'credit_destination', sentence: 'credit_account, or "" to refund by hand');
+            }
+
+            foreach (array_merge(['print_note', 'movement_purpose', 'carrier_name', 'vehicle_number'], VoidAndReplace::EDITABLE_BUYER) as $key) {
+                if (\array_key_exists($key, $body) && !\is_string($body[$key])) {
+                    $this->refuseField(field: $key, sentence: 'text');
+                }
+            }
+
+            $buyer = [];
+
+            if (!$isCredit) {
+                // A buyer not sent is the one the form opens on.
+                $buyer = array_intersect_key($body, array_flip(VoidAndReplace::EDITABLE_BUYER)) + $this->orderModel()->documentBuyer(orderId: $orderId);
+            }
+
+            try {
+                $issued = OrderDocumentIssue::issue(
+                    orderId:    $orderId,
+                    docType:    $docType,
+                    seriesId:   (int) ($body['id_series'] ?? 0),
+                    lines:      $this->documentLines(value: $body['lines'] ?? null),
+                    charges:    $this->documentCharges(value: $body['charges'] ?? [], isCredit: $isCredit),
+                    isCombined: $isCombined,
+                    movement:   array_intersect_key($body, array_flip(['movement_purpose', 'carrier_name', 'vehicle_number'])),
+                    printNote:  (string) ($body['print_note'] ?? '') ?: null,
+                    correctsId: (int) ($body['id_corrects'] ?? 0),
+                    toCredit:   ($body['credit_destination'] ?? '') === 'credit_account',
+                    buyer:      $buyer,
+                    actorId:    (int) $this->app->getIdentity()->id,
+                );
+            } catch (RuntimeException $e) {
+                throw new Save(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), 409, $e);
+            }
+
+            $this->answerIssued(orderId: $orderId, document: $issued->document, payIn: $issued->toCredit);
+
+            return $this;
+        });
+    }
+
+    /**
+     * The correction the order's documents call for, previewed, nothing issued: the correction modal.
+     *
+     * GET v1/alfa/orders/:id/correction?filter[source]=<document id>
+     *
+     * IncrementalCorrection::propose(), the modal's own proposal, for the order and, with filter[source], the document a
+     * negative correction credits. Answers available; when it is, direction, the preview and the fingerprint the
+     * issue confirms; when not, the reason and its sentence.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function correction()
+    {
+        $orderId = $this->requireOrderId();
+        $filter = $this->input->get('filter', [], 'array');
+        $sourceId = isset($filter['source']) ? (int) $filter['source'] : 0;
+        $proposal = IncrementalCorrection::propose($orderId, $sourceId, $this->app->getIdentity());
+
+        return $this->answer(data: [
+            'id' => $orderId,
+            'id_source' => $sourceId,
+            'available' => (bool) $proposal->available,
+            'reason' => $proposal->available ? null : (string) $proposal->reason,
+            'sentence' => $proposal->available ? null : IncrementalCorrection::refusalSentence(proposal: $proposal),
+            'direction' => $proposal->direction ?? null,
+            'preview' => $proposal->preview ?? null,
+            'fingerprint' => $proposal->available ? (string) $proposal->fingerprint : null,
+        ]);
+    }
+
+    /**
+     * Issue the correction previewed: the correction modal's Issue.
+     *
+     * POST v1/alfa/orders/:id/correction {fingerprint, id_source?}
+     *
+     * IncrementalCorrection::issue(): the proposal is derived again and issued only when its fingerprint is the one the
+     * preview carried; otherwise nothing is issued and the answer is 409 with the sentence the modal shows and
+     * meta.code, the reason. Answers the order, with meta.document.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function issueCorrection()
+    {
+        return $this->fieldVerb(function () {
+            $orderId = $this->requireOrderId();
+            $this->requireIssuer();
+            $body = $this->body();
+
+            foreach (array_keys($body) as $key) {
+                if (!\in_array((string) $key, ['fingerprint', 'id_source'], true)) {
+                    $this->refuseField(field: (string) $key, sentence: 'not a field of this request; it takes fingerprint, id_source');
+                }
+            }
+
+            if (!\is_string($body['fingerprint'] ?? null) || $body['fingerprint'] === '') {
+                $this->refuseField(field: 'fingerprint', sentence: 'required: the fingerprint of the preview read at GET .../correction');
+            }
+
+            if (\array_key_exists('id_source', $body) && (!\is_int($body['id_source']) || $body['id_source'] < 0)) {
+                $this->refuseField(field: 'id_source', sentence: 'an id, a whole number');
+            }
+
+            try {
+                $result = IncrementalCorrection::issue($orderId, (int) ($body['id_source'] ?? 0), $body['fingerprint'], $this->app->getIdentity());
+            } catch (RuntimeException $e) {
+                throw new Save(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), 409, $e);
+            }
+
+            if ($result->issued === null) {
+                $this->answerCodedRefusal(code: (string) $result->proposal->reason, sentence: IncrementalCorrection::refusalSentence(proposal: $result->proposal));
+
+                return $this;
+            }
+
+            $this->answerIssued(orderId: $orderId, document: $result->issued, payIn: false);
+
+            return $this;
+        });
+    }
+
+    /**
+     * The actions the payment and shipment plugins offer now on the order's rows, as the order screen's buttons show
+     * them (ActionRegistry::orderActions()).
+     *
+     * GET v1/alfa/orders/:id/actions
+     *
+     * Answers {payments: {"<payment id>": [actions]}, shipments: {"<shipment id>": [actions]}}, each action with its
+     * id, label, whether it is enabled, and the confirmation it asks. An action runs at POST
+     * v1/alfa/orders/:id/payments/:paymentId/actions/:actionId or .../shipments/:shipmentId/actions/:actionId.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function actions()
+    {
+        $orderId = $this->requireOrderId();
+        $order = $this->orderModel()->getItem($orderId);
+
+        if (!$order || empty($order->id)) {
+            throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
+        }
+
+        $actions = ActionRegistry::orderActions(order: $order);
+
+        return $this->answer(data: [
+            'id' => $orderId,
+            'payments' => (object) $actions['payments'],
+            'shipments' => (object) $actions['shipments'],
+        ]);
+    }
+
+    /**
+     * Run a payment plugin's action on one of the order's payments, as its button runs it on the action page.
+     *
+     * POST v1/alfa/orders/:id/payments/:paymentId/actions/:actionId {once, fields?}
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function runPaymentAction()
+    {
+        return $this->runRowAction(group: 'alfa-payments', rowKey: 'payment_id', routeKey: 'paymentId');
+    }
+
+    /**
+     * Run a shipment plugin's action on one of the order's shipments, as its button runs it on the action page.
+     *
+     * POST v1/alfa/orders/:id/shipments/:shipmentId/actions/:actionId {once, fields?}
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function runShipmentAction()
+    {
+        return $this->runRowAction(group: 'alfa-shipments', rowKey: 'shipment_id', routeKey: 'shipmentId');
+    }
+
+    /**
      * The order screen's words for a coupon's refusal: the administrator's language of the component.
      *
      * @since  2.3.0
@@ -1760,17 +2147,15 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * The singular order model.
-     *
-     * @return \Joomla\CMS\MVC\Model\AdminModel
+     * The singular order model: the API's, the administrator's order model with the API's reads.
      *
      * @since  2.0.0
      */
-    private function orderModel()
+    private function orderModel(): AdminOrderModel
     {
         $model = $this->getModel('order');
 
-        if (!$model) {
+        if (!$model instanceof AdminOrderModel) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_MODEL_CREATE'));
         }
 
@@ -1800,6 +2185,223 @@ class OrderopsController extends OrdersController
         }
 
         return $orderId;
+    }
+
+    /**
+     * Refuse a document while the shop's documents are issued elsewhere (documents_issuer = external): 409, the
+     * sentence the panel shows.
+     *
+     * @throws Save 409 when the issuer is external.
+     *
+     * @since   2.3.0
+     */
+    private function requireIssuer(): void
+    {
+        if (!DocumentHelper::isIssuerEnabled()) {
+            throw new Save(Text::_('COM_ALFA_DOCUMENTS_ISSUER_EXTERNAL_MSG'), 409);
+        }
+    }
+
+    /**
+     * The lines a document body picks, {"<line id>": quantity}, in the shape the issue form posts them
+     * ([line id => ['selected' => 1, 'quantity' => n]]); refused at its pointer when they are not.
+     *
+     * @param mixed $value The body's lines.
+     *
+     * @return array<int, array{selected: int, quantity: int|float}>
+     *
+     * @since   2.3.0
+     */
+    private function documentLines(mixed $value): array
+    {
+        if (!\is_array($value) || $value === [] || array_is_list($value)) {
+            $this->refuseField(field: 'lines', sentence: 'required: the lines by their id, each with its quantity, {"12": 1}');
+        }
+
+        $picks = [];
+
+        foreach ($value as $lineId => $quantity) {
+            if (!ctype_digit((string) $lineId) || (int) $lineId < 1) {
+                $this->refuseField(field: 'lines/' . $lineId, sentence: 'a line\'s id');
+            }
+
+            if ((!\is_int($quantity) && !\is_float($quantity)) || $quantity <= 0) {
+                $this->refuseField(field: 'lines/' . $lineId, sentence: 'a quantity greater than zero');
+            }
+
+            $picks[(int) $lineId] = ['selected' => 1, 'quantity' => $quantity];
+        }
+
+        return $picks;
+    }
+
+    /**
+     * The charges a document body picks, {"shipping": [ids], "fees": [ids]} and, on a credit, their amounts as the
+     * issue form posts them; refused at its pointer when they are not.
+     *
+     * @param mixed $value The body's charges.
+     * @param bool $isCredit Whether the document is a credit, which alone states amounts.
+     *
+     * @since   2.3.0
+     */
+    private function documentCharges(mixed $value, bool $isCredit): array
+    {
+        if (!\is_array($value) || ($value !== [] && array_is_list($value))) {
+            $this->refuseField(field: 'charges', sentence: 'an object, {"shipping": [ids], "fees": [ids]}');
+        }
+
+        foreach (array_keys($value) as $key) {
+            if (!\in_array((string) $key, $isCredit ? ['shipping', 'fees', 'amounts'] : ['shipping', 'fees'], true)) {
+                $this->refuseField(field: 'charges/' . $key, sentence: $isCredit ? 'it takes shipping, fees, amounts' : 'it takes shipping, fees; amounts are a credit\'s');
+            }
+        }
+
+        foreach (['shipping', 'fees'] as $kind) {
+            $ids = $value[$kind] ?? [];
+
+            if (!\is_array($ids) || !array_is_list($ids)) {
+                $this->refuseField(field: 'charges/' . $kind, sentence: 'a list of ids');
+            }
+
+            foreach ($ids as $index => $id) {
+                if (!\is_int($id) || $id < 1) {
+                    $this->refuseField(field: 'charges/' . $kind . '/' . $index, sentence: 'an id, a whole number above 0');
+                }
+            }
+        }
+
+        if (\array_key_exists('amounts', $value) && !\is_array($value['amounts'])) {
+            $this->refuseField(field: 'charges/amounts', sentence: 'an object, {"shipping": {"<id>": amount}, "fees": {...}, "rules": {...}}');
+        }
+
+        return $value;
+    }
+
+    /**
+     * The answer of an issued document: the order, meta.document and, for a credit note sent to the customer's
+     * account, meta.credit_pay_in, the note paid in as a step of its own (OrderDocumentIssue::payIn()).
+     *
+     * @param int $orderId The order.
+     * @param object $document The issued document's row.
+     * @param bool $payIn Whether the note is paid into the customer's account now.
+     *
+     * @since   2.3.0
+     */
+    private function answerIssued(int $orderId, object $document, bool $payIn): void
+    {
+        $paidIn = $payIn ? OrderDocumentIssue::payIn(document: $document) : null;
+
+        $this->displayItem($orderId);
+        $meta = $this->app->getDocument();
+        $meta->addMeta('document', [
+            'id' => (int) $document->id,
+            'doc_type' => (string) $document->doc_type,
+            'number' => (string) $document->number_formatted,
+            'total_tax_incl' => PublishedDecimal::decimal((string) $document->total_tax_incl),
+        ]);
+
+        if ($paidIn !== null) {
+            $meta->addMeta('credit_pay_in', [
+                'state' => $paidIn->state,
+                'balance_after' => $paidIn->entry !== null ? PublishedDecimal::decimal((string) $paidIn->entry->balance_after) : null,
+                'reason' => $paidIn->reason !== '' ? $paidIn->reason : null,
+            ]);
+        }
+    }
+
+    /**
+     * Run a plugin's action on one of the order's payments or shipments: the action page's own code
+     * (ActionRegistry::resolveActionPage()), with the request it reads.
+     *
+     * The body is {"once": "<a key of the caller's own>", "fields": {...the action's form fields}}. An action that
+     * changes something runs once per key, as the page's form runs once per click: a request repeated with the same
+     * key is refused, so a retry after a lost answer cannot run it twice. Its form fields are put on the request the
+     * plugin reads, as its form posts them. The permissions are the page's (ActionRegistry::actionPagePermissions()):
+     * Orders edit, and for a report form Refund resolve as well. A row that is not the order's is not found. Answers
+     * 200 with meta.action (success, message, refresh, redirect_url, layout: a plugin that answers with a page of its
+     * own names its layout, whose form runs the action's _do); a plugin's or the registry's refusal answers 422 with
+     * its sentence.
+     *
+     * @param string $group The plugin group: alfa-payments or alfa-shipments.
+     * @param string $rowKey The request key the page reads the row by: payment_id or shipment_id.
+     * @param string $routeKey The route's variable for the row.
+     *
+     * @return static
+     *
+     * @throws NotAllowed When the identity lacks a permission the action asks (403).
+     *
+     * @since   2.3.0
+     */
+    private function runRowAction(string $group, string $rowKey, string $routeKey)
+    {
+        $orderId = $this->requireOrderId();
+        $rowId = $this->requireSubId($routeKey);
+        $model = $this->orderModel();
+        $row = $group === 'alfa-payments' ? $model->getPaymentData($rowId) : $model->getShipmentData($rowId);
+
+        if (!$row || (int) $row->id_order !== $orderId) {
+            throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
+        }
+
+        $body = $this->bodyObject(example: '{"once": "a key of your own", "fields": {}}');
+        $warnings = $this->unknownKeys(body: $body, keys: ['once', 'fields'], what: 'an action');
+        $once = $body['once'] ?? null;
+        $fields = $body['fields'] ?? [];
+        $refusals = [];
+
+        if (!\is_string($once) || trim($once) === '' || \strlen($once) > 200) {
+            $refusals[] = new Refusal(code: 'invalid', sentence: 'send once, a key of your own for this action (up to 200 characters): a request repeated with the same key is not run again.', pointer: '/once');
+        }
+
+        if (!\is_array($fields) || ($fields !== [] && array_is_list($fields))) {
+            $refusals[] = new Refusal(code: 'invalid', sentence: 'send fields, an object of the action\'s form fields, or leave it out.', pointer: '/fields');
+            $fields = [];
+        }
+
+        if ($refusals !== []) {
+            return $this->refuse(refusals: $refusals);
+        }
+
+        // The request as the action page reads it: the action's form fields as
+        // its form posts them, then the group, the row, the action and the key.
+        $input = $this->app->getInput();
+        $actionId = (string) $this->input->post->get('actionId', '', 'cmd');
+
+        foreach ($fields + ['group' => $group, $rowKey => $rowId, 'action' => $actionId, 'once' => $once] as $key => $value) {
+            $input->set((string) $key, $value);
+            $input->post->set((string) $key, $value);
+        }
+
+        foreach (ActionRegistry::actionPagePermissions($input) ?? [] as $permission) {
+            if (!AlfaHelper::can(section: $permission['section'], action: $permission['action'], user: $this->app->getIdentity())) {
+                throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+            }
+        }
+
+        try {
+            $event = ActionRegistry::resolveActionPage($input)['event'];
+        } catch (RuntimeException $e) {
+            $code = $e->getCode();
+
+            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), status: $code >= 400 && $code < 500 ? $code : Refusal::CONFLICT)]);
+        }
+
+        if (!$event->isSuccess()) {
+            $sentence = trim(html_entity_decode(strip_tags($event->getMessage()), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $sentence !== '' ? $sentence : 'The plugin refused the action.')]);
+        }
+
+        return $this->answer(data: [
+            'id' => $orderId,
+            $rowKey => $rowId,
+            'action' => $actionId,
+            'success' => true,
+            'message' => trim(html_entity_decode(strip_tags($event->getMessage()), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
+            'refresh' => $event->getRefresh(),
+            'redirect_url' => $event->getRedirectUrl(),
+            'layout' => $event->getLayout() !== '' ? $event->getLayout() : null,
+        ], warnings: $warnings);
     }
 
     /**

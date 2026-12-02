@@ -595,22 +595,45 @@ final class VariantHelper
     {
         $input = Factory::getApplication()->getInput();
 
+        return self::selectionOf(
+            selected: (array) $input->get('sel', [], 'array'),
+            options: (array) $input->get('opt', [], 'array'),
+            payloads: (array) $input->get('conf', [], 'array'),
+        );
+    }
+
+    /**
+     * A selection as the product's controls name it, read the one way: the variant values chosen (sel[fieldId] =
+     * valueId), the option values chosen (opt[fieldId] = valueId) and the plugins' payloads (conf[fieldId] = payload),
+     * each by field id. The request's (requestSelection()) and the REST API's order line's (its selection, options and
+     * payloads) are read here alike.
+     *
+     * @param array $selected The variant values, by field id.
+     * @param array $options The option values, by field id.
+     * @param array $payloads The payloads, by field id.
+     *
+     * @return array{selection: array<int, int>, optionValueIds: array<int, int>, payloads: array}
+     *
+     * @since  2.3.0
+     */
+    public static function selectionOf(array $selected, array $options, array $payloads): array
+    {
         $selection = [];
 
-        foreach ((array) $input->get('sel', [], 'array') as $fieldId => $valueId) {
+        foreach ($selected as $fieldId => $valueId) {
             $selection[(int) $fieldId] = (int) $valueId;
         }
 
-        $payloads = [];
+        $byField = [];
 
-        foreach ((array) $input->get('conf', [], 'array') as $fieldId => $payload) {
-            $payloads[(int) $fieldId] = $payload;
+        foreach ($payloads as $fieldId => $payload) {
+            $byField[(int) $fieldId] = $payload;
         }
 
         return [
             'selection' => $selection,
-            'optionValueIds' => array_map('intval', (array) $input->get('opt', [], 'array')),
-            'payloads' => $payloads,
+            'optionValueIds' => array_map('intval', $options),
+            'payloads' => $byField,
         ];
     }
 

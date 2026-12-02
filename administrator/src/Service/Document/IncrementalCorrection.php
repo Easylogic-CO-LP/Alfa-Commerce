@@ -498,6 +498,25 @@ final class IncrementalCorrection
     }
 
     /**
+     * Why a correction was not issued, in the operator's words: the sentence the correction modal's Issue shows (inside
+     * COM_ALFA_CORRECTION_UNAVAILABLE) and the REST API answers. A credit unavailable on the order names the notes not
+     * yet recorded; otherwise the proposal's own detail, or its reason's sentence.
+     *
+     * @param object $proposal A proposal that is not available ({@see self::propose()}).
+     *
+     * @since   2.3.0
+     */
+    public static function refusalSentence(object $proposal): string
+    {
+        return match (true) {
+            $proposal->reason === CorrectionStrategies::REASON_CREDIT_UNAVAILABLE
+                => Text::sprintf('COM_ALFA_CREDIT_UNAVAILABLE_UNRECORDED', $proposal->detail),
+            $proposal->detail !== '' => $proposal->detail,
+            default => Text::_('COM_ALFA_CORRECTION_REASON_' . strtoupper($proposal->reason)),
+        };
+    }
+
+    /**
      * Per-line drift, in QUANTITY, split by direction.
      *
      * Read from the same authority the issuer's own guards use. The sales
