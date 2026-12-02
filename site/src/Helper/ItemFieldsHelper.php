@@ -285,7 +285,7 @@ class ItemFieldsHelper
      * One of the item's fields by id (int) or machine name (string), for a template
      * override that needs a field's label or values without walking $item->fields.
      *
-     *   $colour = ItemFieldsHelper::find($item, 'colour');
+     *   $colour = ItemFieldsHelper::find($item, 3);
      *
      * @param object $item The item (carries ->fields).
      * @param int|string $key Field id, or field machine name (field_name).

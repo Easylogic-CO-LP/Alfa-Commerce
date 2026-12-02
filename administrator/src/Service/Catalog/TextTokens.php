@@ -1,0 +1,613 @@
+<?php
+
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
+
+\defined('_JEXEC') or die;
+
+/**
+ * The variables a shop writes in its texts, the one place that knows how they are written and read: a product's
+ * descriptions, a page section's body, a category's or a manufacturer's description, a Joomla article.
+ *
+ *   {afield 3}                     field 3 of the page's product, its name and its values: "Material: Wool, Cashmere"
+ *   {afield 3 show=value}          its values only; show=label its name only
+ *   {afield 3 item=2542}           the same for product 2542, in any text
+ *   {aproduct weight}              a detail of the product that is not a field ({@see self::DETAILS}), with item= and
+ *                                  show= as a field's
+ *   {apayment}, {ashipping}        the payment or shipping methods that apply to the product, as the buy box shows them;
+ *                                  show=label their names; {apayment 2} method 2 only, show=label its name,
+ *                                  show=content its description
+ *   {aitem 2531}                   product 2531's card; variant=17 with its variant 17 chosen; {aitem sku=AB-12} the
+ *                                  product or the variant whose SKU is AB-12
+ *   {acategory 5}                  category 5's first products as cards; count=, order= ({@see self::ORDERS}),
+ *                                  featured=1 and link=0 change which and how
+ *
+ * Everything is named by its number, never by a key: a key is a label the shop may change. An option is written
+ * name=value; a value with spaces stands in quotes. When an option is written twice, or a product is named both by
+ * its number and by sku=, the first one written counts and the other is ignored. A variable that says anything else
+ * (an option it does not take, a value it does not know) is not recognised: it prints nothing, and the save of a
+ * text that holds one says so ({@see self::unrecognised()}).
+ *
+ * A variable with nothing to show prints nothing, its name included; a line or a paragraph left empty by it is taken
+ * out ({@see self::replace()}), so a text lists only what the product has.
+ *
+ * @since  2.3.0
+ */
+final class TextTokens
+{
+    /** A field of the product: its name and its values. */
+    public const FIELD = 'afield';
+
+    /** A detail of the product that is not a field. */
+    public const PRODUCT = 'aproduct';
+
+    /** The payment methods. */
+    public const PAYMENT = 'apayment';
+
+    /** The shipping methods. */
+    public const SHIPPING = 'ashipping';
+
+    /** A product's card. */
+    public const ITEM = 'aitem';
+
+    /** A category's first products as cards. */
+    public const CATEGORY = 'acategory';
+
+    /**
+     * Every variable's name.
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const NAMES = [self::FIELD, self::PRODUCT, self::PAYMENT, self::SHIPPING, self::ITEM, self::CATEGORY];
+
+    /**
+     * The details of a product {aproduct} names, in the order the variables panel offers them.
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const DETAILS = ['name', 'sku', 'gtin', 'mpn', 'weight', 'width', 'height', 'depth', 'dimensions', 'manufacturer'];
+
+    /**
+     * The orders {acategory} takes (order=), each the shop's listing sort it stands for: the sorts a shopper chooses
+     * from on a category's page.
+     *
+     * @var array<string, string>
+     * @since  2.3.0
+     */
+    public const ORDERS = [
+        'custom' => 'a.ordering ASC',
+        'custom-desc' => 'a.ordering DESC',
+        'featured' => 'a.featured DESC',
+        'name' => 'name ASC',
+        'name-desc' => 'name DESC',
+        'newest' => 'a.id DESC',
+        'oldest' => 'a.id ASC',
+        'sku' => 'a.sku ASC',
+        'sku-desc' => 'a.sku DESC',
+        'stock' => 'a.stock ASC',
+        'stock-desc' => 'a.stock DESC',
+        'price' => 'pf.final_price ASC',
+        'price-desc' => 'pf.final_price DESC',
+        'discount' => 'pf.discount_amount DESC',
+        'discount-percent' => 'pf.discount_percent DESC',
+    ];
+
+    /**
+     * The tokens of Joomla's own content plugins: never taken for a misspelt variable of ours.
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const JOOMLA_TOKENS = ['field', 'fieldgroup', 'loadmodule', 'loadmoduleid', 'loadposition', 'emailcloak'];
+
+    /** Why a token is not recognised: a name that is not a variable. */
+    public const NOT_A_VARIABLE = 'COM_ALFA_TOKEN_NOT_A_VARIABLE';
+
+    /** Why: it names nothing it needs (a field without its number, a product detail that does not exist). */
+    public const NAMES_NOTHING = 'COM_ALFA_TOKEN_NAMES_NOTHING';
+
+    /** Why: an option the variable does not take. */
+    public const UNKNOWN_OPTION = 'COM_ALFA_TOKEN_UNKNOWN_OPTION';
+
+    /** Why: a value an option does not take. */
+    public const BAD_VALUE = 'COM_ALFA_TOKEN_BAD_VALUE';
+
+    /** Why: written in a way that cannot be read (two numbers, an unclosed quote). */
+    public const UNREADABLE = 'COM_ALFA_TOKEN_UNREADABLE';
+
+    /**
+     * What stands for a variable that printed nothing until its line is judged: a character of the private area,
+     * which no text holds.
+     *
+     * @since  2.3.0
+     */
+    private const EMPTIED = "\u{E000}";
+
+    /**
+     * What stands for a line taken out until its paragraph is judged.
+     *
+     * @since  2.3.0
+     */
+    private const DROPPED = "\u{E001}";
+
+    /**
+     * The options each variable takes, with what each accepts: a whole number over 0, one of a list of words, or any
+     * text (a SKU).
+     *
+     * @var array<string, array<string, string|list<string>>>
+     * @since  2.3.0
+     */
+    private const OPTIONS = [
+        self::FIELD => ['item' => 'id', 'show' => ['label', 'value']],
+        self::PRODUCT => ['item' => 'id', 'show' => ['label', 'value']],
+        self::PAYMENT => ['show' => ['label', 'content']],
+        self::SHIPPING => ['show' => ['label', 'content']],
+        self::ITEM => ['variant' => 'id', 'sku' => 'text'],
+        self::CATEGORY => ['count' => 'id', 'order' => 'order', 'featured' => ['0', '1'], 'link' => ['0', '1']],
+    ];
+
+    /**
+     * The elements whose start or end ends a line of text.
+     *
+     * @since  2.3.0
+     */
+    private const BLOCKS = 'p|div|li|ul|ol|h[1-6]|dl|dt|dd|blockquote|table|thead|tbody|tfoot|tr|td|th|section|article|header|footer|aside|figure|figcaption|pre|hr';
+
+    /**
+     * Whether a text may hold one of these variables: one search per name, so a text without a brace of ours costs
+     * nothing more.
+     *
+     * @param string $text The text.
+     * @param list<string> $names The variables' names.
+     *
+     * @since  2.3.0
+     */
+    public static function has(string $text, array $names): bool
+    {
+        foreach ($names as $name) {
+            if (stripos($text, '{' . $name) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The pattern of one of these variables: {name followed by what it says, up to the closing brace.
+     *
+     * @param list<string> $names The variables' names.
+     *
+     * @since  2.3.0
+     */
+    public static function pattern(array $names): string
+    {
+        return '/\{(' . implode('|', array_map(static fn (string $name): string => preg_quote($name, '/'), $names)) . ')\b([^{}]*)\}/i';
+    }
+
+    /**
+     * Read one variable: what it names and its options, or why it cannot be read (one of the reasons above, a
+     * language key).
+     *
+     * @param string $name The variable's name as typed.
+     * @param string $said What the token holds after its name, up to the closing brace.
+     * @param string $typed The whole token as it stands in the text.
+     *
+     * @return TextToken|string The token, or the reason it is not recognised.
+     *
+     * @since  2.3.0
+     */
+    public static function parse(string $name, string $said, string $typed = ''): TextToken|string
+    {
+        $name = strtolower($name);
+
+        if (!isset(self::OPTIONS[$name])) {
+            return self::NOT_A_VARIABLE;
+        }
+
+        $said = self::plain($said);
+
+        // The name ends where the word ends: {afield-3} or {afieldx} is not {afield}.
+        if ($said !== '' && preg_match('/^\s/u', $said) !== 1) {
+            return self::NOT_A_VARIABLE;
+        }
+
+        $words = self::words(said: $said);
+
+        if ($words === null) {
+            return self::UNREADABLE;
+        }
+
+        $subject = null;
+        $options = [];
+        $identified = '';
+
+        foreach ($words as [$option, $value]) {
+            if ($option === '') {
+                // A word of its own: what the variable names. One only.
+                if ($subject !== null) {
+                    return self::UNREADABLE;
+                }
+
+                $subject = $value;
+                $identified = $identified === '' ? 'id' : $identified;
+
+                continue;
+            }
+
+            $accepts = self::OPTIONS[$name][$option] ?? null;
+
+            if ($accepts === null) {
+                return self::UNKNOWN_OPTION;
+            }
+
+            $value = self::accepted(accepts: $accepts, value: $value);
+
+            if ($value === null) {
+                return self::BAD_VALUE;
+            }
+
+            if ($option === 'sku') {
+                $identified = $identified === '' ? 'sku' : $identified;
+            }
+
+            // The first one written counts.
+            $options[$option] ??= $value;
+        }
+
+        $id = 0;
+        $detail = '';
+
+        if ($name === self::PRODUCT) {
+            $detail = strtolower((string) $subject);
+
+            if (!\in_array($detail, self::DETAILS, true)) {
+                return self::NAMES_NOTHING;
+            }
+        } elseif ($subject !== null) {
+            if (preg_match('/^\d+$/', $subject) !== 1 || (int) $subject <= 0) {
+                return self::BAD_VALUE;
+            }
+
+            $id = (int) $subject;
+        }
+
+        if ($name === self::ITEM) {
+            // A product by its number or by its SKU: the first one written counts, the other is ignored. A variant
+            // belongs to the number.
+            if ($identified === 'sku') {
+                $id = 0;
+                unset($options['variant']);
+            } else {
+                unset($options['sku']);
+            }
+
+            if ($id === 0 && !isset($options['sku'])) {
+                return self::NAMES_NOTHING;
+            }
+        } elseif (\in_array($name, [self::FIELD, self::CATEGORY], true) && $id === 0) {
+            return self::NAMES_NOTHING;
+        }
+
+        return new TextToken(name: $name, typed: $typed, id: $id, detail: $detail, options: $options);
+    }
+
+    /**
+     * The text with each of these variables replaced by what it shows: draw() answers a token with its markup, ''
+     * when it has nothing to show; a token that is not recognised shows nothing. A variable that draws a block (a
+     * card, a block of methods: isBlock() says which) standing alone in its paragraph takes the paragraph's place, since
+     * a paragraph cannot hold a block. Then every line a variable left empty is taken out: a paragraph, a list item or a
+     * heading, or one line of a paragraph between line breaks, when nothing of it shows any more. The words the shop
+     * wrote around a variable stay with them: "Colour: {afield 7 show=value}" keeps "Colour:".
+     *
+     * @param string $text The text, HTML or plain.
+     * @param list<string> $names The variables to replace; any other is left as it is.
+     * @param callable(TextToken): string $draw The markup of one token.
+     * @param (callable(TextToken): bool)|null $isBlock Whether a token draws a block; none does when null.
+     *
+     * @since  2.3.0
+     */
+    public static function replace(string $text, array $names, callable $draw, ?callable $isBlock = null): string
+    {
+        if (!self::has($text, $names)) {
+            return $text;
+        }
+
+        $pattern = self::pattern($names);
+
+        if ($isBlock !== null) {
+            $alone = '/<p\b[^>]*>(?:\s|&nbsp;|\xC2\xA0)*(' . substr($pattern, 1, -2) . ')(?:\s|&nbsp;|\xC2\xA0)*<\/p>/i';
+            $text = (string) preg_replace_callback(
+                $alone,
+                static function (array $match) use ($isBlock): string {
+                    $token = self::parse(name: $match[2], said: $match[3], typed: $match[1]);
+
+                    return $token instanceof TextToken && $isBlock($token) ? $match[1] : $match[0];
+                },
+                $text,
+            );
+        }
+
+        $emptied = false;
+        $text = (string) preg_replace_callback(
+            $pattern,
+            static function (array $match) use ($draw, &$emptied): string {
+                $token = self::parse(name: $match[1], said: $match[2], typed: $match[0]);
+                $html = $token instanceof TextToken ? (string) $draw($token) : '';
+
+                if (trim($html) === '') {
+                    $emptied = true;
+
+                    return self::EMPTIED;
+                }
+
+                return $html;
+            },
+            $text,
+        );
+
+        return $emptied ? self::dropEmptiedLines(text: $text) : $text;
+    }
+
+    /**
+     * The text with these variables taken out, and the lines they leave empty: what a text shows where its variables
+     * are not drawn (a list, a search result, a text of no product).
+     *
+     * @param string $text The text.
+     * @param list<string> $names The variables.
+     *
+     * @since  2.3.0
+     */
+    public static function strip(string $text, array $names = self::NAMES): string
+    {
+        return self::replace(text: $text, names: $names, draw: static fn (TextToken $token): string => '');
+    }
+
+    /**
+     * The tokens of a text that look like one of the variables and are not recognised, each once, in the order they
+     * stand: a variable whose options cannot be read, and a word in braces that is a variable's name misspelt or an
+     * old name of one ({alfafield 3}, {afeild 3}). Joomla's own tokens and the shop's own words in braces are not
+     * among them.
+     *
+     * @param string $text The text, HTML.
+     *
+     * @return list<array{typed: string, reason: string}> The token as typed and why, a language key.
+     *
+     * @since  2.3.0
+     */
+    public static function unrecognised(string $text): array
+    {
+        if (preg_match_all('/\{([a-z][a-z_-]*)([^{}]*)\}/i', $text, $matches, PREG_SET_ORDER) === 0) {
+            return [];
+        }
+
+        $found = [];
+
+        foreach ($matches as [$typed, $name, $said]) {
+            $lower = strtolower($name);
+
+            if (\in_array($lower, self::NAMES, true)) {
+                $token = self::parse(name: $lower, said: $said, typed: $typed);
+
+                if (\is_string($token)) {
+                    $found[$typed] ??= ['typed' => self::plain($typed), 'reason' => $token];
+                }
+
+                continue;
+            }
+
+            if (self::looksLikeOurs(name: $lower)) {
+                $found[$typed] ??= ['typed' => self::plain($typed), 'reason' => self::NOT_A_VARIABLE];
+            }
+        }
+
+        return array_values($found);
+    }
+
+    /**
+     * The name of ours a misspelt or old name stands for, '' when none: the one nearest to it.
+     *
+     * @param string $name The name as typed.
+     *
+     * @since  2.3.0
+     */
+    public static function meant(string $name): string
+    {
+        $name = strtolower($name);
+
+        if (str_starts_with($name, 'alfa')) {
+            $name = 'a' . substr($name, 4);
+        }
+
+        $best = '';
+        $distance = PHP_INT_MAX;
+
+        foreach (self::NAMES as $candidate) {
+            $d = levenshtein($name, $candidate);
+
+            if ($d < $distance) {
+                $best = $candidate;
+                $distance = $d;
+            }
+        }
+
+        return $distance <= 2 ? $best : '';
+    }
+
+    /**
+     * Whether a word in braces is meant as one of our variables: an old name (alfafield, alfaitem ...), or a name near
+     * one of ours, and not one of Joomla's own tokens.
+     *
+     * @param string $name The word, lower case.
+     *
+     * @since  2.3.0
+     */
+    private static function looksLikeOurs(string $name): bool
+    {
+        if (\in_array($name, self::JOOMLA_TOKENS, true) || \strlen($name) < 4) {
+            return false;
+        }
+
+        return str_starts_with($name, 'alfa') || self::meant(name: $name) !== '';
+    }
+
+    /**
+     * What a token says as plain words: the markup an editor put inside the braces taken out, entities read, a
+     * non-breaking space a space, and the spaces around it trimmed at the end only, so a leading space still tells
+     * the name's end.
+     *
+     * @param string $said What the token holds.
+     *
+     * @since  2.3.0
+     */
+    private static function plain(string $said): string
+    {
+        return rtrim(str_replace("\u{00A0}", ' ', html_entity_decode(strip_tags($said), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    }
+
+    /**
+     * The words of what a token says, in their order: [option, value] for name=value, ['', word] for a word of its
+     * own; null when something in it cannot be read.
+     *
+     * @param string $said What the token holds, plain.
+     *
+     * @return list<array{0: string, 1: string}>|null
+     *
+     * @since  2.3.0
+     */
+    private static function words(string $said): ?array
+    {
+        $said = trim($said);
+
+        if ($said === '') {
+            return [];
+        }
+
+        $words = [];
+        $offset = 0;
+        $length = \strlen($said);
+        $word = '/\G\s*(?:([a-z]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=]+))|([^\s"\'=]+))/iu';
+
+        while ($offset < $length) {
+            if (preg_match($word, $said, $match, 0, $offset) !== 1) {
+                return null;
+            }
+
+            $offset += \strlen($match[0]);
+
+            if (($match[1] ?? '') !== '') {
+                $value = ($match[2] ?? '') !== '' ? $match[2] : (($match[3] ?? '') !== '' ? $match[3] : ($match[4] ?? ''));
+                $words[] = [strtolower($match[1]), trim($value)];
+            } else {
+                $words[] = ['', (string) ($match[5] ?? '')];
+            }
+        }
+
+        return $words;
+    }
+
+    /**
+     * An option's value as the variable keeps it, or null when the option does not take it.
+     *
+     * @param string|list<string> $accepts What the option takes: id, text, order, or a list of words.
+     * @param string $value The value as written.
+     *
+     * @since  2.3.0
+     */
+    private static function accepted(string|array $accepts, string $value): int|string|null
+    {
+        if (\is_array($accepts)) {
+            $value = strtolower($value);
+
+            return \in_array($value, $accepts, true) ? $value : null;
+        }
+
+        return match ($accepts) {
+            'id' => preg_match('/^\d+$/', $value) === 1 && (int) $value > 0 ? (int) $value : null,
+            'order' => isset(self::ORDERS[strtolower($value)]) ? strtolower($value) : null,
+            default => $value !== '' ? $value : null,
+        };
+    }
+
+    /**
+     * The text without the lines its variables left empty ({@see self::replace()}), the marks taken out.
+     *
+     * A line is what stands between two line ends: a line break, the start or the end of a block (a paragraph, a list
+     * item, a heading, a table cell), or a line end of a plain text. A line that held a variable that printed nothing,
+     * and shows nothing now, is taken out with one line break beside it; a paragraph, a list item, a heading or a
+     * definition left with no line is taken out whole. A table cell stays, so a table keeps its shape.
+     *
+     * @param string $text The text, with the marks of the variables that printed nothing.
+     *
+     * @since  2.3.0
+     */
+    private static function dropEmptiedLines(string $text): string
+    {
+        $parts = preg_split('#(<br\s*/?>|</?(?:' . self::BLOCKS . ')\b[^>]*>|\R)#iu', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
+        $count = \count($parts);
+
+        // Even parts are the lines, odd parts the line ends between them.
+        for ($i = 0; $i < $count; $i += 2) {
+            if (!str_contains($parts[$i], self::EMPTIED) || self::shows(html: str_replace(self::EMPTIED, '', $parts[$i]))) {
+                continue;
+            }
+
+            $parts[$i] = self::DROPPED;
+
+            // One line break beside it goes with it: the one after it, else the one before it.
+            if ($i + 1 < $count && self::isLineBreak($parts[$i + 1])) {
+                $parts[$i + 1] = '';
+            } elseif ($i > 0 && self::isLineBreak($parts[$i - 1])) {
+                $parts[$i - 1] = '';
+            }
+        }
+
+        $text = implode('', $parts);
+
+        // A block left with nothing but dropped lines goes whole.
+        $text = (string) preg_replace(
+            '#<(p|li|h[1-6]|dt|dd|blockquote)\b[^>]*>(?:\s|&nbsp;|\x{00A0}|' . self::DROPPED . ')*</\1>\R?#iu',
+            '',
+            $text,
+        );
+
+        return str_replace([self::EMPTIED, self::DROPPED], '', $text);
+    }
+
+    /**
+     * Whether a line end is a line break (a br, or a line end of a plain text), not a block's start or end.
+     *
+     * @param string $part The line end.
+     *
+     * @since  2.3.0
+     */
+    private static function isLineBreak(string $part): bool
+    {
+        return preg_match('#^(<br\s*/?>|\R)$#i', $part) === 1;
+    }
+
+    /**
+     * Whether a piece of a text shows anything: words, or an element that shows without words (a picture, a video,
+     * an embedded frame). An editor's non-breaking spaces and empty inline elements show nothing.
+     *
+     * @param string $html The piece.
+     *
+     * @since  2.3.0
+     */
+    private static function shows(string $html): bool
+    {
+        if (preg_match('/<(img|picture|video|audio|iframe|object|embed|svg|input|button|select|textarea)\b/i', $html) === 1) {
+            return true;
+        }
+
+        return trim(str_replace(["\u{00A0}", self::DROPPED], ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'))) !== '';
+    }
+}

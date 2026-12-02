@@ -18,10 +18,11 @@ use Joomla\CMS\Session\Session;
  * each is a screen of the component in tmpl=component, its list kept apart from the full screen's (modal=1), whose
  * rows put a token where the editor's cursor is through Joomla's modal-content-select script.
  *
- *   fields()             the shop's specification fields, for {alfafield key} (the Product field button);
- *   productsForFields()  the products, to choose the one a field token names (item=) in a text of no product;
- *   products()           the products, for {alfaitem ID} (the Alfa product button);
- *   categories()         the categories, for {alfacategory ID} (the same button).
+ *   fields()             the shop's fields, for {afield 3} (the Product field button);
+ *   productsForFields()  the products, to choose the one a field variable names (item=) in a text of no product;
+ *   products()           the products and their variants, for {aitem 12} and {aitem 12 variant=17} (the Alfa product
+ *                        button);
+ *   categories()         the categories, for {acategory 5} (the same button).
  *
  * The editor and the screen it writes on travel with every step, so a search, a page of the list or the next step
  * stays in the same dialog for the same editor. Each address is relative (index.php?...), as Joomla's editor script
@@ -32,22 +33,22 @@ use Joomla\CMS\Session\Session;
 final class EditorModals
 {
     /**
-     * The screen of a product's own texts (option.view): a field token there names the page's product, with no item=.
+     * The screen of a product's own texts (option.view): a field variable there names the page's product, with no item=.
      *
      * @since  2.3.0
      */
     public const PRODUCT_SCREEN = 'com_alfa.item';
 
     /**
-     * The screen of a page section's body: a field token there names the product of the page the section is drawn on,
-     * unless the token names one product with item=.
+     * The screen of a page section's body: a field variable there names the product of the page the section is drawn
+     * on, unless it names one product with item=.
      *
      * @since  2.3.0
      */
     public const SECTION_SCREEN = 'com_alfa.pagesection';
 
     /**
-     * The fields modal: the informational fields, each put in the text as a token for the screen it is written on.
+     * The fields modal: the shop's fields, each put in the text as a variable for the screen it is written on.
      *
      * @param string $screen The editor's screen, as option.view ({@see self::PRODUCT_SCREEN}, ...).
      * @param int $itemId The product: on a product's screen the product being edited (0 while it is new), elsewhere the
@@ -75,7 +76,8 @@ final class EditorModals
     }
 
     /**
-     * The products modal of the Alfa product button: a product's name puts {alfaitem ID} in the text.
+     * The products modal of the Alfa product button: a product's name puts {aitem 12} in the text, a variant's
+     * {aitem 12 variant=17}.
      *
      * @param string $editor The editor's id.
      *
@@ -87,7 +89,8 @@ final class EditorModals
     }
 
     /**
-     * The categories modal of the Alfa product button: a category's name puts {alfacategory ID} in the text.
+     * The categories modal of the Alfa product button: a category's name puts {acategory 5} in the text, with the
+     * choices made above the list.
      *
      * @param string $editor The editor's id.
      *

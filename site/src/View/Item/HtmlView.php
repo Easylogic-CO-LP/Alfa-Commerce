@@ -27,6 +27,7 @@ use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\RecentlyViewed;
@@ -296,6 +297,10 @@ class HtmlView extends BaseHtmlView
         // ITEM FIELDS selectors + cart slot are harvested by the model
         // (ItemModel::dispatchFieldSurfaces, gated by the 'plugin.layouts' state),
         // so $this->item->fields[*]->view + ->cart / ->cartChildren are ready.
+
+        // The product of the page's texts: the variables of its descriptions and its sections name it when they name
+        // no other product ({afield 3}, {apayment}), now that its fields and its methods' parts are complete.
+        PageProduct::set($this->item);
 
         // THE SECTIONS PLACED ELSEWHERE than under the product, each a small block at its place, once the slots are
         // complete: a payment or shipment methods section draws the methods' block, collected just above.

@@ -37,6 +37,7 @@ namespace Alfa\Plugin\System\Alfasync\Extension;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\EditorButtons;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -67,11 +68,14 @@ use Alfa\Component\Alfa\Administrator\Service\Setup\LanguagePacks;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerTrigger;
 use Alfa\Component\Alfa\Site\Service\Cart\RecognizeKey;
+use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
 use Exception;
 use Joomla\Application\WebApplicationInterface;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\HtmlDocument;
+use Joomla\CMS\Event\Content\ContentPrepareEvent;
+use Joomla\CMS\Event\Editor\EditorButtonsSetupEvent;
 use Joomla\CMS\Event\ErrorEvent;
 use Joomla\CMS\Event\Menu\PreprocessMenuItemsEvent;
 use Joomla\CMS\Event\Module\AfterModuleListEvent;
@@ -162,6 +166,11 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             // A provider's webhook in its plain address marked before Joomla routes it; the texts of Alfa's guided
             // tours, before anything on an administrator request reads them.
             'onAfterInitialise' => 'onAfterInitialise',
+
+            // The shop's variables in a text that runs the content plugins ({afield 3}, {aitem 12} ...), drawn by
+            // Alfa Commerce's layouts; and the editor's buttons that put them in.
+            'onContentPrepare' => 'onContentPrepare',
+            'onEditorButtonsSetup' => 'onEditorButtonsSetup',
 
             // A server error of the request: recorded in Alfa Commerce's error log before any other listener changes
             // it, and the page shows its reference only.
@@ -537,6 +546,30 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         } catch (Throwable) {
             // The API's answer is already sent: its tick never costs it.
         }
+    }
+
+    /**
+     * Draw the shop's variables in a text being prepared ({@see TextVariables::prepareItem()}).
+     *
+     * @param ContentPrepareEvent $event The text being prepared, with its context.
+     *
+     * @since  2.3.0
+     */
+    public function onContentPrepare(ContentPrepareEvent $event): void
+    {
+        TextVariables::prepareItem(item: $event->getItem(), context: (string) $event->getContext());
+    }
+
+    /**
+     * Add Alfa Commerce's buttons to an editor of the administrator ({@see EditorButtons::setup()}).
+     *
+     * @param EditorButtonsSetupEvent $event The editor's buttons being set up.
+     *
+     * @since  2.3.0
+     */
+    public function onEditorButtonsSetup(EditorButtonsSetupEvent $event): void
+    {
+        EditorButtons::setup(event: $event);
     }
 
     /**

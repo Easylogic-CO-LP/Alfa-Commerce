@@ -10,8 +10,9 @@
  *
  * The template's html/layouts/com_alfa folder is searched first, the way Joomla's own fields are overridden:
  *
- *   item/field/<field name>.php   this one field, wherever it is placed (the field's machine name)
- *   item/field/<field type>.php   every field of that type (the plugin element: choice, ...)
+ *   item/field/<field number>.php   this one field, wherever it is placed: item/field/3.php for field 3 (the number
+ *                                   the item fields screen shows; it never changes, the field's key may)
+ *   item/field/<field type>.php     every field of that type (the plugin element: choice, ...)
  *
  * An override receives $displayData with:
  *   surface   the descriptor (layout, layoutData, layoutPluginType, layoutPluginName, fieldId, fieldName, fieldType)
@@ -41,11 +42,12 @@ if (empty($surface['layout'])) {
 
 $data = !empty($surface['layoutData']) ? $surface['layoutData'] : $item;
 
-// A file name only ever holds letters, digits, underscores and hyphens: anything else in a name is dropped.
-$candidates = array_filter(array_unique(array_map(
-    static fn (mixed $name): string => preg_replace('/[^A-Za-z0-9_-]/', '', (string) $name) ?? '',
-    [$surface['fieldName'] ?? '', $surface['fieldType'] ?? ''],
-)));
+// The field's own file by its number, then its type's. A file name only ever holds letters, digits, underscores and
+// hyphens: anything else in a type's name is dropped.
+$candidates = array_filter(array_unique([
+    (int) ($surface['fieldId'] ?? 0) > 0 ? (string) (int) $surface['fieldId'] : '',
+    preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($surface['fieldType'] ?? '')) ?? '',
+]));
 
 foreach ($candidates as $candidate) {
     $override = new FileLayout('item.field.' . $candidate, null, ['component' => 'com_alfa', 'client' => 'site']);

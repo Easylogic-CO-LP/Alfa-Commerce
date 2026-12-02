@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -91,6 +92,39 @@ class HtmlView extends BaseHtmlView
             ->addControlField('boxchecked', '0');
 
         parent::display($tpl);
+    }
+
+    /**
+     * The orders the categories modal offers for {acategory 5 order=...}: each word of the variable with the name the
+     * shop's listing gives its sort (the storefront's own sort list, components/com_alfa/forms/filter_items.xml), only
+     * the sorts that list offers, in the variable's order.
+     *
+     * @return array<string, string> The word => the sort's name.
+     *
+     * @since  2.3.0
+     */
+    public function variableOrders(): array
+    {
+        // The sort names are the storefront's words.
+        Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_SITE);
+
+        $path = JPATH_SITE . '/components/com_alfa/forms/filter_items.xml';
+        $xml = is_file($path) ? simplexml_load_file($path) : false;
+        $labels = [];
+
+        foreach ($xml ? ($xml->xpath('//fields[@name="list"]/field[@name="fullordering"]/option') ?: []) : [] as $option) {
+            $labels[(string) $option['value']] = Text::_((string) $option);
+        }
+
+        $orders = [];
+
+        foreach (TextTokens::ORDERS as $word => $ordering) {
+            if (isset($labels[$ordering])) {
+                $orders[$word] = $labels[$ordering];
+            }
+        }
+
+        return $orders;
     }
 
     /**

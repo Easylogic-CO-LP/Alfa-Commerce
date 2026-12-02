@@ -92,6 +92,17 @@
       ]
     },
     {
+      "name": "com_alfa.variable-options",
+      "type": "script",
+      "uri": "com_alfa/admin/variable-options.min.js",
+      "dependencies": [
+        "core"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.email-positions",
       "type": "style",
       "uri": "com_alfa/admin/email-positions.min.css"

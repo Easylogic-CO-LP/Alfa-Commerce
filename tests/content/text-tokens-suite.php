@@ -1,0 +1,218 @@
+<?php
+
+/**
+ * THE SHOP'S VARIABLES IN A TEXT: HOW THEY ARE WRITTEN AND READ, AND THE LINES THEY LEAVE EMPTY.
+ *
+ * TextTokens is the one reader of {afield 3}, {aproduct weight}, {apayment}, {ashipping}, {aitem 2531} and
+ * {acategory 5}: every caller (the storefront's drawing, the save's warning, the editor's buttons) reads a variable
+ * through it. Everything is named by its number, never by a key; an option is name=value; when an option is written
+ * twice, or a product is named both by its number and by sku=, the first one written counts and the other is ignored.
+ * A variable that prints nothing takes its line with it when nothing else of the line shows.
+ *
+ * What this pins, without a database:
+ *
+ *   [TT1] ★ ids: {afield 3}, {apayment 2}, {aitem 2531}, {acategory 5} name their number; {afield} and {acategory}
+ *         without one, a number of 0, a word or a decimal name nothing; a second number cannot be read; a key
+ *         ({afield colour}) is not a number.
+ *   [TT2] ★ show=: a field and a product detail take label or value (left out: both), a method label or content (left
+ *         out: the block); show=both, show=name and any other value are refused; letter case does not count.
+ *   [TT3] ★ precedence: show=value show=label keeps value; {aitem 2531 sku=AB-12} names product 2531 and ignores the
+ *         SKU; {aitem sku=AB-12 2531} names the SKU and ignores the number and its variant=.
+ *   [TT4] ★ variant= and sku=: {aitem 2531 variant=17} names variant 17 of product 2531; sku= takes a SKU as written,
+ *         in quotes with spaces; a variant= without a product's number is ignored with the SKU's precedence.
+ *   [TT5] item= on a field and a product detail; count=, order= (the shop's sorts only), featured= and link= on a
+ *         category; an option a variable does not take is refused.
+ *   [TT6] the name ends where the word ends ({afield-3}, {afieldx 3} are not variables); markup an editor put inside the
+ *         braces and a non-breaking space are read as plain words.
+ *   [TT7] ★ empty lines: a variable that prints nothing takes its paragraph, its list item or its line between line
+ *         breaks with it when nothing else of it shows; the shop's own words around it stay; a table cell stays; a
+ *         plain text's line goes; a line with a picture stays.
+ *   [TT8] ★ a block variable alone in its paragraph takes the paragraph's place; one in a sentence does not.
+ *   [TT9] ★ the save's warning: an old name ({alfafield 3}), a misspelt one ({afeild 3}) and a variable that cannot be
+ *         read are named, each once, with the reason; Joomla's own tokens ({field 3}, {loadmodule x}) and the shop's
+ *         own words in braces ({S M}) are not; the name meant is offered.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/content/text-tokens-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+\defined('JDEBUG') or \define('JDEBUG', false);
+define('JPATH_BASE', \dirname(__DIR__, 4));
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextToken;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
+use Joomla\CMS\Application\AdministratorApplication;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Session\Session;
+use Joomla\Session\SessionInterface;
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(AdministratorApplication::class);
+Factory::$application = $app;
+$app->createExtensionNamespaceMap();
+
+$pass = 0;
+$fail = 0;
+
+/**
+ * @param string $what What is being asserted, in words.
+ * @param mixed  $got  What the code did.
+ * @param mixed  $want What it had to do.
+ */
+$check = static function (string $what, $got, $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+        echo "  ok    {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL  {$what}\n        got  " . json_encode($got, JSON_UNESCAPED_UNICODE) . "\n        want " . json_encode($want, JSON_UNESCAPED_UNICODE) . "\n";
+};
+
+/** A token as the reader reads it: [id, detail, options], or the reason it is refused. */
+$read = static function (string $typed): array|string {
+    if (preg_match('/^\{([a-z]+)([^{}]*)\}$/i', $typed, $parts) !== 1) {
+        return 'not a token';
+    }
+
+    $token = TextTokens::parse(name: $parts[1], said: $parts[2], typed: $typed);
+
+    return $token instanceof TextToken ? [$token->id, $token->detail, $token->options] : $token;
+};
+
+echo "The shop's variables in a text\n", str_repeat('=', 70), "\n";
+
+echo "\nids\n";
+$check('[TT1] ★ {afield 3}, {apayment 2}, {aitem 2531}, {acategory 5} name their number',
+    [$read('{afield 3}'), $read('{apayment 2}'), $read('{aitem 2531}'), $read('{acategory 5}'), $read('{apayment}')],
+    [[3, '', []], [2, '', []], [2531, '', []], [5, '', []], [0, '', []]]);
+$check('[TT1] ★ a field or a category without its number, 0, a word or a decimal names nothing or is refused',
+    [$read('{afield}'), $read('{acategory}'), $read('{afield 0}'), $read('{afield colour}'), $read('{aitem 1.5}'), $read('{aitem}')],
+    [TextTokens::NAMES_NOTHING, TextTokens::NAMES_NOTHING, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::NAMES_NOTHING]);
+$check('[TT1] two numbers cannot be read', $read('{afield 3 4}'), TextTokens::UNREADABLE);
+$check('[TT1] {aproduct weight} names the detail, a detail that does not exist names nothing',
+    [$read('{aproduct weight}'), $read('{aproduct Dimensions}'), $read('{aproduct colour}'), $read('{aproduct}')],
+    [[0, 'weight', []], [0, 'dimensions', []], TextTokens::NAMES_NOTHING, TextTokens::NAMES_NOTHING]);
+
+echo "\nshow=\n";
+$check('[TT2] ★ a field and a product detail take show=label or show=value, in any letter case',
+    [$read('{afield 3 show=label}'), $read('{afield 3 show=VALUE}'), $read('{aproduct sku show=value}')],
+    [[3, '', ['show' => 'label']], [3, '', ['show' => 'value']], [0, 'sku', ['show' => 'value']]]);
+$check('[TT2] ★ show=both, show=name and show=content on a field are refused',
+    [$read('{afield 3 show=both}'), $read('{afield 3 show=name}'), $read('{afield 3 show=content}')],
+    [TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE]);
+$check('[TT2] ★ a method takes show=label or show=content, and refuses show=value',
+    [$read('{apayment show=label}'), $read('{ashipping 1 show=content}'), $read('{apayment show=value}')],
+    [[0, '', ['show' => 'label']], [1, '', ['show' => 'content']], TextTokens::BAD_VALUE]);
+
+echo "\nprecedence\n";
+$check('[TT3] ★ an option written twice: the first one counts', $read('{afield 3 show=value show=label}'), [3, '', ['show' => 'value']]);
+$check('[TT3] ★ a number before sku=: the number counts, the SKU is ignored', $read('{aitem 2531 sku=AB-12}'), [2531, '', []]);
+$check('[TT3] ★ sku= before a number: the SKU counts, the number and its variant are ignored',
+    [$read('{aitem sku=AB-12 2531}'), $read('{aitem sku=AB-12 2531 variant=17}')],
+    [[0, '', ['sku' => 'AB-12']], [0, '', ['sku' => 'AB-12']]]);
+
+echo "\nvariant= and sku=\n";
+$check('[TT4] ★ {aitem 2531 variant=17} names variant 17 of product 2531', $read('{aitem 2531 variant=17}'), [2531, '', ['variant' => 17]]);
+$check('[TT4] ★ sku= takes the SKU as written, in quotes with spaces, double or single',
+    [$read('{aitem sku=PLK-GRY-M}'), $read('{aitem sku="PLK GRY M"}'), $read("{aitem sku='a b'}")],
+    [[0, '', ['sku' => 'PLK-GRY-M']], [0, '', ['sku' => 'PLK GRY M']], [0, '', ['sku' => 'a b']]]);
+$check('[TT4] a variant of 0, a quote left open and an empty SKU are refused',
+    [$read('{aitem 2531 variant=0}'), $read('{aitem sku="AB}'), $read('{aitem sku=""}')],
+    [TextTokens::BAD_VALUE, TextTokens::UNREADABLE, TextTokens::BAD_VALUE]);
+
+echo "\nother options\n";
+$check('[TT5] item= on a field and a product detail',
+    [$read('{afield 3 item=2542}'), $read('{aproduct weight item=12 show=value}')],
+    [[3, '', ['item' => 2542]], [0, 'weight', ['item' => 12, 'show' => 'value']]]);
+$check('[TT5] a category takes count=, order= of the shop\'s sorts, featured= and link=',
+    $read('{acategory 5 count=4 order=Price-Desc featured=1 link=0}'),
+    [5, '', ['count' => 4, 'order' => 'price-desc', 'featured' => '1', 'link' => '0']]);
+$check('[TT5] an order the shop does not sort by, and an option a variable does not take, are refused',
+    [$read('{acategory 5 order=cheap}'), $read('{afield 3 field=3}'), $read('{aitem 12 item=3}'), $read('{apayment 2 item=12}')],
+    [TextTokens::BAD_VALUE, TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION]);
+$check('[TT5] every order word stands for a sort of the shop\'s listing',
+    array_values(array_diff(array_values(TextTokens::ORDERS), ['a.ordering ASC', 'a.ordering DESC', 'a.featured DESC', 'name ASC', 'name DESC', 'a.id ASC', 'a.id DESC', 'a.sku ASC', 'a.sku DESC', 'a.stock ASC', 'a.stock DESC', 'pf.final_price ASC', 'pf.final_price DESC', 'pf.discount_amount DESC', 'pf.discount_percent DESC'])),
+    []);
+
+echo "\nhow a token is typed\n";
+$check('[TT6] the name ends where the word ends', [$read('{afield-3}'), preg_match(TextTokens::pattern(TextTokens::NAMES), '{afieldx 3}')], [TextTokens::NOT_A_VARIABLE, 0]);
+$check('[TT6] markup inside the braces and a non-breaking space are plain words',
+    [$read('{aitem&nbsp;<span>12</span>}'), $read("{afield\u{00A0}3 <b>show</b>=value}")],
+    [[12, '', []], [3, '', ['show' => 'value']]]);
+
+echo "\nlines a variable leaves empty\n";
+$draw = static fn (TextToken $token): string => match ($token->id) {
+    3 => 'Wool',
+    2 => '<div class="block">B</div>',
+    default => '',
+};
+$replace = static fn (string $text): string => TextTokens::replace(
+    text: $text,
+    names: TextTokens::NAMES,
+    draw: $draw,
+    isBlock: static fn (TextToken $token): bool => $token->name === TextTokens::PAYMENT,
+);
+$check('[TT7] ★ a paragraph left empty goes, the others stay',
+    $replace("<p>Intro</p>\n<p>{afield 3}</p>\n<p>{afield 9}</p>\n<p>Washing.</p>"),
+    "<p>Intro</p>\n<p>Wool</p>\n<p>Washing.</p>");
+$check('[TT7] ★ a line between line breaks left empty goes with one line break; the shop\'s own words stay',
+    $replace('<p>{afield 3}<br>{afield 9}<br />Fit: {afield 8}</p>'),
+    '<p>Wool<br>Fit: </p>');
+$check('[TT7] ★ a paragraph whose every line went goes whole',
+    $replace('<p>{afield 9}<br>{afield 8}</p><p>Keep</p>'),
+    '<p>Keep</p>');
+$check('[TT7] a list item and a heading left empty go; a table cell stays',
+    [$replace('<ul><li>{afield 3}</li><li><strong>{afield 9}</strong></li></ul>'), $replace('<h3>{afield 9}</h3><p>x</p>'), $replace('<table><tr><td>{afield 9}</td><td>x</td></tr></table>')],
+    ['<ul><li>Wool</li></ul>', '<p>x</p>', '<table><tr><td></td><td>x</td></tr></table>']);
+$check('[TT7] a plain text\'s line goes; a line with a picture stays; Greek letters are kept whole',
+    [$replace("Line one\n{afield 9}\nΤρίτη γραμμή…"), $replace('<p><img src="a.png" alt="">{afield 9}</p>')],
+    ["Line one\nΤρίτη γραμμή…", '<p><img src="a.png" alt=""></p>']);
+$check('[TT7] a variable that is not recognised prints nothing and takes its line',
+    $replace('<p>{afield 3 show=both}</p><p>{acategory 5 order=cheap}</p><p>Stays</p>'),
+    '<p>Stays</p>');
+
+echo "\nblocks\n";
+$check('[TT8] ★ a block alone in its paragraph takes the paragraph\'s place; an empty one takes it with it',
+    $replace('<p>{apayment 2}</p><p>&nbsp;{apayment 7}&nbsp;</p><p>End</p>'),
+    '<div class="block">B</div><p>End</p>');
+$check('[TT8] ★ a block inside a sentence stays where it stands', $replace('<p>Pay: {apayment 2}</p>'), '<p>Pay: <div class="block">B</div></p>');
+
+echo "\nthe save's warning\n";
+$found = TextTokens::unrecognised('<p>{alfafield 3} {afeild 3} {field 3} {loadmodule x} {S M} {afield 3 shw=x} {aitem} {alfafield 3} {afield 3}</p>');
+$check('[TT9] ★ old names, misspelt names and unreadable variables are named once each, with the reason',
+    $found,
+    [
+        ['typed' => '{alfafield 3}', 'reason' => TextTokens::NOT_A_VARIABLE],
+        ['typed' => '{afeild 3}', 'reason' => TextTokens::NOT_A_VARIABLE],
+        ['typed' => '{afield 3 shw=x}', 'reason' => TextTokens::UNKNOWN_OPTION],
+        ['typed' => '{aitem}', 'reason' => TextTokens::NAMES_NOTHING],
+    ]);
+$check('[TT9] the name meant is offered', [TextTokens::meant('alfafield'), TextTokens::meant('afeild'), TextTokens::meant('alfacategory'), TextTokens::meant('banner')], ['afield', 'afield', 'acategory', '']);
+
+echo "\ntext tokens: {$pass} passed, {$fail} failed\n";
+
+exit($fail > 0 ? 1 : 0);

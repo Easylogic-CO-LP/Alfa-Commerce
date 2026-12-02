@@ -442,6 +442,19 @@ class com_alfaInstallerScript extends InstallerScript
     public const REMOVED_TABLES = ['#__alfa_inventory_transfers'];
 
     /**
+     * The plugins earlier builds of this line installed that the release no longer ships, as group => elements: the
+     * shop's variables in texts and the editor's buttons for them are Alfa Commerce's own now, drawn through its layouts
+     * and set up by its system plugin. An update uninstalls each one the site has ({@see self::uninstallRemovedPlugins()}).
+     *
+     * @var array<string, list<string>>
+     * @since 2.3.0
+     */
+    private const REMOVED_PLUGINS = [
+        'content' => ['alfafields', 'alfaitems'],
+        'editors-xtd' => ['alfafields', 'alfaitems'],
+    ];
+
+    /**
      * The notifications no code of this version raises or clears any more, by key: an update deletes them once, so
      * none stays open with nothing to close it: alfa.collation named Alfa tables left in another collation, and
      * setup.shipping_options_move said the shipping Options were not moved onto the shipping methods.
@@ -1867,7 +1880,68 @@ class com_alfaInstallerScript extends InstallerScript
         $this->registerComponentNamespace();
         $this->installLibraries($parent);
         $this->installPlugins($parent, 'update');
+        $this->uninstallRemovedPlugins();
         $this->installModules($parent);
+    }
+
+    /**
+     * Uninstall the plugins the release no longer ships ({@see self::REMOVED_PLUGINS}), each one the site has, through
+     * Joomla's installer, so its files, its language files and its row go together. A plugin that refuses is named in a
+     * warning and the maintenance log; the shop works without it, since nothing calls it any more, and the next update
+     * tries again. It never fails the installation.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function uninstallRemovedPlugins(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $failed = [];
+
+        foreach (self::REMOVED_PLUGINS as $group => $elements) {
+            foreach ($elements as $element) {
+                try {
+                    $extensionId = (int) $db->setQuery(
+                        $db->getQuery(true)
+                            ->select($db->quoteName('extension_id'))
+                            ->from($db->quoteName('#__extensions'))
+                            ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
+                            ->where($db->quoteName('folder') . ' = ' . $db->quote($group))
+                            ->where($db->quoteName('element') . ' = ' . $db->quote($element)),
+                    )->loadResult();
+
+                    if ($extensionId <= 0) {
+                        continue;
+                    }
+
+                    $installer = new Installer();
+                    $installer->setDatabase($db);
+
+                    if (!$installer->uninstall('plugin', $extensionId)) {
+                        $failed[] = 'plg_' . $group . '_' . $element;
+
+                        continue;
+                    }
+
+                    self::maintenanceLog(
+                        line: sprintf('Update to %s: the plugin plg_%s_%s, no longer shipped, was uninstalled.', self::SCHEMA_VERSION, $group, $element),
+                        priority: \Joomla\CMS\Log\Log::INFO,
+                    );
+                } catch (\Throwable $e) {
+                    $failed[] = 'plg_' . $group . '_' . $element . ' (' . $e->getMessage() . ')';
+                }
+            }
+        }
+
+        if ($failed !== []) {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_REMOVED_PLUGINS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not uninstall plugins it no longer ships: %2$s. The shop works without them; uninstall them in System > Manage > Extensions.',
+                values:   [$this->packageVersion, implode('; ', $failed)],
+            );
+            Factory::getApplication()->enqueueMessage($message, 'warning');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
+        }
     }
 
     /**

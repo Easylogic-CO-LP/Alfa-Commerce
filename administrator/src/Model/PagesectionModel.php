@@ -15,7 +15,6 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
@@ -92,12 +91,6 @@ class PagesectionModel extends AlfaAdminModel
             return false;
         }
 
-        // The key is set once: the product page's link to a section (#section-key) and a template override name it by
-        // its key, so from the section's first save on it is read only (save() keeps it).
-        if ((int) $this->getState($this->getName() . '.id', RequestScalar::int(input: Factory::getApplication()->getInput(), name: 'id')) > 0) {
-            $form->setFieldAttribute('section_key', 'readonly', 'true');
-        }
-
         return $form;
     }
 
@@ -164,25 +157,11 @@ class PagesectionModel extends AlfaAdminModel
             return false;
         }
 
-        // The key: the one given, else made from the title; never another section's. It is set once: a section saved
-        // before keeps the key it was first saved with, a save that sends none or the same keeps it, and one that sends
-        // another is refused before anything is written.
+        // The key: a label of the section the shop may change at any time (a link and a template name the section by
+        // its number): the one given, else the stored one, else made from the title; never another section's.
         $givenKey = PageSectionRecords::key((string) ($data['section_key'] ?? ''));
-        $storedKey = $isNew ? '' : $this->storedKey(id: $pk);
-
-        if ($storedKey !== '') {
-            if ($givenKey !== '' && $givenKey !== $storedKey) {
-                $this->setError(Text::sprintf('COM_ALFA_PAGESECTION_KEY_KEPT', $storedKey));
-
-                return false;
-            }
-
-            $data['section_key'] = $storedKey;
-            $givenKey = '';
-        } else {
-            $key = $givenKey !== '' ? $givenKey : $this->keyFromData(data: $data, type: $type);
-            $data['section_key'] = PageSectionRecords::freeKey(db: $this->alfaDriver(), key: $key, id: $isNew ? 0 : $pk);
-        }
+        $key = $givenKey !== '' ? $givenKey : ($isNew ? '' : $this->storedKey(id: $pk));
+        $data['section_key'] = PageSectionRecords::freeKey(db: $this->alfaDriver(), key: $key !== '' ? $key : $this->keyFromData(data: $data, type: $type), id: $isNew ? 0 : $pk);
 
         // A NEW category must be available (not archived or trashed, not inside an archived or trashed category); one
         // the section already names is kept. Refused before anything is written.

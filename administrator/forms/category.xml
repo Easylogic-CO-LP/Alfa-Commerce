@@ -20,7 +20,7 @@
                description="COM_ALFA_FORM_DESC_CATEGORY_NAME" hint="COM_ALFA_FORM_LBL_CATEGORY_NAME"/>
 
         <!-- The editor's buttons on, as the product's descriptions have them: the buttons of the editor plugins
-             (an image, a page break, a product field's {alfafield} tag where that button is offered) insert here. -->
+             (an image, a page break, a product field's {afield} variable where that button is offered) insert here. -->
         <field name="desc" type="MultilingualEditor"
                multilingual_table="#__alfa_categories" multilingual_pk="id_category"
                buttons="true"

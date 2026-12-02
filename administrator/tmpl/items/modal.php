@@ -14,9 +14,10 @@
  *   PICK_RECORD      the field Modal_Item (the product form's Related tab): the name picks the product through
  *                    Joomla's modal-content-select script, as Joomla's own article picker does;
  *   PICK_FOR_FIELDS  the editor's Product field button, in a text of no product: the name opens the fields modal for
- *                    that product, whose fields then put {alfafield key item=ID} in the text;
- *   PICK_TOKEN       the editor's Alfa product button: the name puts {alfaitem ID} where the editor's cursor is, and
- *                    the categories modal is a link away, for {alfacategory ID}.
+ *                    that product, whose fields then put {afield 3 item=12} in the text;
+ *   PICK_TOKEN       the editor's Alfa product button: the name puts {aitem 12} where the editor's cursor is, each of
+ *                    the product's published variants listed under it {aitem 12 variant=17}, its card opening on that
+ *                    variant; the categories modal is a link away, for {acategory 5}.
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Items\HtmlView $this
  */
@@ -85,9 +86,9 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                             . ' data-id="' . (int) $item->id . '"'
                             . ' data-title="' . $this->escape($title) . '"';
 
-                        // The Alfa product button's token: the product by its id, which never changes.
+                        // The Alfa product button's variable: the product by its number, which never changes.
                         if ($this->pick === HtmlView::PICK_TOKEN) {
-                            $attributes .= ' data-html="' . $this->escape('{alfaitem ' . (int) $item->id . '}') . '"';
+                            $attributes .= ' data-html="' . $this->escape('{aitem ' . (int) $item->id . '}') . '"';
                         }
                         ?>
                         <tr class="row<?php echo $i % 2; ?>">
@@ -105,6 +106,21 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                                     <a class="select-link" href="javascript:void(0)" <?php echo $attributes; ?>>
                                         <?php echo $this->escape($title); ?>
                                     </a>
+                                <?php endif; ?>
+                                <?php if ($this->pick === HtmlView::PICK_TOKEN && !empty($this->pickVariants[(int) $item->id])) : ?>
+                                    <ul class="list-unstyled small mb-1">
+                                        <?php foreach ($this->pickVariants[(int) $item->id] as $variant) : ?>
+                                            <?php $variantName = $variant['label'] . ($variant['sku'] !== '' ? ' (' . $variant['sku'] . ')' : ''); ?>
+                                            <li>
+                                                <a class="select-link" href="javascript:void(0)" data-content-select data-content-type="com_alfa.item"
+                                                   data-id="<?php echo (int) $item->id; ?>"
+                                                   data-title="<?php echo $this->escape($title . ', ' . $variantName); ?>"
+                                                   data-html="<?php echo $this->escape('{aitem ' . (int) $item->id . ' variant=' . (int) $variant['id'] . '}'); ?>">
+                                                    <?php echo $this->escape($variantName); ?>
+                                                </a>
+                                            </li>
+                                        <?php endforeach; ?>
+                                    </ul>
                                 <?php endif; ?>
                                 <?php if (!empty($item->categories)) : ?>
                                     <div class="small">

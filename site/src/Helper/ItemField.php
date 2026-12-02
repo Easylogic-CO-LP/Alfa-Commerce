@@ -15,11 +15,11 @@ use AllowDynamicProperties;
 defined('_JEXEC') or die;
 
 /**
- * One entry of a product page's $item->fields, keyed by the field's machine name: the field as the item carries it
- * (every property of the definition, with the item's own values), and what a template override needs to print it
- * anywhere:
+ * One entry of a product page's $item->fields: the field as the item carries it (every property of the definition,
+ * with the item's own values), and what a template override needs to print it anywhere, found by the field's number,
+ * which never changes (its key is a label the shop may change):
  *
- *   $field = $this->item->fields['colour'];
+ *   $field = ItemFieldsHelper::find($this->item, 3);
  *   $field->label;        the field's name in the page's language
  *   $field->value;        the pool values the item carries for it (its specification values; the chosen variation
  *                         or option value), as objects with display_name, [] when none

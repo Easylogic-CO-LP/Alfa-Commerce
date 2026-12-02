@@ -13,8 +13,10 @@ namespace Alfa\Component\Alfa\Site\Service\Catalog;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
+use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
@@ -26,20 +28,26 @@ use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 
 /**
- * The shop's cards of the products and the categories a text names ({alfaitem 12}, {alfaitem sku=AB-12},
- * {alfacategory 5}, written in an article or in any text that runs the content plugins): each product's card as the
- * shop's lists draw it, the listing's own card (html/com_alfa/items/default_item.php when the template overrides it)
- * with its price, its stock line and its add to cart, and each category's first products in the category's own order,
- * with its name and its link.
+ * The shop's cards of the products and the categories a text names ({aitem 2531}, {aitem 2531 variant=17},
+ * {aitem sku=AB-12}, {acategory 5 count=4 order=price}): each product's card as the shop's lists draw it, the listing's
+ * own card (html/com_alfa/items/default_item.php when the template overrides it) with its price, its stock line and its
+ * add to cart, opening on the variant named; and each category's first products in the order asked, with its name and
+ * its link.
+ *
+ * A product or a variant is named by its number or by its SKU: the shop's SKU registry (#__alfa_skus) holds every SKU
+ * once, a product's own or a variant's, so a SKU names one product, and its card opens on the variant when the SKU is a
+ * variant's. A card opens on a variant as a related product's card does ({@see RelatedProducts::selectionOf()}): on that
+ * variant's values, with its picture, price and stock, and its link and its add to cart carry them.
  *
  * Visibility is the shop's: a product shows only when the listing would list it to the visitor (published, inside its
- * publish window, allowed to the visitor, in stock when the shop hides what is not), and a category only when its page
- * would open (published, allowed to the visitor, under published categories), with the products its page lists first.
+ * publish window, allowed to the visitor, in stock when the shop hides what is not), a variant only when it is published
+ * and the card opens on it (in stock when the shop hides what is not), and a category only when its page would open
+ * (published, allowed to the visitor, under published categories).
  *
  * Bounded by kind, whatever the number of tokens: one read for the SKUs, one for the categories, one statement for the
- * categories' first products ({@see ItemsModel::firstOfCategories()}) and one read of the listing for every card
- * ({@see ItemsModel::getItems()}, with its own batched reads of prices, media and fields and the catalogue's caches);
- * a product, a SKU or a category read once is not read again in the request. The caller bounds how many it names.
+ * categories' first products ({@see ItemsModel::firstOfCategories()}) for each way of asking (a count, featured only),
+ * and one read of the listing for every card, a product named twice on different variants in a further read for each.
+ * A unit, a SKU or a category read once is not read again in the request. The caller bounds how many it names.
  *
  * The cards are drawn by the listing's view as a related product's are ({@see ItemsView::cardsFor()}): from each
  * product's own levels, its default category's and the Options, never a menu item's, and drawn again from the same
@@ -51,18 +59,32 @@ use Joomla\Database\ParameterType;
 final class ProductCards
 {
     /**
-     * The cards drawn in this request, by product id: '' for a product read and not shown to the visitor.
+     * How many of a category's first products its grid shows when the variable does not say: a display limit.
      *
-     * @var array<int, string>
+     * @since  2.3.0
+     */
+    public const CATEGORY_COUNT = 8;
+
+    /**
+     * The most products a category's grid shows, whatever the variable says: a display limit.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORY_COUNT_MAX = 24;
+
+    /**
+     * The cards drawn in this request, by "product id|variant id" (0 for none): '' for one read and not shown.
+     *
+     * @var array<string, string>
      *
      * @since  2.3.0
      */
     private static array $cards = [];
 
     /**
-     * The products of each SKU read in this request, by the SKU in lower case, lowest id first.
+     * The unit of each SKU read in this request, by the SKU in lower case: "product id|variant id", '' for none.
      *
-     * @var array<string, list<int>>
+     * @var array<string, string>
      *
      * @since  2.3.0
      */
@@ -79,7 +101,7 @@ final class ProductCards
     private static array $categories = [];
 
     /**
-     * Each category's first products read in this request, by "category id|count".
+     * Each category's first products read in this request, by the way it was asked ({@see self::categoryKey()}).
      *
      * @var array<string, list<int>>
      *
@@ -90,82 +112,111 @@ final class ProductCards
     /**
      * The cards of the products and categories a text names.
      *
-     * @param int[] $itemIds The products named by their id.
-     * @param string[] $skus The products named by their SKU.
-     * @param int[] $categoryIds The categories.
-     * @param int $perCategory How many of a category's first products its grid shows.
+     * @param list<array{0: int, 1: int}> $units The products named by their number: [product id, variant id], 0 for
+     *                                           no variant.
+     * @param list<string> $skus The products named by their SKU.
+     * @param list<array{id: int, count: int, order: string, featured: bool}> $categories The categories, each with how
+     *        many of its products, in which of the shop's orders ('' for the category's own) and whether only featured.
      *
      * @return array{
-     *     items: array<int, string>,
-     *     skus: array<string, int>,
-     *     categories: array<int, array{name: string, link: string, cards: list<string>}>
-     * } The cards of the products named, by id, a SKU's product's among them; each SKU's product, the first of its
-     *   products shown, by the SKU in lower case; each category's name, link and cards. What is not shown to the
-     *   visitor is absent.
+     *     units: array<string, string>,
+     *     skus: array<string, string>,
+     *     categories: array<string, array{name: string, link: string, cards: list<string>}>
+     * } The cards of the units named and of the SKUs' units, by "product id|variant id"; each SKU's unit, by the SKU in
+     *   lower case; each category's name, link and cards, by {@see self::categoryKey()}. What is not shown is absent.
      *
      * @since  2.3.0
      */
-    public static function of(array $itemIds, array $skus, array $categoryIds, int $perCategory): array
+    public static function of(array $units, array $skus, array $categories): array
     {
-        $none = ['items' => [], 'skus' => [], 'categories' => []];
-        $itemIds = self::ids(values: $itemIds);
-        $categoryIds = self::ids(values: $categoryIds);
+        $none = ['units' => [], 'skus' => [], 'categories' => []];
+        $units = array_values(array_unique(array_map(
+            static fn (array $unit): string => max(0, (int) $unit[0]) . '|' . max(0, (int) $unit[1]),
+            array_filter($units, static fn (array $unit): bool => (int) $unit[0] > 0),
+        )));
         $skus = array_values(array_unique(array_filter(array_map(static fn (mixed $sku): string => mb_strtolower(trim((string) $sku)), $skus), static fn (string $sku): bool => $sku !== '')));
-        $perCategory = max(1, $perCategory);
+        $categories = array_values(array_filter($categories, static fn (array $category): bool => (int) $category['id'] > 0));
 
-        if (($itemIds === [] && $skus === [] && $categoryIds === []) || MaintenanceState::active()) {
+        if (($units === [] && $skus === [] && $categories === []) || MaintenanceState::active()) {
             return $none;
         }
 
         self::readSkus(skus: $skus);
-        self::readCategories(categoryIds: $categoryIds);
-        self::readFirst(categoryIds: $categoryIds, count: $perCategory);
+        self::readCategories(categoryIds: array_values(array_unique(array_map(static fn (array $category): int => (int) $category['id'], $categories))));
+        self::readFirst(categories: $categories);
 
-        // Every product the text names, of all three kinds, in one read of the listing.
-        $wanted = $itemIds;
+        // Every unit the text names, of all three kinds, drawn together.
+        $wanted = $units;
 
         foreach ($skus as $sku) {
-            $wanted = array_merge($wanted, self::$skus[$sku] ?? []);
+            if ((self::$skus[$sku] ?? '') !== '') {
+                $wanted[] = self::$skus[$sku];
+            }
         }
 
-        foreach ($categoryIds as $categoryId) {
-            $wanted = array_merge($wanted, self::$first[$categoryId . '|' . $perCategory] ?? []);
+        foreach ($categories as $category) {
+            foreach (self::$first[self::categoryKey(category: $category)] ?? [] as $itemId) {
+                $wanted[] = $itemId . '|0';
+            }
         }
 
-        self::draw(itemIds: array_values(array_unique($wanted)));
+        self::draw(units: array_values(array_unique($wanted)));
 
         $out = $none;
 
-        foreach ($itemIds as $itemId) {
-            if ((self::$cards[$itemId] ?? '') !== '') {
-                $out['items'][$itemId] = self::$cards[$itemId];
+        foreach ($units as $unit) {
+            if ((self::$cards[$unit] ?? '') !== '') {
+                $out['units'][$unit] = self::$cards[$unit];
             }
         }
 
         foreach ($skus as $sku) {
-            foreach (self::$skus[$sku] ?? [] as $itemId) {
-                if ((self::$cards[$itemId] ?? '') !== '') {
-                    $out['skus'][$sku] = $itemId;
-                    $out['items'][$itemId] = self::$cards[$itemId];
+            $unit = self::$skus[$sku] ?? '';
 
-                    break;
-                }
+            if ($unit !== '' && (self::$cards[$unit] ?? '') !== '') {
+                $out['skus'][$sku] = $unit;
+                $out['units'][$unit] = self::$cards[$unit];
             }
         }
 
-        foreach ($categoryIds as $categoryId) {
-            $category = self::$categories[$categoryId] ?? null;
+        foreach ($categories as $category) {
+            $key = self::categoryKey(category: $category);
+            $read = self::$categories[(int) $category['id']] ?? null;
             $cards = array_values(array_filter(array_map(
-                static fn (int $itemId): string => self::$cards[$itemId] ?? '',
-                self::$first[$categoryId . '|' . $perCategory] ?? [],
+                static fn (int $itemId): string => self::$cards[$itemId . '|0'] ?? '',
+                self::$first[$key] ?? [],
             ), static fn (string $card): bool => $card !== ''));
 
-            if ($category !== null && $cards !== []) {
-                $out['categories'][$categoryId] = ['name' => $category['name'], 'link' => $category['link'], 'cards' => $cards];
+            if ($read !== null && $cards !== []) {
+                $out['categories'][$key] = ['name' => $read['name'], 'link' => $read['link'], 'cards' => $cards];
             }
         }
 
         return $out;
+    }
+
+    /**
+     * The key of a category as a text asks for it: its number, how many, the order and whether only featured.
+     *
+     * @param array{id: int, count: int, order: string, featured: bool} $category The category asked.
+     *
+     * @since  2.3.0
+     */
+    public static function categoryKey(array $category): string
+    {
+        return (int) $category['id'] . '|' . self::count(count: (int) $category['count']) . '|' . $category['order'] . '|' . (int) $category['featured'];
+    }
+
+    /**
+     * How many products a category's grid shows: the count asked within the display limit, the default when none.
+     *
+     * @param int $count The count asked, 0 for none.
+     *
+     * @since  2.3.0
+     */
+    public static function count(int $count): int
+    {
+        return $count > 0 ? min(self::CATEGORY_COUNT_MAX, $count) : self::CATEGORY_COUNT;
     }
 
     /**
@@ -183,8 +234,9 @@ final class ProductCards
     }
 
     /**
-     * The products of the SKUs not read yet, in one read: any product whose SKU is one of them, compared as the
-     * column compares (letter case does not count), lowest id first. Visibility is the card read's.
+     * The unit of each SKU not read yet, in one read of the SKU registry: the product, and the variant when the SKU is
+     * a variant's. The registry compares a SKU as its column does (letter case does not count). Visibility is the card
+     * read's.
      *
      * @param list<string> $skus The SKUs, lower case.
      *
@@ -198,22 +250,21 @@ final class ProductCards
             return;
         }
 
+        foreach ($pending as $sku) {
+            self::$skus[$sku] = '';
+        }
+
         $db = self::db();
         $query = $db->getQuery(true)
-            ->select([$db->quoteName('a.id'), $db->quoteName('a.sku')])
-            ->from($db->quoteName('#__alfa_items', 'a'))
-            ->whereIn($db->quoteName('a.sku'), $pending, ParameterType::STRING)
-            ->order($db->quoteName('a.id') . ' ASC');
-
-        foreach ($pending as $sku) {
-            self::$skus[$sku] = [];
-        }
+            ->select($db->quoteName(['s.sku', 's.item_id', 's.combination_id']))
+            ->from($db->quoteName('#__alfa_skus', 's'))
+            ->whereIn($db->quoteName('s.sku'), $pending, ParameterType::STRING);
 
         foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
             $sku = mb_strtolower(trim((string) $row->sku));
 
             if (isset(self::$skus[$sku])) {
-                self::$skus[$sku][] = (int) $row->id;
+                self::$skus[$sku] = (int) $row->item_id . '|' . (int) $row->combination_id;
             }
         }
     }
@@ -277,56 +328,84 @@ final class ProductCards
     }
 
     /**
-     * The first products of the categories shown and not ranked yet for this count, in one statement
-     * ({@see ItemsModel::firstOfCategories()}).
+     * The first products of the categories shown and not ranked yet for the way they are asked: one statement
+     * ({@see ItemsModel::firstOfCategories()}) for the categories asked with the same count and the same featured
+     * choice, each category once in it, in the order asked (the category's own when none).
      *
-     * @param list<int> $categoryIds The categories.
-     * @param int $count How many of each.
+     * @param list<array{id: int, count: int, order: string, featured: bool}> $categories The categories asked.
      *
      * @since  2.3.0
      */
-    private static function readFirst(array $categoryIds, int $count): void
+    private static function readFirst(array $categories): void
     {
-        $options = [];
+        $rounds = [];
 
-        foreach ($categoryIds as $categoryId) {
-            if (!isset(self::$first[$categoryId . '|' . $count])) {
-                self::$first[$categoryId . '|' . $count] = [];
+        foreach ($categories as $category) {
+            $key = self::categoryKey(category: $category);
+            $categoryId = (int) $category['id'];
 
-                if (self::$categories[$categoryId] !== null) {
-                    $options[$categoryId] = self::$categories[$categoryId]['options'];
+            if (isset(self::$first[$key])) {
+                continue;
+            }
+
+            self::$first[$key] = [];
+
+            if (self::$categories[$categoryId] === null) {
+                continue;
+            }
+
+            $options = self::$categories[$categoryId]['options'];
+
+            if ($category['order'] !== '') {
+                $options['items_ordering'] = $category['order'];
+            }
+
+            // A category asked twice the same way is ranked once; asked in two orders, in two statements.
+            $round = 0;
+            $way = self::count(count: (int) $category['count']) . '|' . (int) $category['featured'];
+
+            while (isset($rounds[$way][$round][$categoryId])) {
+                $round++;
+            }
+
+            $rounds[$way][$round][$categoryId] = ['key' => $key, 'options' => $options];
+        }
+
+        foreach ($rounds as $way => $byRound) {
+            [$count, $featured] = array_map('intval', explode('|', (string) $way));
+
+            foreach ($byRound as $asked) {
+                $model = self::model();
+                $model->setState('filter.featured', $featured === 1);
+                $first = $model->firstOfCategories(listOptions: array_map(static fn (array $one): array => $one['options'], $asked), count: $count);
+
+                foreach ($asked as $categoryId => $one) {
+                    self::$first[$one['key']] = array_map('intval', $first[$categoryId] ?? []);
                 }
             }
-        }
-
-        if ($options === []) {
-            return;
-        }
-
-        foreach (self::model()->firstOfCategories(listOptions: $options, count: $count) as $categoryId => $itemIds) {
-            self::$first[$categoryId . '|' . $count] = $itemIds;
         }
     }
 
     /**
-     * Draw the cards of the products not drawn yet, read in one read of the listing: the products the listing lists to
-     * the visitor come back and are drawn; any other is remembered as not shown. The page gets the cards' assets when
-     * one is drawn.
+     * Draw the cards of the units not drawn yet: the products named without a variant in one read of the listing, and
+     * the ones opening on a variant in a further read for each variant of a product named twice. The listing lists
+     * back the products it shows the visitor; a card opens on its variant when the product offers it and the card stands
+     * on it; any other unit is remembered as not shown. The page gets the cards' assets when one is drawn.
      *
-     * @param list<int> $itemIds The products.
+     * @param list<string> $units The units, "product id|variant id".
      *
      * @since  2.3.0
      */
-    private static function draw(array $itemIds): void
+    private static function draw(array $units): void
     {
-        $pending = array_values(array_filter($itemIds, static fn (int $id): bool => !isset(self::$cards[$id])));
+        $pending = array_values(array_filter($units, static fn (string $unit): bool => !isset(self::$cards[$unit])));
 
         if ($pending === []) {
             return;
         }
 
-        foreach ($pending as $itemId) {
-            self::$cards[$itemId] = '';
+        foreach ($pending as $unit) {
+            self::$cards[$unit] = '';
         }
 
         $app = Factory::getApplication();
@@ -336,26 +415,106 @@ final class ProductCards
             return;
         }
 
-        $model = self::model();
-        $model->setState('filter.id', $pending);
-        $model->setState('list.limit', 0);
-        $model->setState('list.start', 0);
-        $model->setState('list.ordering', 'a.id');
-        $model->setState('list.direction', 'ASC');
-        $model->setState('list.fullordering', 'a.id ASC');
-        // Drawn outside a listing, as a related product's card: drawn again from the same levels on a variant change.
-        $model->setState('card.context', ItemsView::CONTEXT_RELATED);
-        $rows = array_values(array_filter((array) $model->getItems(), 'is_object'));
+        // Each product once in a read: a product named on two variants is read again for the second.
+        $rounds = [];
 
-        if ($rows === []) {
+        foreach ($pending as $unit) {
+            [$itemId, $combinationId] = array_map('intval', explode('|', $unit));
+            $round = 0;
+
+            while (isset($rounds[$round][$itemId])) {
+                $round++;
+            }
+
+            $rounds[$round][$itemId] = $combinationId;
+        }
+
+        $drawn = false;
+        $sellsOnline = ShopMode::sellsOnline();
+
+        foreach ($rounds as $round) {
+            $links = [];
+            $selections = [];
+            $variants = array_filter($round, static fn (int $combinationId): bool => $combinationId > 0);
+            $data = $variants === [] ? [] : ItemFieldsHelper::getDataForItems(itemIds: array_keys($variants));
+
+            foreach ($round as $itemId => $combinationId) {
+                if ($combinationId === 0) {
+                    $links[$itemId] = RelatedLink::to($itemId);
+
+                    continue;
+                }
+
+                $link = RelatedLink::to($itemId)->onCombination($combinationId);
+                $selection = isset($data[$itemId]) ? RelatedProducts::selectionOf(data: $data[$itemId], link: $link) : null;
+
+                if ($selection !== null) {
+                    $links[$itemId] = $link;
+                    $selections[$itemId] = $selection;
+                }
+            }
+
+            if ($links === []) {
+                continue;
+            }
+
+            $model = self::model();
+            $model->setState('filter.id', array_keys($links));
+            $model->setState('list.limit', 0);
+            $model->setState('list.start', 0);
+            $model->setState('list.ordering', 'a.id');
+            $model->setState('list.direction', 'ASC');
+            $model->setState('list.fullordering', 'a.id ASC');
+            // Drawn outside a listing, as a related product's card: drawn again from the same levels on a variant change.
+            $model->setState('card.context', ItemsView::CONTEXT_RELATED);
+            $model->setState('card.selections', $selections);
+            $rows = array_values(array_filter(
+                array_filter((array) $model->getItems(), 'is_object'),
+                static fn (object $row): bool => isset($links[(int) $row->id]) && RelatedProducts::stands(row: $row, link: $links[(int) $row->id]),
+            ));
+
+            if ($rows === []) {
+                continue;
+            }
+
+            $sellsOnline = (bool) ($rows[0]->sellsOnline ?? $sellsOnline);
+
+            foreach (self::view(document: $document)->cardsFor(items: $rows) as $itemId => $card) {
+                self::$cards[(int) $itemId . '|' . (int) $round[(int) $itemId]] = $card;
+                $drawn = true;
+            }
+        }
+
+        if (!$drawn) {
             return;
         }
 
-        // The card's words are the component's, wherever the text is.
-        $app->getLanguage()->load('com_alfa', JPATH_SITE);
-
+        // The listing's looks, and while the cards sell the buy form's scripts and the token they post with.
         $assets = $document->getWebAssetManager();
-        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.list')->useStyle('com_alfa.item');
+
+        if ($sellsOnline) {
+            $assets->useScript('com_alfa.item.recalculate')
+                ->usePreset('com_alfa.item.addtocart')
+                ->useScript('com_alfa.item.variant')
+                ->useScript('com_alfa.showon.engine');
+            $document->addScriptOptions('csrf.token', Session::getFormToken());
+        }
+    }
+
+    /**
+     * The listing's view, to draw the cards with: the component's words loaded wherever the text is, and its assets
+     * registered.
+     *
+     * @param HtmlDocument $document The page.
+     *
+     * @since  2.3.0
+     */
+    private static function view(HtmlDocument $document): ItemsView
+    {
+        $app = Factory::getApplication();
+        $app->getLanguage()->load('com_alfa', JPATH_SITE);
+        $document->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');
 
         /** @var ItemsView $view */
         $view = $app->bootComponent('com_alfa')->getMVCFactory()->createView(
@@ -366,20 +525,7 @@ final class ProductCards
         );
         $view->setDocument($document);
 
-        foreach ($view->cardsFor(items: $rows) as $itemId => $card) {
-            self::$cards[(int) $itemId] = $card;
-        }
-
-        // The listing's looks, and while the cards sell the buy form's scripts and the token they post with.
-        $assets->useStyle('com_alfa.list')->useStyle('com_alfa.item');
-
-        if ((bool) ($rows[0]->sellsOnline ?? ShopMode::sellsOnline())) {
-            $assets->useScript('com_alfa.item.recalculate')
-                ->usePreset('com_alfa.item.addtocart')
-                ->useScript('com_alfa.item.variant')
-                ->useScript('com_alfa.showon.engine');
-            $document->addScriptOptions('csrf.token', Session::getFormToken());
-        }
+        return $view;
     }
 
     /**
@@ -395,20 +541,6 @@ final class ProductCards
         $model->setCategoryContext(categoryId: 0);
 
         return $model;
-    }
-
-    /**
-     * Whole positive numbers, each once, in their order.
-     *
-     * @param array<mixed> $values The values.
-     *
-     * @return list<int>
-     *
-     * @since  2.3.0
-     */
-    private static function ids(array $values): array
-    {
-        return array_values(array_unique(array_filter(array_map('intval', $values), static fn (int $id): bool => $id > 0)));
     }
 
     /**

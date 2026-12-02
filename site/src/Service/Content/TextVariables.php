@@ -1,0 +1,536 @@
+<?php
+
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+namespace Alfa\Component\Alfa\Site\Service\Content;
+
+\defined('_JEXEC') or die;
+
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextToken;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
+use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Helper\PageProduct;
+use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
+use Joomla\CMS\Document\HtmlDocument;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
+use Throwable;
+
+/**
+ * The shop's variables inside a text it writes, drawn: what the Alfa Commerce system plugin calls for every text that
+ * runs Joomla's content plugins (a product's descriptions and the sections of its page, a category's or a
+ * manufacturer's description, a Joomla article, a module that prepares its content). The syntax is
+ * {@see TextTokens}'s:
+ *
+ *   {afield 3}                a field's name and the product's values of it: "Material: Wool, Cashmere"; show=value
+ *                             the values only, show=label the name only, item=12 product 12's
+ *   {aproduct weight}         a detail of the product that is not a field ({@see TextTokens::DETAILS}), with show= and
+ *                             item= as a field's
+ *   {apayment}, {ashipping}   the payment or shipping methods that apply to the product, as its buy box shows them;
+ *                             show=label their names; {apayment 2} method 2 only, show=label its name, show=content its
+ *                             description
+ *   {aitem 2531}              the product's card, as the shop's lists draw it; variant=17 opening on variant 17;
+ *                             {aitem sku=AB-12} the product or the variant whose SKU is AB-12
+ *   {acategory 5}             the category's first products as cards, with a link to it; count=, order=, featured=1,
+ *                             link=0
+ *
+ * In a product's own texts and in the sections of its page (the context com_alfa.item) a field, a detail or the methods
+ * name the page's product when they name no other ({@see PageProduct}). In any other text a field or a detail needs
+ * item=, and the methods are those that apply to every product and to the visitor. Cards are drawn on the site's pages
+ * only: any other reader of a text (the search index, a feed, the administrator) gets it without them.
+ *
+ * A variable with nothing to show prints nothing, its name included, and a line it leaves empty is taken out
+ * ({@see TextTokens::replace()}). Each variable is drawn by its layout of the component, layouts/tokens/<name>.php
+ * ({@see self::draw()}), which a template overrides as html/layouts/com_alfa/tokens/<name>.php; a card itself is the
+ * listing's card, overridden as the listing's is. The data of a text is read once per kind, never once per token: the
+ * page's product from what its page already read, the other products, the cards and the categories of the text
+ * together, each within its display limit.
+ *
+ * @since  2.3.0
+ */
+final class TextVariables
+{
+    /**
+     * The most products one text shows fields or details of with item=: a display limit. A text names a few products
+     * (a comparison, a buying guide); one that names more is a listing, the catalogue's work. Counted in the order the
+     * text first names them; a variable naming a product beyond them prints nothing; the page's product is not counted.
+     *
+     * @since  2.3.0
+     */
+    public const PRODUCTS_PER_TEXT = 50;
+
+    /**
+     * The most cards one text draws one by one ({aitem}): a display limit, counted as PRODUCTS_PER_TEXT is, each
+     * product or variant once.
+     *
+     * @since  2.3.0
+     */
+    public const CARDS_PER_TEXT = 24;
+
+    /**
+     * The most categories one text draws ({acategory}): a display limit, counted in the order the text first names them.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORIES_PER_TEXT = 4;
+
+    /**
+     * The context Alfa Commerce prepares a product page's texts in.
+     *
+     * @since  2.3.0
+     */
+    public const PRODUCT_CONTEXT = 'com_alfa.item';
+
+    /**
+     * Draw the variables of a text being prepared by the content plugins: its text, and its intro and full text when it
+     * carries them apart. When the data cannot be read, the variables are taken out and the reason is logged, so a
+     * variable is never printed as it was typed.
+     *
+     * @param object $item The text's owner, as the content plugins receive it (text, introtext, fulltext).
+     * @param string $context Where the text comes from.
+     *
+     * @since  2.3.0
+     */
+    public static function prepareItem(object $item, string $context): void
+    {
+        foreach (['text', 'introtext', 'fulltext'] as $property) {
+            $text = $item->{$property} ?? null;
+
+            if (!\is_string($text) || !TextTokens::has($text, TextTokens::NAMES)) {
+                continue;
+            }
+
+            try {
+                $item->{$property} = self::prepare(text: $text, context: $context);
+            } catch (Throwable $e) {
+                AlfaLog::register();
+                Log::add(
+                    entry: sprintf('Alfa Commerce: the variables of a text in %s could not be drawn and were taken out: %s', $context, ErrorText::of(failure: $e)),
+                    priority: Log::WARNING,
+                    category: 'com_alfa.catalog',
+                );
+
+                $item->{$property} = self::strip(text: $text);
+            }
+        }
+    }
+
+    /**
+     * The text with each variable replaced by what it shows, or taken out. A text without a variable is returned as it
+     * is, at the cost of one search per name.
+     *
+     * @param string $text The text, HTML.
+     * @param string $context Where the text comes from, as the content plugins are told.
+     *
+     * @since  2.3.0
+     */
+    public static function prepare(string $text, string $context): string
+    {
+        if (!TextTokens::has($text, TextTokens::NAMES)) {
+            return $text;
+        }
+
+        $page = $context === self::PRODUCT_CONTEXT ? PageProduct::get() : null;
+        $read = self::read(text: $text, page: $page, cards: self::drawsCards(context: $context));
+
+        Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_SITE);
+
+        return TextTokens::replace(
+            text: $text,
+            names: TextTokens::NAMES,
+            draw: static fn (TextToken $token): string => self::token(token: $token, read: $read, page: $page),
+            // A card, a grid, a block of methods or one method's row takes the place of the paragraph it stands alone in.
+            isBlock: static fn (TextToken $token): bool => \in_array($token->name, [TextTokens::ITEM, TextTokens::CATEGORY], true)
+                || (\in_array($token->name, [TextTokens::PAYMENT, TextTokens::SHIPPING], true) && $token->show() === ''),
+        );
+    }
+
+    /**
+     * The text with every variable taken out, and the lines they leave empty: what a reader that draws none gets.
+     *
+     * @param string $text The text.
+     *
+     * @since  2.3.0
+     */
+    public static function strip(string $text): string
+    {
+        return TextTokens::strip(text: $text);
+    }
+
+    /**
+     * One variable drawn by its layout of the component (layouts/tokens/<name>.php), or a template's override of it
+     * (html/layouts/com_alfa/tokens/<name>.php): the one place a variable's markup comes from.
+     *
+     * @param string $name The variable's name: afield, aproduct, apayment, ashipping, aitem or acategory.
+     * @param array<string, mixed> $displayData What the layout draws.
+     *
+     * @since  2.3.0
+     */
+    public static function draw(string $name, array $displayData): string
+    {
+        return Layout::render('tokens.' . $name, $displayData);
+    }
+
+    /**
+     * Whether a text's cards are drawn: on a page of the site only, never for the search index.
+     *
+     * @param string $context Where the text comes from.
+     *
+     * @since  2.3.0
+     */
+    private static function drawsCards(string $context): bool
+    {
+        $app = Factory::getApplication();
+
+        return $context !== 'com_finder.indexer' && $app->isClient('site') && $app->getDocument() instanceof HtmlDocument;
+    }
+
+    /**
+     * Everything the variables of a text name, read once per kind within the display limits.
+     *
+     * @param string $text The text.
+     * @param object|null $page The page's product.
+     * @param bool $cards Whether the text's cards are drawn.
+     *
+     * @return array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    private static function read(string $text, ?object $page, bool $cards): array
+    {
+        $pageItemId = $page !== null ? (int) ($page->id ?? 0) : 0;
+        $named = [];
+        $fieldIds = [];
+        $details = false;
+        $methods = [];
+        $units = [];
+        $skus = [];
+        $categories = [];
+
+        preg_match_all(TextTokens::pattern(TextTokens::NAMES), $text, $matches, PREG_SET_ORDER);
+
+        foreach ($matches as [$typed, $name, $said]) {
+            $token = TextTokens::parse(name: $name, said: $said, typed: $typed);
+
+            if (!$token instanceof TextToken) {
+                continue;
+            }
+
+            switch ($token->name) {
+                case TextTokens::PAYMENT:
+                case TextTokens::SHIPPING:
+                    $methods[$token->name] = true;
+                    break;
+
+                case TextTokens::ITEM:
+                    $unit = self::unitKey(token: $token);
+
+                    if ($cards && !isset($units[$unit]) && \count($units) < self::CARDS_PER_TEXT) {
+                        $units[$unit] = true;
+
+                        if ($token->id === 0) {
+                            $skus[] = (string) $token->option('sku');
+                        }
+                    }
+                    break;
+
+                case TextTokens::CATEGORY:
+                    $category = self::category(token: $token);
+                    $key = ProductCards::categoryKey(category: $category);
+
+                    if ($cards && !isset($categories[$key]) && \count($categories) < self::CATEGORIES_PER_TEXT) {
+                        $categories[$key] = $category;
+                    }
+                    break;
+
+                default:
+                    $itemId = $token->item() ?: $pageItemId;
+
+                    if ($itemId > 0 && $itemId !== $pageItemId && !isset($named[$itemId]) && \count($named) < self::PRODUCTS_PER_TEXT) {
+                        $named[$itemId] = true;
+                    }
+
+                    if ($token->name === TextTokens::FIELD) {
+                        $fieldIds[$token->id] = true;
+                    } else {
+                        $details = true;
+                    }
+            }
+        }
+
+        $itemIds = array_keys($named);
+
+        if ($pageItemId > 0) {
+            $itemIds[] = $pageItemId;
+        }
+
+        $numbered = [];
+
+        foreach (array_keys($units) as $unit) {
+            if (!str_starts_with($unit, 'sku:')) {
+                $numbered[] = array_map('intval', explode('|', $unit));
+            }
+        }
+
+        return [
+            'page' => $pageItemId,
+            'named' => $named,
+            'units' => $units,
+            'categories' => $categories,
+            'values' => $fieldIds === [] || $itemIds === [] ? [] : FieldValues::of(itemIds: $itemIds, fieldIds: array_keys($fieldIds), pageItemId: $pageItemId),
+            'labels' => $fieldIds === [] ? [] : FieldValues::labels(fieldIds: array_keys($fieldIds)),
+            'details' => !$details || $itemIds === [] ? [] : ProductDetails::of(itemIds: $itemIds, pageItem: $page),
+            'payment' => isset($methods[TextTokens::PAYMENT]) ? ProductMethods::of(kind: ProductMethods::PAYMENT, item: $page) : [],
+            'shipment' => isset($methods[TextTokens::SHIPPING]) ? ProductMethods::of(kind: ProductMethods::SHIPMENT, item: $page) : [],
+            'cards' => $numbered === [] && $skus === [] && $categories === [] ? ['units' => [], 'skus' => [], 'categories' => []] : ProductCards::of(units: $numbered, skus: $skus, categories: array_values($categories)),
+        ];
+    }
+
+    /**
+     * One variable's markup, '' when it has nothing to show.
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name ({@see self::read()}).
+     * @param object|null $page The page's product.
+     *
+     * @since  2.3.0
+     */
+    private static function token(TextToken $token, array $read, ?object $page): string
+    {
+        return match ($token->name) {
+            TextTokens::PAYMENT, TextTokens::SHIPPING => self::methods(token: $token, methods: $token->name === TextTokens::PAYMENT ? $read['payment'] : $read['shipment'], page: $page),
+            TextTokens::ITEM => self::card(token: $token, read: $read),
+            TextTokens::CATEGORY => self::grid(token: $token, read: $read),
+            default => self::productData(token: $token, read: $read),
+        };
+    }
+
+    /**
+     * A field's or a detail's markup, '' when the product has no value of it.
+     *
+     * @param TextToken $token The variable, afield or aproduct.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function productData(TextToken $token, array $read): string
+    {
+        $itemId = $token->item() ?: (int) $read['page'];
+
+        if ($itemId <= 0 || ($itemId !== $read['page'] && !isset($read['named'][$itemId]))) {
+            return '';
+        }
+
+        if ($token->name === TextTokens::FIELD) {
+            $values = $read['values'][$itemId][$token->id] ?? [];
+
+            return $values === [] ? '' : self::draw(name: TextTokens::FIELD, displayData: [
+                'fieldId' => $token->id,
+                'itemId' => $itemId,
+                'label' => $read['labels'][$token->id] ?? '',
+                'values' => $values,
+                'show' => $token->show(),
+            ]);
+        }
+
+        $details = $read['details'][$itemId] ?? null;
+        $value = $details === null ? '' : self::detail(detail: $token->detail, details: $details);
+
+        return $value === '' ? '' : self::draw(name: TextTokens::PRODUCT, displayData: [
+            'detail' => $token->detail,
+            'itemId' => $itemId,
+            'label' => Text::_('COM_ALFA_VARIABLE_DETAIL_' . strtoupper($token->detail)),
+            'value' => $value,
+            'show' => $token->show(),
+        ]);
+    }
+
+    /**
+     * A methods variable's markup: the block of every method (on a product's page, the buy box's own block), one
+     * method's row, or their names or descriptions; '' when no method of them applies.
+     *
+     * @param TextToken $token The variable.
+     * @param list<object> $methods The methods that apply.
+     * @param object|null $page The page's product.
+     *
+     * @since  2.3.0
+     */
+    private static function methods(TextToken $token, array $methods, ?object $page): string
+    {
+        if ($token->id > 0) {
+            $methods = array_values(array_filter($methods, static fn (object $method): bool => (int) $method->id === $token->id));
+        }
+
+        if ($methods === []) {
+            return '';
+        }
+
+        $kind = $token->name === TextTokens::PAYMENT ? ProductMethods::PAYMENT : ProductMethods::SHIPMENT;
+
+        // The whole block on a product's page is the buy box's own, the parts the methods' plugins draw included.
+        $box = $page !== null && $token->id === 0 && $token->show() === ''
+            ? Layout::render('item.methods', ['item' => $page, 'kind' => $kind, 'heading' => false])
+            : '';
+
+        return self::draw(name: $token->name, displayData: [
+            'kind' => $kind,
+            'methodId' => $token->id,
+            'methods' => $methods,
+            'show' => $token->show(),
+            'box' => $box,
+        ]);
+    }
+
+    /**
+     * A product's card, '' when it is not shown: by its number (on its variant when one is named), or by a SKU, its
+     * product's or its variant's.
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function card(TextToken $token, array $read): string
+    {
+        $unit = self::unitKey(token: $token);
+
+        if (!isset($read['units'][$unit])) {
+            return '';
+        }
+
+        if ($token->id === 0) {
+            $unit = (string) ($read['cards']['skus'][mb_strtolower(trim((string) $token->option('sku')))] ?? '');
+        }
+
+        $card = $unit === '' ? '' : (string) ($read['cards']['units'][$unit] ?? '');
+
+        if ($card === '') {
+            return '';
+        }
+
+        [$itemId, $variantId] = array_map('intval', explode('|', $unit));
+
+        return self::draw(name: TextTokens::ITEM, displayData: ['itemId' => $itemId, 'variantId' => $variantId, 'card' => $card]);
+    }
+
+    /**
+     * A category's grid of cards, '' when it is not shown or shows no product.
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function grid(TextToken $token, array $read): string
+    {
+        $grid = $read['cards']['categories'][ProductCards::categoryKey(category: self::category(token: $token))] ?? null;
+
+        if ($grid === null) {
+            return '';
+        }
+
+        return self::draw(name: TextTokens::CATEGORY, displayData: [
+            'categoryId' => $token->id,
+            'name' => $grid['name'],
+            'link' => $grid['link'],
+            'cards' => $grid['cards'],
+            'showLink' => (string) $token->option('link', '1') !== '0',
+        ]);
+    }
+
+    /**
+     * A card variable's unit: "product id|variant id" for one named by its number, "sku:" and the SKU in lower case for
+     * one named by its SKU.
+     *
+     * @param TextToken $token The variable.
+     *
+     * @since  2.3.0
+     */
+    private static function unitKey(TextToken $token): string
+    {
+        return $token->id > 0
+            ? $token->id . '|' . (int) $token->option('variant', 0)
+            : 'sku:' . mb_strtolower(trim((string) $token->option('sku')));
+    }
+
+    /**
+     * A category variable as the cards read it: its number, the count asked, the shop's order asked ('' for the
+     * category's own) and whether only featured products.
+     *
+     * @param TextToken $token The variable.
+     *
+     * @return array{id: int, count: int, order: string, featured: bool}
+     *
+     * @since  2.3.0
+     */
+    private static function category(TextToken $token): array
+    {
+        $order = (string) $token->option('order', '');
+
+        return [
+            'id' => $token->id,
+            'count' => (int) $token->option('count', 0),
+            'order' => $order !== '' ? TextTokens::ORDERS[$order] : '',
+            'featured' => (string) $token->option('featured', '0') === '1',
+        ];
+    }
+
+    /**
+     * One detail of a product as a text shows it, '' when the product has none: a weight, a size or the dimensions with
+     * their unit and the page language's decimal mark (0 is none), the manufacturers joined.
+     *
+     * @param string $detail The detail ({@see TextTokens::DETAILS}).
+     * @param array<string, mixed> $details The product's details ({@see ProductDetails}).
+     *
+     * @since  2.3.0
+     */
+    private static function detail(string $detail, array $details): string
+    {
+        return match ($detail) {
+            'weight' => $details['weight'] > 0 ? Text::sprintf('COM_ALFA_VARIABLE_UNIT_KG', self::number(value: $details['weight'])) : '',
+            'width', 'height', 'depth' => $details[$detail] > 0 ? Text::sprintf('COM_ALFA_VARIABLE_UNIT_CM', self::number(value: $details[$detail])) : '',
+            'dimensions' => self::dimensions(details: $details),
+            'manufacturer' => implode(', ', (array) $details['manufacturer']),
+            default => (string) ($details[$detail] ?? ''),
+        };
+    }
+
+    /**
+     * The sizes the product has, width by height by depth, with their unit; '' when it has none.
+     *
+     * @param array<string, mixed> $details The product's details.
+     *
+     * @since  2.3.0
+     */
+    private static function dimensions(array $details): string
+    {
+        $sizes = array_values(array_filter([(float) $details['width'], (float) $details['height'], (float) $details['depth']], static fn (float $size): bool => $size > 0));
+
+        return $sizes === [] ? '' : Text::sprintf('COM_ALFA_VARIABLE_UNIT_CM', implode(' x ', array_map(static fn (float $size): string => self::number(value: $size), $sizes)));
+    }
+
+    /**
+     * A measure as the page's language writes it: its decimal mark, no trailing zeros.
+     *
+     * @param float $value The measure.
+     *
+     * @since  2.3.0
+     */
+    private static function number(float $value): string
+    {
+        $text = rtrim(rtrim(number_format($value, 3, '.', ''), '0'), '.');
+
+        return str_replace('.', Text::_('DECIMALS_SEPARATOR'), $text);
+    }
+}
