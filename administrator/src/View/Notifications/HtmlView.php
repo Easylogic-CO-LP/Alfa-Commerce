@@ -11,8 +11,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Notifications;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\NotificationsModel;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
@@ -59,7 +61,7 @@ class HtmlView extends BaseHtmlView
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), NotificationsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -85,7 +87,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function addToolbar()
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_NOTIFY_HISTORY_TITLE'), 'generic');
 

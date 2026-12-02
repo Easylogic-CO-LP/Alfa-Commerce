@@ -42,6 +42,7 @@ use Joomla\CMS\MVC\View\FormView;
 abstract class AlfaFormView extends FormView
 {
     use HasAdminEvents;
+    use HtmlPage;
 
     /**
      * Render the edit screen wrapped in the shared <div id="alfa-app"> container, as every other screen of the

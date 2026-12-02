@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\IntegrityHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
@@ -227,12 +228,14 @@ class ToolsController extends BaseController
      */
     private function streamArchive(string $path, string $filename): void
     {
-        $this->app->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate', true);
-        $this->app->setHeader('Pragma', 'no-cache', true);
-        $this->app->setHeader('Content-Type', 'application/zip', true);
-        $this->app->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"', true);
-        $this->app->setHeader('Content-Length', (string) filesize($path), true);
-        $this->app->sendHeaders();
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate', true);
+        $app->setHeader('Pragma', 'no-cache', true);
+        $app->setHeader('Content-Type', 'application/zip', true);
+        $app->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"', true);
+        $app->setHeader('Content-Length', (string) filesize($path), true);
+        $app->sendHeaders();
 
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -242,6 +245,6 @@ class ToolsController extends BaseController
 
         @unlink($path);
 
-        $this->app->close();
+        $app->close();
     }
 }

@@ -413,7 +413,7 @@ class HtmlView extends BaseHtmlView
     {
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_DASHBOARD'), 'home');
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $user = $this->getCurrentUser();
 
         if ($user->authorise('core.admin', 'com_alfa')) {

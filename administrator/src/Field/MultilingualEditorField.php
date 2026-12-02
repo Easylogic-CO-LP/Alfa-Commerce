@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasMultilingualNamesTrait;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\EditorField;
@@ -195,9 +196,11 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
      */
     protected function getInput(): string
     {
+        $app = WebApp::of(Factory::getApplication());
+
         // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
         // the component's assets are not registered yet.
-        $assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $assets = $app->getDocument()->getWebAssetManager();
         $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
         $assets->useStyle('com_alfa.multilingual-fields');
 

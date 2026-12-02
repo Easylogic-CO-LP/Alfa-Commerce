@@ -14,8 +14,10 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\ShowonSummary;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\FormfieldsModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -53,7 +55,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), FormfieldsModel::class);
 
         $this->items = $model->getItems();
 
@@ -91,7 +93,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'formfields', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'formfields', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'formfields', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_FORMFIELDS'), 'generic');
 

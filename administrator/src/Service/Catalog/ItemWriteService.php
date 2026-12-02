@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -688,14 +689,7 @@ final class ItemWriteService
      */
     private static function freshModel(): ItemModel
     {
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Item', 'Administrator', ['ignore_request' => true]);
-
-        if (!$model instanceof ItemModel) {
-            throw new RuntimeException('The item model of Alfa Commerce could not be made.');
-        }
-
-        return $model;
+        return Models::create(ItemModel::class, ['ignore_request' => true]);
     }
 
     /**

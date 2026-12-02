@@ -19,7 +19,10 @@ use Alfa\Component\Alfa\Administrator\Event\Payments\ItemViewEvent as PaymentsIt
 use Alfa\Component\Alfa\Administrator\Event\Shipments\ItemViewEvent as ShipmentsItemViewEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\Views;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -33,8 +36,10 @@ use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\RecentlyViewed;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Model\ItemModel;
 use Alfa\Component\Alfa\Site\Service\Catalog\RelatedProducts;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
+use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
 use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
@@ -111,10 +116,10 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->getInput();
         $user = $app->getIdentity();
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemModel::class);
 
         // A PRODUCT PAGE OPENED TO CHANGE A CART LINE (edit_line, linked from every line of the cart) draws that line's
         // choices and the visitor's Update form at an address every visitor can ask: never stored in Joomla's page cache,
@@ -357,9 +362,7 @@ class HtmlView extends BaseHtmlView
             return [];
         }
 
-        /** @var \Alfa\Component\Alfa\Site\View\Items\HtmlView $listing */
-        $listing = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createView('Items', 'Site', 'Html', ['base_path' => JPATH_SITE . '/components/com_alfa']);
+        $listing = Views::create(ItemsView::class, ['base_path' => JPATH_SITE . '/components/com_alfa']);
         $listing->setDocument($this->getDocument());
 
         return $listing->cardsFor(items: $shown);
@@ -532,7 +535,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function _prepareDocument()
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         // Add Breadcrumbs
         $pathway = $app->getPathway();
@@ -619,7 +622,7 @@ class HtmlView extends BaseHtmlView
         // NOT addHeadLink(): head links are keyed by HREF and the languagefilter's
         // SELF hreflang alternate carries the identical href; last write wins and
         // the canonical vanishes. A custom tag coexists with the alternate.
-        $this->getDocument()->addCustomTag(
+        $this->htmlDocument()->addCustomTag(
             '<link href="' . htmlspecialchars(Uri::getInstance()->toString(['scheme', 'host', 'port']) . $canonicalRoute) . '" rel="canonical">',
         );
     }

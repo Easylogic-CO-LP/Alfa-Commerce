@@ -908,23 +908,6 @@ trait LedgerSupport
     }
 
     /**
-     * Get a related admin model via Joomla's MVC factory.
-     *
-     * @param string $name Model name: 'Payment', 'Shipment', etc.
-     *
-     * @return \Joomla\CMS\MVC\Model\AdminModel
-     *
-     * @since  1.0.0
-     */
-    private static function getRelatedModel(string $name)
-    {
-        return Factory::getApplication()
-            ->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel($name, 'Administrator', ['ignore_request' => true]);
-    }
-
-    /**
      * The write boundary of a ledger row's money: the caller's figure as the
      * text its decimal column is handed.
      *

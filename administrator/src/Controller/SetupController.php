@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Language\Text;
@@ -42,18 +43,20 @@ class SetupController extends BaseController
      */
     public function card(): void
     {
+        $app = WebApp::of($this->app);
+
         if (!Session::checkToken('get')) {
-            $this->app->setHeader('status', '403 Forbidden', true);
-            $this->app->sendHeaders();
-            $this->app->close();
+            $app->setHeader('status', '403 Forbidden', true);
+            $app->sendHeaders();
+            $app->close();
         }
 
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo SetupHelper::renderCard(fresh: !$this->input->getBool('follow', false));
 
-        $this->app->close();
+        $app->close();
     }
 
     /**
@@ -64,16 +67,18 @@ class SetupController extends BaseController
      */
     public function state(): void
     {
+        $app = WebApp::of($this->app);
+
         $this->checkToken();
 
         SetupHelper::setCardState(RequestScalar::cmd($this->input, 'state', 'open'));
 
-        $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo json_encode(['ok' => true]);
 
-        $this->app->close();
+        $app->close();
     }
 
     /**
@@ -86,6 +91,8 @@ class SetupController extends BaseController
      */
     public function provision(): void
     {
+        $app = WebApp::of($this->app);
+
         $this->checkToken();
         $this->assertAdministrator();
 
@@ -99,21 +106,21 @@ class SetupController extends BaseController
         $result = SetupHelper::provision(RequestScalar::cmd($this->input, 'check'), $answers);
 
         if (!$result['ok']) {
-            $this->app->setHeader('status', '409 Conflict', true);
-            $this->app->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
-            $this->app->sendHeaders();
+            $app->setHeader('status', '409 Conflict', true);
+            $app->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
+            $app->sendHeaders();
 
             echo $result['error'];
 
-            $this->app->close();
+            $app->close();
         }
 
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo SetupHelper::renderCard(fresh: true);
 
-        $this->app->close();
+        $app->close();
     }
 
     /**
@@ -163,22 +170,24 @@ class SetupController extends BaseController
      */
     private function answer(array $result): void
     {
+        $app = WebApp::of($this->app);
+
         if (!$result['ok']) {
-            $this->app->setHeader('status', '409 Conflict', true);
-            $this->app->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
-            $this->app->sendHeaders();
+            $app->setHeader('status', '409 Conflict', true);
+            $app->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
+            $app->sendHeaders();
 
             echo Text::_($result['error']);
 
-            $this->app->close();
+            $app->close();
         }
 
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo SetupHelper::renderCard();
 
-        $this->app->close();
+        $app->close();
     }
 
     /**

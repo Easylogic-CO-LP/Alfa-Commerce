@@ -11,9 +11,12 @@ namespace Alfa\Component\Alfa\Site\View\Order;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
+use Alfa\Component\Alfa\Site\Model\OrderModel;
 use Alfa\Component\Alfa\Site\Service\Order\CustomerCancel;
 use Alfa\Component\Alfa\Site\Service\Order\GatewayOfRecord;
 use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
@@ -92,7 +95,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->getInput();
 
         // The customer's own page: never stored, never indexed.
@@ -109,7 +112,7 @@ class HtmlView extends BaseHtmlView
         }
 
         $orderId = RequestScalar::int($input, 'id', 0);
-        $this->confirmation = $this->getModel()->getOrder($orderId);
+        $this->confirmation = Models::of($this->getModel(), OrderModel::class)->getOrder($orderId);
 
         if ($this->confirmation === null) {
             // Rendered, not thrown: the page's one line and status 404, nothing of the order.

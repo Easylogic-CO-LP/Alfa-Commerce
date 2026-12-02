@@ -123,12 +123,14 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
+use Alfa\Component\Alfa\Administrator\Model\PaymentModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -13733,7 +13735,7 @@ final class PaymentLedger
 
         // Attach the payment method configuration
         try {
-            $paymentModel = self::getRelatedModel('Payment');
+            $paymentModel = Models::create(PaymentModel::class, ['ignore_request' => true]);
             $payment->params = $paymentModel->getItem($payment->id_payment_method);
         } catch (Exception $e) {
             $payment->params = null;

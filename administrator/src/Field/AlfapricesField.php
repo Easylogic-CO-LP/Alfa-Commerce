@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
@@ -169,8 +170,10 @@ class AlfapricesField extends FormField
      */
     public static function renderPrices(string $controlBase, array $rows, bool $showModify = false, int $itemId = 0, ?array $storedMemberships = null, int $combinationId = 0, string $presence = ''): string
     {
+        $app = WebApp::of(Factory::getApplication());
+
         // A row's User is Joomla's fancy select searching the accounts as typed (AccountSearch, users.search).
-        Factory::getApplication()->getDocument()->getWebAssetManager()
+        $app->getDocument()->getWebAssetManager()
             ->useStyle('com_alfa.prices')
             ->useScript('com_alfa.prices')
             ->usePreset('choicesjs')

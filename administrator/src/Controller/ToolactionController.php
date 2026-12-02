@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Throwable;
 
@@ -95,6 +96,8 @@ class ToolactionController extends BaseController
      */
     public function plan(): void
     {
+        $app = WebApp::of($this->app);
+
         $this->ajaxGuard();
 
         if ($this->refuseUnsafe()) {
@@ -126,8 +129,8 @@ class ToolactionController extends BaseController
         // beside it (the request joined a job already waiting or running) goes to the message area of the page that
         // opens, as Joomla carries messages to the page a redirect opens.
         if ($event->getLocation() !== '' && $event->getMessage() !== '') {
-            $this->app->enqueueMessage($event->getMessage(), 'info');
-            $this->app->getSession()->set('application.queue', $this->app->getMessageQueue());
+            $app->enqueueMessage($event->getMessage(), 'info');
+            $app->getSession()->set('application.queue', $app->getMessageQueue());
         }
 
         // The job's page goes back to the page the tool was started from, which the plan names (ToolButton).

@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
@@ -235,8 +236,7 @@ class ItemsModel extends AlfaListModel
         }
 
         $facetQuery = function (array $fieldFilter, ?int $only) use ($db) {
-            $sub = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-                ->createModel('Items', 'Administrator', ['ignore_request' => true]);
+            $sub = Models::create(ItemsModel::class, ['ignore_request' => true]);
 
             foreach ($this->getState()->toArray() as $key => $value) {
                 if (str_starts_with((string) $key, 'filter.')) {

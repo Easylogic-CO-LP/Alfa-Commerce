@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
@@ -447,10 +448,7 @@ class CartModel extends ItemModel
             $price = ExplicitPriceInstruction::fromStoredColumn($line->custom_unit_price_tax_incl ?? null);
         }
 
-        $order = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-        return $order->priceConfigIn(itemId: $itemId, context: $this->cartPriceContext($cartId), quantity: $quantity, price: $price);
+        return Models::create(OrderModel::class, ['ignore_request' => true])->priceConfigIn(itemId: $itemId, context: $this->cartPriceContext($cartId), quantity: $quantity, price: $price);
     }
 
     /**
@@ -755,10 +753,7 @@ class CartModel extends ItemModel
      */
     private function seededItemConfig(int $itemId, ?callable $seedFor = null): ?object
     {
-        $order = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-        return $order ? $order->getSeededItemConfig($itemId, $seedFor) : null;
+        return Models::create(OrderModel::class, ['ignore_request' => true])->getSeededItemConfig($itemId, $seedFor);
     }
 
     /**

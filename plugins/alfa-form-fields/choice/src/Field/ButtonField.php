@@ -2,6 +2,7 @@
 
 namespace Alfa\Plugin\AlfaFormFields\Choice\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Plugin\AlfaFormFields\Choice\Field\Traits\HasGroupCaptionTrait;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\RadioField;
@@ -22,7 +23,9 @@ class ButtonField extends RadioField
     // (template html/layouts, JPATH_ROOT/layouts, any layoutIncludePath attr).
     public function getLayoutPaths(): array
     {
-        $template = Factory::getApplication()->getTemplate();
+        $app = WebApp::of(Factory::getApplication());
+
+        $template = $app->getTemplate();
 
         return array_merge(
             [

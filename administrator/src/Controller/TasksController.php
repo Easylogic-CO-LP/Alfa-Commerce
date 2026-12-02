@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasToolsAjaxTrait;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey;
@@ -289,6 +290,8 @@ class TasksController extends BaseController
      */
     public function generateKey(): void
     {
+        $app = WebApp::of($this->app);
+
         $page = Route::_('index.php?option=com_alfa&view=tools', false) . '#tasks';
 
         if (strtoupper($this->input->getMethod()) !== 'POST' || !$this->checkToken('post', false)) {
@@ -297,7 +300,7 @@ class TasksController extends BaseController
             return;
         }
 
-        $user = $this->app->getIdentity();
+        $user = $app->getIdentity();
 
         if (!$user->authorise('alfa.tools', 'com_alfa')) {
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
@@ -308,7 +311,7 @@ class TasksController extends BaseController
         $this->input->set('view', 'tools');
         $this->input->set('layout', 'default');
         // The view display() then renders is this one: it carries the key for this answer only.
-        $this->getView('tools', $this->app->getDocument()->getType(), '', ['base_path' => $this->basePath, 'layout' => 'default'])->newCronKey = $key;
+        $this->getView('tools', $app->getDocument()->getType(), '', ['base_path' => $this->basePath, 'layout' => 'default'])->newCronKey = $key;
         $this->display();
     }
 

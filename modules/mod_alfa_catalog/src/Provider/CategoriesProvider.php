@@ -9,8 +9,10 @@
 
 namespace Alfa\Module\AlfaCatalog\Site\Provider;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
+use Alfa\Component\Alfa\Site\Model\CategoriesModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
 use Joomla\Input\Input;
@@ -131,8 +133,7 @@ final class CategoriesProvider implements ProviderInterface
             return [];
         }
 
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Categories', 'Site', ['ignore_request' => true]);
+        $model = Models::create(CategoriesModel::class, ['ignore_request' => true]);
 
         if (($query['select'] ?? '') === 'chosen') {
             $model->setState('filter.categories', Providers::ids($query['ids']));

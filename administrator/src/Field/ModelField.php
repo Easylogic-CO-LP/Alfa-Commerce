@@ -12,9 +12,10 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasFailClosedOptionsTrait;
-use Joomla\CMS\Factory;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\MVC\Model\ListModel;
 use Throwable;
 
 class ModelField extends ListField
@@ -172,12 +173,9 @@ class ModelField extends ListField
     protected function loadItems(string $componentName, string $modelName, string $columnValue, string $columnText, string $orderBy, string $orderDir, ?string $state = null): ?array
     {
         try {
-            $app = Factory::getApplication();
-            $component = $app->bootComponent($componentName);
-            $factory = $component->getMVCFactory();
-            $model = $factory->createModel($modelName, 'Administrator');
+            $model = Models::factory($componentName)->createModel($modelName, 'Administrator');
 
-            if (!$model) {
+            if (!$model instanceof ListModel) {
                 return null;
             }
 

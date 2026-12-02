@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
@@ -423,12 +424,7 @@ final class UnitBatch
                 throw new UnitBatchRefusal(422, PriceRowPlaces::refusal(widened: $widened));
             }
 
-            $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Item', 'Administrator', ['ignore_request' => true]);
-
-            if (!$model instanceof ItemModel) {
-                throw new LogicException('The product model of com_alfa is not available.');
-            }
-
+            $model = Models::create(ItemModel::class, ['ignore_request' => true]);
             $model->setPrices($itemId, $rows);
         }
 

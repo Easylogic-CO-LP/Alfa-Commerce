@@ -15,7 +15,10 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
@@ -192,8 +195,7 @@ class HtmlView extends FormView
      */
     private function initializePriceWindow(): void
     {
-        /** @var \Alfa\Component\Alfa\Administrator\Model\ItemModel $model */
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemModel::class);
         $this->state = $model->getState();
 
         $itemId = (int) $this->state->get($model->getName() . '.id');
@@ -201,7 +203,7 @@ class HtmlView extends FormView
         $this->item = (object) ['id' => $this->priceWindow->itemId, 'name' => $this->priceWindow->name];
 
         // A refused save's rows are shown once, for this product only.
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $kept = KeptPost::forRecord(stateKey: PriceWindow::KEPT_POST, recordId: $itemId);
         $app->setUserState(PriceWindow::KEPT_POST, null);
 
@@ -228,8 +230,7 @@ class HtmlView extends FormView
      */
     private function initializeStockWindow(): void
     {
-        /** @var \Alfa\Component\Alfa\Administrator\Model\ItemModel $model */
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemModel::class);
         $this->state = $model->getState();
 
         $itemId = (int) $this->state->get($model->getName() . '.id');
@@ -340,7 +341,7 @@ class HtmlView extends FormView
         $canPreview = !$isNew && (int) ($this->item->state ?? 0) === 1;
         $url = $this->previewUrl();
 
-        $dropdown = $this->getDocument()->getToolbar()->dropdownButton('preview')
+        $dropdown = $this->htmlDocument()->getToolbar()->dropdownButton('preview')
             ->text('JGLOBAL_PREVIEW')
             ->toggleSplit(false)
             ->icon('icon-eye')
@@ -402,7 +403,7 @@ class HtmlView extends FormView
      */
     private function addPriceWindowToolbar(): void
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $window = $this->priceWindow;
 
         // The title is printed as markup: the product's name is text.
@@ -438,7 +439,7 @@ class HtmlView extends FormView
      */
     private function addStockWindowToolbar(): void
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $window = $this->stockWindow;
 
         // The title is printed as markup: the product's name is text.
@@ -475,7 +476,7 @@ class HtmlView extends FormView
      */
     protected function addCombinationToolbar(): void
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_COMBINATION_EDIT'), 'generic');
 

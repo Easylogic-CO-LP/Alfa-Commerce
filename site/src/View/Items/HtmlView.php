@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\Search\ResultSetRenderEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Search\ResultAttribution;
@@ -26,6 +27,7 @@ use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ResultAttributes;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\Service\Facet\NarrowingFilters;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
@@ -194,7 +196,7 @@ class HtmlView extends BaseHtmlView
         if (RequestScalar::read($input, 'layout', null, 'cmd') === 'item') {
             // The model reads the buyer's sel[]/opt[]/conf[] selection itself
             // (VariantHelper::requestSelection); the view stays thin.
-            $itemsModel = $this->getModel();
+            $itemsModel = Models::of($this->getModel(), ItemsModel::class);
             $related = RequestScalar::cmd($input, 'context', '') === self::CONTEXT_RELATED;
 
             // A related product's card keeps its context in the URL it is drawn with again.
@@ -236,7 +238,7 @@ class HtmlView extends BaseHtmlView
 
         $this->params = PageParams::of($this->app);
 
-        $itemsModel = $this->getModel();
+        $itemsModel = Models::of($this->getModel(), ItemsModel::class);
 
         // "Always respect the menu items": when the request's filter state is
         // owned by ANOTHER items menu (a preset landing whose exact presets the
@@ -978,7 +980,7 @@ class HtmlView extends BaseHtmlView
         // IDENTICAL href; whichever is added last silently overwrites the other.
         // A custom tag renders independently, so canonical and self-alternate
         // coexist (the correct SEO pair).
-        $this->getDocument()->addCustomTag('<link href="' . htmlspecialchars($canonical) . '" rel="canonical">');
+        $this->htmlDocument()->addCustomTag('<link href="' . htmlspecialchars($canonical) . '" rel="canonical">');
     }
 
     /**
@@ -1033,7 +1035,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function isFilteredPage(): bool
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemsModel::class);
 
         // Has active filters?
         if (!empty($model->getActiveFilters())) {

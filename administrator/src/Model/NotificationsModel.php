@@ -30,7 +30,7 @@ use Joomla\Database\QueryInterface;
  * page and its pagination count only the rows the reader is shown.
  *
  * Programmatic use (the quick panel, NotificationHelper::renderPanel()):
- *   $model = $component->getMVCFactory()->createModel('Notifications', 'Administrator', ['ignore_request' => true]);
+ *   $model = Models::create(NotificationsModel::class, ['ignore_request' => true]);
  *   $model->setState('filter.scope', 'active');
  *   $model->setState('filter.view_pairs', $visiblePairsAsJson);  // null = the reader sees every rule
  *   $model->setState('list.limit', NotificationHelper::PANEL_LIMIT);

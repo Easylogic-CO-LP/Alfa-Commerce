@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Notifications\NotificationPushedEvent;
+use Alfa\Component\Alfa\Administrator\Model\NotificationsModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -1344,7 +1345,7 @@ class NotificationHelper
         $items = [];
 
         if ($total > 0) {
-            $model = self::model('Notifications');
+            $model = self::notificationsModel();
 
             // The panel is chrome: without the list model there is nothing to draw,
             // and a header must never be the reason a page fatals.
@@ -1598,28 +1599,20 @@ class NotificationHelper
     }
 
     /**
-     * Boot a com_alfa admin MVC model by name from the component MVCFactory: the
-     * Notifications list model the panel reads with. Nothing writes through a model:
+     * The Notifications list model the panel reads with. Nothing writes through a model:
      * push() writes its rows itself ({@see self::write()}).
      *
      * Returns null when there is no application to boot the component from: a script
      * with no application, a queue worker. Readers have nothing to show in such a
      * context anyway.
      *
-     * @param string $name The model name.
-     *
-     * @return object|null
-     *
      * @since  1.0.0
      */
-    private static function model(string $name)
+    private static function notificationsModel(): ?NotificationsModel
     {
         try {
-            return Factory::getApplication()
-                ->bootComponent('com_alfa')
-                ->getMVCFactory()
-                ->createModel($name, 'Administrator', ['ignore_request' => true]) ?: null;
-        } catch (Throwable $e) {
+            return Models::create(NotificationsModel::class, ['ignore_request' => true]);
+        } catch (Throwable) {
             return null;
         }
     }

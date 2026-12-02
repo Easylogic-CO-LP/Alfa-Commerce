@@ -13,8 +13,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Labels;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\LabelsModel;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
@@ -52,7 +54,7 @@ class HtmlView extends BaseHtmlView
         // Assigned, not declared: the trait owns the property.
         $this->alfaEntity = 'label';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), LabelsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -83,7 +85,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'labels', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'labels', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_LABELS'), 'tags');
 

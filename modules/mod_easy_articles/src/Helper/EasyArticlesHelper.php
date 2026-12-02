@@ -9,6 +9,8 @@
 
 namespace Easy\Module\EasyArticles\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Closure;
 use Joomla\CMS\Categories\Categories;
 use Joomla\CMS\Component\ComponentHelper;
@@ -442,11 +444,9 @@ final class EasyArticlesHelper
      */
     private static function createModel(): ArticlesModel
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
-        /** @var ArticlesModel $model */
-        $model = $app->bootComponent('com_content')->getMVCFactory()
-            ->createModel('Articles', 'Site', ['ignore_request' => true]);
+        $model = Models::create(ArticlesModel::class, ['ignore_request' => true]);
 
         // Under ignore_request populateState() never runs: the state is exactly
         // what is set here and by the caller.
@@ -543,7 +543,7 @@ final class EasyArticlesHelper
      */
     public static function recordRead(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->getInput();
 
         if ($input->getCmd('option') !== 'com_content' || $input->getCmd('view') !== 'article') {
@@ -591,7 +591,9 @@ final class EasyArticlesHelper
      */
     private static function readIds(): array
     {
-        $ids = Factory::getApplication()->getSession()->get(self::READ_SESSION_KEY, []);
+        $app = WebApp::of(Factory::getApplication());
+
+        $ids = $app->getSession()->get(self::READ_SESSION_KEY, []);
 
         return array_values(array_filter(array_map('intval', (array) $ids)));
     }

@@ -147,7 +147,7 @@ class HtmlView extends FormView
      */
     private function addReachButton(bool $canCheck): void
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $bar = $toolbar;
 
         if ($canCheck) {

@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ListLimitsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -1201,10 +1202,7 @@ class ItemsModel extends UrlListModel
      */
     public function getItemsCategories(): array
     {
-        $component = $this->app->bootComponent('com_alfa');
-        $mvcFactory = $component->getMVCFactory();
-
-        $categoriesModel = $mvcFactory->createModel('Categories', 'Site', ['ignore_request' => true]);
+        $categoriesModel = Models::create(CategoriesModel::class, ['ignore_request' => true]);
         $categoriesModel->getState('list.ordering');
         $categoriesModel->setState('filter.search', '');
         $categoriesModel->setState('list.limit', 0);
@@ -1231,10 +1229,7 @@ class ItemsModel extends UrlListModel
             return null;
         }
 
-        $component = $this->app->bootComponent('com_alfa');
-        $mvcFactory = $component->getMVCFactory();
-        $model = $mvcFactory->createModel('Category', 'Site', ['ignore_request' => true]);
-        $category = $model->getItem($this->categoryId);
+        $category = Models::create(CategoryModel::class, ['ignore_request' => true])->getItem($this->categoryId);
 
         if ($category && isset($category->link)) {
             $category->link = $this->buildUrlWithListParams($category->link);
@@ -4721,10 +4716,7 @@ class ItemsModel extends UrlListModel
      */
     public function createFilterSubModel(array $excludeKeys): self
     {
-        $component = $this->app->bootComponent('com_alfa');
-
-        /** @var self $model */
-        $model = $component->getMVCFactory()->createModel('Items', 'Site', ['ignore_request' => true]);
+        $model = Models::create(self::class, ['ignore_request' => true]);
 
         foreach (self::FACET_STATES as $key) {
             $model->setState($key, $this->getState($key));

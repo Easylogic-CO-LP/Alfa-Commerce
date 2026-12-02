@@ -15,7 +15,9 @@ use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
@@ -120,11 +122,11 @@ class HtmlView extends BaseHtmlView
         // pilots inherit it from a base class and may redeclare freely).
         $this->alfaEntity = 'order';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), OrderModel::class);
 
         $this->state = $model->getState();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->getInput();
 
         if ($this->_layout == 'edit_shipment' || $this->_layout == 'edit_shipment_return') {
@@ -639,7 +641,7 @@ class HtmlView extends BaseHtmlView
 
         $paymentId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($paymentId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_PAYMENT_NEW')
@@ -675,7 +677,7 @@ class HtmlView extends BaseHtmlView
 
         $shipmentId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($shipmentId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_SHIPMENT_NEW')
@@ -724,7 +726,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_REPLACEMENT_MODAL_TITLE'), 'generic');
 
@@ -768,7 +770,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_CORRECTION_MODAL_TITLE'), 'generic');
 
@@ -792,7 +794,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTS_MODAL_TITLE'), 'generic');
 
@@ -820,7 +822,7 @@ class HtmlView extends BaseHtmlView
 
         $itemId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($itemId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_ORDER_ITEM_NEW')
@@ -863,7 +865,7 @@ class HtmlView extends BaseHtmlView
      */
     private function keptModalDraft(string $modalKey): array
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (RequestScalar::int($app->getInput(), 'kept') !== 1) {
             $app->setUserState($modalKey, null);

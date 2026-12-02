@@ -16,11 +16,14 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EmailLayouts;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
+use Alfa\Component\Alfa\Administrator\Model\FormfieldsModel;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
@@ -471,12 +474,7 @@ class EmailService
         }
 
         try {
-            $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-            $model = $factory->createModel('Formfields', 'Administrator');
-
-            if (!$model) {
-                return $cache = [];
-            }
+            $model = Models::create(FormfieldsModel::class);
 
             // Force populateState() first (see loadFormFieldRows notes).
             $model->getState('list.ordering');
@@ -1959,12 +1957,7 @@ class EmailService
         }
 
         try {
-            $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-            $model = $factory->createModel('Formfields', 'Administrator');
-
-            if (!$model) {
-                return $cache = [];
-            }
+            $model = Models::create(FormfieldsModel::class);
 
             // Force populateState() to run NOW so our subsequent
             // setState() calls aren't trampled when getItems() lazily
@@ -2069,14 +2062,7 @@ class EmailService
         }
 
         try {
-            $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-            $model = $factory->createModel('Order', 'Administrator');
-
-            if (!$model) {
-                return null;
-            }
-
-            $item = $model->getItem($orderId);
+            $item = Models::create(OrderModel::class)->getItem($orderId);
 
             return $item ?: null;
         } catch (OrderCurrencyException $e) {

@@ -26,6 +26,7 @@ use Alfa\Component\Alfa\Administrator\Event\Payments\GetPaymentActionsEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\ExecuteShipmentActionEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\GetShipmentActionsEvent;
 use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginAction;
@@ -1067,12 +1068,9 @@ class ActionRegistry
      *
      * @since  2.0.0
      */
-    private static function orderModel(): object
+    private static function orderModel(): OrderModel
     {
-        return Factory::getApplication()
-            ->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true]);
+        return Models::create(OrderModel::class, ['ignore_request' => true]);
     }
 
     /**
@@ -1867,13 +1865,7 @@ class ActionRegistry
      */
     private static function disputeModel(): DisputeModel
     {
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Dispute', 'Administrator', ['ignore_request' => true]);
-
-        if (!$model instanceof DisputeModel) {
-            throw new RuntimeException('The dispute model could not be created.', 500);
-        }
-
-        return $model;
+        return Models::create(DisputeModel::class, ['ignore_request' => true]);
     }
 
     /**

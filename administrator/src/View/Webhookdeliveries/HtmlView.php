@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\View\Webhookdeliveries;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\WebhookdeliveriesModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 
 /**
@@ -90,7 +92,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), WebhookdeliveriesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();

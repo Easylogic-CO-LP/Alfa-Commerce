@@ -9,6 +9,9 @@
 
 namespace Alfa\Module\AlfaCatalog\Site\Provider;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
+use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
 use Joomla\CMS\Factory;
 use Joomla\Registry\Registry;
 
@@ -86,8 +89,7 @@ final class ManufacturersProvider implements ProviderInterface
      */
     public function records(array $query, Registry $params): array
     {
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Manufacturers', 'Site', ['ignore_request' => true]);
+        $model = Models::create(ManufacturersModel::class, ['ignore_request' => true]);
 
         $chosen = Providers::ids($query['ids'] ?? []);
 
@@ -109,8 +111,7 @@ final class ManufacturersProvider implements ProviderInterface
         $toPage = ($query['link'] ?? '') === 'page';
         // Every count in one read: the listing model counts its own result per manufacturer.
         $productCounts = !empty($query['counts']) && $rows !== []
-            ? Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-                ->createModel('Items', 'Site', ['ignore_request' => true])
+            ? Models::create(ItemsModel::class, ['ignore_request' => true])
                 ->getManufacturerCounts(array_map(static fn (object $row): int => (int) $row->id, $rows))
             : null;
         $records = [];

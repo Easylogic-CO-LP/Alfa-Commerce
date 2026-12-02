@@ -35,6 +35,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
@@ -176,27 +177,13 @@ class OrderController extends FormController
     }
 
     /**
-     * Get Order Model properly.
-     *
-     * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel
-     *
-     * @throws Exception If model cannot be loaded
+     * The order model, without the request's state.
      *
      * @since  1.0.0
      */
-    protected function getOrderModel()
+    protected function getOrderModel(): OrderModel
     {
-        $app = Factory::getApplication();
-
-        $model = $app->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-        if (!$model) {
-            throw new Exception(Text::_('COM_ALFA_ERROR_MODEL_NOT_LOADED'));
-        }
-
-        return $model;
+        return Models::create(OrderModel::class, ['ignore_request' => true]);
     }
 
     //  The edit form's kept post
@@ -573,7 +560,7 @@ class OrderController extends FormController
      */
     public function savePayment()
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->input;
 
         $this->checkToken();
@@ -708,7 +695,7 @@ class OrderController extends FormController
      */
     public function saveShipment()
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->input;
 
         $this->checkToken();
@@ -963,7 +950,7 @@ class OrderController extends FormController
      */
     public function saveOrderItem()
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->input;
 
         $this->checkToken();
@@ -1909,7 +1896,7 @@ class OrderController extends FormController
      */
     public function issueDocument(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $this->input;
 
         $this->checkToken();
@@ -2920,7 +2907,7 @@ class OrderController extends FormController
      */
     public function replaceDocument(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $this->input;
 
         $this->checkToken();
@@ -3020,7 +3007,7 @@ class OrderController extends FormController
      */
     public function previewReplacement(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $this->input;
 
         $this->checkToken();
@@ -3092,6 +3079,8 @@ class OrderController extends FormController
      */
     private function postedReplacementBuyer(int $sourceId): array
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $source = DocumentHelper::getById($sourceId);
 
         // No source: the service refuses it by name.
@@ -3099,7 +3088,7 @@ class OrderController extends FormController
             return [];
         }
 
-        $kept = (array) Factory::getApplication()->getUserState('com_alfa.edit.order.replacement.' . $sourceId, []);
+        $kept = (array) $app->getUserState('com_alfa.edit.order.replacement.' . $sourceId, []);
 
         try {
             $displayed = VoidAndReplace::buyerOf($source, \is_array($kept['buyer'] ?? null) ? $kept['buyer'] : null);
@@ -3155,9 +3144,11 @@ class OrderController extends FormController
      */
     public function cancelReplacement(): void
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $orderID = RequestScalar::int($this->input, 'id_order');
 
-        Factory::getApplication()->setUserState('com_alfa.edit.order.replacement.' . RequestScalar::int($this->input, 'id_source'), null);
+        $app->setUserState('com_alfa.edit.order.replacement.' . RequestScalar::int($this->input, 'id_source'), null);
 
         $this->setRedirect(Route::_(
             "index.php?option={$this->option}"
@@ -3202,9 +3193,11 @@ class OrderController extends FormController
      */
     public function cancelDocument(): void
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $orderID = RequestScalar::int($this->input, 'id_order');
 
-        Factory::getApplication()->setUserState('com_alfa.edit.order.document.' . $orderID, null);
+        $app->setUserState('com_alfa.edit.order.document.' . $orderID, null);
 
         $this->setRedirect(Route::_(
             "index.php?option={$this->option}"

@@ -790,7 +790,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
         $app = $this->app;
         $model = $this->getModel('cart');
         $data = $this->input->post->get('cartform', [], 'array');
-        if ($app->getSession()->getState() !== 'active') {
+        if (!$app->getSession()->isActive()) {
             $this->app->enqueueMessage(Text::_('JLIB_ENVIRONMENT_SESSION_INVALID'), 'warning');
 
             // Redirect back to the cart form.

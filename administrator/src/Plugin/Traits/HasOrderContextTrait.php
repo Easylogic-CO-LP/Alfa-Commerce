@@ -11,7 +11,9 @@
 
 namespace Alfa\Component\Alfa\Administrator\Plugin\Traits;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Joomla\CMS\Factory;
 
@@ -59,9 +61,7 @@ trait HasOrderContextTrait
             return null;
         }
 
-        $order = Factory::getApplication()->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true])
+        $order = Models::create(OrderModel::class, ['ignore_request' => true])
             ->getItem($orderId);
 
         return is_object($order) && !empty($order->id) ? Order::of($order) : null;

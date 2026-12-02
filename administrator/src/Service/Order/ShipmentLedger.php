@@ -59,9 +59,11 @@ use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
+use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
@@ -2904,7 +2906,7 @@ final class ShipmentLedger
 
         if ($methodId > 0) {
             try {
-                $method = self::getRelatedModel('Shipment')->getItem($methodId);
+                $method = Models::create(ShipmentModel::class, ['ignore_request' => true])->getItem($methodId);
                 $shipment->params = \is_object($method) && (int) ($method->id ?? 0) === $methodId ? $method : null;
             } catch (Throwable $e) {
                 Log::add(

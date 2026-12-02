@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\CartModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSource;
@@ -1358,9 +1359,11 @@ class CartController extends BaseController
      */
     private function sectionAnchor(): string
     {
+        $app = WebApp::of($this->app);
+
         $section = (string) RequestScalar::read($this->input, 'section', '', 'word');
 
-        if (!\in_array($section, self::BUILDER_SECTIONS, true) || $this->app->getMessageQueue() !== []) {
+        if (!\in_array($section, self::BUILDER_SECTIONS, true) || $app->getMessageQueue() !== []) {
             return '';
         }
 
@@ -1378,7 +1381,9 @@ class CartController extends BaseController
      */
     protected function emitError(string $messageKey, int $status = 400): void
     {
-        $this->app->setHeader('status', (string) $status, true);
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('status', (string) $status, true);
 
         $this->emit([], Text::_($messageKey), true);
     }

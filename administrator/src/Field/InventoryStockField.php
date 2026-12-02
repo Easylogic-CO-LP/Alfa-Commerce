@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Joomla\CMS\Factory;
@@ -128,6 +129,8 @@ class InventoryStockField extends FormField
      */
     protected function getInput()
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $itemId = (int) $this->form->getValue('id');
 
         // A product with combinations owns no item-level unit: its figure is
@@ -184,7 +187,7 @@ class InventoryStockField extends FormField
         // addressed through the data attributes below. The component's asset file
         // is registered here because only a routed component request registers it;
         // a render with no document has no page to attach the script to.
-        $document = Factory::getApplication()->getDocument();
+        $document = $app->getDocument();
 
         if ($document !== null) {
             $assets = $document->getWebAssetManager();

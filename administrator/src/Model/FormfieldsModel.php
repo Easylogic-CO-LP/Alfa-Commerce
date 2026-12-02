@@ -117,8 +117,8 @@ class FormfieldsModel extends AlfaListModel
 
         $query->select('g.state AS group_state');
 
-        $query->from($db->qn('#__alfa_form_fields', 'a'))
-            ->join('LEFT', $db->qn('#__alfa_form_field_groups', 'g') . ' ON g.id = a.group_id');
+        $query->from($db->quoteName('#__alfa_form_fields', 'a'))
+            ->join('LEFT', $db->quoteName('#__alfa_form_field_groups', 'g') . ' ON g.id = a.group_id');
 
         // The group title in the current language, else in the default one, as every
         // translatable read. A per-language group-title table is created lazily on first
@@ -134,7 +134,7 @@ class FormfieldsModel extends AlfaListModel
 
             if (in_array($db->replacePrefix($groupLangTable), $tables, true)) {
                 $alias = 'gl' . $i;
-                $query->join('LEFT', $db->qn($groupLangTable, $alias) . ' ON ' . $alias . '.id_form_field_group = g.id');
+                $query->join('LEFT', $db->quoteName($groupLangTable, $alias) . ' ON ' . $alias . '.id_form_field_group = g.id');
                 $titles[] = 'NULLIF(' . $alias . ".title, '')";
             }
         }

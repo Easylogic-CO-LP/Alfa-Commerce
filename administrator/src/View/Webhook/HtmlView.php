@@ -13,6 +13,8 @@ namespace Alfa\Component\Alfa\Administrator\View\Webhook;
 
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\WebhookModel;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
@@ -75,7 +77,7 @@ class HtmlView extends BaseHtmlView
     {
         $this->alfaEntity = 'webhook';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), WebhookModel::class);
 
         $this->form = $model->getForm();
         $this->item = $model->getItem();
@@ -93,7 +95,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function addToolbar()
     {
-        $this->getDocument()->getToolbar();
+        $this->htmlDocument()->getToolbar();
 
         $isNew = (int) ($this->item->id ?? 0) === 0;
 

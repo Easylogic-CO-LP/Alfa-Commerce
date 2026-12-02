@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Site\Controller;
 use Alfa\Component\Alfa\Administrator\Event\Payments\PaymentResponseEvent;
 use Alfa\Component\Alfa\Administrator\Event\Payments\PaymentWebhookEvent;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -46,7 +47,7 @@ class PaymentController extends BaseController
      */
     public function response()
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
 
         // WHICH PLUGIN, from the URL, never from the order. The return URL a
         // gateway was handed carries &method=<element>, exactly as the webhook

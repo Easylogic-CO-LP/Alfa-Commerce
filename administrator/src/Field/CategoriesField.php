@@ -12,12 +12,14 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasFailClosedOptionsTrait;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\ListField;
+use Joomla\CMS\MVC\Model\ListModel;
 use Throwable;
 
 class CategoriesField extends ListField
@@ -218,9 +220,9 @@ class CategoriesField extends ListField
             // Without the request: the field is drawn on other screens (the products list's filters, a product's form),
             // and a model that read the request would keep that screen's filters and page as the categories (or
             // places) list's own, and would narrow the field by the filters that list holds.
-            $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel($modelName, 'Administrator', ['ignore_request' => true]);
+            $model = Models::factory()->createModel($modelName, 'Administrator', ['ignore_request' => true]);
 
-            if (!$model) {
+            if (!$model instanceof ListModel) {
                 return null;
             }
 

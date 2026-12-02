@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
@@ -129,6 +130,8 @@ class DashboardController extends BaseController
      */
     public function follow(): void
     {
+        $app = WebApp::of($this->app);
+
         if (strtoupper($this->input->getMethod()) !== 'POST' || !Session::checkToken('post')) {
             $this->respond(data: null, message: Text::_('JINVALID_TOKEN_NOTICE'));
 
@@ -160,7 +163,7 @@ class DashboardController extends BaseController
             ),
             'surfaces' => $surfaces,
             // The charts the surfaces drew publish their data on this request's page; the page takes them in its place.
-            'charts' => (object) $this->app->getDocument()->getScriptOptions(ChartHelper::OPTIONS_KEY),
+            'charts' => (object) $app->getDocument()->getScriptOptions(ChartHelper::OPTIONS_KEY),
         ]);
     }
 
@@ -202,9 +205,11 @@ class DashboardController extends BaseController
      */
     private function respond(?array $data, string $message = ''): void
     {
-        $this->app->setHeader('Content-Type', 'application/json', true);
-        $this->app->sendHeaders();
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('Content-Type', 'application/json', true);
+        $app->sendHeaders();
         echo $data === null ? new JsonResponse(null, $message, true) : new JsonResponse($data);
-        $this->app->close();
+        $app->close();
     }
 }

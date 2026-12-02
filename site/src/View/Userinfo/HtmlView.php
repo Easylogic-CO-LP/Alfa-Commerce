@@ -11,8 +11,11 @@ namespace Alfa\Component\Alfa\Site\View\Userinfo;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Model\UserinfoModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
@@ -45,7 +48,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $user = $app->getIdentity();
 
         if (!$user || $user->guest) {
@@ -63,7 +66,7 @@ class HtmlView extends BaseHtmlView
             $this->setLayout($layout);
         }
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), UserinfoModel::class);
         $this->rows = $model->getRows();
         $this->form = $model->getForm();
         $this->editId = RequestScalar::int($app->input, 'id', 0);

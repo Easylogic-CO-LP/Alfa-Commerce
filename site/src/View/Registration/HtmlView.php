@@ -11,8 +11,11 @@ namespace Alfa\Component\Alfa\Site\View\Registration;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Model\RegistrationModel;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -52,7 +55,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         $this->params = PageParams::of($app);
 
@@ -66,7 +69,7 @@ class HtmlView extends BaseHtmlView
             $this->pageClass = 'registration-complete';
         }
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), RegistrationModel::class);
 
         $savedData = $app->getUserState('com_alfa.registration.data', []);
 

@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RequestValueRefused;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiAddress;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiAddressListing;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
@@ -133,7 +134,7 @@ class HtmlView extends BaseHtmlView
         }
 
         // The user's last filters, as a Joomla list keeps them: the request's when it sends them, else the stored ones.
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $filters = (array) $app->getUserStateFromRequest(self::FILTER_STATE, 'filter', [], 'array');
 
         try {
@@ -228,7 +229,7 @@ class HtmlView extends BaseHtmlView
     {
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_APIROUTES'), 'generic');
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $toolbar->link(Text::_('COM_ALFA_TOOLS_BACK'), 'index.php?option=com_alfa&view=tools#security')
             ->icon('icon-arrow-left');
         $toolbar->link(Text::_('COM_ALFA_WEBHOOKS_TITLE'), 'index.php?option=com_alfa&view=webhooks')

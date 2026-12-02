@@ -48,6 +48,7 @@ use Alfa\Component\Alfa\Administrator\Event\Shipments\OrderAfterPlaceEvent as Sh
 use Alfa\Component\Alfa\Administrator\Event\Shipments\OrderBeforePlaceEvent as ShipmentOrderBeforePlaceEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
@@ -56,6 +57,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -2846,17 +2848,7 @@ class OrderPlacement
     protected function loadOrderModel(int $orderId): ?object
     {
         try {
-            $orderModel = $this->app->bootComponent('com_alfa')
-                ->getMVCFactory()
-                ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-            if (!$orderModel) {
-                Log::add('Failed to load Order model', Log::ERROR, 'com_alfa.orders');
-                $this->warn('COM_ALFA_ORDER_MODEL_LOAD_FAILED', [], null, 'error');
-                return null;
-            }
-
-            return $orderModel->getItem($orderId);
+            return Models::create(OrderModel::class, ['ignore_request' => true])->getItem($orderId);
         } catch (Throwable $e) {
             // \Throwable, not Exception: this runs after the commit and its
             // declared answer is "the order, or nothing". A TypeError out of the
@@ -2865,8 +2857,8 @@ class OrderPlacement
             // caller's guard, which handles "nothing" perfectly well, never got
             // the chance to.
             //
-            // Same key the guard above already uses for this failure, without the
-            // interpolated driver text. The LOG line is a plain string: it is
+            // The shopper reads the key, without the interpolated driver text
+            // (a missing model, a failed read alike). The LOG line is a plain string: it is
             // read by an operator chasing a fault, not translated for a shopper,
             // and a key shaped to interpolate an exception is an invitation to
             // wire it back into something a shopper reads.

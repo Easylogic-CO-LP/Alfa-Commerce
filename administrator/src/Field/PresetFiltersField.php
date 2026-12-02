@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Form\FormField;
@@ -53,8 +54,10 @@ class PresetFiltersField extends FormField
      */
     protected function getInput(): string
     {
+        $app = WebApp::of(Factory::getApplication());
+
         // The mounted fields carry SITE language keys; load their catalogues here.
-        $language = Factory::getApplication()->getLanguage();
+        $language = $app->getLanguage();
         $language->load('com_alfa', JPATH_SITE);
         $language->load('com_users', JPATH_SITE);
 
@@ -118,7 +121,7 @@ class PresetFiltersField extends FormField
 
         $html[] = '</div>';
 
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $wa = $app->getDocument()->getWebAssetManager();
         $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
         $wa->useScript('com_alfa.admin-menu-presets');
 

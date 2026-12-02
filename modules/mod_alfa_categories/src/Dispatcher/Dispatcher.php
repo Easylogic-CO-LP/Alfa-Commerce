@@ -10,6 +10,7 @@
 namespace Alfa\Module\AlfaCategories\Site\Dispatcher;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Module\AlfaCategories\Site\Helper\AlfaCategoriesHelper;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\Log\Log;
@@ -45,10 +46,12 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     public function dispatch(): void
     {
+        $app = WebApp::of($this->app);
+
         // The module's title in the page's language, when its Title per language has one there: Joomla's chrome prints
         // the title once the module is drawn, and a language left empty keeps Joomla's own title.
         $titles = (array) (new Registry($this->module->params))->get('title_i18n', []);
-        $title = $titles[strtolower(str_replace('-', '_', $this->app->getLanguage()->getTag()))] ?? '';
+        $title = $titles[strtolower(str_replace('-', '_', $app->getLanguage()->getTag()))] ?? '';
 
         if (\is_string($title) && trim($title) !== '') {
             $this->module->title = trim($title);
@@ -69,7 +72,7 @@ class Dispatcher extends AbstractModuleDispatcher
             return;
         }
 
-        $wa = $this->app->getDocument()->getWebAssetManager();
+        $wa = $app->getDocument()->getWebAssetManager();
         $wa->getRegistry()->addExtensionRegistryFile('mod_alfa_categories');
         $wa->useStyle('mod_alfa_categories.categories');
 

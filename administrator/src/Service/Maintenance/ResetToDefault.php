@@ -12,12 +12,14 @@ namespace Alfa\Component\Alfa\Administrator\Service\Maintenance;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
+use Joomla\Component\Config\Administrator\Model\ComponentModel;
 use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 
@@ -213,8 +215,7 @@ final class ResetToDefault
         // Joomla's own Options save: the same path, events and cache cleaning as the Options form.
         $app = Factory::getApplication();
         $app->getLanguage()->load('com_config', JPATH_ADMINISTRATOR);
-        $model = $app->bootComponent('com_config')->getMVCFactory()
-            ->createModel('Component', 'Administrator', ['ignore_request' => true]);
+        $model = Models::create(ComponentModel::class, ['ignore_request' => true]);
         $model->save([
             'id' => (int) $this->db->setQuery(
                 $this->db->getQuery(true)

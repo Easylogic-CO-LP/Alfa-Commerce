@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchPayload;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchRequest;
@@ -269,6 +270,8 @@ class SearchController extends BaseController
      */
     private function respond(callable $handler): void
     {
+        $app = WebApp::of($this->app);
+
         try {
             $payload = $handler();
             $response = new JsonResponse($payload, null, false);
@@ -283,15 +286,15 @@ class SearchController extends BaseController
             AlfaLog::register();
             Log::add('Search endpoint failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.search');
 
-            $this->app->setHeader('status', 400, true);
+            $app->setHeader('status', 400, true);
             $response = new JsonResponse(null, Text::_('COM_ALFA_SEARCH_FAILED'), true);
         }
 
-        $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo $response;
 
-        $this->app->close();
+        $app->close();
     }
 }

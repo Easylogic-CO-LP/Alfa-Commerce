@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Event\Payments\PaymentCheckupEvent;
 use Alfa\Component\Alfa\Administrator\Helper\PaymentCheckupHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Language\Text;
@@ -66,10 +67,12 @@ final class PaymentcheckupField extends FormField
      */
     protected function getInput(): string
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $variant = (string) ($this->element['variant'] ?? '');
         $variant = \in_array($variant, PaymentCheckupEvent::VARIANTS, true) ? $variant : 'general';
 
-        Factory::getApplication()->getDocument()->getWebAssetManager()
+        $app->getDocument()->getWebAssetManager()
             ->registerAndUseScript('com_alfa.payment-checkup', 'media/com_alfa/js/admin/payment-checkup.min.js', [], ['defer' => true]);
 
         return PaymentCheckupHelper::render(

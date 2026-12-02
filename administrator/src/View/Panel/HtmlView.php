@@ -14,8 +14,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Panel;
 
 use Alfa\Component\Alfa\Administrator\Event\Panel\PanelToolbarEvent;
 use Alfa\Component\Alfa\Administrator\Event\Panel\PanelViewEvent;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Menu\MenuBuilder;
+use Alfa\Component\Alfa\Administrator\Model\PanelModel;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Panel\PanelForm;
 use Alfa\Component\Alfa\Administrator\Panel\PanelIdentity;
@@ -125,7 +127,7 @@ class HtmlView extends BaseHtmlView
         // The list model's state rides on the toolbar event so a handler can shape its
         // buttons by the active filters; populateState is idempotent, so reading it here
         // first changes nothing for the list render below.
-        $state = $this->screen === 'list' ? $this->getModel()->getState() : null;
+        $state = $this->screen === 'list' ? Models::of($this->getModel(), PanelModel::class)->getState() : null;
 
         $this->addToolbar($identity, $menu->build($input, $user), $state);
 
@@ -189,7 +191,7 @@ class HtmlView extends BaseHtmlView
         // other screen (edit or a plugin's own) gets the record id and any kept
         // submission; the plugin loads whatever else it needs from the input.
         if ($this->screen === 'list') {
-            $model = $this->getModel();
+            $model = Models::of($this->getModel(), PanelModel::class);
 
             // The searchtools chrome reads these off the view object ($view->filterForm etc.),
             // so keep them on the view as well as in the layout data.
@@ -261,7 +263,7 @@ class HtmlView extends BaseHtmlView
 
         // The plugin speaks FIRST: adding its own buttons and, when its domain is exceptional
         // (a read-only registry, machine-created rows), vetoing natives via suppressNative().
-        $bar = $this->getDocument()->getToolbar();
+        $bar = $this->htmlDocument()->getToolbar();
         $toolbar = new PanelToolbar($bar);
 
         $event = new PanelToolbarEvent('onAlfaPanelToolbar', [

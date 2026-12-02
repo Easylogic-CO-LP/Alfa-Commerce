@@ -13,6 +13,8 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\LocationModel;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
@@ -60,7 +62,7 @@ class HtmlView extends BaseHtmlView
         // fatal, so the entity is assigned, not declared.
         $this->alfaEntity = 'location';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), LocationModel::class);
 
         $this->form = $model->getForm();
         $this->item = $model->getItem();
@@ -80,7 +82,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function addToolbar()
     {
-        $this->getDocument()->getToolbar();
+        $this->htmlDocument()->getToolbar();
 
         $isNew = (int) ($this->item->id ?? 0) === 0;
 

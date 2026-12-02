@@ -90,7 +90,7 @@ class AlfaCartHelper
 
         self::refuseInCatalogueOnly();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->input;
 
         // CSRF: this mutates the cart, so a forged cross-site request must be rejected.

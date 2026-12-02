@@ -109,8 +109,10 @@ namespace Alfa\Component\Alfa\Administrator\Plugin;
 
 use Alfa\Component\Alfa\Administrator\Event\Payments\ChargeReferenceEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\PaymentToken;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\PaymentModel;
 use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasActionLogTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasOrderContextTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasTransportUrlsTrait;
@@ -2004,9 +2006,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
             return null;
         }
 
-        $this->paymentMethodModel ??= Factory::getApplication()->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Payment', 'Administrator', ['ignore_request' => true]);
+        $this->paymentMethodModel ??= Models::create(PaymentModel::class, ['ignore_request' => true]);
 
         $method = $this->paymentMethodModel->getItem($methodId);
 

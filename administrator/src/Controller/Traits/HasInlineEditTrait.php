@@ -256,7 +256,7 @@ trait HasInlineEditTrait
      */
     protected function sendInlineJson(bool $success, string $message, ?array $data = null): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         $response = [
             'success' => $success,

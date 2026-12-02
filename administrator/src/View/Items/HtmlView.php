@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
@@ -178,7 +179,7 @@ class HtmlView extends BaseHtmlView
         // Assigned, not declared: the trait owns the property (see the Order view).
         $this->alfaEntity = 'item';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemsModel::class);
 
         $this->items = $model->getItems();
 
@@ -288,7 +289,7 @@ class HtmlView extends BaseHtmlView
 
         // The Alfa product button lists each product's variants under it, each its own choice.
         if ($this->pick === self::PICK_TOKEN) {
-            $this->pickVariants = $this->getModel()->pickerVariants(
+            $this->pickVariants = Models::of($this->getModel(), ItemsModel::class)->pickerVariants(
                 itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
             );
         }
@@ -344,7 +345,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'items', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'items', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'items', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         // Bringing an archived product back is a lifecycle transition, not a state change: it is
         // offered on the Archived filter to those the task itself accepts (core.admin).

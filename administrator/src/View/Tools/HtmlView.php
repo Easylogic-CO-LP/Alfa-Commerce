@@ -268,7 +268,7 @@ class HtmlView extends BaseHtmlView
     {
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_TOOLS'), 'generic');
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $toolbar->preferences('com_alfa');
 
         TourHelper::toolbarHelp($toolbar, $this->getName());

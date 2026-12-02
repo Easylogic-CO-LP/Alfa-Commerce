@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -62,6 +63,8 @@ class DocumentLayoutField extends FormField
      */
     protected function getInput(): string
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $layouts = [];
 
         foreach (DocumentHelper::types() as $docType) {
@@ -99,7 +102,7 @@ class DocumentLayoutField extends FormField
         // from the newly-selected layout. FormController::reload rebinds
         // the POSTed data; DocumentPositionsField::setup overlays it so
         // unsaved content survives the reload.
-        Factory::getApplication()->getDocument()->getWebAssetManager()
+        $app->getDocument()->getWebAssetManager()
             ->useScript('com_alfa.admin-field-typehaschanged')
             ->useScript('com_alfa.core-loader');
 

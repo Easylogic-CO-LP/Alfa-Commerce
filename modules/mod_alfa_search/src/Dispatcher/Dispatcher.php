@@ -10,6 +10,7 @@
 
 namespace Alfa\Module\AlfaSearch\Site\Dispatcher;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\Router\Route;
 use Joomla\Registry\Registry;
@@ -53,9 +54,11 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     protected function getLayoutData()
     {
+        $app = WebApp::of($this->app);
+
         $data = parent::getLayoutData();
 
-        $wa = $this->app->getDocument()->getWebAssetManager();
+        $wa = $app->getDocument()->getWebAssetManager();
         $wa->getRegistry()->addExtensionRegistryFile('mod_alfa_search');
         // The storefront palette is com_alfa's asset and this module renders on any page,
         // including ones where the component never runs and would otherwise leave every

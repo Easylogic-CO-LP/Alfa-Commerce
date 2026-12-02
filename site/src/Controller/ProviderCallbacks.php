@@ -13,6 +13,7 @@ use Alfa\Component\Alfa\Administrator\Event\Payments\PaymentWebhookEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\ShipmentWebhookEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -105,6 +106,8 @@ trait ProviderCallbacks
      */
     private function refuseDelivery(PluginId $id, PluginUnavailable $unavailable): void
     {
+        $app = WebApp::of($this->app);
+
         if (!self::isPluginOfRecord($id)) {
             $this->answerWebhook(404, 'Not found');
 
@@ -119,7 +122,7 @@ trait ProviderCallbacks
             Log::add('Webhook: the alert for ' . $id . ' could not be written: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.plugins');
         }
 
-        $this->app->setHeader('Retry-After', (string) self::$retryAfterSeconds, true);
+        $app->setHeader('Retry-After', (string) self::$retryAfterSeconds, true);
         $this->answerWebhook(503, '');
     }
 

@@ -13,7 +13,9 @@ namespace Alfa\Component\Alfa\Administrator\View\Orders;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\OrdersModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -63,7 +65,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), OrdersModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -95,7 +97,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar()
     {
         $user = $this->getCurrentUser();
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $canCreate = AlfaHelper::can(section: 'orders', action: 'create', user: $user);
         $canEdit = AlfaHelper::can(section: 'orders', action: 'edit', user: $user);

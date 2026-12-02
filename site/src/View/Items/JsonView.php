@@ -11,7 +11,9 @@ namespace Alfa\Component\Alfa\Site\View\Items;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\View\JsonView as BaseJsonView;
 use Joomla\CMS\Response\JsonResponse;
@@ -88,7 +90,7 @@ class JsonView extends BaseJsonView
         $app = Factory::getApplication();
         $this->params = PageParams::of($app);
 
-        $itemsModel = $this->getModel();
+        $itemsModel = Models::of($this->getModel(), ItemsModel::class);
 
         // Get data from model
         $this->items = $itemsModel->getItems();

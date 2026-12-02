@@ -11,6 +11,7 @@
 namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use InvalidArgumentException;
@@ -66,6 +67,8 @@ class TypeField extends ListField
      */
     protected function getOptions()
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $list_value = (string) $this->element['list_value'] ?: 'name';
         $list_text = (string) $this->element['list_text'] ?: 'name';
         $plugin_type = (string) $this->element['plugin_type'] ?: '';
@@ -108,7 +111,7 @@ class TypeField extends ListField
         );
 
         // Load scripts
-        Factory::getApplication()->getDocument()->getWebAssetManager()
+        $app->getDocument()->getWebAssetManager()
             ->useScript('com_alfa.admin-field-typehaschanged')
             ->useScript('com_alfa.core-loader');
 

@@ -13,7 +13,11 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\CartBuilderModel;
+use Alfa\Component\Alfa\Administrator\Model\CartModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartActivity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSource;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
@@ -210,6 +214,8 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
+        $app = WebApp::of(Factory::getApplication());
+
         // The item popup and its return page are standalone layouts on this
         // view, loaded into Joomla's own modal, the same convention, and the
         // same three-step shape, as the Order screen's item popup: the popup
@@ -229,8 +235,8 @@ class HtmlView extends BaseHtmlView
         $this->item = $this->get('Item');
 
         if ($this->item === null) {
-            Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_CART_NOT_FOUND'), 'warning');
-            Factory::getApplication()->redirect('index.php?option=com_alfa&view=carts');
+            $app->enqueueMessage(Text::_('COM_ALFA_CART_NOT_FOUND'), 'warning');
+            $app->redirect('index.php?option=com_alfa&view=carts');
 
             return;
         }
@@ -239,14 +245,14 @@ class HtmlView extends BaseHtmlView
         // what stops anybody (the task checks the same permission again, and a
         // crafted POST never passes through here at all), but a control that
         // leads to a refusal is worse than no control.
-        $actor = Factory::getApplication()->getIdentity() ?? new User(0);
+        $actor = $app->getIdentity() ?? new User(0);
         $this->canCheckout = AlfaHelper::can(section: 'carts', action: 'checkout', user: $actor);
         $this->canEditAddresses = AlfaHelper::can(section: 'users', action: 'edit', user: $actor);
         // The statuses this order could land in. Nothing else is needed: the
         // placement card states what the cart already holds and asks only for
         // placement intent, so there is no second, unsettled reading of the
         // cart to take.
-        $this->placementStatuses = $this->canCheckout ? $this->getModel()->getPlacementStatuses() : [];
+        $this->placementStatuses = $this->canCheckout ? Models::of($this->getModel(), CartModel::class)->getPlacementStatuses() : [];
 
         $this->builderCartId = (int) $this->item->id;
 
@@ -270,13 +276,13 @@ class HtmlView extends BaseHtmlView
         // The Customer section reads identity from the cart ROW and the address book
         // from its one owner, never from the request, and never from a store of
         // its own.
-        $this->builderCustomer = $this->getModel()->getBuilderCustomer($this->builderCartId, $actor);
+        $this->builderCustomer = Models::of($this->getModel(), CartModel::class)->getBuilderCustomer($this->builderCartId, $actor);
 
         // The placement form carries the merchant's REAL checkout fields, seeded
         // from the addresses the cart points at, so the order freezes the
         // address the operator chose, not whatever a hand-listed input held.
         $this->checkoutForm = $this->canCheckout
-            ? $this->getModel()->getCheckoutForm($this->builderCartId, $actor)
+            ? Models::of($this->getModel(), CartModel::class)->getCheckoutForm($this->builderCartId, $actor)
             : null;
 
         // THE FORM CARRIES NO RECORD, only plugin sections. A plugin adds a
@@ -284,9 +290,7 @@ class HtmlView extends BaseHtmlView
         // renders each as a section at the end of the page: the same seam the
         // Order and Item screens use for their tabs. The builder itself mutates the live cart through the request
         // seam, so the form is never submitted or saved.
-        $builder = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('CartBuilder', 'Administrator', ['ignore_request' => true]);
-        $this->form = $builder ? $builder->getForm() : false;
+        $this->form = Models::create(CartBuilderModel::class, ['ignore_request' => true])->getForm();
 
         // The Items section renders its lines and totals from the priced, settled
         // snapshot (the same authoritative reading the request seam returns),
@@ -301,7 +305,7 @@ class HtmlView extends BaseHtmlView
             // the row the shopper is still using, which counts as a
             // mutation. Until the cart has been taken over the reading is taken
             // without settling; a builder cart settles exactly as before.
-            $this->builderSnapshot = $this->getModel()->getBuilderSnapshot(
+            $this->builderSnapshot = Models::of($this->getModel(), CartModel::class)->getBuilderSnapshot(
                 cartId: $this->builderCartId,
                 actor: $actor,
                 page: $this->getDocument(),
@@ -375,7 +379,7 @@ class HtmlView extends BaseHtmlView
 
         if ($lineId > 0) {
             // RE-CONFIGURE: the popup opens on what the shopper actually chose.
-            $config = $this->getModel()->getBuilderLineConfig($lineId, $this->builderCartId);
+            $config = Models::of($this->getModel(), CartModel::class)->getBuilderLineConfig($lineId, $this->builderCartId);
             $this->configLine = $config->line ?? (object) ['id' => $lineId, 'quantity' => 0];
             $this->configItem = $config->item ?? null;
 
@@ -386,7 +390,7 @@ class HtmlView extends BaseHtmlView
         } elseif (($itemId = (int) RequestScalar::int($input, 'id_item')) > 0) {
             // CONFIGURE-FIRST: an item was picked in the popup's own search and
             // the popup reloaded on it. Nothing is in the cart yet.
-            $this->configItem = $this->getModel()->getBuilderItemConfig($itemId, $this->builderCartId);
+            $this->configItem = Models::of($this->getModel(), CartModel::class)->getBuilderItemConfig($itemId, $this->builderCartId);
             $this->newItemId = $this->configItem !== null ? $itemId : 0;
         }
 
@@ -413,7 +417,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $isNew = $this->configLine === null;
 
         ToolbarHelper::title(
@@ -449,7 +453,7 @@ class HtmlView extends BaseHtmlView
         // A LINK, not a cancel task. Cancel exists to release a checked-out
         // record and return; nothing here is ever checked out, so a task (and
         // the controller to receive it) would be machinery for a hyperlink.
-        $this->getDocument()->getToolbar()
+        $this->htmlDocument()->getToolbar()
             ->linkButton('back')
             ->text(Text::_('JTOOLBAR_BACK'))
             ->url(Route::_('index.php?option=com_alfa&view=carts'))
@@ -459,7 +463,7 @@ class HtmlView extends BaseHtmlView
         // dialog, whose button posts cart.takeOver. Drawn only for an operator
         // the task would accept, and only until this session has confirmed.
         if ($this->canTakeOver) {
-            $this->getDocument()->getToolbar()
+            $this->htmlDocument()->getToolbar()
                 ->popupButton('takeover', 'COM_ALFA_CART_TAKEOVER_BUTTON')
                 ->popupType('inline')
                 ->icon('icon-edit')

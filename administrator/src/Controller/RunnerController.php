@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerTrigger;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -38,7 +39,9 @@ class RunnerController extends BaseController
      */
     public function tick(): void
     {
-        $user = $this->app->getIdentity();
+        $app = WebApp::of($this->app);
+
+        $user = $app->getIdentity();
 
         if (!Session::checkToken('post') || !$user || $user->guest || !$user->authorise('core.manage', 'com_alfa')) {
             $this->answer(status: '403 Forbidden');
@@ -50,13 +53,13 @@ class RunnerController extends BaseController
         $tick = Runner::tick(trigger: 'staff', budgetMs: Runner::TICK_MS);
 
         $remains = $tick->refused === '' && Runner::remains();
-        $this->app->setHeader(RunnerTrigger::REMAINS_HEADER, $remains ? '1' : '0', true);
+        $app->setHeader(RunnerTrigger::REMAINS_HEADER, $remains ? '1' : '0', true);
 
         // Nothing due, but a job that waits for a start within the page's stretch: the page asks again at that moment.
         $delay = $tick->refused === '' && !$remains ? Runner::kickDelayMs(remains: false, startsIn: Runner::startsIn()) : null;
 
         if ($delay !== null) {
-            $this->app->setHeader(RunnerTrigger::STARTS_HEADER, (string) $delay, true);
+            $app->setHeader(RunnerTrigger::STARTS_HEADER, (string) $delay, true);
         }
 
         $this->answer(status: '204 No Content');
@@ -71,9 +74,11 @@ class RunnerController extends BaseController
      */
     private function answer(string $status): void
     {
-        $this->app->setHeader('status', $status, true);
-        $this->app->setHeader('Cache-Control', 'no-store', true);
-        $this->app->sendHeaders();
-        $this->app->close();
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('status', $status, true);
+        $app->setHeader('Cache-Control', 'no-store', true);
+        $app->sendHeaders();
+        $app->close();
     }
 }

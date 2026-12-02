@@ -14,8 +14,10 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\PlacesModel;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
@@ -88,7 +90,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), PlacesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -124,7 +126,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'places', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'places', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'places', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_PLACES'), 'generic');
 

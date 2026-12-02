@@ -13,12 +13,16 @@ namespace Alfa\Component\Alfa\Site\View\Cart;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Payments\OrderProcessViewEvent as PaymentsOrderProcessViewEvent;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Model\CartModel;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
 use Alfa\Component\Alfa\Site\Service\Checkout\SessionOrder;
@@ -177,11 +181,13 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
+        $app = WebApp::of($this->app);
+
         $this->app = $app = Factory::getApplication();
         $user = $app->getIdentity();
         $input = $app->input;
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), CartModel::class);
 
         $this->state = $model->getState();
         $this->params = PageParams::of($app);
@@ -313,7 +319,7 @@ class HtmlView extends BaseHtmlView
                 if ($verdict !== PayAgain::OPEN) {
                     SessionOrder::clear($app);
                     $app->enqueueMessage(PayAgain::sentence($verdict), 'notice');
-                    $key = $this->getModel()->getCompletedOrderKey(id: $orderId);
+                    $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
                     $app->redirect(Route::_($key === ''
                         ? 'index.php?option=com_alfa&view=cart'
                         : 'index.php?option=com_alfa&view=cart&layout=default_order_completed&id=' . $orderId . '&key=' . rawurlencode($key), false), 303);
@@ -322,8 +328,7 @@ class HtmlView extends BaseHtmlView
                 }
             }
 
-            $ordersModel = Factory::getApplication()->bootComponent('com_alfa')
-                ->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
+            $ordersModel = Models::create(OrderModel::class, ['ignore_request' => true]);
 
             $orderData = $ordersModel->getItem($orderId);
 
@@ -360,7 +365,7 @@ class HtmlView extends BaseHtmlView
             }
 
             if ($paymentEvent->hasRedirect()) {
-                $this->app->redirect(
+                $app->redirect(
                     $paymentEvent->getRedirectUrl(),
                     $paymentEvent->getRedirectCode() ?? 303,
                 );
@@ -372,7 +377,7 @@ class HtmlView extends BaseHtmlView
             $this->gatewayBlock = $paymentType !== '' ? GatewayOfRecord::block(paymentType: $paymentType, event: $paymentEvent) : null;
 
             if ($this->gatewayBlock === null) {
-                $this->app->redirect(
+                $app->redirect(
                     Route::_('index.php?option=com_alfa&view=cart&layout=default_order_completed', false),
                     $paymentEvent->getRedirectCode() ?? 303,
                 );
@@ -403,7 +408,7 @@ class HtmlView extends BaseHtmlView
      */
     private function displayOrderCompleted(?string $tpl): void
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
         $input = $app->getInput();
 
         // THE RESPONSE'S PROTECTIONS, on the redirect and on every keyed answer: the key is in the address, so the
@@ -435,7 +440,7 @@ class HtmlView extends BaseHtmlView
         }
 
         try {
-            $this->confirmation = $this->getModel()->getCompletedOrder(id: (int) $id, key: (string) $key);
+            $this->confirmation = Models::of($this->getModel(), CartModel::class)->getCompletedOrder(id: (int) $id, key: (string) $key);
         } catch (NotAllowed) {
             // A customer account's order: its customer logs in and comes back to this address. The page's own words,
             // never an exception's.
@@ -518,7 +523,7 @@ class HtmlView extends BaseHtmlView
      */
     private function arriveAtCompletedOrder(?string $tpl): void
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
         $orderId = SessionOrder::id($app);
 
         if ($orderId <= 0) {
@@ -543,7 +548,7 @@ class HtmlView extends BaseHtmlView
         // with its mark, so a stale id never re-enters the process page.
         SessionOrder::clear($app);
 
-        $key = $this->getModel()->getCompletedOrderKey(id: $orderId);
+        $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
 
         if ($key === '') {
             $this->displayOrderNotAvailable($tpl);
@@ -569,15 +574,17 @@ class HtmlView extends BaseHtmlView
      */
     private function displayOrderNotAvailable(?string $tpl): void
     {
+        $app = WebApp::of($this->app);
+
         $this->confirmation = null;
 
         // A customer's order shows only to that customer logged in: a visitor not logged in is offered the login, back
         // to this address, as the keyed page sends one there itself.
-        if ($this->app->getIdentity()->guest) {
+        if ($app->getIdentity()->guest) {
             $this->loginUrl = Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()));
         }
 
-        $this->app->setHeader('status', 404, true);
+        $app->setHeader('status', 404, true);
         $this->getDocument()->setMetaData('robots', 'noindex, nofollow');
         $this->_prepareDocument();
 
@@ -594,7 +601,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function _prepareDocument()
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $menus = $app->getMenu();
         $title = null;
 

@@ -13,12 +13,15 @@ namespace Alfa\Component\Alfa\Administrator\View\Tasks;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\ToolButton;
 use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OutboundModel;
+use Alfa\Component\Alfa\Administrator\Model\TasksModel;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginAction;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
@@ -162,7 +165,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!$app->getIdentity()->authorise('alfa.tools', 'com_alfa')) {
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
@@ -176,7 +179,7 @@ class HtmlView extends BaseHtmlView
         }
 
         $this->jobId = RequestScalar::int($app->getInput(), 'job');
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), TasksModel::class);
         $this->followJob();
 
         $this->items = $model->getItems();
@@ -294,7 +297,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar(): void
     {
         $user = $this->getCurrentUser();
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_TASKS'), 'generic');
 

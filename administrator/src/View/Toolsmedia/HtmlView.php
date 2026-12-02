@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\View\Toolsmedia;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\ToolsmediaModel;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -53,7 +55,7 @@ class HtmlView extends BaseHtmlView
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ToolsmediaModel::class);
 
         $this->state = $model->getState();
         $this->mode = $this->state->get('filter.source') === 'files' ? 'files' : 'rows';
@@ -84,7 +86,7 @@ class HtmlView extends BaseHtmlView
     {
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_TOOLS_MEDIA'), 'generic');
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         // Back to Tools, first.
         $toolbar->link(Text::_('COM_ALFA_TOOLS_BACK'), 'index.php?option=com_alfa&view=tools')

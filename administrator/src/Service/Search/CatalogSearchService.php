@@ -23,6 +23,7 @@ use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\Database\DatabaseInterface;
 use Throwable;
+use UnexpectedValueException;
 
 /**
  * Multi-entity catalogue search, as a capability the component owns.
@@ -163,19 +164,13 @@ final class CatalogSearchService
      * consumer can supply its own factory without an application in the way.
      *
      *
-     * @throws InvalidArgumentException When com_alfa cannot be booted.
+     * @throws UnexpectedValueException When com_alfa booted without an MVC factory.
      *
      * @since  2.0.0
      */
     public static function create(): self
     {
-        $component = Factory::getApplication()->bootComponent('com_alfa');
-
-        if (!method_exists($component, 'getMVCFactory')) {
-            throw new InvalidArgumentException('com_alfa does not expose an MVC factory.');
-        }
-
-        return new self(mvcFactory: $component->getMVCFactory());
+        return new self(mvcFactory: Models::factory());
     }
 
     /**
@@ -780,18 +775,18 @@ final class CatalogSearchService
             // Hand-quoted literals (house rule: bindings do not survive query-string
             // assembly, and a wrongly typed dataType binds silently as 0).
             $probes = implode(' UNION ALL ', array_map(
-                static fn (SearchSuggestion $s): string => 'SELECT ' . $db->q($s->text) . ' AS ' . $db->qn('probe'),
+                static fn (SearchSuggestion $s): string => 'SELECT ' . $db->quote($s->text) . ' AS ' . $db->quoteName('probe'),
                 $suggestions,
             ));
 
             $claimArm = static fn (string $entityValue, string $langTable, string $base, string $fk): string =>
-                'SELECT DISTINCT ' . $db->qn('x.probe') . ', ' . $db->q($entityValue) . ' AS ' . $db->qn('entity')
-                . ' FROM (' . $probes . ') AS ' . $db->qn('x')
-                . ' INNER JOIN ' . $db->qn($langTable, 'l')
-                . ' ON ' . $db->qn('l.name') . ' = ' . $db->qn('x.probe')
-                . ' INNER JOIN ' . $db->qn($base, 'b')
-                . ' ON ' . $db->qn('b.id') . ' = ' . $db->qn('l.' . $fk)
-                . ' AND ' . $db->qn('b.state') . ' = 1';
+                'SELECT DISTINCT ' . $db->quoteName('x.probe') . ', ' . $db->quote($entityValue) . ' AS ' . $db->quoteName('entity')
+                . ' FROM (' . $probes . ') AS ' . $db->quoteName('x')
+                . ' INNER JOIN ' . $db->quoteName($langTable, 'l')
+                . ' ON ' . $db->quoteName('l.name') . ' = ' . $db->quoteName('x.probe')
+                . ' INNER JOIN ' . $db->quoteName($base, 'b')
+                . ' ON ' . $db->quoteName('b.id') . ' = ' . $db->quoteName('l.' . $fk)
+                . ' AND ' . $db->quoteName('b.state') . ' = 1';
 
             $sql = $claimArm(SearchEntity::CATEGORY->value, '#__alfa_categories_' . $suffix, '#__alfa_categories', 'id_category')
                 . ' UNION ALL '

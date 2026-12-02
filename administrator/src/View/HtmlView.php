@@ -21,6 +21,8 @@ use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
  */
 class HtmlView extends BaseHtmlView
 {
+    use HtmlPage;
+
     /**
      * Render the view wrapped in the shared <div id="alfa-app"> container: the one element that carries the
      * component's name, the root every administrator rule is scoped under (:where(#alfa-app)), tagged with the

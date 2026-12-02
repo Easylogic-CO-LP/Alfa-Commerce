@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRenderer;
@@ -69,7 +70,7 @@ class DocumentsController extends BaseController
     {
         $this->checkToken();
 
-        $app = $this->app;
+        $app = WebApp::of($this->app);
         $id = RequestScalar::int($this->input, 'id');
         $stateKey = 'com_alfa.edit.documents.void.' . $id;
 
@@ -139,9 +140,11 @@ class DocumentsController extends BaseController
      */
     public function cancelVoid(): void
     {
+        $app = WebApp::of($this->app);
+
         $id = RequestScalar::int($this->input, 'id');
 
-        $this->app->setUserState('com_alfa.edit.documents.void.' . $id, null);
+        $app->setUserState('com_alfa.edit.documents.void.' . $id, null);
 
         $this->setRedirect(Route::_(
             "index.php?option={$this->option}"
@@ -164,7 +167,9 @@ class DocumentsController extends BaseController
      */
     public function printDocument(): void
     {
-        if (!AlfaHelper::can(section: 'documents', action: 'view', user: $this->app->getIdentity())) {
+        $app = WebApp::of($this->app);
+
+        if (!AlfaHelper::can(section: 'documents', action: 'view', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
         }
 
@@ -177,10 +182,10 @@ class DocumentsController extends BaseController
         }
 
         // Raw standalone page: bypass the admin template entirely.
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
         echo $html;
-        $this->app->close();
+        $app->close();
     }
 
     /**
@@ -195,7 +200,9 @@ class DocumentsController extends BaseController
      */
     public function downloadPdf(): void
     {
-        if (!AlfaHelper::can(section: 'documents', action: 'view', user: $this->app->getIdentity())) {
+        $app = WebApp::of($this->app);
+
+        if (!AlfaHelper::can(section: 'documents', action: 'view', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
         }
 
@@ -224,11 +231,11 @@ class DocumentsController extends BaseController
             throw new RuntimeException($e->getMessage(), 500);
         }
 
-        $this->app->setHeader('Content-Type', 'application/pdf', true);
-        $this->app->setHeader('Content-Disposition', 'inline; filename="' . PdfRenderer::filename($document) . '"', true);
-        $this->app->setHeader('Content-Length', (string) \strlen($bytes), true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'application/pdf', true);
+        $app->setHeader('Content-Disposition', 'inline; filename="' . PdfRenderer::filename($document) . '"', true);
+        $app->setHeader('Content-Length', (string) \strlen($bytes), true);
+        $app->sendHeaders();
         echo $bytes;
-        $this->app->close();
+        $app->close();
     }
 }

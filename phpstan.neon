@@ -57,8 +57,13 @@ parameters:
         - '#Call to an undefined method Joomla\\Session\\SessionInterface::#'
 
         # Joomla's FormField gives these protected properties to its callers through __get(), as Joomla's own code reads
-        # them ($field->fieldname); FormField declares no @property-read for them.
-        - '#^Access to protected property Joomla\\CMS\\Form\\FormField::\$(fieldname|type|readonly)\.$#'
+        # them ($field->fieldname, $field->input); FormField declares no @property-read for them.
+        - '#^Access to protected property Joomla\\CMS\\Form\\FormField::\$(fieldname|type|readonly|input)\.$#'
+
+        # ToolbarButton declares its fluent setters (text, icon, listCheck, ...) @method self; ToolbarButton::__call()
+        # returns $this, the button of the class it was made as (a DropdownButton, a LinkButton), and Joomla's own views
+        # chain that button's own setters after them ($toolbar->dropdownButton()->text()->toggleSplit()).
+        - '#^Call to an undefined method Joomla\\CMS\\Toolbar\\ToolbarButton::(toggleSplit|toggleButtonClass|url|target|message|textHeader)\(\)\.$#'
 
         # RouteHelper::getArticleRoute() takes an article's id or its id:alias slug (Joomla's own article modules pass
         # $item->slug, which spares the router a query per link); its docblock says integer.

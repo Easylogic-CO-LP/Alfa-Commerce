@@ -21,9 +21,12 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -225,8 +228,7 @@ class ItemController extends FormController
         }
 
         // Set the model
-        /** @var \Joomla\Component\Content\Administrator\Model\ArticleModel $model */
-        $model = $this->getModel('Item', 'Administrator', []);
+        $model = Models::of($this->getModel('Item', 'Administrator', []), ItemModel::class);
 
         return parent::batch($model);
     }
@@ -984,7 +986,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1059,7 +1061,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1097,7 +1099,7 @@ class ItemController extends FormController
      */
     public function relatedVariant(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         try {
             if (!Session::checkToken('get')) {
@@ -1141,7 +1143,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1221,7 +1223,7 @@ class ItemController extends FormController
      */
     public function studioAsset(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         // Admin only. A script READ, but gated exactly like the studio it powers.
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
@@ -1377,7 +1379,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1429,7 +1431,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1476,7 +1478,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1582,7 +1584,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $itemId = RequestScalar::int($this->input, 'id');
 
         // The screen's own permission: a product not saved yet is being created, a saved one edited.
@@ -1670,7 +1672,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $itemId = RequestScalar::int($this->input, 'id');
         $back = 'index.php?option=com_alfa&view=item&layout=prices&id=' . $itemId;
 
