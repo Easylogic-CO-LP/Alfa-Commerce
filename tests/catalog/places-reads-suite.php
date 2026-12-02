@@ -30,6 +30,8 @@
  *   [PR10] ★ the parent picker offers the countries and the parent a place has, and finds a place of any depth by a
  *         name or the beginning of a code, labelled with the places above it, never the place itself or one inside
  *         it.
+ *   [PR11] ★ a place's default currency is its own, else the nearest place above it that has one, at any depth; the
+ *         list shows a place without its own with the one it takes, marked so.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
  *
@@ -388,6 +390,37 @@ try {
     check('[PR10] ★ the parent picker offers the countries and the parent the place has, labelled with the places above it',
         [isset($townParents[(string) $qx]), str_contains($townParents[(string) $qxa] ?? '', (string) $qxName), isset($townParents[(string) $town])],
         [true, true, false]);
+
+    // [PR11] the default currency down the chain.
+    $currencies = array_map('intval', $db->setQuery('SELECT id FROM ' . $db->quoteName('#__alfa_currencies') . ' ORDER BY id', 0, 2)->loadColumn() ?: []);
+
+    if ($currencies === []) {
+        echo "  note [PR11] the shop has no currency: the currency readings are not taken\n";
+    } else {
+        $first = $currencies[0];
+        $second = $currencies[1] ?? $first;
+        $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = ' . $first . ' WHERE id = ' . $qx)->execute();
+        $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = ' . $second . ' WHERE id = ' . $qxb)->execute();
+        PlaceTree::forget();
+        check('[PR11] ★ a place without a currency of its own takes the nearest place above it that has one, at any depth; one of its own keeps it',
+            [PlaceTree::currencyOf(placeId: $qx), PlaceTree::currencyOf(placeId: $qxa), PlaceTree::currencyOf(placeId: $town), PlaceTree::currencyOf(placeId: $qxb)],
+            [$first, $first, $first, $second]);
+        $currencyModel = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Places', 'Administrator', ['ignore_request' => true]);
+        $currencyModel->setState('filter.country', $qx);
+        $currencyModel->setState('list.limit', 0);
+        $shown = [];
+
+        foreach ($currencyModel->getItems() ?: [] as $item) {
+            $shown[(int) $item->id] = [(string) ($item->currency_name ?? ''), (string) ($item->currency_inherited ?? '')];
+        }
+
+        $firstName = (string) $db->setQuery('SELECT name FROM ' . $db->quoteName('#__alfa_currencies') . ' WHERE id = ' . $first)->loadResult();
+        check('[PR11] ★ the list shows a place without its own currency with the one it takes, and one of its own with its own alone',
+            [$shown[$qxa] ?? null, $shown[$town] ?? null, ($shown[$qxb][1] ?? 'x') === ''],
+            [['', $firstName], ['', $firstName], true]);
+        $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = 0 WHERE id IN (' . $qx . ', ' . $qxb . ')')->execute();
+        PlaceTree::forget();
+    }
 
     $values = array_map(static fn ($option): string => (string) (\is_object($option) ? $option->value : $option['value']), $picked);
     $texts = [];

@@ -77,9 +77,9 @@ final class PlaceTree
     private const IDS_PER_READ = 500;
 
     /**
-     * The places read: id => [parent, state, code2, code3, ordering], false for an id that does not exist.
+     * The places read: id => [parent, state, code2, code3, ordering, currency], false for an id that does not exist.
      *
-     * @var array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}|false>
+     * @var array<int, array{0: int, 1: int, 2: string, 3: string, 4: int, 5: int}|false>
      *
      * @since  2.3.0
      */
@@ -459,6 +459,31 @@ final class PlaceTree
     }
 
     /**
+     * The default currency of a place: its own, else the nearest place above it that has one (a region without one
+     * takes its country's); 0 when none of its chain has one. It is what the place shows, in the list and on its form;
+     * it prices nothing, as a visitor is priced in the currency chosen, else the shop's default.
+     *
+     * @param int $placeId The `#__alfa_places` id.
+     *
+     * @return int The `#__alfa_currencies` id, or 0.
+     *
+     * @since  2.3.0
+     */
+    public static function currencyOf(int $placeId): int
+    {
+        foreach (self::placesFor(placeId: $placeId) as $id) {
+            $row = self::$rows[$id] ?? false;
+            $currency = \is_array($row) ? (int) ($row[5] ?? 0) : 0;
+
+            if ($currency > 0) {
+                return $currency;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
      * The places whose name in the language of the request holds a text, or whose code is it or begins with it, at
      * every depth and in every state, labelled with the places above them ("Region, Country"): what the parent picker
      * of a place offers as staff type. A place and the places inside it are never offered as its own parent. At most
@@ -604,7 +629,7 @@ final class PlaceTree
      * @param int[] $ids The ids, or the parents (0 for the countries).
      * @param bool $published Only the published ones.
      *
-     * @return array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}> id => [parent, state, code2, code3, ordering].
+     * @return array<int, array{0: int, 1: int, 2: string, 3: string, 4: int, 5: int}> id => [parent, state, code2, code3, ordering, currency].
      *
      * @since  2.3.0
      */
@@ -616,7 +641,7 @@ final class PlaceTree
 
         $db = self::db();
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'parent_id', 'state', 'code2', 'code3', 'ordering']))
+            ->select($db->quoteName(['id', 'parent_id', 'state', 'code2', 'code3', 'ordering', 'currency_id']))
             ->from($db->quoteName('#__alfa_places'));
 
         if ($where === 'id') {
@@ -649,6 +674,7 @@ final class PlaceTree
                 strtoupper(trim((string) $row['code2'])),
                 strtoupper(trim((string) $row['code3'])),
                 (int) ($row['ordering'] ?? 0),
+                (int) ($row['currency_id'] ?? 0),
             ];
         }
 

@@ -165,7 +165,11 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 								<?php echo $item->code3; ?>
 							</td>
 							<td>
-								<?php echo $this->escape($item->currency_name ?? ''); ?>
+								<?php if ((string) ($item->currency_name ?? '') !== '') : ?>
+									<?php echo $this->escape((string) $item->currency_name); ?>
+								<?php elseif ((string) ($item->currency_inherited ?? '') !== '') : ?>
+									<span class="text-muted" data-places-currency="inherited"><?php echo $this->escape(Text::sprintf('COM_ALFA_PLACES_CURRENCY_INHERITED', (string) $item->currency_inherited)); ?></span>
+								<?php endif; ?>
 							</td>
 
 							<td class="d-none d-lg-table-cell">
