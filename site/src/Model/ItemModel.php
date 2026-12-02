@@ -35,6 +35,7 @@ use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder;
 use Alfa\Component\Alfa\Site\Service\Pricing;
 use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
@@ -301,33 +302,21 @@ class ItemModel extends BaseItemModel
             // one that stays conditional.
             $this->buildBuyUrls($data);
 
-            // Get payment and shipment methods, for the groups the visitor is
-            // priced with: the product page lists what the cart will offer.
-            $categoryIDs = empty($data->categories) ? [] : array_keys($data->categories);
-            $manufacturerIDs = empty($data->manufacturers) ? [] : array_keys($data->manufacturers);
+            // Get payment and shipment methods, for the groups the visitor is priced with: the product page lists what
+            // the cart will offer, the product being the one line of the methods' scope (its page shows the shipping
+            // methods it ships with).
             $customerGroups = Pricing\PriceContext::customerGroups(customer: $user);
 
-            $data->payment_methods = AlfaHelper::getFilteredMethods(
-                categories:    $categoryIDs,
-                manufacturers: $manufacturerIDs,
-                usergroups:    $customerGroups,
-                userId:        $user->id,
-                baseTable:     'payment',
-            );
-
-            // The one line of the product's own scope: its page shows the methods the product ships with.
-            $data->shipment_methods = AlfaHelper::getFilteredMethods(
-                categories:    [],
-                manufacturers: [],
-                usergroups:    $customerGroups,
-                userId:        $user->id,
-                baseTable:     'shipment',
-                lines:         [[
-                    'categories'    => $categoryIDs,
-                    'manufacturers' => $manufacturerIDs,
-                    'shipments'     => ItemShipments::allowed($data->shipment_scope, null),
-                ]],
-            );
+            foreach (['payment', 'shipment'] as $kind) {
+                $data->{$kind . '_methods'} = AlfaHelper::getFilteredMethods(
+                    categories:    [],
+                    manufacturers: [],
+                    usergroups:    $customerGroups,
+                    userId:        $user->id,
+                    baseTable:     $kind,
+                    lines:         [ProductMethods::line($data)],
+                );
+            }
 
             // The labels the product page shows (Labels): the New label, the shop's labels ticked for it, its own
             // label between its dates. Read whether or not the page draws them: the REST resource lists them.

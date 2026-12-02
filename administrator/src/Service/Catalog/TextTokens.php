@@ -489,21 +489,48 @@ final class TextTokens
      */
     public static function holdsBlock(string $text, string $name): bool
     {
-        if (!\in_array($name, [self::PAYMENT, self::SHIPPING], true) || !self::has($text, [$name])) {
+        if (!\in_array($name, [self::PAYMENT, self::SHIPPING], true)) {
             return false;
         }
 
-        preg_match_all(self::pattern(names: [$name]), $text, $matches, PREG_SET_ORDER);
-
-        foreach ($matches as [$typed, $typedName, $said]) {
-            $token = self::parse(name: $typedName, said: $said, typed: $typed);
-
-            if ($token instanceof TextToken && $token->id === 0 && $token->show() === '') {
+        foreach (self::of(text: $text, names: [$name]) as $token) {
+            if ($token->id === 0 && $token->show() === '') {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * The variables of these names a text holds that are recognised, in the order they stand; one not recognised is
+     * left out ({@see self::notices()} tells it).
+     *
+     * @param string $text The text, HTML.
+     * @param list<string> $names The variables' names.
+     *
+     * @return list<TextToken>
+     *
+     * @since  2.3.0
+     */
+    public static function of(string $text, array $names): array
+    {
+        if (!self::has($text, $names)) {
+            return [];
+        }
+
+        preg_match_all(self::pattern(names: $names), $text, $matches, PREG_SET_ORDER);
+        $tokens = [];
+
+        foreach ($matches as [$typed, $name, $said]) {
+            $token = self::parse(name: $name, said: $said, typed: $typed);
+
+            if ($token instanceof TextToken) {
+                $tokens[] = $token;
+            }
+        }
+
+        return $tokens;
     }
 
     /**

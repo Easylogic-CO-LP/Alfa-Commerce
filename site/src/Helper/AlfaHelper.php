@@ -42,6 +42,56 @@ class AlfaHelper
     private const PLUGIN_TOKEN = '/\{\/?(?:afield|aproduct|apayment|ashipping|aitem|acategory|loadmoduleid|loadmodule|loadposition|emailcloak|fieldgroup|field)(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/i';
 
     /**
+     * A method's categories keep a line out: it serves only other categories, or does not deliver to one of the line's
+     * ({@see MethodCategoryScope}).
+     *
+     * @since  2.3.0
+     */
+    public const REFUSED_CATEGORIES = 'categories';
+
+    /**
+     * A method's manufacturers keep a line out.
+     *
+     * @since  2.3.0
+     */
+    public const REFUSED_MANUFACTURERS = 'manufacturers';
+
+    /**
+     * A method's user groups hold none of the visitor's.
+     *
+     * @since  2.3.0
+     */
+    public const REFUSED_USERGROUPS = 'usergroups';
+
+    /**
+     * A method's users do not include the visitor.
+     *
+     * @since  2.3.0
+     */
+    public const REFUSED_USERS = 'users';
+
+    /**
+     * A line's own shipping list leaves the shipping method out ({@see ItemShipments}).
+     *
+     * @since  2.3.0
+     */
+    public const REFUSED_ITEM = 'item';
+
+    /**
+     * A method's places hold not the destination.
+     *
+     * @since  2.3.0
+     */
+    public const REFUSED_PLACES = 'places';
+
+    /**
+     * A payment method's shipping methods hold not the chosen one.
+     *
+     * @since  2.3.0
+     */
+    public const REFUSED_SHIPMENT = 'shipments';
+
+    /**
      * The published, plugin-enabled methods of one kind, read once per request.
      *
      * @var array<string, array>
@@ -124,70 +174,104 @@ class AlfaHelper
         $offered = [];
 
         foreach (self::loadedMethods($baseTable) as $id => $method) {
-            if (
-                !self::everyLineAllowed($method, $scopes, $categoryScope)
-                || !self::scopeAllows($method->usergroups, (array) $usergroups)
-                || !self::scopeAllows($method->users, [(int) $userId])
-            ) {
-                continue;
+            $refusals = self::methodRefusals(
+                method:        $method,
+                baseTable:     $baseTable,
+                lines:         $scopes,
+                usergroups:    (array) $usergroups,
+                userId:        (int) $userId,
+                placeIds:      $placeIds,
+                shipmentId:    $shipmentId,
+                categoryScope: $categoryScope,
+                itemScope:     $itemScope,
+            );
+
+            if ($refusals === []) {
+                $offered[$id] = $method;
             }
-
-            // A shipping method a line's product or variant does not ship with is not offered to the cart.
-            if ($baseTable === 'shipment' && $itemScope && ItemShipments::refused((int) $id, $scopes) !== []) {
-                continue;
-            }
-
-            // PER METHOD WHEN THE CALLER CAN ANSWER PER METHOD. A shop has one
-            // destination, but a single carrier may read its own (a locker
-            // network asks where the LOCKER is) and the offer filter has to
-            // use that method's chain, not the shop's, or it offers a carrier
-            // it will refuse at the quote (or hides one it would have carried).
-            $places = $placeIds instanceof Closure ? $placeIds($method) : $placeIds;
-
-            if ($places !== null && !self::scopeAllows($method->places, $places)) {
-                continue;
-            }
-
-            // A payment method restricted to shipping methods needs one of
-            // them chosen: with none chosen, or a cart that does not ship,
-            // only its wildcard row can match.
-            if (
-                $baseTable === 'payment'
-                && $shipmentId !== null
-                && !self::scopeAllows($method->shipments, $shipmentId > 0 ? [$shipmentId] : [])
-            ) {
-                continue;
-            }
-
-            $offered[$id] = $method;
         }
 
         return $offered;
     }
 
     /**
-     * Whether a method's category and manufacturer restrictions admit
-     * EVERY line of the context. A wildcard row admits every line at once;
-     * a restricted dimension must be met by each line on its own. The
-     * categories are the category reader's (MethodCategoryScope).
+     * What keeps a published method of one kind from a context, every reason of it in the order they are judged
+     * (REFUSED_* codes); empty when the method is offered. The one judge of the method lists
+     * ({@see self::getFilteredMethods()}), and of the reasons the product page's sections are said to leave a method out
+     * (a section's Try on a product): a method is never offered by one and refused by the other.
      *
-     * @param object $method The loaded method (categories / excluded_categories / manufacturers comma lists).
-     * @param array $lines Per-line scopes: [['categories' => int[], 'manufacturers' => int[]], ...].
-     * @param bool $categoryScope False to judge the manufacturers only.
+     * Category and manufacturer restrictions are whole-order constraints: one line outside them refuses the method. A
+     * line's own shipping list refuses a shipping method it does not name. A dimension passed as null is not judged:
+     * the destination ($placeIds) and, for a payment method, the chosen shipping method ($shipmentId).
      *
-     * @return bool True when every line is admitted on both dimensions.
+     * @param object $method The loaded method ({@see self::getPublishedMethods()}).
+     * @param string $baseTable 'payment' or 'shipment'.
+     * @param array $lines Per-line scopes, [['categories' => int[], 'manufacturers' => int[], 'shipments' => int[]], ...].
+     * @param array $usergroups The visitor's user group ids.
+     * @param int $userId The visitor's user id, 0 for a guest.
+     * @param array|Closure|null $placeIds The delivery place and its ancestors, a Closure answering per method, or null.
+     * @param int|null $shipmentId The chosen shipping method, 0 for none; null = not judged.
+     * @param bool $categoryScope False to leave the category lists out of the question.
+     * @param bool $itemScope False to leave the lines' own shipping lists out of the question.
      *
-     * @since  1.0.0
+     * @return list<string>
+     *
+     * @since  2.3.0
      */
-    private static function everyLineAllowed(object $method, array $lines, bool $categoryScope = true): bool
-    {
+    public static function methodRefusals(
+        object $method,
+        string $baseTable,
+        array $lines,
+        array $usergroups,
+        int $userId,
+        array|Closure|null $placeIds = null,
+        ?int $shipmentId = null,
+        bool $categoryScope = true,
+        bool $itemScope = true,
+    ): array {
+        $refusals = [];
+
         foreach ($lines as $line) {
-            if (!self::scopeAllows($method->manufacturers, (array) ($line['manufacturers'] ?? []))) {
-                return false;
+            if (!self::scopeAllows($method->manufacturers ?? null, (array) ($line['manufacturers'] ?? []))) {
+                $refusals[] = self::REFUSED_MANUFACTURERS;
+
+                break;
             }
         }
 
-        return !$categoryScope || MethodCategoryScope::of($method)->refused($lines) === [];
+        if ($categoryScope && MethodCategoryScope::of($method)->refused($lines) !== []) {
+            $refusals[] = self::REFUSED_CATEGORIES;
+        }
+
+        if (!self::scopeAllows($method->usergroups ?? null, $usergroups)) {
+            $refusals[] = self::REFUSED_USERGROUPS;
+        }
+
+        if (!self::scopeAllows($method->users ?? null, [$userId])) {
+            $refusals[] = self::REFUSED_USERS;
+        }
+
+        // A shipping method a line's product or variant does not ship with.
+        if ($baseTable === 'shipment' && $itemScope && ItemShipments::refused((int) $method->id, $lines) !== []) {
+            $refusals[] = self::REFUSED_ITEM;
+        }
+
+        // PER METHOD WHEN THE CALLER CAN ANSWER PER METHOD. A shop has one destination, but a single carrier may read its
+        // own (a locker network asks where the LOCKER is), and the method is judged against that method's chain, not
+        // the shop's, or it is offered a carrier it will refuse at the quote (or hides one it would have carried).
+        $places = $placeIds instanceof Closure ? $placeIds($method) : $placeIds;
+
+        if ($places !== null && !self::scopeAllows($method->places ?? null, $places)) {
+            $refusals[] = self::REFUSED_PLACES;
+        }
+
+        // A payment method restricted to shipping methods needs one of them chosen: with none chosen, or a cart that
+        // does not ship, only its wildcard row can match.
+        if ($baseTable === 'payment' && $shipmentId !== null && !self::scopeAllows($method->shipments ?? null, $shipmentId > 0 ? [$shipmentId] : [])) {
+            $refusals[] = self::REFUSED_SHIPMENT;
+        }
+
+        return $refusals;
     }
 
     /**
