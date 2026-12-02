@@ -21,8 +21,21 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+
 $languages = $displayData['languages'] ?? [];
 $single    = !empty($displayData['single']) || \count($languages) <= 1;
+
+// An empty box in another language shows faintly what a visitor of it reads, the default language's text (a name always
+// falls back); the box stays empty.
+$defaultTag  = MultilingualHelper::getDefaultLanguageTag();
+$defaultText = '';
+
+foreach ($languages as $language) {
+    if (MultilingualHelper::normaliseTag(tag: (string) ($language['tag'] ?? '')) === $defaultTag) {
+        $defaultText = (string) ($language['value'] ?? '');
+    }
+}
 ?>
 <div class="ml-field-stack">
     <?php foreach ($languages as $language) : ?>
@@ -32,9 +45,12 @@ $single    = !empty($displayData['single']) || \count($languages) <= 1;
             $flag  = $language['flag'] ?? [];
         ?>
         <div class="ml-field-item">
+            <?php $isDefault = MultilingualHelper::normaliseTag(tag: $tag) === $defaultTag; ?>
             <input type="text" class="form-control form-control-sm inline-input"
                    data-name="<?php echo htmlspecialchars($tag, ENT_QUOTES, 'UTF-8'); ?>"
-                   value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>">
+                   value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>"
+                   <?php echo $isDefault ? 'data-ml-default' : 'data-ml-fallback=""'; ?>
+                   <?php echo !$isDefault && $value === '' && $defaultText !== '' ? 'placeholder="' . htmlspecialchars($defaultText, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>>
             <?php if (!$single) : ?>
                 <?php if (!empty($flag['img'])) : ?>
                     <img class="ml-field-flag"

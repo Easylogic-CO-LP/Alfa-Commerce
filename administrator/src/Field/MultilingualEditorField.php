@@ -379,10 +379,11 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
             $html .= HTMLHelper::_('uitab.addTab', $tabSetId, $tabId, $label);
 
             $html .= $this->buildEditorHtml(
-                editor: $editor,
-                id:     $this->id . '_' . $entry['code'],
-                name:   $this->inputNameFor($entry['code']),
-                value:  $values[$entry['code']] ?? '',
+                editor:   $editor,
+                id:       $this->id . '_' . $entry['code'],
+                name:     $this->inputNameFor($entry['code']),
+                value:    $values[$entry['code']] ?? '',
+                fallback: $this->fallbackHint($values, $entry['code']),
             );
 
             $html .= HTMLHelper::_('uitab.endTab');
@@ -405,6 +406,9 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
      * @param string $id HTML id for this editor instance.
      * @param string $name Form input name e.g. jform[desc_en_gb].
      * @param string $value Existing translation value.
+     * @param string $fallback What a visitor of its language reads while it is empty (fallbackHint()): written as the
+     *                         editor's textarea's placeholder, which the editor shows faintly while it is empty
+     *                         (TinyMCE reads it at its start; a plain textarea shows it as it is).
      *
      *
      * @since  1.0.0
@@ -414,10 +418,11 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
         string $id,
         string $name,
         string $value,
+        string $fallback = '',
     ): string {
         $buttons = isset($this->buttons) ? (bool) $this->buttons : true;
 
-        return $editor->display(
+        $html = $editor->display(
             $name,
             $value,
             $this->width ?? '100%',
@@ -426,6 +431,18 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
             (int) ($this->rows ?? 15),
             $buttons,
             $id,
+        );
+
+        if ($fallback === '') {
+            return $html;
+        }
+
+        // The placeholder on the textarea the editor is built over, the one whose id is this slot's.
+        return (string) preg_replace_callback(
+            '/<textarea\b(?=[^>]*\bid="' . preg_quote($id, '/') . '")/',
+            static fn (array $match): string => $match[0] . ' placeholder="' . htmlspecialchars($fallback, ENT_QUOTES, 'UTF-8') . '"',
+            $html,
+            1,
         );
     }
 

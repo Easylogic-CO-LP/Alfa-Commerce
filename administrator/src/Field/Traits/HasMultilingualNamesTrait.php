@@ -65,6 +65,51 @@ trait HasMultilingualNamesTrait
     }
 
     /**
+     * What a visitor of a language reads where its box is left empty, shown faintly in that box (its placeholder): the
+     * default language's text, as the storefront shows it there ({@see MultilingualHelper::storefrontFallsBack()}).
+     * Nothing for the default language's own box, for a box that holds a text, and for a content text the shop's
+     * Options leave empty in another language. The box itself stays empty: a save never writes the fallback. Markup
+     * is read as its words, on one line, at most 300 characters.
+     *
+     * @param array $values The field's values by lower-snake language tag.
+     * @param string $formatted The box's language, lower-snake.
+     *
+     * @since  2.3.0
+     */
+    protected function fallbackHint(array $values, string $formatted): string
+    {
+        $default = $this->defaultLangCode();
+
+        if ($formatted === $default || trim((string) ($values[$formatted] ?? '')) !== '') {
+            return '';
+        }
+
+        if (!$this->showsFallback()) {
+            return '';
+        }
+
+        $text = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) ($values[$default] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+
+        return mb_strlen($text) > 300 ? rtrim(mb_substr($text, 0, 297)) . '...' : $text;
+    }
+
+    /**
+     * Whether a box of this field left empty in another language shows the default language's text on the storefront
+     * ({@see MultilingualHelper::storefrontFallsBack()}): the field's language table and column, or content_text="true"
+     * for a content text kept as a {language: text} map (a product's own label).
+     *
+     * @since  2.3.0
+     */
+    protected function showsFallback(): bool
+    {
+        return MultilingualHelper::storefrontFallsBack(
+            langTableBase: (string) ($this->element['multilingual_table'] ?? ''),
+            field:         (string) $this->fieldname,
+            contentText:   (string) ($this->element['content_text'] ?? '') === 'true',
+        );
+    }
+
+    /**
      * The input name for one language slot, honouring the form control and any group.
      *
      * @param string $formattedLangCode e.g. 'en_gb'.

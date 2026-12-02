@@ -1330,6 +1330,37 @@ class MultilingualHelper
             return true;
         }
 
+        return self::optionShowsDefault();
+    }
+
+    /**
+     * What a visitor of a language reads where a translated text is left empty in it, as the administrator's forms
+     * show it faintly in the empty box: whether the storefront shows the default language's text there. Always for a
+     * name, a title, an alias and every other text; for a content text ({@see self::CONTENT_TEXTS}, or one a form
+     * marks as such) as the shop's Options say (When a translation is missing in a text).
+     *
+     * @param string $langTableBase The base of the language tables (e.g. "#__alfa_items"); '' for a text kept as a
+     *                              {language: text} map.
+     * @param string $field The column.
+     * @param bool $contentText Whether the text is content the shop writes though no table names it (a product's own
+     *                          label, kept as a map).
+     *
+     * @since  2.3.0
+     */
+    public static function storefrontFallsBack(string $langTableBase, string $field, bool $contentText = false): bool
+    {
+        $content = $contentText || \in_array($field, self::CONTENT_TEXTS[$langTableBase] ?? [], true);
+
+        return !$content || self::optionShowsDefault();
+    }
+
+    /**
+     * Whether the shop's Options show the default language's text where a content text is missing (the default).
+     *
+     * @since  2.3.0
+     */
+    private static function optionShowsDefault(): bool
+    {
         return ComponentHelper::getParams('com_alfa')->get(self::MISSING_TEXT_OPTION, self::MISSING_TEXT_DEFAULT) !== self::MISSING_TEXT_EMPTY;
     }
 

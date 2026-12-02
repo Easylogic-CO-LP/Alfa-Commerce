@@ -60,6 +60,8 @@ $wa->useStyle('com_alfa.combinations')
     // The per-row name override reuses MultilingualTextField's flag-pin chrome
     // (.ml-field-stack / .ml-field-item / .ml-field-flag).
     ->useStyle('com_alfa.multilingual-fields')
+    // An empty name in another language shows the default language's name of the variant, kept live as it is typed.
+    ->useScript('com_alfa.multilingual-fields')
     // The grid filters reuse core's fancy multiselect (choices.js with
     // search), the same component joomla.form.field.list-fancy-select renders.
     ->useScript('webcomponent.field-fancy-select')
@@ -295,12 +297,20 @@ $nameControl = static function ($combination) use ($contentLanguages, $singleLan
         $expanded = $expanded || $valueFor($secondary) !== '';
     }
 
+    // An empty name shows faintly what a visitor of its language reads: in another language the default language's
+    // name of the variant while it has one, else the product's own name (the inherit note); the box stays empty.
+    $defaultSuffix = \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getDefaultLanguageTag();
+    $defaultName = $valueFor(['suffix' => $defaultSuffix]);
+
     foreach ($contentLanguages as $index => $language) {
+        $isDefault = $language['suffix'] === $defaultSuffix;
+        $placeholder = !$isDefault && $defaultName !== '' ? $esc($defaultName) : $inherit;
         $items .= '<div class="ml-field-item' . ($index > 0 ? ' is-secondary' : '') . '">'
             . '<input type="text" class="form-control form-control-sm" title="' . $tip . '"'
             . ' name="' . $base . '[name_' . $language['suffix'] . ']"'
             . ' value="' . $esc($valueFor($language)) . '"'
-            . ' placeholder="' . $inherit . '">';
+            . ' placeholder="' . $placeholder . '"'
+            . ($isDefault ? ' data-ml-default' : ' data-ml-fallback="' . $inherit . '"') . '>';
 
         if (!$singleLanguage) {
             $items .= $language['img'] !== null

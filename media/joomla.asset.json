@@ -23,6 +23,14 @@
       "uri": "com_alfa/admin/multilingual-fields.min.css"
     },
     {
+      "name": "com_alfa.multilingual-fields",
+      "type": "script",
+      "uri": "com_alfa/admin/multilingual-fields.min.js",
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.admin.related-products",
       "type": "style",
       "uri": "com_alfa/admin/related-products.min.css"
