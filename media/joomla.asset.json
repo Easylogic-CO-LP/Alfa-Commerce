@@ -79,7 +79,8 @@
       "uri": "com_alfa/admin/combinations.min.js",
       "dependencies": [
         "core",
-        "com_alfa.core-loader"
+        "com_alfa.core-loader",
+        "com_alfa.dialogs"
       ]
     },
     {
@@ -92,7 +93,17 @@
       "type": "script",
       "uri": "com_alfa/admin/email-positions.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.dialogs"
+      ]
+    },
+    {
+      "name": "com_alfa.dialogs",
+      "type": "script",
+      "uri": "com_alfa/admin/dialogs.min.js",
+      "dependencies": [
+        "core",
+        "joomla.dialog"
       ]
     },
     {
@@ -100,7 +111,8 @@
       "type": "script",
       "uri": "com_alfa/admin/sync-tools.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.dialogs"
       ]
     },
     {
@@ -279,7 +291,10 @@
       "uri": "com_alfa/admin/orders-list.min.js",
       "attributes": {
         "defer": true
-      }
+      },
+      "dependencies": [
+        "com_alfa.dialogs"
+      ]
     },
     {
       "name": "com_alfa.admin.orders-list",
@@ -570,7 +585,8 @@
       "type": "script",
       "uri": "com_alfa/admin/mediazone.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.dialogs"
       ]
     },
     {

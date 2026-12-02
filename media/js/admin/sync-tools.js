@@ -8,8 +8,8 @@
  *   - data-action="backfill" -> chunked plan -> chunk loop (task=toolaction.plan/.chunk).
  *
  * Optional per-button behaviour, all declared as data attributes by the layout:
- *   - data-confirm-message -> native confirm() before anything runs.
- *   - a form with data-confirm-before (a new web-cron address) asks it first; declining sends nothing.
+ *   - data-confirm-message -> asked first in the administrator's own popup (Alfa.confirm); the work starts on yes.
+ *   - a form with data-confirm-before (a new web-cron address) asks it first the same way; declining sends nothing.
  *   - data-mutating -> every request is a POST carrying a fresh one-time key
  *     (`once`), which the endpoint demands of a state-changing action; a
  *     read-only action is fetched. The session token rides in the URL either way.
@@ -34,12 +34,26 @@
             btn.addEventListener('click', function () { run(btn); });
         });
 
-        // A form whose submission cannot be taken back asks first (the web-cron address that stops the old one).
+        // A form whose submission cannot be taken back asks first (the web-cron address that stops the old one); on
+        // yes it is submitted again, with the button that submitted it, and goes through.
         document.querySelectorAll('form[data-confirm-before]').forEach(function (form) {
             form.addEventListener('submit', function (event) {
-                if (!window.confirm(form.getAttribute('data-confirm-before'))) {
-                    event.preventDefault();
+                if (form.dataset.confirmed === '1') {
+                    delete form.dataset.confirmed;
+
+                    return;
                 }
+
+                event.preventDefault();
+
+                const submitter = event.submitter || null;
+
+                Alfa.confirm(form.getAttribute('data-confirm-before')).then(function (yes) {
+                    if (yes) {
+                        form.dataset.confirmed = '1';
+                        form.requestSubmit(submitter);
+                    }
+                });
             });
         });
     }
@@ -54,9 +68,20 @@
     function run(btn) {
         const confirmMessage = btn.getAttribute('data-confirm-message');
 
-        if (confirmMessage && !window.confirm(confirmMessage)) {
+        if (confirmMessage) {
+            Alfa.confirm(confirmMessage).then(function (yes) {
+                if (yes) {
+                    start(btn);
+                }
+            });
+
             return;
         }
+
+        start(btn);
+    }
+
+    function start(btn) {
 
         const wrap = document.getElementById(btn.getAttribute('data-progress-target'));
 

@@ -221,90 +221,30 @@
         return labels;
     };
 
-    // A dialog from one of the page's templates: Joomla's dialog element clones the template into its body, and
-    // the body is filled once it is shown. Closing it, by a button or Escape, takes it out of the page.
-    const openDialog = (templateId, header, buttons, width) => {
-        const Dialog = customElements.get('joomla-dialog');
-        const template = document.getElementById(templateId);
-
-        if (!Dialog || !template) {
-            return null;
-        }
-
-        const dialog = new Dialog({
-            popupType: 'inline',
-            textHeader: header,
-            popupContent: template,
-            width: width,
-            popupButtons: buttons.map((button) => ({
-                label: button.label,
-                className: button.primary ? 'button button-primary btn btn-primary' : 'button button-secondary btn btn-outline-secondary',
-                onClick: () => {
-                    dialog.close();
-
-                    if (button.then) {
-                        button.then();
-                    }
-                },
-            })),
-        });
-
-        dialog.addEventListener('joomla-dialog:close', () => dialog.destroy());
-        dialog.show();
-
-        return dialog;
-    };
-
     // The guard of the editors that save directly: while the product has unsaved changes they cannot open, since
-    // the page is drawn again after their save. The dialog names what changed and offers to save the product now;
-    // the editor asked for opens again once the page is back (reopenKey carries which one).
+    // the page is drawn again after their save. The administrator's own popup names what changed and offers to save
+    // the product now; the editor asked for opens again once the page is back (reopenKey carries which one).
     const reopenKey = () => 'alfaStudioReopen:' + itemId();
 
     const guard = (reopen) => {
-        const dialog = openDialog('dialog-save-first', Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_TITLE'), [
-            {
-                label: Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_SAVE_NOW'),
-                primary: true,
-                then: () => {
-                    sessionStorage.setItem(reopenKey(), JSON.stringify(reopen));
-                    Joomla.submitbutton('item.apply');
-                },
-            },
-            { label: Joomla.Text._('JCANCEL') },
-        ], '560px');
-
-        if (!dialog) {
-            return;
-        }
-
-        const list = dialog.querySelector('[data-changed-fields]');
-
-        changedFieldLabels().forEach((label) => {
-            const item = document.createElement('li');
-
-            item.textContent = label;
-            list.appendChild(item);
+        Alfa.confirm([Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_GUARD'), Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_CHANGED')], {
+            title: Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_TITLE'),
+            confirm: Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_SAVE_NOW'),
+            icon: 'icon-save',
+            list: changedFieldLabels(),
+        }).then((yes) => {
+            if (yes) {
+                sessionStorage.setItem(reopenKey(), JSON.stringify(reopen));
+                Joomla.submitbutton('item.apply');
+            }
         });
     };
 
-    // A refusal from one of this screen's endpoints, in its own words: shown as markup when the answer says so
-    // (data.markup: the names escaped, the order lines linked), as text otherwise. The second script of this
-    // file reaches it as Alfa.refused.
+    // A refusal from one of this screen's endpoints, in its own words, in the administrator's own popup: shown as
+    // markup when the answer says so (data.markup: the names escaped, the order lines linked), as text otherwise. The
+    // second script of this file reaches it as Alfa.refused.
     const refusedDialog = (message, markup) => {
-        const dialog = openDialog('dialog-refused', Joomla.Text._('COM_ALFA_COMBI_REFUSED_TITLE'), [
-            { label: Joomla.Text._('JCLOSE'), primary: true },
-        ], '640px');
-        const body = dialog ? dialog.querySelector('[data-refusal-text]') : null;
-
-        if (!body) {
-            return;
-        }
-
-        if (markup) {
-            body.innerHTML = message;
-        } else {
-            body.textContent = message;
-        }
+        Alfa.alert(message, { title: Joomla.Text._('COM_ALFA_COMBI_REFUSED_TITLE'), html: !!markup });
     };
 
     window.Alfa = window.Alfa || {};
@@ -416,7 +356,14 @@
             return;
         }
 
-        if (studioDirty && !confirm(Joomla.Text._('COM_ALFA_COMBINATION_NAV_DIRTY'))) {
+        // Unsaved Studio edits: asked first in the administrator's own popup.
+        if (studioDirty) {
+            Alfa.confirm(Joomla.Text._('COM_ALFA_COMBINATION_NAV_DIRTY')).then((yes) => {
+                if (yes) {
+                    showVariant(next);
+                }
+            });
+
             return;
         }
 
@@ -1054,15 +1001,16 @@
 
     // The variant's NET price from whatever sits in the value input: a set price
     // is the net itself; an adjust applies the op on the item base net (start) or
-    // on the pre-tax-grossed base then divides back (final/gross target).
+    // on the pre-tax-grossed base then divides back (final/gross target), never
+    // below zero, as the engine floors it (the save refuses such a change).
     const variantNetFrom = (value, mode, op, target) => {
         if (mode === 'price') {
             return value;
         }
 
-        return target === 'start'
+        return Math.max(0, target === 'start'
             ? applyOp(QUICK_COEF.baseNet, op, value)
-            : applyOp(QUICK_COEF.baseNet * TAX, op, value) / TAX;
+            : applyOp(QUICK_COEF.baseNet * TAX, op, value) / TAX);
     };
 
     // The coefficient set of the discount rules a row's variant takes: its own switch's set (apply, excluded), else
@@ -1619,20 +1567,23 @@
             return;
         }
 
+        // The stock asked in the administrator's own popup; cancelling it changes nothing.
         if (event.target.closest('[data-bulk-stock]')) {
-            const stock = prompt(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_PROMPT'));
+            const rows = selectedRows();
 
-            if (stock === null) {
-                return;
-            }
-
-            for (const row of selectedRows()) {
-                const input = row.querySelector('input[name$="[stock]"]');
-
-                if (input) {
-                    input.value = stock;
+            Alfa.prompt(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_PROMPT'), { type: 'number' }).then((stock) => {
+                if (stock === null) {
+                    return;
                 }
-            }
+
+                for (const row of rows) {
+                    const input = row.querySelector('input[name$="[stock]"]');
+
+                    if (input) {
+                        input.value = stock;
+                    }
+                }
+            });
 
             return;
         }
@@ -1640,17 +1591,26 @@
         if (event.target.closest('[data-bulk-delete]')) {
             const rows = selectedRows();
 
-            if (!rows.length || !confirm(Joomla.Text._('COM_ALFA_COMBI_BULK_DELETE_CONFIRM').replace('%d', String(rows.length)))) {
+            if (!rows.length) {
                 return;
             }
 
-            // Reuse the single-row delete path: id lands in the deleted-ids input
-            // and the row leaves the DOM; the hard delete happens on item save.
-            for (const row of rows) {
-                row.querySelector('[data-combination-remove]')?.click();
-            }
+            Alfa.confirm(Joomla.Text._('COM_ALFA_COMBI_BULK_DELETE_CONFIRM').replace('%d', String(rows.length)), {
+                confirm: Joomla.Text._('JACTION_DELETE'),
+                icon: 'icon-trash',
+            }).then((yes) => {
+                if (!yes) {
+                    return;
+                }
 
-            updateBulkBar();
+                // Reuse the single-row delete path: id lands in the deleted-ids input
+                // and the row leaves the DOM; the hard delete happens on item save.
+                for (const row of rows) {
+                    row.querySelector('[data-combination-remove]')?.click();
+                }
+
+                updateBulkBar();
+            });
         }
     });
 

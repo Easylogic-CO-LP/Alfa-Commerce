@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryProjectionMisma
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryReservedFloorException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Factory;
@@ -205,7 +206,8 @@ final class UnitBatch
                 }
             }
 
-            $invalid = ItemModel::priceRefusals(rows: $unit['prices']);
+            // A variant's decrease is judged against its product's lowest price.
+            $invalid = ItemModel::priceRefusals(rows: $unit['prices'], lowest: (int) ($unit['combination_id'] ?? 0) > 0 ? PriceFloor::lowestOf(itemId: (int) ($unit['item_id'] ?? 0)) : null);
 
             if ($invalid !== []) {
                 return $answer($pointer . '/prices', 422, html_entity_decode(strip_tags(implode(' ', $invalid)), ENT_QUOTES, 'UTF-8'));

@@ -287,6 +287,13 @@
         figure.title = named;
         figure.toggleAttribute('data-warns', share > 50 || share < 0);
 
+        // More than 100% off is a sale below zero: said under the sale, and refused by the save.
+        const limit = row.querySelector('[data-price-sale-limit]');
+
+        if (limit) {
+            limit.hidden = !(share > 100);
+        }
+
         if (Number.isNaN(share)) {
             figure.textContent = '';
         } else {

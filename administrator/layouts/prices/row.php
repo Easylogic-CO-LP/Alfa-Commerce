@@ -373,8 +373,8 @@ $calendarForm = PriceRowDates::form(control: $base, row: $row);
                         <input type="number" step="<?php echo $storedStep; ?>"
                                name="<?php echo $esc($base); ?>[override_value]" id="<?php echo $esc($idBase . '_override_value'); ?>"
                                value="<?php echo $esc($override); ?>" class="form-control form-control-sm sale-amount"
-                               data-price-override placeholder="-" <?php echo $overrideOn === '' ? 'disabled' : ''; ?>>
-                        <input type="number" step="0.01" id="<?php echo $esc($idBase . '_sale_percent'); ?>"
+                               data-price-override placeholder="-" min="0" <?php echo $overrideOn === '' ? 'disabled' : ''; ?>>
+                        <input type="number" step="0.01" min="0" max="100" id="<?php echo $esc($idBase . '_sale_percent'); ?>"
                                value="<?php echo $esc($salePercent); ?>" class="form-control form-control-sm sale-percent"
                                aria-label="<?php echo $esc($salePercentLabel); ?>" data-price-sale-percent placeholder="-" readonly>
                         <output class="sale-figure" for="<?php echo $esc($idBase . '_override_value ' . $idBase . '_sale_percent'); ?>"
@@ -382,6 +382,8 @@ $calendarForm = PriceRowDates::form(control: $base, row: $row);
                     </div>
                     <div class="override-hint" data-price-override-hint <?php echo $overrideHint === '' ? 'hidden' : ''; ?>><?php echo $esc($overrideHint); ?></div>
                     <div class="override-hint" data-price-sale-by-hint hidden><?php echo Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT_HINT'); ?></div>
+                    <?php // A sale below zero, more than 100% off: said here, and refused by the save. ?>
+                    <div class="override-hint text-danger" data-price-sale-limit <?php echo $salePercent !== '' && (float) $salePercent > 100 ? '' : 'hidden'; ?>><?php echo Text::_('COM_ALFA_PRICES_SALE_LIMIT'); ?></div>
                 </div>
             </div>
 

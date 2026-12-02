@@ -184,7 +184,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                         <span class="badge bg-warning text-dark ms-1"><?php echo Text::_('COM_ALFA_FORM_FIELDS_GROUP_DISABLED'); ?></span>
                                     <?php endif; ?>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -242,7 +242,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                         <?php echo $this->escape($showonText); ?>
                                     </span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 

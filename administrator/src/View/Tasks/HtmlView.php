@@ -279,7 +279,9 @@ class HtmlView extends BaseHtmlView
         }
 
         if (isset($actions['tasks.prune'])) {
-            $bar->separatorButton('run-divider');
+            // A plain divider: Joomla's separator button takes the list's item class in a dropdown, which makes the line
+            // a row that hovers and takes clicks.
+            $bar->customButton('run-divider')->html('<div class="dropdown-divider button-run-divider" role="separator"></div>');
             $button($actions['tasks.prune'], Text::_('COM_ALFA_TASKS_CLEANUP'), 'COM_ALFA_TASKS_CLEANUP_CONFIRM');
         }
     }

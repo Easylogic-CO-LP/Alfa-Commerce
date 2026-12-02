@@ -73,6 +73,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitRetirementE
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
@@ -3570,16 +3571,20 @@ class ItemModel extends AlfaAdminModel
     /**
      * The posted price rows a save refuses, each named by its row: a price or custom discount the DECIMAL(24,8)
      * columns cannot store (not a number, more than eight decimals, or more than sixteen digits before the point), a
-     * custom discount on the price that is above the price, and a period whose end is not after its start.
+     * custom discount on the price that is above the price, a price that would go below zero (PriceFloor: a price or a
+     * sale below zero, a variant's decrease by more than 100% or by more than the product's lowest price, an amount
+     * written with a sign), and a period whose end is not after its start.
      *
      * @param array $rows jform[prices] as the item screen's pre-save hook hands them, or the REST API's rows: the
      *                    dates as stored, UTC text.
+     * @param string|null $lowest The product's lowest price (PriceFloor::lowestOf()), for a variant's rows; null
+     *                            judges no decrease by an amount.
      *
      * @return string[] One refusal per figure, sale or period refused.
      *
      * @since  2.3.0
      */
-    public static function priceRefusals(array $rows): array
+    public static function priceRefusals(array $rows, ?string $lowest = null): array
     {
         $refusals = [];
         $position = 0;
@@ -3610,6 +3615,25 @@ class ItemModel extends AlfaAdminModel
                 && ExactAmount::of($figures['override_value'])->compare(ExactAmount::of($figures['value'])) > 0
             ) {
                 $refusals[] = Text::sprintf('COM_ALFA_PRICES_SALE_ABOVE_BASE', $position, $shown($row['override_value']), $shown($row['value']));
+            }
+
+            // A price comes down to zero, never below.
+            if ($mode === 'price') {
+                foreach (['value' => 'COM_ALFA_PRICES_VALUE_BELOW_ZERO', 'override_value' => 'COM_ALFA_PRICES_SALE_BELOW_ZERO'] as $column => $key) {
+                    if (isset($figures[$column]) && PriceFloor::belowZero(figure: $figures[$column])) {
+                        $refusals[] = Text::sprintf($key, $position, $shown($row[$column]));
+                    }
+                }
+            } elseif (isset($figures['value'])) {
+                $refusal = PriceFloor::changeRefusal(operation: \is_string($row['operation'] ?? null) ? $row['operation'] : null, figure: $figures['value'], lowest: $lowest);
+
+                if ($refusal !== null) {
+                    $refusals[] = match ($refusal) {
+                        PriceFloor::PERCENT => Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', $position, $shown($row['value'])),
+                        PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', $position, $shown($row['value']), $shown(PriceFloor::shown((string) $lowest))),
+                        default => Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', $position, $shown($row['value'])),
+                    };
+                }
             }
 
             if (!PublishPeriod::endsAfterStart(start: $row['publish_up'] ?? null, end: $row['publish_down'] ?? null)) {

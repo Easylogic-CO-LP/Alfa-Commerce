@@ -31,6 +31,17 @@
  *         holds the same share, its name and the figure's tip name that price, and the figure warns above half.
  *   [SA3] prices.js keeps that percent and the figure live from the row's own figures, and prices.css shows only the
  *         input typed in.
+ *   [PF1] ★ a price comes down to zero, never below: a price or a sale below zero (a sale 150% off) is refused,
+ *         named by its row; a price of 0 and a sale of 0 are not.
+ *   [PF2] ★ a variant's price row that takes more than 100% off, more than the product's lowest price off, or writes
+ *         its amount below zero is refused, named by its row; 100% off, the lowest price off and an increase are not;
+ *         with no lowest price known no amount is judged.
+ *   [PF3] ★ the product's lowest price is its own price rows' lowest, a row's sale where it has one; none without rows.
+ *   [PF4] ★ the variants grid's price cell is judged the same way, named by its variant; an option's price change too.
+ *   [PF5] ★ a cart rule that takes more than 100% off, or a value below zero, is refused by its table; 100% and an
+ *         amount are not.
+ *   [PF6] the editor says under a sale more than 100% off that a sale can take the whole price, never more, and the
+ *         percent input stops at 100; prices.js keeps the sentence live.
  *   [API] ★ the item form loaded for the REST API keeps Joomla's Date parsing on its publish dates: an ISO UTC
  *         value with seconds, T and Z is stored unchanged, an offset is that moment, text without an offset is read
  *         in the API user's zone, as before; the item screen's own form keeps the operator's language order.
@@ -63,8 +74,11 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
+use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
@@ -421,6 +435,117 @@ check('[SA3] prices.js keeps the sale percent and the figure live from the row\'
         str_contains($pricesCss, '.price-row[data-sale-by="percent"] .sale-amount'),
     ],
     [true, true, true, true, true, true]);
+
+// A price comes down to zero, never below: read in English.
+echo "\nthe price floor\n";
+$english = Language::getInstance('en-GB');
+Factory::$language = $english;
+$app->loadLanguage($english);
+$english->load('com_alfa', JPATH_ADMINISTRATOR);
+
+$adjust = static fn (string $operation, string $value): array => ['_mode' => 'adjust', 'operation' => $operation, 'value' => $value, 'adjust_target' => 'start'];
+check('[PF1] ★ a sale below zero (150% off) and a price below zero are refused, named by their rows; a sale of 0 and a price of 0 are not',
+    ItemModel::priceRefusals(rows: [
+        ['value' => '100', 'override_value' => '-50', 'override_type' => 'start'],
+        ['value' => '-1'],
+        ['value' => '100', 'override_value' => '0', 'override_type' => 'start'],
+        ['value' => '0'],
+    ]),
+    [Text::sprintf('COM_ALFA_PRICES_SALE_BELOW_ZERO', 1, '-50'), Text::sprintf('COM_ALFA_PRICES_VALUE_BELOW_ZERO', 2, '-1')]);
+check('[PF2] ★ a variant\'s row taking more than 100% off, more than the lowest price off, or written below zero is refused; 100% off, the lowest price off and an increase are not',
+    ItemModel::priceRefusals(rows: [$adjust('-%', '150'), $adjust('-%', '100'), $adjust('-', '120'), $adjust('-', '100'), $adjust('+', '-5'), $adjust('+', '500'), $adjust('%', '150')], lowest: '100.00000000'),
+    [Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', 1, '150'), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '120', '100.00'), Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', 5, '-5')]);
+check('[PF2] with no lowest price known, no amount is judged', ItemModel::priceRefusals(rows: [$adjust('-', '120')]), []);
+
+$floor = ['error' => 'not run'];
+$db->transactionStart();
+
+try {
+    $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+    $row = $rowOf('', '');
+    $row['override_value'] = '80';
+    $itemId = $saveAsTheScreenDoes($postOf($run, $row));
+
+    if ($itemId <= 0) {
+        throw new \RuntimeException('the new product has no id');
+    }
+
+    $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$itemId}, " . $db->quote('pf-' . $run) . ', ' . $db->quote('PF-' . $run) . ', 1)')->execute();
+    $combinationId = (int) $db->insertid();
+    echo 'fixture ids: alfa_items=' . $itemId . ' alfa_item_combinations=' . $combinationId . " (inside the rolled-back transaction)\n";
+
+    $label = (string) ((new \ReflectionMethod(ItemFieldsAdminHelper::class, 'combinationLabels'))->invoke(null, $itemId)[$combinationId] ?? ('#' . $combinationId));
+    $cell = static fn (string $mode, string $operation, string $value): array => ItemFieldsAdminHelper::combinationSaveRefusals(
+        itemId: $itemId,
+        payload: [$combinationId => ['quick' => ['mode' => $mode, 'operation' => $operation, 'value' => $value, 'target' => 'start']]],
+        deletedCombinationIds: '',
+    );
+    $option = static fn (string $operation, string $amount): array => array_map(
+        static fn (object $refusal): string => (string) $refusal->sentence,
+        (new \ReflectionMethod(ItemOptionService::class, 'deltaRefusals'))->invoke(null, ['operation' => $operation, 'amount' => $amount, 'apply_on' => null], '/options/0', 0, PriceFloor::lowestOf(itemId: $itemId)),
+    );
+    $floor = [
+        'lowest' => [PriceFloor::lowestOf(itemId: $itemId), PriceFloor::lowestOf(itemId: 0)],
+        'label' => htmlspecialchars($label, ENT_QUOTES, 'UTF-8'),
+        'grid' => [$cell('adjust', '-%', '150'), $cell('adjust', '-', '90'), $cell('adjust', '+', '-5'), $cell('price', '+', '-3'), $cell('adjust', '-', '80'), $cell('adjust', '-%', '100')],
+        'options' => [$option('-%', '150'), $option('-', '90'), $option('-', '-5'), $option('-', '80'), $option('%', '150')],
+    ];
+} catch (\Throwable $e) {
+    $floor = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
+} finally {
+    $db->transactionRollback();
+}
+
+if (isset($floor['error'])) {
+    check('[PF3] the fixtures and the readings', $floor, 'readings');
+} else {
+    $v = $floor['label'];
+    check('[PF3] ★ the product\'s lowest price is its rows\' lowest, a row\'s sale where it has one (a price of 100, a sale of 80); none without rows', $floor['lowest'], ['80.00000000', null]);
+    check('[PF4] ★ the variants grid\'s price cell taking more than 100% off, more than the lowest price off, written below zero, or a price below zero is refused, named by its variant; the lowest price off and 100% off are not',
+        $floor['grid'],
+        [
+            [Text::sprintf('COM_ALFA_COMBI_ADJUST_PERCENT_RANGE', $v, '150')],
+            [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '90', '80.00')],
+            [Text::sprintf('COM_ALFA_COMBI_ADJUST_SIGNED', $v, '-5')],
+            [Text::sprintf('COM_ALFA_COMBI_PRICE_BELOW_ZERO', $v, '-3')],
+            [],
+            [],
+        ]);
+    check('[PF4] ★ an option\'s price change taking more than 100% off, more than the lowest price off, or written below zero is refused; the lowest price off and an increase are not',
+        $floor['options'],
+        [
+            [Text::sprintf('COM_ALFA_OPTION_PERCENT_RANGE', '', '150')],
+            [Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', '', '90', '80.00')],
+            [Text::sprintf('COM_ALFA_OPTION_AMOUNT_SIGNED', '', '-5')],
+            [],
+            [],
+        ]);
+}
+
+$cartRule = static function (string $action, string $value) use ($factory): array {
+    $table = $factory->createTable('Cartrule', 'Administrator');
+    $table->bind(['name' => 'PF disposable', 'action' => $action, 'action_value' => $value]);
+
+    return [$table->check(), (string) $table->getError()];
+};
+check('[PF5] ★ a cart rule taking more than 100% off, or a value below zero, is refused by its table; 100% and an amount above 100 are not',
+    [$cartRule('percent', '150'), $cartRule('percent', '-5'), $cartRule('percent', '100')[0], $cartRule('amount', '150')[0]],
+    [[false, Text::_('COM_ALFA_ERROR_DISCOUNT_PERCENT_RANGE')], [false, Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NEGATIVE')], true, true]);
+
+$limitShown = static function (array $row): ?bool {
+    $html = (string) strstr(AlfapricesField::renderPrices(controlBase: 'jform[prices]', rows: [$row], showModify: false, itemId: 0), '<template data-price-template>', true);
+
+    return preg_match('~data-price-sale-limit\s*(hidden)?\s*>~', $html, $m) === 1 ? !isset($m[1]) : null;
+};
+$percentInput = (string) strstr(AlfapricesField::renderPrices(controlBase: 'jform[prices]', rows: [['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'start', 'state' => 1]], showModify: false, itemId: 0), '<template data-price-template>', true);
+check('[PF6] the editor says under a sale more than 100% off that a sale can take the whole price, never more, and not under one of 20% off; the percent input stops at 100',
+    [
+        $limitShown(['id' => 0, 'value' => '100.00000000', 'override_value' => '-50.00000000', 'override_type' => 'start', 'state' => 1]),
+        $limitShown(['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'start', 'state' => 1]),
+        preg_match('~<input[^>]*\smax="100"[^>]*data-price-sale-percent~', $percentInput) === 1 || preg_match('~<input[^>]*data-price-sale-percent[^>]*\smax="100"~', $percentInput) === 1,
+        str_contains($pricesJs, "row.querySelector('[data-price-sale-limit]')"),
+    ],
+    [true, false, true, true]);
 
 // The REST API's form: no screen, so its publish dates keep Joomla's Date parsing, as the api pages state them.
 echo "\nthe item form loaded for the REST API\n";

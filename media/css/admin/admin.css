@@ -753,8 +753,9 @@
 }
 
 /* Item edit, the Preview control: Atum draws an external link glyph before every link that opens a new tab. The
-   control's "In a new tab" choice carries its own icon, so the glyph stays out of this control only. */
-:where(#alfa-app) #toolbar-preview a[target="_blank"]::before {
+   control's "In a new tab" choice carries its own icon, so the glyph stays out of this choice only. Joomla's toolbar is
+   drawn outside #alfa-app, so this rule names the choice itself. */
+#toolbar-preview a.button-preview-tab[target="_blank"]::before {
     content: none;
 }
 

@@ -9,6 +9,7 @@
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Joomla\CMS\Form\Form;
@@ -23,6 +24,9 @@ $wa->useScript('keepalive')
    ->useScript('form.validate')
    ->useScript('com_alfa.validate.engine')
    ->useStyle('com_alfa.validate');
+
+// The administrator's own popup for a failed delete below.
+Dialogs::load();
 
 $linkedUser = !empty($this->item->id_user);
 
@@ -165,7 +169,7 @@ $this->editUrl    = $linkedUser
                 fetch('index.php?option=com_alfa&task=user.deleteUserinfo&format=json', { method: 'POST', body: data })
                     .then(function (r) { return r.json(); })
                     .then(function (json) {
-                        if (json && json.success) { window.location.reload(); } else { alert((json && json.message) || 'Failed'); }
+                        if (json && json.success) { window.location.reload(); } else { Alfa.alert((json && json.message) || 'Failed'); }
                     });
             });
         })();

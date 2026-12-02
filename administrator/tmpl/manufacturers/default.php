@@ -180,7 +180,7 @@
                                        title="<?php echo $this->escape(Text::_('COM_ALFA_MANUFACTURERS_ITEM_COUNT_VIEW')); ?>"><?php echo $itemCount; ?></a>
                                 <?php else : ?>
                                     <span class="text-muted"
-                                          title="<?php echo $this->escape(Text::_('COM_ALFA_MANUFACTURERS_ITEM_COUNT_EMPTY')); ?>">&ndash;</span>
+                                          title="<?php echo $this->escape(Text::_('COM_ALFA_MANUFACTURERS_ITEM_COUNT_EMPTY')); ?>">-</span>
                                 <?php endif; ?>
                             </td>
 

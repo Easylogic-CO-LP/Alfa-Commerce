@@ -117,8 +117,9 @@ final class Actions
             if ($action['task'] !== '') {
                 $js = "return Joomla.listItemTask('cb" . (int) $i . "', '" . addslashes($action['task']) . "')";
 
+                // Asked first in the administrator's own popup.
                 if ($action['confirm'] !== '') {
-                    $js = "if (!confirm('" . addslashes(Text::_($action['confirm'])) . "')) return false; " . $js;
+                    $js = Dialogs::confirmThen(message: Text::_($action['confirm']), then: "Joomla.listItemTask('cb" . (int) $i . "', '" . addslashes($action['task']) . "');");
                 }
 
                 $html .= '<button type="button" class="' . $css . '" title="' . $title . '"'
@@ -153,7 +154,7 @@ final class Actions
             return '';
         }
 
-        $select = addslashes(Text::_('JLIB_HTML_PLEASE_MAKE_A_SELECTION_FROM_THE_LIST'));
+        $select = Text::_('JLIB_HTML_PLEASE_MAKE_A_SELECTION_FROM_THE_LIST');
         $html = '<div class="btn-toolbar gap-2 mb-2" role="toolbar" aria-label="'
             . htmlspecialchars(Text::_('COM_ALFA_LIST_BULK_ACTIONS'), ENT_QUOTES, 'UTF-8') . '">';
 
@@ -179,13 +180,10 @@ final class Actions
             $css = htmlspecialchars(trim('btn btn-sm btn-outline-primary ' . $action['cssClass']), ENT_QUOTES, 'UTF-8');
 
             if ($action['task'] !== '') {
-                $js = "if (document.adminForm.boxchecked.value == 0) { alert('" . $select . "'); return false; } ";
-
-                if ($action['confirm'] !== '') {
-                    $js .= "if (!confirm('" . addslashes(Text::_($action['confirm'])) . "')) return false; ";
-                }
-
-                $js .= "Joomla.submitbutton('" . addslashes($action['task']) . "'); return false;";
+                // Nothing checked, or a question first: said and asked in the administrator's own popup.
+                $submit = "Joomla.submitbutton('" . addslashes($action['task']) . "');";
+                $js = 'if (document.adminForm.boxchecked.value == 0) { ' . Dialogs::alertAndStop(message: $select) . ' } '
+                    . ($action['confirm'] !== '' ? Dialogs::confirmThen(message: Text::_($action['confirm']), then: $submit) : $submit . ' return false;');
 
                 $html .= '<button type="button" class="' . $css . '"'
                     . ' onclick="' . htmlspecialchars($js, ENT_QUOTES, 'UTF-8') . '">'

@@ -9,6 +9,7 @@
 
 	\defined('_JEXEC') or die;
 
+	use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 	use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 	use Joomla\CMS\Component\ComponentHelper;
 	use Joomla\CMS\Factory;
@@ -62,7 +63,9 @@
 	$closeText             = Text::_('JCLOSE');
 	$addUrlText            = Text::_('COM_ALFA_MEDIA_ADD_URL');
 
-	// Pass variables of translations to Javascript
+	// Pass variables of translations to Javascript; the popup's own words, and its Delete.
+	Dialogs::load();
+	Text::script('JACTION_DELETE');
 	Text::script('JSELECT');
 	Text::script('JCLOSE');
 	Text::script('JCANCEL');

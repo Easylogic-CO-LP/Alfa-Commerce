@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\DisplayController;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 use Alfa\Component\Alfa\Administrator\Helper\IntegrityHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
@@ -78,6 +79,12 @@ class Dispatcher extends ComponentDispatcher
 
         // Said on every Alfa administrator page while plg_system_alfasync is off: nothing of it runs then.
         $this->warnSyncPluginOff();
+
+        // The words of the administrator's own popup (in place of the browser's confirm() and alert()), on every Alfa
+        // administrator page, for any script that asks through it.
+        if ($this->app->isClient('administrator') && RequestScalar::cmd($this->input, 'format', 'html') === 'html') {
+            Dialogs::strings();
+        }
 
         // Register the item-fields plugins' getSubscribedEvents maps (their ambient
         // events: onBeforeRender, onBeforeCompileHead, ...) with the shared

@@ -38,6 +38,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolver;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -2470,6 +2471,7 @@ class ItemFieldsAdminHelper
 
         $priceRows = $cells === [] ? [] : self::variantPriceRows(combinationIds: array_keys($cells), lock: false);
         $labels = null;
+        $lowest = null;
 
         foreach ($cells as $combinationId => $cell) {
             $plan = self::quickRowPlan(rows: $priceRows[$combinationId] ?? [], quick: $cell['quick'], changes: $cell['changes']);
@@ -2482,6 +2484,32 @@ class ItemFieldsAdminHelper
             if ($plan['action'] === 'invalid') {
                 $labels ??= self::combinationLabels(itemId: $itemId);
                 $refusals[] = self::invalidPriceText(label: $labels[$combinationId] ?? ('#' . $combinationId), value: (string) ($cell['quick']['value'] ?? ''));
+
+                continue;
+            }
+
+            // A price comes down to zero, never below: a price below zero, or a decrease by more than 100% or by more
+            // than the product's lowest price.
+            $quick = self::quickCell(cell: $cell['quick']);
+            $floor = null;
+
+            if ($quick['mode'] === 'price') {
+                $floor = PriceFloor::belowZero(figure: $quick['value']) ? 'price' : null;
+            } else {
+                $lowest ??= ['price' => PriceFloor::lowestOf(itemId: $itemId)];
+                $floor = PriceFloor::changeRefusal(operation: $quick['operation'], figure: $quick['value'], lowest: $lowest['price']);
+            }
+
+            if ($floor !== null) {
+                $labels ??= self::combinationLabels(itemId: $itemId);
+                $label = self::escapedText(text: $labels[$combinationId] ?? ('#' . $combinationId));
+                $value = self::escapedText(text: $quick['value']);
+                $refusals[] = match ($floor) {
+                    'price' => Text::sprintf('COM_ALFA_COMBI_PRICE_BELOW_ZERO', $label, $value),
+                    PriceFloor::PERCENT => Text::sprintf('COM_ALFA_COMBI_ADJUST_PERCENT_RANGE', $label, $value),
+                    PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $label, $value, PriceFloor::shown((string) $lowest['price'])),
+                    default => Text::sprintf('COM_ALFA_COMBI_ADJUST_SIGNED', $label, $value),
+                };
             }
         }
 

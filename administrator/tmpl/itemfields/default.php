@@ -192,7 +192,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                         <?php echo $this->escape($showonText); ?>
                                     </span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -200,7 +200,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php if ((int) $item->informational === 1) : ?>
                                     <span class="icon-info-circle text-info" aria-hidden="true" title="<?php echo Text::_('COM_ALFA_ITEMFIELDS_INFORMATIONAL'); ?>"></span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -208,7 +208,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php if ((int) $item->filterable === 1) : ?>
                                     <span class="icon-check text-success" aria-hidden="true"></span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -216,7 +216,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php if ((int) $item->searchable === 1) : ?>
                                     <span class="icon-check text-success" aria-hidden="true"></span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
