@@ -265,12 +265,15 @@ class com_alfaInstallerScript extends InstallerScript
             'discount_rules' => ["tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the discount rules apply; 0 = excluded from every discount rule, whatever the rules say'", 'is_virtual'],
             'created' => ["datetime DEFAULT NULL COMMENT 'UTC: when the product was made; NULL on a product made before the date was kept, which is then never new'", 'created_by'],
             'label_settings' => ["text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner'", 'discount_rules'],
-            'new_label' => ["tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new by the days in the Options), 1 = always, 0 = never'", 'label_settings'],
+            'new_label' => ["tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new: until new_until, else for the days of its categories or of the Options), 1 = always, 0 = never'", 'label_settings'],
+            'new_until' => ["datetime DEFAULT NULL COMMENT 'UTC: the product counts as new until this moment, whatever the days of its categories and of the shop, while its New label is as the shop; NULL = for the days'", 'new_label'],
+            'category_new_days' => ["int(11) UNSIGNED DEFAULT NULL COMMENT 'The days the product counts as new for by its categories: the longest a category of its own sets or takes from a parent; NULL = none sets any, the shop''s days (Options). Kept by the shop from the categories, never written by hand'", 'new_until'],
             'search_build' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The build of the shop''s search index (#__alfa_search_words) this product''s search words were written in; 0 = none written yet, or the product changed and its words are owed'", 'price_combination_id'],
             'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Products list): shown where a menu item or a module asks for featured products only, and first under the Featured first order; 0 = not featured'", 'state'],
         ],
         '#__alfa_categories' => [
             'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Categories list): shown where a module tab asks for featured categories only; 0 = not featured'", 'state'],
+            'new_days' => ["int(11) UNSIGNED DEFAULT NULL COMMENT 'The days its products count as new for, 0 for none by days; NULL = as its parent category, and at the top as the shop (Options)'", 'featured'],
         ],
         '#__alfa_manufacturers' => [
             'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Manufacturers list): shown where a module tab asks for featured manufacturers only; 0 = not featured'", 'state'],

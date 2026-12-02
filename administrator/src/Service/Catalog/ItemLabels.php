@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelCorner;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelSlots;
+use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 
@@ -311,9 +312,9 @@ final class ItemLabels
     /**
      * A REST write's labels in the item form's shape. The labels as a read states them (ids, with the corners and the
      * places of the card and of the product page chosen for some, by label id) are folded into the Labels tab's map, the
-     * only shape its form keeps. A null the write sends for the New label's choice, its corner or the own labels reads
-     * as their empty value (as the shop, as the label, none): the form keeps an empty value and drops a null, which
-     * would keep the stored one.
+     * only shape its form keeps. A null the write sends for the New label's choice, the date it stays new until, its
+     * corner or the own labels reads as their empty value (as the shop, by the days, as the label, none): the form
+     * keeps an empty value and drops a null, which would keep the stored one.
      *
      * @param array<string, mixed> $data The write's data, as the API reads it.
      * @param array<string, mixed> $body The request body, as sent.
@@ -335,7 +336,7 @@ final class ItemLabels
 
         unset($data['label_corners'], $data['label_list_slots'], $data['label_item_slots']);
 
-        foreach ([self::NEW_COLUMN => '', 'new_label_corner' => '', 'own_labels' => []] as $key => $empty) {
+        foreach ([self::NEW_COLUMN => '', NewProducts::UNTIL_COLUMN => '', 'new_label_corner' => '', 'own_labels' => []] as $key => $empty) {
             if (\array_key_exists($key, $body) && $body[$key] === null) {
                 $data[$key] = $empty;
             }

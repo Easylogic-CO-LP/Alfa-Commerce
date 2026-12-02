@@ -98,6 +98,9 @@ class ProjectionManager
         $this->policy = $policy ?? new PriceIndexWorkPolicy();
         $this->projections = $projections ?? array_merge(
             [
+                // The days the categories give each product to count as new for: first, the price index's periods end
+                // when a product stops being new.
+                new CategoryNewDaysProjection(),
                 new PriceProjection(),
                 new ItemFieldValueProjection(),
                 new ItemSearchProjection(),

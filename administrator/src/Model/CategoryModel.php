@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
@@ -240,9 +241,20 @@ class CategoryModel extends AlfaAdminModel
         // Alias lives exclusively in the language tables (lang-tables-only), so
         // only the parent change matters for cache clearing here.
         $oldParentId = null;
+        // The days the category gave its products before the save (CategoryNewDays): a change of them, or of its place
+        // in the tree, reaches the products of the categories below it too.
+        $oldNewDays = null;
 
         if (!$isNew && $table->load($pk)) {
             $oldParentId = (int) $table->parent_id;
+            $oldNewDays = CategoryNewDays::stored($table->{CategoryNewDays::COLUMN} ?? null);
+        }
+
+        // The days its products count as new for: empty (as its parent) or a whole number of days, 0 or more.
+        if (\array_key_exists(CategoryNewDays::COLUMN, $data) && !CategoryNewDays::valid($data[CategoryNewDays::COLUMN])) {
+            $this->setError(Text::_('COM_ALFA_CATEGORY_NEW_DAYS_INVALID'));
+
+            return false;
         }
 
         // A NEW parent must be available: not archived or trashed, and not inside an archived or trashed category
@@ -321,6 +333,18 @@ class CategoryModel extends AlfaAdminModel
 
         $currentId = $isNew ? (int) $this->getState($this->getName() . '.id') : $pk;
 
+        // The days its products count as new for, or its place in the tree, moved: the products of it and of the
+        // categories below it are owed at once, from the moment the category is written, so a request that stops
+        // before they are rebuilt leaves them to the catalogue job; the few are rebuilt below. A move changes nothing
+        // while no category sets days.
+        $daysMoved = \array_key_exists(CategoryNewDays::COLUMN, $data) && CategoryNewDays::stored($data[CategoryNewDays::COLUMN]) !== $oldNewDays;
+        $parentMoved = $oldParentId !== null && \array_key_exists('parent_id', $data) && $oldParentId !== $parentId;
+        $newDaysOwed = !$isNew && ($daysMoved || ($parentMoved && CategoryNewDays::anySet(db: $this->getDatabase())));
+
+        if ($newDaysOwed) {
+            $this->oweNewDays(categoryIds: [$currentId]);
+        }
+
         // MULTILINGUAL: persist per-language translations (name, alias, desc,
         // meta_title, meta_desc) to the language tables. A blank alias slug is
         // generated, sanitised and made unique within the parent category.
@@ -375,7 +399,13 @@ class CategoryModel extends AlfaAdminModel
             $this->clearRelatedCache($currentId, $oldParentId, $parentId);
         }
 
-        $this->resyncAssignedItems($currentId);
+        $assignedNow = $this->resyncAssignedItems($currentId);
+
+        // The products of the categories below it, owed above, rebuilt by the work policy (its own were rebuilt just
+        // above).
+        if ($newDaysOwed && !$this->resyncNewDays(categoryIds: [$currentId], themselves: false) && $assignedNow) {
+            $this->alfaSayCatalogueFollows();
+        }
 
         // AFTER the per-language rows are written (saveMultilingualData above) and the
         // items' documents are rebuilt (resyncAssignedItems()), and after the commit of
@@ -416,15 +446,16 @@ class CategoryModel extends AlfaAdminModel
      *
      * @param int ...$categoryIds The saved, renamed or state-changed category ids.
      *
+     * @return bool False when the items were left to the background work (and the operator told so), else true.
      *
      * @since  2.0.0
      */
-    private function resyncAssignedItems(int ...$categoryIds): void
+    private function resyncAssignedItems(int ...$categoryIds): bool
     {
         $categoryIds = array_values(array_filter($categoryIds, static fn (int $id): bool => $id > 0));
 
         if ($categoryIds === []) {
-            return;
+            return true;
         }
 
         try {
@@ -439,6 +470,8 @@ class CategoryModel extends AlfaAdminModel
             if (!$done) {
                 $this->alfaSayCatalogueFollows();
             }
+
+            return $done;
         } catch (Throwable $e) {
             Log::add(
                 '[CategoryModel] Search re-sync failed for category(ies) '
@@ -446,6 +479,72 @@ class CategoryModel extends AlfaAdminModel
                 Log::WARNING,
                 'com_alfa',
             );
+
+            return true;
+        }
+    }
+
+    /**
+     * Owe the products a change of some categories' days or places in the tree reaches, the categories' own and those
+     * of the categories below them (CategoryNewDays::reached()), the moment the change is written: marked and the
+     * catalogue job enqueued (ProjectionManager::oweWhere()), so they are rebuilt even when this request stops before
+     * it rebuilds them; a rebuild now clears the marks it read. A failure to read the tree is logged.
+     *
+     * @param int[] $categoryIds The categories changed.
+     *
+     * @since  2.3.0
+     */
+    private function oweNewDays(array $categoryIds): void
+    {
+        try {
+            $condition = CategoryNewDays::reached(db: $this->getDatabase(), categoryIds: $categoryIds, themselves: true);
+
+            if ($condition !== null) {
+                ProjectionManager::oweWhere(condition: $condition);
+            }
+        } catch (Throwable $e) {
+            Log::add(
+                '[CategoryModel] The products of category(ies) ' . implode(', ', array_map('intval', $categoryIds))
+                . ' were not owed a rebuild for their new products days: ' . ErrorText::of($e),
+                Log::WARNING,
+                'com_alfa',
+            );
+        }
+    }
+
+    /**
+     * Rebuild the products a change of some categories' days or places in the tree reaches (CategoryNewDays::reached()):
+     * those of the categories below them, and of the categories themselves when asked, by the work policy, now when
+     * few enough, otherwise marked and left to the background work, as every category change. Never fatal: a failure
+     * is logged, and Rebuild catalogue projections (Tools > Maintenance) writes them.
+     *
+     * @param int[] $categoryIds The categories changed.
+     * @param bool $themselves Whether the products of the categories themselves are reached too.
+     *
+     * @return bool False when the products were left to the background work, else true. The caller tells the operator.
+     *
+     * @since  2.3.0
+     */
+    private function resyncNewDays(array $categoryIds, bool $themselves): bool
+    {
+        try {
+            $condition = CategoryNewDays::reached(db: $this->getDatabase(), categoryIds: $categoryIds, themselves: $themselves);
+
+            return $condition === null || (new ProjectionManager())->syncWhere(
+                condition: $condition,
+                cause:     PricesChangedEvent::CAUSE_CATEGORY,
+                causeId:   \count($categoryIds) === 1 ? (int) reset($categoryIds) : 0,
+                words:     false,
+            );
+        } catch (Throwable $e) {
+            Log::add(
+                '[CategoryModel] The products below category(ies) ' . implode(', ', array_map('intval', $categoryIds))
+                . ' were not rebuilt for their new products days: ' . ErrorText::of($e),
+                Log::WARNING,
+                'com_alfa',
+            );
+
+            return true;
         }
     }
 
@@ -887,6 +986,17 @@ class CategoryModel extends AlfaAdminModel
         CategoryHelper::clearCache();
 
         VisibilityNotifier::changed(categoryIds: $ids);
+
+        // A category that takes its days from a parent takes them from the new one: the products of the moved
+        // categories and of those below them, owed at once and rebuilt by the work policy, while any category sets
+        // days.
+        if (CategoryNewDays::anySet(db: $db)) {
+            $this->oweNewDays(categoryIds: $ids);
+
+            if (!$this->resyncNewDays(categoryIds: $ids, themselves: true)) {
+                $this->alfaSayCatalogueFollows();
+            }
+        }
     }
 
     /**
@@ -1252,6 +1362,9 @@ class CategoryModel extends AlfaAdminModel
 
         // Featured or not: a REST write of false or null is not featured, never an empty value the column refuses.
         $table->featured = (int) (bool) ($table->featured ?? 0);
+
+        // The days its products count as new for: NULL as its parent, else a whole number of days.
+        $table->{CategoryNewDays::COLUMN} = CategoryNewDays::stored($table->{CategoryNewDays::COLUMN} ?? null);
 
         if (empty($table->publish_up)) {
             $table->publish_up = null;
