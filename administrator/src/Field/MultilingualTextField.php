@@ -211,7 +211,8 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         // the component's assets are not registered yet.
         $assets = Factory::getApplication()->getDocument()->getWebAssetManager();
         $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
-        $assets->useStyle('com_alfa.multilingual-fields');
+        $assets->useStyle('com_alfa.multilingual-fields')
+            ->useScript('com_alfa.multilingual-fields');
 
         $languages = LanguageHelper::getLanguages('lang_code');
         $isMultilang = count($languages) > 1;
@@ -244,7 +245,7 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
             $required = $isRequired && $isDefault;
 
             $items .= '<div class="ml-field-item">'
-                . $this->buildInputHtml($inputId, $inputName, $val, $required)
+                . $this->buildInputHtml($inputId, $inputName, $val, $required, $isDefault, $this->fallbackHint($values, $formatted))
                 . ($isMultilang ? $this->buildFlagHtml($language) : '')
                 . '</div>';
         }
@@ -326,6 +327,8 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
      * @param string $name The input element name (array notation).
      * @param string $value The pre-filled value for this language.
      * @param bool $required Whether to add `required` and `.required` class.
+     * @param bool $isDefault Whether it is the default language's box, the one the others fall back to.
+     * @param string $fallback What a visitor of its language reads while it is empty (fallbackHint()), shown faintly.
      *
      * @return string HTML <input> tag.
      *
@@ -336,6 +339,8 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         string $name,
         string $value,
         bool $required = false,
+        bool $isDefault = false,
+        string $fallback = '',
     ): string {
         // Strip 'required' that parent::setup() injected into $this->class.
         // The second ?: 'form-control' guards against $this->class being *only*
@@ -362,10 +367,23 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         if ($this->disabled) {
             $attrs['disabled'] = 'disabled';
         }
+        // The placeholder: another field's text (hint_from), else what the storefront shows in this language while the
+        // box is empty, else the field's own hint. The script keeps the second live as the default language's box is
+        // typed in (multilingual-fields.js).
         if ($this->hintText !== '') {
             $attrs['placeholder'] = $this->hintText;
+        } elseif ($fallback !== '') {
+            $attrs['placeholder'] = $fallback;
         } elseif (!empty($this->hint)) {
             $attrs['placeholder'] = Text::_($this->hint);
+        }
+
+        if ($this->hintText === '') {
+            if ($isDefault) {
+                $attrs['data-ml-default'] = '';
+            } elseif ($this->showsFallback()) {
+                $attrs['data-ml-fallback'] = !empty($this->hint) ? Text::_($this->hint) : '';
+            }
         }
 
         // HTML5 native required: only on the default-language input

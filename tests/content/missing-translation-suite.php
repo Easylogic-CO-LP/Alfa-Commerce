@@ -23,6 +23,14 @@
  *         here, a missing translation still reads the default language's text with "Leave it empty".
  *   [MT4] the Option: config.xml declares it with its two values and the default, and an installation writes the
  *         default (ComponentOptions::DEFAULTS).
+ *   [MT6] ★ the administrator's boxes: a box left empty in the other language shows faintly (its placeholder) what a
+ *         visitor of that language reads, the default language's text: the product's name always; its meta
+ *         description, a content text, with "Show the default language's text" and not with "Leave it empty"; a
+ *         product's own label (a content text kept as a {language: text} map) the same; the default language's box
+ *         and a box that holds a text show none, and the boxes hold only what is stored.
+ *   [MT7] ★ a save never writes the fallback: the product's texts saved through the one writer every form uses
+ *         (MultilingualHelper::saveMultilingualData()), the other language posted empty, keep it empty there and
+ *         change the default language's alone; the storefront then reads the new default text in the other language.
  *   [MT5] ★ the stored guest pages: a write of the Options that changes the Option drops the pages Joomla's page cache
  *         stored (ComponentOptions::followStoredPages(), the rule every write of the Options asks), as a change of
  *         Online sales does; a write that leaves it as it was, or writes the default where none was stored, keeps
@@ -67,6 +75,7 @@ use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
@@ -348,6 +357,80 @@ try {
     } finally {
         MultilingualHelper::setContentLanguage(null);
     }
+
+    // [MT6] The administrator's boxes, rendered by the field the forms use: the stored product's name and meta
+    // description by their own names, and a product's own label from its {language: text} map. Each language's
+    // input: what it holds, its placeholder, and whether it is the default's box or one that shows the default's text.
+    $boxes = static function (string $field, string $xml, array $data) use ($default, $other): array {
+        $form = new Form('mt6.' . bin2hex(random_bytes(4)));
+        $form->load('<form addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"><field name="id" type="hidden"/>' . $xml . '</form>');
+        $form->bind($data);
+        $html = (string) $form->getInput($field);
+        $out = [];
+
+        foreach ([$default, $other] as $tag) {
+            if (!preg_match('~<input([^>]*id="[^"]*_' . preg_quote($tag, '~') . '"[^>]*)/?>~', $html, $input)) {
+                $out[$tag] = ['missing' => true];
+
+                continue;
+            }
+
+            preg_match('~\\svalue="([^"]*)"~', $input[1], $value);
+            preg_match('~\\splaceholder="([^"]*)"~', $input[1], $placeholder);
+            $out[$tag] = [
+                'value' => html_entity_decode($value[1] ?? '', ENT_QUOTES, 'UTF-8'),
+                'placeholder' => isset($placeholder[1]) ? html_entity_decode($placeholder[1], ENT_QUOTES, 'UTF-8') : null,
+                'marked' => str_contains($input[1], 'data-ml-default') ? 'default' : (str_contains($input[1], 'data-ml-fallback') ? 'fallback' : ''),
+            ];
+        }
+
+        return $out;
+    };
+    $renderField = static fn (string $field): array => $boxes(
+        $field,
+        '<field name="' . $field . '" type="MultilingualText" multilingual_table="#__alfa_items" multilingual_pk="id_item"/>',
+        ['id' => $itemId],
+    );
+    $labelBoxes = static fn (): array => $boxes('own_label', '<field name="own_label" type="MultilingualText" content_text="true"/>', ['own_label' => [$default => 'Main label', $other => '']]);
+
+    $setOption(MultilingualHelper::MISSING_TEXT_DEFAULT);
+    $shown = ['name' => $renderField('name'), 'meta' => $renderField('meta_desc'), 'label' => $labelBoxes()];
+    $setOption(MultilingualHelper::MISSING_TEXT_EMPTY);
+    $empty = ['name' => $renderField('name'), 'meta' => $renderField('meta_desc'), 'label' => $labelBoxes()];
+    $own = static fn (string $value, ?string $placeholder, string $marked): array => ['value' => $value, 'placeholder' => $placeholder, 'marked' => $marked];
+
+    check('[MT6] ★ with "Show the default language\'s text", the other language\'s empty boxes show the default language\'s text faintly: the name, the meta description, a product\'s own label', $shown, [
+        'name' => [$default => $own($mainName, null, 'default'), $other => $own('', $mainName, 'fallback')],
+        'meta' => [$default => $own('Main meta', null, 'default'), $other => $own('', 'Main meta', 'fallback')],
+        'label' => [$default => $own('Main label', null, 'default'), $other => $own('', 'Main label', 'fallback')],
+    ]);
+    check('[MT6] ★ with "Leave it empty", the name still shows it, the meta description and the own label show none', $empty, [
+        'name' => [$default => $own($mainName, null, 'default'), $other => $own('', $mainName, 'fallback')],
+        'meta' => [$default => $own('Main meta', null, 'default'), $other => $own('', null, '')],
+        'label' => [$default => $own('Main label', null, 'default'), $other => $own('', null, '')],
+    ]);
+    $setOption(MultilingualHelper::MISSING_TEXT_DEFAULT);
+
+    // [MT7] A save never writes the fallback.
+    $storedText = static fn (string $tag, string $column): ?string => ($text = $db->setQuery(
+        'SELECT ' . $db->quoteName($column) . ' FROM ' . $db->quoteName('#__alfa_items_' . $tag) . ' WHERE ' . $db->quoteName('id_item') . ' = ' . $itemId,
+    )->loadResult()) === null ? null : (string) $text;
+    MultilingualHelper::saveMultilingualData(
+        currentId: $itemId,
+        primaryColumnName: 'id_item',
+        tableName: '#__alfa_items',
+        data: [
+            'name_' . $default => $mainName . ' renamed', 'name_' . $other => '',
+            'meta_desc_' . $default => 'Main meta renamed', 'meta_desc_' . $other => '',
+        ],
+        aliasFields: [],
+    );
+    MultilingualHelper::forget(tableName: '#__alfa_items', id: $itemId);
+    check('[MT7] ★ a save with the other language left empty keeps it empty there and changes the default language\'s alone',
+        [$storedText($other, 'name'), $storedText($other, 'meta_desc'), $storedText($default, 'name'), $storedText($default, 'meta_desc')],
+        ['', '', $mainName . ' renamed', 'Main meta renamed']);
+    $after7 = $read($other);
+    check('[MT7] ★ and the other language then reads the new default text, never a copy of the old one', [$after7['name'], $after7['meta']], [$mainName . ' renamed', 'Main meta renamed']);
 } finally {
     $fx->rollback();
 

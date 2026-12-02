@@ -4,7 +4,9 @@
      slot there), its corner of the image (offered while it sits in the image on a card or on the page) and the period
      it shows in. The New label's look in the Options is label_look.xml. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
-    <field name="name" type="MultilingualText" maxlength="100" filter="string"
+    <!-- content_text: a content text of the shop's, shown in a language left empty as the Options say (When a
+         translation is missing in a text), so its empty box shows faintly what the storefront shows there. -->
+    <field name="name" type="MultilingualText" maxlength="100" filter="string" content_text="true"
            label="COM_ALFA_FORM_LBL_LABEL_NAME" description="COM_ALFA_FORM_DESC_LABEL_NAME"/>
 
     <field name="bg" type="color" format="hex" default=""
