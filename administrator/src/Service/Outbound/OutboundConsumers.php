@@ -193,6 +193,37 @@ final class OutboundConsumers
     }
 
     /**
+     * What one consumer is owed, as the Webhooks list counts it: its changes waiting and its changes given up.
+     *
+     * @api READ ONLY: how many changes wait for a consumer and how many were given up.
+     *
+     * @param int $id The consumer.
+     *
+     * @return array{waiting: int, dead: int}
+     *
+     * @since  2.3.0
+     */
+    public static function owed(int $id): array
+    {
+        $db = self::db();
+        $counts = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('state'))
+                ->select('COUNT(*) AS ' . $db->quoteName('n'))
+                ->from($db->quoteName(OutboundFeed::DELIVERIES))
+                ->where($db->quoteName('consumer_id') . ' = :id')
+                ->whereIn($db->quoteName('state'), [OutboundDelivery::STATE_PENDING, OutboundDelivery::STATE_DEAD], ParameterType::STRING)
+                ->group($db->quoteName('state'))
+                ->bind(':id', $id, ParameterType::INTEGER),
+        )->loadAssocList('state', 'n') ?: [];
+
+        return [
+            'waiting' => (int) ($counts[OutboundDelivery::STATE_PENDING] ?? 0),
+            'dead' => (int) ($counts[OutboundDelivery::STATE_DEAD] ?? 0),
+        ];
+    }
+
+    /**
      * Put a consumer's changes given up back in the queue, their attempts reset, the oldest first and at most
      * {@see self::RETRY_BATCH} at a time, by the rules of {@see self::putBack()}.
      *

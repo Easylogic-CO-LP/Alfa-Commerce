@@ -86,6 +86,7 @@ class JsonApiView extends BaseApiView
         'new_until',
         'new_label_corner',
         'own_labels',
+        'shipments_scope',
         'shipments',
         'related',
         'medias',
@@ -268,8 +269,9 @@ class JsonApiView extends BaseApiView
             ], array_filter($item->own_labels, static fn (mixed $own): bool => \is_array($own))));
         }
 
-        // The shipping methods the product ships with, by id; [] for every method. Read only: the item screen sets
-        // them, and each combination carries its own (null: as the product's).
+        // The shipping methods the product ships with, by id, [] for every method, beside shipments_scope (all or
+        // only), the item form's choice: the shape a write sends. Each combination carries its own (null: as the
+        // product's).
         if (isset($item->shipments) && \is_array($item->shipments)) {
             $item->shipments = array_values(array_map('intval', $item->shipments));
         }

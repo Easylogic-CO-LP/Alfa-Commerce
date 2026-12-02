@@ -27,8 +27,9 @@ use Joomla\CMS\Language\Text;
 /**
  * A webhook's edit model: the address (https, a public host, checked when it is saved), the topics, whether it
  * delivers, and its secret. The secret is made by the shop (32 random bytes as hex) when the webhook is created and
- * whenever staff ask for a new one; it is shown once, in the message after that save, and never again: no read of
- * this model, no list and no REST route returns it. It is kept sealed ({@see WebhookSecretVault}); a save whose new
+ * whenever staff ask for a new one; it is shown once, in the message after that save (over the REST API, in the answer
+ * of the request that made it, {@see self::takeMadeSecret()}), and never again: no read of this model and no list
+ * returns it. It is kept sealed ({@see WebhookSecretVault}); a save whose new
  * secret cannot be sealed is refused. When staff replace a secret they choose what becomes of the old one: it keeps
  * signing alongside the new one for the rotation's overlap ({@see WebhookSignature::OVERLAP_HOURS}), the planned
  * change and the default, or it stops at once, when it may have leaked; a replaced secret still signing can be stopped
@@ -82,6 +83,33 @@ class WebhookModel extends AlfaAdminModel
      * @since  2.3.0
      */
     public const ROTATION_NOW = 'now';
+
+    /**
+     * The secrets the saves of this request made, plain, by webhook: the REST API's answer to the request that made one
+     * carries it once ({@see self::takeMadeSecret()}). Kept for this request only, never in the model's state, the
+     * session or a log.
+     *
+     * @var array<int, string>
+     *
+     * @since  2.3.0
+     */
+    private static array $made = [];
+
+    /**
+     * The secret a save of this request made for a webhook, handed once and forgotten: null when none was made, or it was
+     * taken already.
+     *
+     * @param int $id The webhook.
+     *
+     * @since  2.3.0
+     */
+    public static function takeMadeSecret(int $id): ?string
+    {
+        $secret = self::$made[$id] ?? null;
+        unset(self::$made[$id]);
+
+        return $secret;
+    }
 
     /**
      * Build the edit form.
@@ -257,6 +285,7 @@ class WebhookModel extends AlfaAdminModel
         // planned change, the default), or stopped at once (it may have leaked).
         if ($secret !== null) {
             $overlaps = OutboundConsumers::replaceSecret(id: $saved, kept: $kept, overlap: $id > 0 && !$stopNow);
+            self::$made[$saved] = $secret;
             Factory::getApplication()->enqueueMessage(
                 match (true) {
                     $id > 0 && $stopNow => Text::sprintf('COM_ALFA_WEBHOOK_SECRET_REPLACED_NOW', $secret, $moment(Factory::getDate()->toSql())),
