@@ -19,7 +19,7 @@
  *   [NU2] the rules on their own: an own date wins over the categories' days and the shop's, the categories' days over
  *         the shop's, 0 days is not new, an own date counts for a product with no date, Yes and No stand before all of
  *         it, a row's columns read the same; a category's days stored from a write (empty is NULL, a whole number of
- *         days kept, anything else refused).
+ *         days up to a hundred years kept, anything else refused).
  *   [NU3] ★ the categories' days: each category's own or its nearest parent's, one with neither left out; 0 kept.
  *   [NU4] ★ a product's save writes the days its categories give it, the longest of several, NULL with none; New until
  *         is stored in UTC, empty as NULL; the item form offers New until beside the New choice and says under it what
@@ -236,6 +236,9 @@ check('[NU2] a category\'s days as stored: empty is NULL, a whole number kept, n
 check('[NU2] only an empty value or a whole number of days, 0 or more, can be written',
     [CategoryNewDays::valid(''), CategoryNewDays::valid(null), CategoryNewDays::valid('0'), CategoryNewDays::valid(45), CategoryNewDays::valid('abc'), CategoryNewDays::valid('-1'), CategoryNewDays::valid('1.5'), CategoryNewDays::valid(-3), CategoryNewDays::valid(2.0)],
     [true, true, true, true, false, false, false, false, false]);
+check('[NU2] at most a hundred years: a date the database adds the days to stays in its calendar, as the PHP side counts it',
+    [CategoryNewDays::valid('36500'), CategoryNewDays::valid('36501'), CategoryNewDays::valid(9999999), CategoryNewDays::stored('99999')],
+    [true, false, false, CategoryNewDays::MAX_DAYS]);
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $operatorId = (int) $db->setQuery(
@@ -356,7 +359,8 @@ try {
         $db->setQuery("UPDATE `{$p}alfa_items` SET created = " . $db->quote($shift(-$days * $day)) . ", publish_up = NULL WHERE id = {$id}")->execute();
     };
 
-    // The products: in Apple, made sixty days ago (Phones' 120 days through Apple); in Plain, forty days ago and today
+    // Every product's date is set to the run's clock or before it (a save stamps the moment it runs, a second or more
+    // after the clock read above). The products: in Apple, made sixty days ago (Phones' 120 days through Apple); in Plain, forty days ago and today
     // (the shop's 30); in Apple and Clothes (the longer, 120); in Cases (two levels under Phones); in Parts (0), today;
     // an own date gone, on a product made today; an own date ten days on, on one made two hundred days ago; Yes on one
     // two hundred days old; No with an own date to come.
@@ -365,19 +369,25 @@ try {
     $pPlainOld = $product('plain-old', [$cPlain]);
     $madeAgo($pPlainOld, 40);
     $pPlainNew = $product('plain-new', [$cPlain]);
+    $madeAgo($pPlainNew, 0);
     $pBoth = $product('both', [$cApple, $cClothes]);
     $madeAgo($pBoth, 60);
     $pCases = $product('cases', [$cCases]);
+    $madeAgo($pCases, 0);
     $pParts = $product('parts', [$cParts]);
+    $madeAgo($pParts, 0);
     $ownGone = $shift(-$day);
     $pOwnGone = $product('own-gone', [$cPlain], ['new_until' => $ownGone]);
+    $madeAgo($pOwnGone, 0);
     $ownSoon = gmdate('Y-m-d H:i:00', strtotime($now . ' UTC') + 10 * $day);
     $pOwnSoon = $product('own-soon', [$cPlain], ['new_until' => $ownSoon]);
     $madeAgo($pOwnSoon, 200);
     $pAlways = $product('always', [$cPlain], ['new_label' => '1']);
     $madeAgo($pAlways, 200);
     $pNever = $product('never', [$cPlain], ['new_label' => '0', 'new_until' => $ownSoon]);
+    $madeAgo($pNever, 0);
     $pClothes = $product('clothes', [$cClothes]);
+    $madeAgo($pClothes, 0);
     $ownSoonStored = (string) $db->setQuery("SELECT new_until FROM `{$p}alfa_items` WHERE id = {$pOwnSoon}")->loadResult();
     $products = ['apple' => $pApple, 'plain-old' => $pPlainOld, 'plain-new' => $pPlainNew, 'both' => $pBoth, 'cases' => $pCases, 'parts' => $pParts,
         'own-gone' => $pOwnGone, 'own-soon' => $pOwnSoon, 'always' => $pAlways, 'never' => $pNever, 'clothes' => $pClothes];
@@ -500,6 +510,9 @@ try {
 
         return (int) $row->id;
     };
+    // The shop's own published rules on days of their own add their edges and their days beside the run's: read first,
+    // and expected.
+    $otherOwnDays = array_map('intval', $db->setQuery("SELECT DISTINCT new_days FROM `{$p}alfa_discounts` WHERE state = 1 AND new_products = 2")->loadColumn() ?: []);
     $rules = [$rule(1, 0), $rule(2, 14)];
     $createdOf = static fn (int $id): string => (string) $db->setQuery("SELECT created FROM `{$p}alfa_items` WHERE id = {$id}")->loadResult();
     $plus = static fn (string $date, int $days): string => gmdate('Y-m-d H:i:s', strtotime($date . ' UTC') + $days * $day);
@@ -507,6 +520,7 @@ try {
     // A product made today with a date of its own ten days on, apart from the list's products: neither the shop's 30
     // days nor the rule's 14 give it an edge.
     $pOwnToday = $product('own-today', [$cPlain], ['new_until' => $ownSoon]);
+    $madeAgo($pOwnToday, 0);
     $edges = $edgesOf->invoke(new PriceIndexSyncService(), [$pCases, $pPlainNew, $pOwnToday, $pAlways, $pClothes], $now);
     $has = static fn (int $id, string $edge): bool => \in_array($edge, $edges[$id] ?? [], true);
     $periods = [
@@ -577,7 +591,7 @@ try {
     ];
 
     $result = ['categoryDays' => $categoryDays, 'written' => $written, 'forms' => $forms, 'fieldsetOrder' => $fieldsetOrder, 'labelled' => $labelled, 'filtered' => $filtered,
-        'leftOut' => $leftOut, 'periods' => $periods, 'owed' => $owed, 'followed' => $followed, 'rest' => $rest, 'products' => $products,
+        'leftOut' => $leftOut, 'periods' => $periods, 'owed' => $owed, 'otherOwnDays' => $otherOwnDays, 'followed' => $followed, 'rest' => $rest, 'products' => $products,
         'ownSoon' => [$ownSoonStored, Factory::getDate($ownSoon, $zone)->toSql()]];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
@@ -634,16 +648,25 @@ if (isset($result['error'])) {
         [\in_array('own-gone', $result['leftOut']['own300'], true), \in_array('own-soon', $result['leftOut']['own300'], true), \in_array('plain-old', $result['leftOut']['own300'], true)], [false, true, true]);
 
     echo "\nthe price index\n";
+    // A rule of the shop's own on 30 days of its own gives an edge at 30 days too; one on more than 40 owes the product
+    // made forty days ago as well.
+    $other30 = \in_array(30, $result['otherOwnDays'], true);
+    $otherOver40 = array_filter($result['otherOwnDays'], static fn (int $days): bool => $days > 40) !== [];
+
+    if ($result['otherOwnDays'] !== []) {
+        echo '  note the shop\'s published rules on days of their own: ' . implode(', ', $result['otherOwnDays']) . " days\n";
+    }
+
     check('[NU8] ★ a product\'s period ends at its own date, else at its date plus its categories\' days or the shop\'s, the rule\'s own 14 days apart',
         $result['periods'], [
-            'cases: its categories\' 120 days, not the shop\'s 30' => [true, false],
+            'cases: its categories\' 120 days, not the shop\'s 30' => [true, $other30],
             'plain: the shop\'s 30 days and the rule\'s 14' => [true, true],
             'own date: its date, not the days' => [true, false, false],
-            'clothes: its categories\' 14 days' => [true, false],
+            'clothes: its categories\' 14 days' => [true, $other30],
             'always: no new edge' => [],
         ]);
-    check('[NU8] ★ a save of Counted from owes the products new by their categories\' days, the shop\'s or the rule\'s own 14 (Parts too), never one with a date of its own, Yes or No',
-        $result['owed']['from'], ['apple', 'plain-new', 'both', 'cases', 'parts', 'clothes']);
+    check('[NU8] ★ a save of Counted from owes the products new by their categories\' days, the shop\'s or the rules\' own (Parts too), never one with a date of its own, Yes or No',
+        $result['owed']['from'], array_values(array_filter(['apple', $otherOver40 ? 'plain-old' : '', 'plain-new', 'both', 'cases', 'parts', 'clothes'])));
     check('[NU8] ★ a save of the shop\'s days owes only the products on the shop\'s days, the one forty days old that 45 days make new again among them',
         $result['owed']['days'], ['plain-old', 'plain-new']);
 

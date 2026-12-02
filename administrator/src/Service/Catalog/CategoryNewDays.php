@@ -43,6 +43,14 @@ final class CategoryNewDays
     public const COLUMN = 'new_days';
 
     /**
+     * The most days a category gives: a hundred years, past which a date the database adds them to would leave its
+     * calendar.
+     *
+     * @since  2.3.0
+     */
+    public const MAX_DAYS = 36500;
+
+    /**
      * Product ids one statement names.
      *
      * @since  2.3.0
@@ -51,7 +59,7 @@ final class CategoryNewDays
 
     /**
      * A category's days as stored from what a write sent: NULL for an empty value (as its parent), else the whole
-     * number of days, never below 0. A value that is not a whole number of days is refused before ({@see self::valid()}).
+     * number of days, from 0 to {@see self::MAX_DAYS}. A value that is not one is refused before ({@see self::valid()}).
      *
      * @param mixed $value The days, as posted or stored.
      *
@@ -63,11 +71,12 @@ final class CategoryNewDays
             return null;
         }
 
-        return max(0, (int) $value);
+        return min(self::MAX_DAYS, max(0, (int) $value));
     }
 
     /**
-     * Whether a write's value can be a category's days: empty (as its parent) or a whole number of days, 0 or more.
+     * Whether a write's value can be a category's days: empty (as its parent) or a whole number of days, from 0 to
+     * {@see self::MAX_DAYS}.
      *
      * @param mixed $value The days, as posted.
      *
@@ -79,13 +88,15 @@ final class CategoryNewDays
             return true;
         }
 
-        return \is_int($value) ? $value >= 0 : \is_string($value) && preg_match('/^\s*\d{1,9}\s*$/', $value) === 1;
+        $days = \is_int($value) ? $value : (\is_string($value) && preg_match('/^\s*\d{1,9}\s*$/', $value) === 1 ? (int) $value : -1);
+
+        return $days >= 0 && $days <= self::MAX_DAYS;
     }
 
     /**
      * The days each category gives its products, its own or its nearest parent's that sets them: category id => days.
      * A category that gives none (neither it nor a parent sets any) is left out; a chain that loops or reaches a parent
-     * that no longer exists stops there. One read of every category.
+     * that no longer exists stops there. One read of every category, while any sets days ({@see self::anySet()}).
      *
      * @param DatabaseInterface $db The database.
      *
@@ -95,6 +106,11 @@ final class CategoryNewDays
      */
     public static function effective(DatabaseInterface $db): array
     {
+        // No category sets days (the shop's usual case): nothing to read.
+        if (!self::anySet(db: $db)) {
+            return [];
+        }
+
         $parents = [];
         $own = [];
 
