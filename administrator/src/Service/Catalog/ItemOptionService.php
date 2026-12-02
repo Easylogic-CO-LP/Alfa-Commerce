@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -342,7 +343,8 @@ final class ItemOptionService
             ItemFieldsAdminHelper::getCombinationFieldIds(itemId: $this->itemId),
         ));
         $dimensions = array_map('intval', ItemFieldsAdminHelper::getCombinationFieldIds(itemId: $this->itemId));
-        // An option's decrease is judged against the product's lowest price.
+        // An option's decrease is judged against the product's lowest price, as the save leaves it: the product's own
+        // rows are written before its options (the item save, the REST API's product).
         $lowest = PriceFloor::lowestOf(itemId: $this->itemId);
         $refusals = [];
 
@@ -417,13 +419,14 @@ final class ItemOptionService
      *
      * @param array{operation: ?string, amount: ?string, apply_on: ?string} $delta The price change.
      * @param int $valueId The option's value, named by a refusal.
-     * @param string|null $lowest The product's lowest price; null judges no decrease by an amount.
+     * @param array{net: string, final: string}|null $lowest The product's lowest price; null judges no decrease by an
+     *                                                       amount.
      *
      * @return list<Refusal>
      *
      * @since  2.3.0
      */
-    private static function deltaRefusals(array $delta, string $pointer, int $valueId = 0, ?string $lowest = null): array
+    private static function deltaRefusals(array $delta, string $pointer, int $valueId = 0, ?array $lowest = null): array
     {
         if ($delta['operation'] === null || $delta['operation'] === '') {
             return [];
@@ -454,7 +457,11 @@ final class ItemOptionService
         }
 
         // A price comes down to zero, never below.
-        $floor = PriceFloor::changeRefusal(operation: $delta['operation'], figure: $amount, lowest: $lowest);
+        // The base a fixed amount is taken off: its own, else the shop's setting (Options, Price adjustments apply to).
+        $target = \in_array($delta['apply_on'], self::APPLY_ON, true)
+            ? (string) $delta['apply_on']
+            : ((string) ComponentHelper::getParams('com_alfa')->get('combination_adjust_target', 'final') === 'start' ? 'start' : 'final');
+        $floor = PriceFloor::changeRefusal(operation: $delta['operation'], figure: $amount, lowest: $lowest, target: $target);
 
         if ($floor !== null) {
             $name = htmlspecialchars($valueId > 0 ? self::valueName(valueId: $valueId) : '', ENT_QUOTES, 'UTF-8');
@@ -462,7 +469,7 @@ final class ItemOptionService
 
             return [new Refusal(code: 'amount_below_zero', sentence: match ($floor) {
                 PriceFloor::PERCENT => Text::sprintf('COM_ALFA_OPTION_PERCENT_RANGE', $name, $shown),
-                PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', $name, $shown, PriceFloor::shown((string) $lowest)),
+                PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', $name, $shown, htmlspecialchars(PriceFloor::shownLowest(lowest: (array) $lowest, target: $target), ENT_QUOTES, 'UTF-8')),
                 default => Text::sprintf('COM_ALFA_OPTION_AMOUNT_SIGNED', $name, $shown),
             }, pointer: $pointer . '/amount')];
         }

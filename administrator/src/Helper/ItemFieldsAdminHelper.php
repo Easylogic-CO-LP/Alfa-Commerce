@@ -2383,16 +2383,20 @@ class ItemFieldsAdminHelper
      * A price cell whose change would remove the variant's custom discount
      * (switching its full price to an adjustment, or clearing its price) is
      * refused: the custom discount is switched off in the variant's Edit window.
+     * A price cell that would take the variant below zero is refused (PriceFloor), judged against the product's prices
+     * as the save leaves them: the product's own rows the same save writes, when it writes them.
      *
      * @param int $itemId The product.
      * @param array $payload The jform[combinations] array.
      * @param string $deletedCombinationIds Comma list of ids to delete.
+     * @param array|null $productRows The product's own price rows the same save writes (jform[prices]); null when it
+     *                                writes none, and the stored ones stand.
      *
      * @return string[] Translated refusal texts; empty when the save may run.
      *
      * @since  2.0.0
      */
-    public static function combinationSaveRefusals(int $itemId, array $payload, string $deletedCombinationIds): array
+    public static function combinationSaveRefusals(int $itemId, array $payload, string $deletedCombinationIds, ?array $productRows = null): array
     {
         if ($itemId <= 0) {
             return [];
@@ -2496,8 +2500,9 @@ class ItemFieldsAdminHelper
             if ($quick['mode'] === 'price') {
                 $floor = PriceFloor::belowZero(figure: $quick['value']) ? 'price' : null;
             } else {
-                $lowest ??= ['price' => PriceFloor::lowestOf(itemId: $itemId)];
-                $floor = PriceFloor::changeRefusal(operation: $quick['operation'], figure: $quick['value'], lowest: $lowest['price']);
+                // The product's prices as this save leaves them: the rows it writes, else the stored ones.
+                $lowest ??= ['price' => PriceFloor::lowestOf(itemId: $itemId, rows: $productRows)];
+                $floor = PriceFloor::changeRefusal(operation: $quick['operation'], figure: $quick['value'], lowest: $lowest['price'], target: $quick['target']);
             }
 
             if ($floor !== null) {
@@ -2507,7 +2512,7 @@ class ItemFieldsAdminHelper
                 $refusals[] = match ($floor) {
                     'price' => Text::sprintf('COM_ALFA_COMBI_PRICE_BELOW_ZERO', $label, $value),
                     PriceFloor::PERCENT => Text::sprintf('COM_ALFA_COMBI_ADJUST_PERCENT_RANGE', $label, $value),
-                    PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $label, $value, PriceFloor::shown((string) $lowest['price'])),
+                    PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $label, $value, self::escapedText(text: PriceFloor::shownLowest(lowest: (array) $lowest['price'], target: $quick['target']))),
                     default => Text::sprintf('COM_ALFA_COMBI_ADJUST_SIGNED', $label, $value),
                 };
             }
