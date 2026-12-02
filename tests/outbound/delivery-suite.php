@@ -27,7 +27,8 @@
  *        next 413, and a single change answered 413 is given up;
  *   D15  a Retry-After given as an HTTP date further than the step is the wait; the three date forms, seconds, a date
  *        passed and a value that is neither are read as such;
- *   D8   the retention pass removes settled rows past their keeping of a paused consumer too;
+ *   D8   the retention pass removes settled rows past their keeping of a paused consumer too (inside a transaction
+ *        rolled back: the pass is the shop's, and the shop's own rows past their keeping are left to it);
  *   R1   one change given up, tried again from its row, is put back: pending, its attempts reset, due now;
  *   R2   one given up whose unit waits again is discarded as overtaken instead, the reason kept;
  *   R3   one given up whose unit has an older change given up that is not tried again is put back all the same;
@@ -548,9 +549,19 @@ try {
     $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET ' . $db->quoteName('state') . ' = 0 WHERE ' . $db->quoteName('id') . ' = ' . $consumer)->execute();
     $old = $row(OutboundTopics::STOCK, $product + 2, OutboundDelivery::STATE_SENT, ['sent_at' => 'UTC_TIMESTAMP(6) - INTERVAL ' . (OutboundDelivery::SENT_KEEP_DAYS + 1) . ' DAY']);
     $fresh = $row(OutboundTopics::STOCK, $product + 3, OutboundDelivery::STATE_SENT, ['sent_at' => 'UTC_TIMESTAMP(6)']);
-    TaskRetention::prune(budgetMs: 2000);
-    $check('D8a a paused consumer\'s row past its keeping is gone', $read($old), null);
-    $check('D8b a row within its keeping stays', $read($fresh)['state'] ?? null, OutboundDelivery::STATE_SENT);
+
+    // The retention pass is the shop's: it removes every consumer's settled rows past their keeping, the finished
+    // tasks past theirs and the previous secrets past their overlap. Run inside a transaction rolled back, so the
+    // shop's own rows it would remove are left to the shop's own retention, and only the suite's rows are judged.
+    $db->transactionStart();
+
+    try {
+        TaskRetention::prune(budgetMs: 2000);
+        $check('D8a a paused consumer\'s row past its keeping is gone', $read($old), null);
+        $check('D8b a row within its keeping stays', $read($fresh)['state'] ?? null, OutboundDelivery::STATE_SENT);
+    } finally {
+        $db->transactionRollback();
+    }
 } finally {
     // Only what the suite made goes: its rows, its consumer, the delivery jobs its changes owed and the notice its
     // changes given up raised, by the key that names its consumer.
