@@ -670,7 +670,10 @@
     {
       "name": "com_alfa.search",
       "type": "style",
-      "uri": "com_alfa/site/search.min.css"
+      "uri": "com_alfa/site/search.min.css",
+      "dependencies": [
+        "com_alfa.tokens"
+      ]
     },
     {
       "name": "com_alfa.search",

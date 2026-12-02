@@ -18,8 +18,8 @@
     right: 0;
     max-height: 70vh;
     overflow-y: auto;
-    background: var(--alfa-surface);
-    border: 1px solid var(--alfa-hairline);
+    background: var(--alfa-surface, #ffffff);
+    border: 1px solid var(--alfa-hairline, #e2e2e2);
     border-radius: 6px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
     padding: 0.35rem 0;
@@ -41,14 +41,14 @@
     flex-wrap: wrap;
     gap: 0.35rem;
     padding: 0.5rem 0.9rem;
-    border-bottom: 1px solid var(--alfa-hairline);
+    border-bottom: 1px solid var(--alfa-hairline, #e2e2e2);
 }
 
 :where(.search-enhance) .search-suggestion {
     font: inherit;
     cursor: pointer;
     padding: 0.2rem 0.6rem;
-    border: 1px solid var(--alfa-hairline);
+    border: 1px solid var(--alfa-hairline, #e2e2e2);
     border-radius: 999px;
     background: transparent;
 }

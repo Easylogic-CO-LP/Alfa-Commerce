@@ -222,38 +222,98 @@
     outline-offset: 2px;
 }
 
-/* THE LIGHTBOX ARROWS: item.js opens GLightbox with the skin storefront, so its container carries
-   glightbox-storefront and none of the library's clean skin; the arrows and the close button take the slider
-   arrow's look from here, at the clean skin's places. The lightbox is appended to the body, outside the wrapper. */
-:where(.glightbox-storefront) .gprev,
-:where(.glightbox-storefront) .gnext {
+/* THE LIGHTBOX'S ARROWS AND CLOSE BUTTON: item.js opens GLightbox with the skin storefront, so its container carries
+   glightbox-storefront and none of the library's clean skin. GLightbox appends the lightbox to the body, outside the
+   shop's wrapper, over its own dark overlay: the colours are set here, on the lightbox itself, from the storefront's
+   tokens where the page has them and from a light panel with dark marks where it does not, so the buttons read on the
+   overlay whatever the template declares and where. They stand where the library's clean skin puts them, the arrows
+   at the vertical middle of each side and the close button at the top right, at every width (the clean skin moves
+   the arrows off screen on phones). Two classes, so the library's own rules for the buttons, which name one, never
+   win, whichever file the page loads last; a template overrides them with a selector of its own. */
+.glightbox-storefront {
+    --lightbox-control-bg: var(--alfa-surface, #ffffff);
+    --lightbox-control-color: var(--alfa-surface-color, #333333);
+    --lightbox-control-line: var(--alfa-hairline, #e2e2e2);
+    --lightbox-control-radius: var(--alfa-radius, 0);
+    --lightbox-control-size: 2.75rem;
+}
+
+.glightbox-storefront .gprev,
+.glightbox-storefront .gnext,
+.glightbox-storefront .gclose {
     position: absolute;
-    top: -100%;
-    width: 2.25rem;
-    height: 2.25rem;
-    border: 1px solid var(--alfa-hairline);
-    border-radius: var(--alfa-radius);
-    background: var(--alfa-surface);
+    width: var(--lightbox-control-size);
+    height: var(--lightbox-control-size);
+    padding: 0;
+    border: 1px solid var(--lightbox-control-line);
+    border-radius: var(--lightbox-control-radius);
+    background: var(--lightbox-control-bg);
+    opacity: 0.9;
 }
 
-:where(.glightbox-storefront) .gprev {
-    left: 30px;
+.glightbox-storefront .gprev:hover,
+.glightbox-storefront .gnext:hover,
+.glightbox-storefront .gclose:hover,
+.glightbox-storefront .gbtn.focused {
+    opacity: 1;
 }
 
-:where(.glightbox-storefront) .gnext {
-    right: 30px;
+.glightbox-storefront .gprev,
+.glightbox-storefront .gnext {
+    top: 50%;
+    transform: translateY(-50%);
 }
 
-:where(.glightbox-storefront) .gprev .garrow,
-:where(.glightbox-storefront) .gnext .garrow {
-    stroke: var(--alfa-surface-color, #333);
+.glightbox-storefront .gprev {
+    left: 10px;
 }
 
-:where(.glightbox-storefront) .gclose {
-    background: var(--alfa-surface);
-    border-radius: var(--alfa-radius);
+.glightbox-storefront .gnext {
+    right: 10px;
 }
 
-:where(.glightbox-storefront) .gclose path {
-    fill: var(--alfa-surface-color, #333);
+.glightbox-storefront .gclose {
+    top: 15px;
+    right: 10px;
+}
+
+.glightbox-storefront .gprev svg,
+.glightbox-storefront .gnext svg {
+    width: 1.25rem;
+}
+
+.glightbox-storefront .gclose svg {
+    width: 1rem;
+}
+
+.glightbox-storefront .gprev path,
+.glightbox-storefront .gnext path,
+.glightbox-storefront .gclose path {
+    fill: var(--lightbox-control-color);
+}
+
+.glightbox-storefront .gprev .garrow,
+.glightbox-storefront .gnext .garrow {
+    stroke: var(--lightbox-control-color);
+}
+
+.glightbox-storefront .gprev.disabled,
+.glightbox-storefront .gnext.disabled {
+    opacity: 0.35;
+}
+
+@media (min-width: 769px) {
+    .glightbox-storefront .gprev {
+        left: 30px;
+    }
+
+    .glightbox-storefront .gnext {
+        right: 30px;
+    }
+}
+
+@media (min-width: 992px) {
+    .glightbox-storefront .gclose {
+        right: 20px;
+    }
 }
