@@ -255,7 +255,7 @@ final class ItemSections
      * picture, a video, an embedded frame). What an editor leaves in an emptied box (empty paragraphs, line breaks,
      * non-breaking spaces) is nothing.
      *
-     * @param array<string, string> $body The body per language.
+     * @param array<string> $body The body's texts: one per language, or the one the page reads.
      *
      * @since  2.3.0
      */

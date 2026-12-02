@@ -50,7 +50,7 @@ class LabelModel extends AlfaAdminModel
     public $typeAlias = 'com_alfa.label';
 
     /**
-     * @var null Item data
+     * @var object|false|null The record the form was filled from, as getItem() gave it; null until read.
      * @since  2.3.0
      */
     protected $item = null;
@@ -274,6 +274,6 @@ class LabelModel extends AlfaAdminModel
             $table->publish_down = null;
         }
 
-        return parent::prepareTable($table);
+        parent::prepareTable($table);
     }
 }

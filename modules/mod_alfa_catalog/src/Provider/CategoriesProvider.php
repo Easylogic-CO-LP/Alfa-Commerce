@@ -193,7 +193,7 @@ final class CategoriesProvider implements ProviderInterface
      *
      * @since  2.3.0
      */
-    public function varies(array $query, Registry $params): ?array
+    public function varies(array $query, Registry $params): array
     {
         return [Factory::getApplication()->getInput()->getInt('Itemid', 0)];
     }

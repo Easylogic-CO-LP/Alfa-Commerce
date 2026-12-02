@@ -1216,7 +1216,7 @@ final class AlfaItemsHelper
      *
      * @param Registry $params Module parameters.
      *
-     * @return array<int, array{label: string, source: string, categories: int[], labels: int[], featured: bool, limit: int, ordering: string, link: bool, look: array<string, string|int>}>
+     * @return array<int, array{label: string, source: string, categories: int[], labels: int[], featured: bool, limit: int, ordering: string, link: bool, look: array{base: array, bp: array}}>
      *
      * @since  1.0.0
      */

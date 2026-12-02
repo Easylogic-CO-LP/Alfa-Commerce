@@ -279,8 +279,10 @@ final class SkuIndex
      * Fill the registry from the catalogue, a range of products at a time: every SKU not registered yet, unless another
      * unit holds it too. Run by the update; what it leaves out are the duplicates it returns.
      *
-     * @return array{registered: int, duplicates: array<string, list<string>>} The SKUs registered, and each SKU held by
-     *                                                                         more than one unit with the units' labels.
+     * @return array{registered: int, duplicates: array<string, list<array>>} The SKUs registered, and each SKU held by
+     *                                                                        more than one unit with the units' labels,
+     *                                                                        each a text's parameter
+     *                                                                        (NotificationText::readParameter() says it).
      *
      * @since  2.3.0
      */

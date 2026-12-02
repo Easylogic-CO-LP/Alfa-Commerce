@@ -363,7 +363,7 @@ final class ItemLabels
         $own = \is_array($decoded['own'] ?? null) && array_is_list($decoded['own']) ? $decoded['own'] : [];
 
         return [
-            'new' => ['corner' => LabelCorner::tryFrom((string) ($new['corner'] ?? ''))?->value ?? ''],
+            'new' => ['corner' => LabelCorner::tryFrom((string) ($new['corner'] ?? ''))->value ?? ''],
             'own' => array_values(array_filter($own, static fn (mixed $row): bool => \is_array($row))),
         ];
     }
@@ -385,7 +385,7 @@ final class ItemLabels
     public static function settingsPosted(mixed $newCorner, mixed $own): ?string
     {
         $settings = [];
-        $corner = \is_scalar($newCorner) ? (LabelCorner::tryFrom(trim((string) $newCorner))?->value ?? '') : '';
+        $corner = \is_scalar($newCorner) ? (LabelCorner::tryFrom(trim((string) $newCorner))->value ?? '') : '';
 
         if ($corner !== '') {
             $settings['new'] = ['corner' => $corner];

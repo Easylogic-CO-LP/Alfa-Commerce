@@ -308,7 +308,7 @@ final class CoreSetupProvider
                     foreach ($named as $sku => $units) {
                         $parts[] = ($parts === [] ? '' : '; ') . SkuIndex::shown(sku: (string) $sku) . ' (';
 
-                        foreach (array_values($units) as $index => $unit) {
+                        foreach ($units as $index => $unit) {
                             if ($index > 0) {
                                 $parts[] = ', ';
                             }

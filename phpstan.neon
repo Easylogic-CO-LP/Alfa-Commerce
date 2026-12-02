@@ -45,8 +45,6 @@ parameters:
         - '#Call to an undefined method Joomla\\Database\\DatabaseInterface::#'
         - '#Call to an undefined method Joomla\\CMS\\Document\\Document::#'
         - '#Call to an undefined method Joomla\\CMS\\Extension\\ComponentInterface::#'
-        - '#Call to an undefined method Joomla\\CMS\\Extension\\PluginInterface::#'
-        - '#Call to an undefined method Joomla\\CMS\\Language\\Language::#'
         - '#Call to an undefined method Joomla\\CMS\\Form\\FormField::#'
         - '#Call to an undefined method Joomla\\Session\\SessionInterface::#'
 
@@ -57,7 +55,6 @@ parameters:
         # libphonenumber (giggsey) is bundled as a Joomla library (libraries/lib_libphonenumber),
         # not in the scanned Joomla tree, so its symbols can't be resolved here.
         - '#unknown class libphonenumber\\#'
-        - '#unknown class .*\\libphonenumber\\#'
         - '#class libphonenumber\\[A-Za-z0-9\\]+ not found#i'
 
         # dompdf and the four libraries it needs are bundled the same way (libraries/lib_dompdf and the four beside

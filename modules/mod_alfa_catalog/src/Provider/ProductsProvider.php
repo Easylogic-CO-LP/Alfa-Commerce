@@ -108,7 +108,7 @@ final class ProductsProvider implements ProviderInterface
      * @param array $row The stored tab row.
      * @param string $display The tab's presentation.
      *
-     * @return array<string, mixed> [] when the visitor may see none of the row's categories.
+     * @return array<string, mixed> The query; empty when the visitor may see none of the row's categories.
      *
      * @since  2.3.0
      */
@@ -360,7 +360,7 @@ final class ProductsProvider implements ProviderInterface
                 ($rank[(int) $a->id] ?? PHP_INT_MAX) <=> ($rank[(int) $b->id] ?? PHP_INT_MAX),
         );
 
-        return \array_slice(array_values($items), 0, $limit);
+        return \array_slice($items, 0, $limit);
     }
 
     /**
