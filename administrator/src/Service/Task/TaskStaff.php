@@ -163,12 +163,12 @@ final class TaskStaff
      * its retry is not driven). The staff kick and the progress page drive a job in steps a few seconds apart, and
      * between two of them its row waits.
      *
-     * @param DatabaseDriver $db The connection.
+     * @param DatabaseInterface $db The connection.
      * @param string $alias The tasks table's alias in the query, '' for none.
      *
      * @since  2.3.0
      */
-    public static function drivenSql(DatabaseDriver $db, string $alias = ''): string
+    public static function drivenSql(DatabaseInterface $db, string $alias = ''): string
     {
         $column = static fn (string $name): string => $db->quoteName($alias === '' ? $name : $alias . '.' . $name);
 
@@ -181,12 +181,12 @@ final class TaskStaff
      * SQL that names a row's state of work ({@see self::WORK_STATES}): running (a running task or job, or a waiting
      * job being driven), waiting, attention (failed or held) or finished (done, resolved or cancelled).
      *
-     * @param DatabaseDriver $db The connection.
+     * @param DatabaseInterface $db The connection.
      * @param string $alias The tasks table's alias in the query, '' for none.
      *
      * @since  2.3.0
      */
-    public static function workSql(DatabaseDriver $db, string $alias = ''): string
+    public static function workSql(DatabaseInterface $db, string $alias = ''): string
     {
         $state = $db->quoteName($alias === '' ? 'state' : $alias . '.state');
         $attention = implode(', ', array_map([$db, 'quote'], self::WORK_TASK_STATES[self::WORK_ATTENTION]));
@@ -202,12 +202,12 @@ final class TaskStaff
      * needs attention 2, finished 3), indexed with the id, so the queue's order (rank, then the oldest first) reads the
      * index instead of sorting the table. A waiting job being driven shows as running but ranks with the waiting.
      *
-     * @param DatabaseDriver $db The connection.
+     * @param DatabaseInterface $db The connection.
      * @param string $alias The tasks table's alias in the query, '' for none.
      *
      * @since  2.3.0
      */
-    public static function rankSql(DatabaseDriver $db, string $alias = ''): string
+    public static function rankSql(DatabaseInterface $db, string $alias = ''): string
     {
         return $db->quoteName($alias === '' ? 'rank' : $alias . '.rank');
     }
@@ -397,12 +397,12 @@ final class TaskStaff
      * SQL that reads the checkpoint of the handlers that keep their report in it, and NULL for every other row, so a
      * large checkpoint never travels with a list.
      *
-     * @param DatabaseDriver $db The connection.
+     * @param DatabaseInterface $db The connection.
      * @param string $alias The tasks table's alias in the query, '' for none.
      *
      * @since  2.3.0
      */
-    public static function checkpointSql(DatabaseDriver $db, string $alias = ''): string
+    public static function checkpointSql(DatabaseInterface $db, string $alias = ''): string
     {
         $column = static fn (string $name): string => $db->quoteName($alias === '' ? $name : $alias . '.' . $name);
 

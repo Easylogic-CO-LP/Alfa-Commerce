@@ -61,7 +61,7 @@ class PagesectionModel extends AlfaAdminModel
     public $typeAlias = 'com_alfa.pagesection';
 
     /**
-     * @var null Item data
+     * @var object|bool|null The record the form was filled from, as getItem() gave it; null until read.
      * @since  2.3.0
      */
     protected $item = null;
@@ -373,7 +373,7 @@ class PagesectionModel extends AlfaAdminModel
             $table->publish_down = null;
         }
 
-        return parent::prepareTable($table);
+        parent::prepareTable($table);
     }
 
     /**

@@ -672,7 +672,7 @@ class OrderstatusController extends FormController
                         <p class="mb-0">{$body}</p>
                     </div>
                     <div class="text-center mt-3">
-                        <a class="btn btn-link" href="{$backUrlEsc}">{$backLabel}</a>
+                        <a class="btn btn-link" href="{$backUrlEsc}">&larr; {$backLabel}</a>
                     </div>
                 </div>
             </body>

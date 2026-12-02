@@ -937,14 +937,17 @@ class MediaHelper
      * @param int $itemId The ID of the parent item these media belong to.
      * @param string $mediaOrigin Identifier for the media origin based on model name (e.g., 'item', 'category').
      * @param string $customFileName Reserved (alias-based naming is no longer a component setting).
+     * @param int $copiedFrom The record this one is a copy of (its form's Save as Copy, the REST API's copy); 0 for
+     *                        any other save. A copy's tiles are the original's rows: each one kept becomes the copy's
+     *                        own row of the same image, and the original's rows stay as they are.
      *
      * @throws Exception
      * @since  1.0.0
      */
-    public static function saveMedia(array $mediaData, array $droppedMedia, int $itemId, string $mediaOrigin, string $customFileName = ''): true
+    public static function saveMedia(array $mediaData, array $droppedMedia, int $itemId, string $mediaOrigin, string $customFileName = '', int $copiedFrom = 0): true
     {
         try {
-            return self::writeMedia($mediaData, $droppedMedia, $itemId, $mediaOrigin);
+            return self::writeMedia($mediaData, $droppedMedia, $itemId, $mediaOrigin, $copiedFrom);
         } finally {
             self::$mediaRead = [];
         }
@@ -957,11 +960,12 @@ class MediaHelper
      * @param array $droppedMedia The array for drag-and-dropped files.
      * @param int $itemId The ID of the parent item these media belong to.
      * @param string $mediaOrigin Identifier for the media origin based on model name (e.g., 'item', 'category').
+     * @param int $copiedFrom The record this one is a copy of; 0 for any other save.
      *
      * @throws Exception
      * @since  2.2.1
      */
-    private static function writeMedia(array $mediaData, array $droppedMedia, int $itemId, string $mediaOrigin): true
+    private static function writeMedia(array $mediaData, array $droppedMedia, int $itemId, string $mediaOrigin, int $copiedFrom = 0): true
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
 
@@ -985,17 +989,21 @@ class MediaHelper
         // them once the save has committed (MediaUrls::queue()), each at the place it was given.
         $queued = [];
 
-        // The stored path and thumbnail of every existing row the form sends: a tile left as it was keeps its own
-        // thumbnail, and only its own (processThumbnail()).
+        // The stored rows the form sends, read whole: a tile left as it was keeps its own thumbnail, and only its own
+        // (processThumbnail()). Only the record's own rows are read, and a copy's original's: a row of another record is
+        // never changed or deleted by this one's save, whatever id is posted.
         $existingIds = array_values(array_filter(
             array_map('intval', array_filter(array_keys($mediaData), static fn ($id): bool => !str_contains((string) $id, 'new-'))),
             static fn (int $id): bool => $id > 0,
         ));
-        $stored = $existingIds === [] ? [] : ($db->setQuery(
+        $owners = array_values(array_unique(array_filter([$itemId, $copiedFrom], static fn (int $id): bool => $id > 0)));
+        $stored = $existingIds === [] || $owners === [] ? [] : ($db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'path', 'thumbnail']))
+                ->select('*')
                 ->from($db->quoteName('#__alfa_media'))
-                ->whereIn($db->quoteName('id'), $existingIds),
+                ->whereIn($db->quoteName('id'), $existingIds)
+                ->whereIn($db->quoteName('item_id'), $owners)
+                ->where($db->quoteName('origin') . ' = ' . $db->quote($mediaOrigin)),
         )->loadObjectList('id') ?: []);
 
         foreach ($mediaData as $id => $media) {
@@ -1340,8 +1348,21 @@ class MediaHelper
 
             // Existing media
             else {
+                $row = $stored[(int) $id] ?? null;
+                $copied = $row !== null && (int) $row->item_id !== $itemId;
+
+                // A posted id that is not one of the record's own rows (nor, for a copy, the original's) is passed over.
+                if ($row === null) {
+                    continue;
+                }
+
                 $toDelete = isset($media['delete']) && $media['delete'] == 1;
                 $isFullDelete = (bool) $params->get('media_full_deletion', 1);
+
+                if ($toDelete && $copied) {
+                    // A copy does not take an image its tile removes; the original keeps its row and its files.
+                    continue;
+                }
 
                 if ($toDelete) {
                     // The row goes in the caller's transaction. Once that has committed, the plugins hear
@@ -1375,6 +1396,30 @@ class MediaHelper
                             },
                         );
                     }
+                } elseif ($copied) {
+                    $tileThumbnail();
+
+                    // The copy's own row of the original's image: the same file, colour, type and source, with the
+                    // tile's alt text, place and thumbnail. The original's row is not touched.
+                    $copy = clone $row;
+                    unset($copy->id);
+                    $copy->item_id = $itemId;
+                    $copy->alt = $alt;
+                    $copy->ordering = $ordering;
+                    $copy->thumbnail = $finalThumbnail;
+
+                    if (!$keepOrigin) {
+                        $copy->thumbnail_origin = $finalThumbnail === '' ? null : $thumbnailOrigin;
+                    }
+
+                    $source = $media['source'] ?? '';
+
+                    if (($media['type'] ?? '') === 'url'
+                        && (str_starts_with($source, 'http://') || str_starts_with($source, 'https://'))) {
+                        $copy->path = $source;
+                    }
+
+                    $db->insertObject('#__alfa_media', $copy);
                 } else {
                     $tileThumbnail();
 
@@ -1763,9 +1808,9 @@ class MediaHelper
     /**
      * Whether making an image's thumbnail fits the memory this process has left: its size and type as Joomla's image
      * helper reads them from the file's header, nothing decoded (Image::getImageFileProperties()), decodeNeed() for
-     * them, against memory_limit (Joomla's MediaHelper::toBytes()) less the process's real usage. An image whose size
-     * cannot be read, and a process with no memory limit, are not refused here (the writer falls back as it does for any
-     * image it cannot resize).
+     * them, against memory_limit (read by CmsMediaHelper::toBytes(), Joomla's media helper) less the process's real
+     * usage. An image whose size cannot be read, and a process with no memory limit, are not refused here (the writer
+     * falls back as it does for any image it cannot resize).
      *
      * @param string $file Absolute path of the image.
      * @param int|null $boxWidth The box's width; null for the site's.

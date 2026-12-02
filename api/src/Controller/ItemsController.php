@@ -12,11 +12,13 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
@@ -24,13 +26,17 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedExcepti
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\UnitBatch;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Closure;
 use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
+use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Serializer\JoomlaSerializer;
+use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Tobscure\JsonApi\Collection;
 
@@ -49,7 +55,6 @@ class ItemsController extends ApiController
         add as private guardedAdd;
         edit as private guardedEdit;
     }
-    use AnswersFromServices;
     use ReadsCatalogBodies;
 
     /**
@@ -109,8 +114,33 @@ class ItemsController extends ApiController
     private array $graphWarnings = [];
 
     /**
+     * The product's shipping list the write sends, as its form posts it (shipments_scope, shipments); null when it sends
+     * none, and the list stays as it is.
+     *
+     * @var array<string, mixed>|null
+     * @since  2.3.0
+     */
+    private ?array $shipping = null;
+
+    /**
+     * The product's field order and Required choices the write sends, in the shape its Variants tab posts them
+     * (field_order, field_required); empty when it sends neither.
+     *
+     * @var array<string, mixed>
+     * @since  2.3.0
+     */
+    private array $fieldChoices = [];
+
+    /**
+     * The product a copy copies ({@see self::copy()}), laid on the item model's save; 0 for any other write.
+     *
+     * @since  2.3.0
+     */
+    private int $copyOf = 0;
+
+    /**
      * The tasks of the items and what each asks: the batch of units writes prices and stock, so it asks edit, as a
-     * product's write does.
+     * product's write does; Save as Copy asks create, as the product form's Save as Copy asks it.
      *
      * @return array<string, list<string>>
      *
@@ -118,7 +148,7 @@ class ItemsController extends ApiController
      */
     protected function taskActions(): array
     {
-        return ['units' => ['edit']] + $this->crudTaskActions();
+        return ['units' => ['edit'], 'copy' => ['create']] + $this->crudTaskActions();
     }
 
     /**
@@ -203,10 +233,101 @@ class ItemsController extends ApiController
                 $model->expectPricesState(state: $this->pricesState);
             }
 
+            if ($this->copyOf > 0) {
+                $model->expectCopyOf(originalId: $this->copyOf);
+            }
+
             $this->itemModels[] = $model;
         }
 
         return $model;
+    }
+
+    /**
+     * The keys of a product as its form loads it that a copy does not take: its identity and housekeeping, its stock (a
+     * copy starts with none; stock comes in through the inventory) and the read-only figures.
+     *
+     * @since  2.3.0
+     */
+    private const NOT_COPIED = ['id', 'asset_id', 'checked_out', 'checked_out_time', 'created', 'created_by', 'modified', 'modified_by', 'hits',
+        'stock', 'available_quantity', 'inventory_stock', 'inventory_stock_baseline', 'projection_dirty_at', 'commerce_changed_at', 'version', 'typeAlias', 'tagsHelper'];
+
+    /**
+     * POST v1/alfa/items/:id/copy: the product form's Save as Copy, the product as stored saved as a new one by the item
+     * model's save, told the original it copies (ItemModel::expectCopyOf(), the write's asCopyOf() the form's Save as
+     * Copy runs): the copy takes the product's fields, its texts in every language, its categories, manufacturers,
+     * prices, labels, related products, sections, shipping list, who may see and buy it, its layouts and its images
+     * (its own rows of the same files, in their order with their alt texts; the original's rows are not touched); its
+     * addresses (aliases) are made its own, and a SKU the original holds is left empty, said in meta.warnings. Its
+     * variants, options, specifications, downloads and stock are not copied. The request takes no body; the copy is
+     * then changed with a PATCH. Answered 201 with the copy, its address in Location; asks Products: Create, as the
+     * form's Save as Copy.
+     *
+     * @return static
+     *
+     * @throws Save When the copy is refused (409) or does not validate (422).
+     *
+     * @since  2.3.0
+     */
+    public function copy()
+    {
+        $originalId = $this->routeId(name: 'id');
+        $raw = trim((string) $this->input->json->getRaw());
+
+        if ($raw !== '' && $raw !== '{}' && $raw !== '[]') {
+            throw new Save('A copy takes no body: it copies the product as stored; change the copy with a PATCH. Nothing was saved.', 422);
+        }
+
+        $reader = $this->getModel('Item', 'Administrator', ['ignore_request' => true]);
+        $original = $reader instanceof AdminItemModel && $originalId > 0 ? $reader->getItem($originalId) : null;
+
+        if (!\is_object($original) || (int) ($original->id ?? 0) !== $originalId) {
+            throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
+        }
+
+        // The product as its form loads it (the item model's getItem(), the form's data), its texts in every language
+        // with it, posted to the item form and saved as the form's Save as Copy saves it: validated by the item form,
+        // saved by the item model told the original it copies. The model reads the per-language texts from the form as
+        // posted (jform), the API's bridge for them.
+        $data = MultilingualHelper::getMultilingualDataFlat(currentId: $originalId, primaryColumnName: 'id_item', tableName: '#__alfa_items')
+            + array_diff_key(get_object_vars($original), array_flip(self::NOT_COPIED));
+        $data['id'] = 0;
+
+        // Its images as the form's tiles, by the original's row ids (the API's own bridge of a read's images to the
+        // form's): the save makes each the copy's own row (MediaHelper::saveMedia(), copiedFrom).
+        $data = $this->normaliseMediaPayload(data: $data);
+        $this->input->post->set('jform', $data);
+        $this->copyOf = $originalId;
+        $writer = $this->getModel('Item', 'Administrator', ['ignore_request' => true]);
+        $this->copyOf = 0;
+        $form = $writer instanceof AdminItemModel ? $writer->getForm($data, false) : false;
+
+        if (!$form) {
+            throw new Save(Text::_('JLIB_APPLICATION_ERROR_FORM_CREATE'), 500);
+        }
+
+        $valid = $writer->validate($form, $data);
+
+        if ($valid === false) {
+            $errors = array_map(static fn (mixed $error): string => $error instanceof \Throwable ? ErrorText::of($error) : (string) $error, \array_slice($writer->getErrors(), 0, 3));
+
+            throw new Save(implode("\n", $errors) . ' Nothing was saved.', 422);
+        }
+
+        if (!$writer->save($valid)) {
+            $error = $writer->getError();
+
+            throw $this->refusalOf(model: $writer)
+                ?? new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', $error instanceof \Throwable ? ErrorText::of($error) : (string) $error), 409);
+        }
+
+        $copyId = (int) $writer->getState($writer->getName() . '.id');
+        $writer->checkin($copyId);
+        $this->displayItem($copyId);
+        $this->app->setHeader('status', '201', true);
+        $this->app->setHeader('Location', Uri::root() . 'api/index.php/v1/alfa/items/' . $copyId, true);
+
+        return $this;
     }
 
     /**
@@ -286,25 +407,46 @@ class ItemsController extends ApiController
                     throw new ItemGraphRefusedException(refusals: $model->written()->refused);
                 }
 
-                foreach ($model->getErrors() as $error) {
-                    if ($error instanceof SkuInUseException) {
-                        throw new Save($error->refusal->placed(), $error->refusal->status, $e);
-                    }
+                $refusal = $this->refusalOf(model: $model, previous: $e);
 
-                    if ($error instanceof RelatedLinksRefusedException) {
-                        throw new Save($error->placed(), $error->getCode(), $e);
-                    }
-
-                    if ($error instanceof ItemSaveBusyException) {
-                        $this->app->setHeader('Retry-After', (string) ItemSaveBusyException::RETRY_AFTER, true);
-
-                        throw new Save($error->refusal->placed(), $error->refusal->status, $e);
-                    }
+                if ($refusal !== null) {
+                    throw $refusal;
                 }
             }
 
             throw $e;
         }
+    }
+
+    /**
+     * The refusal a product's save was refused with, as the API answers it: a SKU another product or variant holds 409
+     * with the refusal's sentence, related links the product cannot take 422 led by their row, another write holding its
+     * rows 409 with Retry-After; null for any other.
+     *
+     * @param AdminItemModel $model The model that saved.
+     * @param \Throwable|null $previous The failure that led here.
+     *
+     * @since  2.3.0
+     */
+    private function refusalOf(AdminItemModel $model, ?\Throwable $previous = null): ?Save
+    {
+        foreach ($model->getErrors() as $error) {
+            if ($error instanceof SkuInUseException) {
+                return new Save($error->refusal->placed(), $error->refusal->status, $previous);
+            }
+
+            if ($error instanceof RelatedLinksRefusedException) {
+                return new Save($error->placed(), $error->getCode(), $previous);
+            }
+
+            if ($error instanceof ItemSaveBusyException) {
+                $this->app->setHeader('Retry-After', (string) ItemSaveBusyException::RETRY_AFTER, true);
+
+                return new Save($error->refusal->placed(), $error->refusal->status, $previous);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -430,8 +572,7 @@ class ItemsController extends ApiController
      * (the variants' grid, the option and specification lists, the field order, the downloads grid), which the item
      * save reads from the request as the form posts them. Options, specifications, combinations and field values are
      * written as the API's own lists, and the related products (`related`) with the item, as the Related tab writes
-     * them. The shipping methods a product ships with (shipments, shipments_scope) are read only here: the item screen
-     * and the variant window set them.
+     * them.
      *
      * @return string[]
      *
@@ -440,8 +581,7 @@ class ItemsController extends ApiController
     protected function unwrittenKeys(): array
     {
         return ['fields', 'combinations_default', 'deleted_combination_ids',
-            'deleted_option_value_ids', 'deleted_info_value_ids', 'info_values', 'field_order', 'field_required', 'item_downloads',
-            'shipments', 'shipments_scope'];
+            'deleted_option_value_ids', 'deleted_info_value_ids', 'info_values', 'item_downloads'];
     }
 
     /**
@@ -451,9 +591,9 @@ class ItemsController extends ApiController
      */
     protected function unwrittenReason(): string
     {
-        return 'the item screen\'s own lists (the variants\' grid, the option and specification lists, the field order, the'
-            . ' downloads) are not keys of the API; options, informational, combinations and field_values are sent as the'
-            . ' API\'s lists; the shipping methods a product ships with (shipments) are set on the item screen. Nothing was saved.';
+        return 'the item screen\'s own lists (the variants\' grid, the option and specification lists, the downloads) are not'
+            . ' keys of the API; options, informational, combinations and field_values are sent as the API\'s lists, the'
+            . ' downloads through v1/alfa/items/{id}/downloads. Nothing was saved.';
     }
 
     /**
@@ -484,17 +624,30 @@ class ItemsController extends ApiController
             unset($data[$key]);
         }
 
+        // The shipping list as the item form posts it, its choice and its methods, when the write sends one
+        // ({@see self::refuseUnwrittenKeys()}); a write that sends none leaves the list as it is.
+        unset($data['shipments'], $data['shipments_scope']);
+
+        if ($this->shipping !== null) {
+            $data = $this->shipping + $data;
+        }
+
+        // The field order and Required choices as the Variants tab posts them, when the write sends them.
+        unset($data['field_order'], $data['field_required']);
+        $data = $this->fieldChoices + $data;
+
         return $this->guardedPreprocessSaveData(data: $data);
     }
 
     /**
      * The guards' refusal of the keys the write does not take, then the refusal of a stock shape the item does not
-     * take ({@see self::refuseStockShapes()}): both before core's edit checks the record out and before anything
-     * is saved.
+     * take ({@see self::refuseStockShapes()}), and of a shipping list the item form would not save
+     * ({@see self::readShipping()}): all before core's edit checks the record out and before anything is saved.
      *
      * @param bool $update Whether the write is an update (PATCH) rather than a create (POST).
      *
      * @throws Save When the body carries an unwritten key or a stock shape the item does not take (422).
+     * @throws ItemGraphRefusedException When its shipping list or its graph cannot be read (422, at its JSON pointer).
      *
      * @since  2.3.0
      */
@@ -504,7 +657,112 @@ class ItemsController extends ApiController
         $this->refuseLabelPlacesAlone(body: $this->requestBody());
         $this->refuseStockShapes(body: $this->requestBody());
         $this->pricesState = $this->sentPricesState(body: $this->requestBody(), update: $update);
+        $this->readShipping(body: $this->requestBody(), update: $update);
+        $this->readFieldChoices(body: $this->requestBody(), update: $update);
         $this->readGraph(body: $this->requestBody());
+    }
+
+    /**
+     * The product's field order and its Required choices, as its Variants tab posts them with the product's save:
+     * field_order, the ids of the product's fields in the order wanted, every one of them once (the tab posts each
+     * group's field in its place); field_required, an object of field id to true or false (required here or not), or null
+     * to follow the field's own setting. Each id is a field of the product (its fields as a read lists them); a product
+     * not saved yet has none, so a create takes neither. Refused 422 at its pointer, nothing saved.
+     *
+     * @param array $body The body.
+     * @param bool $update Whether the write is an update.
+     *
+     * @throws ItemGraphRefusedException When either cannot be taken.
+     *
+     * @since  2.3.0
+     */
+    private function readFieldChoices(array $body, bool $update): void
+    {
+        $sent = array_values(array_intersect(['field_order', 'field_required'], array_keys($body)));
+
+        if ($sent === []) {
+            return;
+        }
+
+        if (!$update) {
+            throw new ItemGraphRefusedException(refusals: array_map(static fn (string $key): Refusal => new Refusal(
+                code: 'invalid',
+                sentence: 'a product not saved yet has no fields; send it with a PATCH once the product is saved.',
+                pointer: '/' . $key,
+            ), $sent));
+        }
+
+        $itemId = RequestScalar::int($this->input, 'id');
+        $own = array_map(static fn (object $field): int => (int) $field->id, ItemFieldsHelper::getDataForItem(itemId: $itemId)->fields ?? []);
+        $refusals = [];
+        $choices = [];
+
+        if (\array_key_exists('field_order', $body)) {
+            $order = $body['field_order'];
+            $ids = \is_array($order) && array_is_list($order) ? array_filter($order, 'is_int') : null;
+
+            if ($ids === null || \count($ids) !== \count($order) || \count(array_unique($ids)) !== \count($ids)
+                || array_diff($ids, $own) !== [] || array_diff($own, $ids) !== []) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: 'send the ids of every field of the product, each once, in the order wanted: ' . json_encode($own) . '.', pointer: '/field_order');
+            } else {
+                $choices['field_order'] = array_values($ids);
+            }
+        }
+
+        if (\array_key_exists('field_required', $body)) {
+            $required = $body['field_required'];
+
+            if (!\is_array($required) || ($required !== [] && array_is_list($required))) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: 'send an object of field id to true, false or null, {"5": true}.', pointer: '/field_required');
+            } else {
+                $choices['field_required'] = [];
+
+                foreach ($required as $fieldId => $choice) {
+                    if (!\in_array((int) $fieldId, $own, true) || (string) (int) $fieldId !== (string) $fieldId) {
+                        $refusals[] = new Refusal(code: 'invalid', sentence: 'not a field of the product.', pointer: '/field_required/' . $fieldId);
+                    } elseif (!\is_bool($choice) && $choice !== null) {
+                        $refusals[] = new Refusal(code: 'invalid', sentence: 'send true (required here), false (not required here) or null (as the field).', pointer: '/field_required/' . $fieldId);
+                    } else {
+                        // The tab's choice: '1' or '0' pinned for this product, '' as the field.
+                        $choices['field_required'][(int) $fieldId] = $choice === null ? '' : ($choice ? '1' : '0');
+                    }
+                }
+            }
+        }
+
+        if ($refusals !== []) {
+            throw new ItemGraphRefusedException(refusals: $refusals);
+        }
+
+        $this->fieldChoices = $choices;
+    }
+
+    /**
+     * The product's shipping list the write sends, as the item form's Logistics tab posts it: shipments_scope, all (every
+     * method) or only, and shipments, the methods of only; shipments alone is read as its scope ([] every method). Read
+     * with the form's checks ({@see ReadsCatalogBodies::shippingList()}), a method not published now taken only when
+     * the product's list holds it already. A variant's own list is written on its route, one variant at a time.
+     *
+     * @param array $body The request body.
+     * @param bool $update Whether the write is an update (PATCH).
+     *
+     * @throws ItemGraphRefusedException When the list cannot be saved as sent (422, at its JSON pointer).
+     *
+     * @since  2.3.0
+     */
+    private function readShipping(array $body, bool $update): void
+    {
+        $itemId = $update ? RequestScalar::int($this->input, 'id') : 0;
+        $held = $itemId > 0
+            ? (ItemShipments::forItems(Factory::getContainer()->get(DatabaseInterface::class), [$itemId])[$itemId]->item ?? [])
+            : [];
+        [$fields, $refusals] = $this->shippingList(body: $body, held: $held, combination: false);
+
+        if ($refusals !== []) {
+            throw new ItemGraphRefusedException(refusals: $refusals);
+        }
+
+        $this->shipping = $fields === [] ? null : $fields;
     }
 
     /**
@@ -694,6 +952,11 @@ class ItemsController extends ApiController
                 $refusals[] = new Refusal(code: 'values_missing', sentence: 'send values, an object of field id to value (id or code), {"3": "silver", "6": 23}.', pointer: $at . '/values');
 
                 continue;
+            }
+
+            // A variant's shipping list is written as its window writes it, one variant at a time, on its own route.
+            foreach (array_intersect(['shipments_scope', 'shipments'], array_keys($entry)) as $key) {
+                $refusals[] = new Refusal(code: 'one_variant', sentence: Text::_('COM_ALFA_API_ITEM_GRAPH_SHIPMENTS'), pointer: $at . '/' . $key);
             }
 
             array_push($warnings, ...$this->unknownKeys(

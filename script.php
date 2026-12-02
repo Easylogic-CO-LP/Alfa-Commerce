@@ -2550,7 +2550,13 @@ class com_alfaInstallerScript extends InstallerScript
 
         foreach ($filled['duplicates'] as $sku => $units)
         {
-            $named[] = htmlspecialchars((string) $sku, ENT_QUOTES, 'UTF-8') . ' (' . implode(', ', $units) . ')';
+            // Each unit's label is kept as a text's parameter (the product's name in every content language), said
+            // here in the language of the one updating.
+            $labels = array_map(
+                static fn (mixed $unit): string => htmlspecialchars(\Alfa\Component\Alfa\Administrator\Helper\NotificationText::readParameter($unit), ENT_QUOTES, 'UTF-8'),
+                $units,
+            );
+            $named[] = htmlspecialchars((string) $sku, ENT_QUOTES, 'UTF-8') . ' (' . implode(', ', $labels) . ')';
         }
 
         $app->enqueueMessage($this->installerText(

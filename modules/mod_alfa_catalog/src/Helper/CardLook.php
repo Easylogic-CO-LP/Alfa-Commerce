@@ -47,7 +47,7 @@ final class CardLook
      * a value to the stylesheet (and through it to the site). A frame, when one is
      * asked for, is square.
      *
-     * @var array<string, string|int|null>
+     * @var array<string, string|int|bool|null>
      * @since  1.0.0
      */
     public const DEFAULTS = [

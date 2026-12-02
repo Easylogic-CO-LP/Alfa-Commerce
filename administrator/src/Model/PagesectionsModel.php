@@ -147,7 +147,7 @@ class PagesectionsModel extends AlfaListModel
     /**
      * Build an SQL query to load the list data.
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  2.3.0
      */

@@ -65,7 +65,7 @@ use Throwable;
  *         ->open()
  *         ->amount(amount: '49.90', currency: 'EUR')
  *         ->reason(code: DisputeLedger::REASON_NOT_RECEIVED, text: 'product_not_received')
- *         ->evidenceDueBy(utc: '2026-12-04 23:59:59')
+ *         ->evidenceDueBy(utc: $evidenceDueUtc)
  *         ->save();
  *
  *     return $verdict->providerStatus();

@@ -5,12 +5,13 @@
 # Needs bash and ruby (its standard library reads the YAML). Exits non-zero when any check fails.
 #
 # Part 1 reads the workflow file and checks the job's shape: it runs a named scanner pinned to an exact
-#        version and image digest, reads rules fetched at an exact commit, fails on any finding, reads the
-#        folders Alfa Commerce ships, has no path that skips the scan, and pins every action by commit.
+#        version and image digest, reads rules fetched at an exact commit and the one kept in .github/semgrep,
+#        fails on any finding, reads the folders Alfa Commerce ships, has no path that skips the scan, and pins
+#        every action by commit.
 # Part 2 runs only when SEMGREP_BIN names a Semgrep of the job's version and the rules have been
 #        fetched into .semgrep-rules at the job's commit (the job's own checkout step, done by hand):
 #        the job's command, with SEMGREP_BIN in place of the image, must pass on this checkout and must
-#        fail on a copy of it that echoes a request value.
+#        fail on a copy of it that echoes a request value, and on one that runs a command by its global name.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -77,10 +78,17 @@ end
 check.call(targets == %w[administrator site api plugins modules script.php],
            "the scan reads administrator, site, api, plugins, modules and script.php (#{targets.join(' ')})")
 
+configs = command.scan(/--config\s+(\S+)/).flatten
+check.call(configs.size == 2 && configs[1] == ".github/semgrep",
+           "the scan also reads the rules kept in .github/semgrep (#{configs.join(' ')})")
+own = Dir.glob(File.join(File.dirname(workflow), "..", "semgrep", "*.yaml")).map { |f| YAML.load_file(f) }
+own_ids = own.flat_map { |doc| (doc["rules"] || []).map { |r| r["id"] } }
+check.call(own_ids == %w[exec-use], "the rule kept there is exec-use alone (#{own_ids.join(' ')})")
+
 excluded = command.scan(/--exclude-rule\s+(\S+)/).flatten
-check.call(excluded.sort == %w[semgrep-rules.php.lang.security.unlink-use semgrep-rules.php.lang.security.unserialize-use
-                               semgrep-rules.php.lang.security.weak-crypto],
-           "exactly the three rules that flag every call are left out (#{excluded.size})")
+check.call(excluded.sort == %w[semgrep-rules.php.lang.security.exec-use semgrep-rules.php.lang.security.unlink-use
+                               semgrep-rules.php.lang.security.unserialize-use semgrep-rules.php.lang.security.weak-crypto],
+           "exactly the three rules that flag every call are left out, and the set's exec-use, read from .github/semgrep instead (#{excluded.size})")
 
 File.write(args_out, after.join("\n") + "\n")
 
@@ -109,13 +117,21 @@ if [ -n "${SEMGREP_BIN:-}" ]; then
     [ $rc -eq 0 ] || grep -E 'semgrep-rules\.|Ran ' "$WORK/clean.log"
 
     mkdir -p "$WORK/planted"
-    (cd "$ROOT" && tar -cf - administrator site api plugins modules script.php .semgrep-rules) | tar -xf - -C "$WORK/planted"
+    (cd "$ROOT" && tar -cf - administrator site api plugins modules script.php .semgrep-rules .github/semgrep) | tar -xf - -C "$WORK/planted"
     printf '<?php\n\n\\defined('"'"'_JEXEC'"'"') or die;\n\necho $_GET['"'"'planted'"'"'];\n' > "$WORK/planted/site/planted.php"
     (cd "$WORK/planted" && "$SEMGREP_BIN" scan "${args[@]}" > "$WORK/planted.log" 2>&1)
     rc=$?
     [ $rc -eq 1 ] && grep -q 'injection.echoed-request' "$WORK/planted.log" \
       && pass "part 2: a request value echoed in site/planted.php fails the command (echoed-request)" \
       || fail "part 2: a request value echoed in site/planted.php did not fail the command (exit $rc)"
+
+    rm "$WORK/planted/site/planted.php"
+    printf '<?php\n\n\\defined('"'"'_JEXEC'"'"') or die;\n\n\\system($command);\n' > "$WORK/planted/site/planted-exec.php"
+    (cd "$WORK/planted" && "$SEMGREP_BIN" scan "${args[@]}" > "$WORK/planted-exec.log" 2>&1)
+    rc=$?
+    [ $rc -eq 1 ] && grep -q 'github.semgrep.exec-use' "$WORK/planted-exec.log" \
+      && pass "part 2: a command run by its global name in site/planted-exec.php fails the command (exec-use)" \
+      || fail "part 2: a command run by its global name in site/planted-exec.php did not fail the command (exit $rc)"
   fi
 else
   echo "SKIP part 2: SEMGREP_BIN is not set"

@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Exception;
 use Joomla\CMS\Event\Model;
 use Joomla\CMS\Factory;
@@ -93,49 +94,81 @@ class FormfieldModel extends AlfaAdminModel
     ];
 
     /**
-     * Reassign selected fields to the chosen group (0 = ungrouped).
+     * Value carrying "No group" through the batch: the dialog posts it as '0', which core's AdminModel::batch() reads
+     * as no command at all (it dispatches on `!empty($commands[$identifier])`) and refuses the batch as empty.
+     *
+     * @since  2.3.0
+     */
+    private const BATCH_GROUP_NONE = 'none';
+
+    /**
+     * The Checkout fields list's Batch value, judged before anything is written: group_id, the id of a group to put the
+     * fields in, or 0 ("No group") to take them out of theirs; '' (the dialog's "Select") is left alone, and the batch
+     * then changes nothing.
+     *
+     * @param array $commands The dialog's fields, as posted.
+     * @param list<int> $pks The fields.
+     *
+     * @return array{0: array, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    protected function judgeBatch(array $commands, array $pks): array
+    {
+        $group = $commands['group_id'] ?? '';
+
+        if ($group === '') {
+            return [$commands, []];
+        }
+
+        if ($group === 0 || $group === '0' || $group === self::BATCH_GROUP_NONE) {
+            $commands['group_id'] = self::BATCH_GROUP_NONE;
+
+            return [$commands, []];
+        }
+
+        $id = self::batchId(value: $group);
+
+        if ($id === null) {
+            return [$commands, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_GROUP_SEND'), pointer: '/batch/group_id')]];
+        }
+
+        // Only a group that exists: a field is never put in one that does not.
+        if ($this->batchRowsOf(table: '#__alfa_form_field_groups', ids: [$id]) === []) {
+            return [$commands, [new Refusal(code: 'not_found', sentence: Text::_('COM_ALFA_FORM_FIELDS_GROUP_INVALID'), pointer: '/batch/group_id')]];
+        }
+
+        $commands['group_id'] = (string) $id;
+
+        return [$commands, []];
+    }
+
+    /**
+     * Batch command: put the selected fields in the group (judgeBatch()), or in none.
+     *
+     * @param string $value The group's id, or BATCH_GROUP_NONE.
+     * @param array $pks The fields.
+     * @param array $contexts The context of each field.
+     *
+     * @return bool True on success.
+     *
      * @since  1.0.0
      */
     protected function batchGroup($value, $pks, $contexts)
     {
-        $app = Factory::getApplication();
-
-        if ($value === '' || $value === null) {
-            $app->enqueueMessage(Text::_('COM_ALFA_FORM_FIELDS_GROUP_NOT_CHANGED'), 'info');
-            return true;
-        }
-
-        $groupId = (int) $value;
-
-        // Reject non-zero ids that don't exist in the groups table (prevents orphan assignments).
-        if ($groupId > 0) {
-            $db = $this->getDatabase();
-            $query = $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_form_field_groups'))
-                ->where('id = ' . $groupId);
-            $db->setQuery($query);
-
-            if ((int) $db->loadResult() === 0) {
-                $app->enqueueMessage(Text::_('COM_ALFA_FORM_FIELDS_GROUP_INVALID'), 'error');
-                return false;
-            }
-        }
-
+        $groupId = $value === self::BATCH_GROUP_NONE ? 0 : (int) $value;
         $pks = array_map('intval', (array) $pks);
-        if (!$pks) {
-            return true;
-        }
 
         $db = $this->getDatabase();
-        $update = $db->getQuery(true)
-            ->update($db->quoteName('#__alfa_form_fields'))
-            ->set($db->quoteName('group_id') . ' = ' . $groupId)
-            ->whereIn($db->quoteName('id'), $pks);
-        $db->setQuery($update);
-        $db->execute();
+        $db->setQuery(
+            $db->getQuery(true)
+                ->update($db->quoteName('#__alfa_form_fields'))
+                ->set($db->quoteName('group_id') . ' = ' . $groupId)
+                ->whereIn($db->quoteName('id'), $pks),
+        )->execute();
 
-        $app->enqueueMessage(Text::_('COM_ALFA_FORM_FIELDS_GROUP_SET_SUCCESSFULLY'), 'info');
+        Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_FORM_FIELDS_GROUP_SET_SUCCESSFULLY'), 'info');
+
         return true;
     }
 

@@ -20,13 +20,13 @@ use Throwable;
 
 /**
  * The combinations staff manage, as the variant window shows them: the current ones (published and unpublished;
- * archived ones on request), each with its values, price rows, stock records, overrides and names in every content
- * language. What a visitor may buy is the storefront's loader's; this reader is the administrator's and the API's.
+ * archived ones on request), each with its values, price rows, stock records, overrides, its own shipping list and names
+ * in every content language. What a visitor may buy is the storefront's loader's; this reader is the administrator's and the API's.
  *
  *     $rows = CombinationReader::of(itemId: 42);                       // every current combination
  *     $one = CombinationReader::one(itemId: 42, combinationId: 305);   // one, or null
  *
- * @api READ ONLY: a product's combinations with their values, prices, stock and texts.
+ * @api READ ONLY: a product's combinations with their values, prices, stock, shipping lists and texts.
  *
  * @since  2.3.0
  */
@@ -199,6 +199,9 @@ final class CombinationReader
             }
         }
 
+        // Each combination's own shipping list, as its window shows it: as the product (no row), every method (the
+        // wildcard row) or the methods it ships with only.
+        $shipping = ItemShipments::forItems($db, [$itemId])[$itemId] ?? null;
         $read = [];
 
         foreach ($rows as $id => $row) {
@@ -228,6 +231,10 @@ final class CombinationReader
                 'stock_by_location' => $stock[$id] ?? [],
                 'prices' => $prices[$id] ?? [],
                 'overrides' => $overrides,
+                // inherit (as the product), all (every method, whatever the product says) or only; shipments is null as
+                // the product, [] every method, else the method ids it ships with.
+                'shipments_scope' => ItemShipments::combinationChoice($shipping->combinations[$id] ?? null),
+                'shipments' => isset($shipping->combinations[$id]) ? ItemShipments::allowed($shipping, $id) : null,
                 'translations' => $names[$id] ?? (object) [],
             ];
         }

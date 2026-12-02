@@ -14,8 +14,6 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
-use Alfa\Component\Alfa\Administrator\Event\ItemFields\ExecuteFieldActionEvent;
-use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
@@ -24,9 +22,6 @@ use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
-use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
-use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
@@ -49,11 +44,11 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryReservedFloorEx
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldActions;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PricePreview;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
-use Alfa\Component\Alfa\Site\Service\Pricing\UnsavedItem;
-use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Form\Form;
@@ -1008,32 +1003,12 @@ class ItemController extends FormController
         $app->sendHeaders();
 
         try {
-            // Dimension order is editable in the popup ONLY while the set is fresh
-            // (no combinations yet); once created it's locked; reorder from the
-            // live grid. Capture the pre-generation state to gate the persist.
-            $wasFresh = ItemFieldsAdminHelper::getCombinationFieldIds(itemId: $itemId) === [];
-            // Newly generated variants contribute titles to the search document and
-            // values to the facet projection: the item is marked first under its lock
-            // and rebuilt after the rows, so none of them is ever left unprojected.
-            $change = ProjectionManager::markChange(itemId: $itemId);
-
-            try {
-                $created = ItemFieldsAdminHelper::generateCombinations(
-                    itemId: $itemId,
-                    valuesByField: $valuesByField,
-                );
-
-                // Persist the variant dimension order chosen in the popup (drag whole
-                // fields); the payload key order is the chosen order. Reported back so
-                // the UI reloads even when no NEW rows were created (pure reorder).
-                $reordered = $wasFresh
-                    && ItemFieldsAdminHelper::applyGeneratorFieldOrder(
-                        itemId: $itemId,
-                        orderedVariantIds: array_keys($valuesByField),
-                    );
-            } finally {
-                ProjectionManager::rebuildChanged(change: $change);
-            }
+            // The grid's Generate, whole (ItemFieldsAdminHelper::generateFromPanel()): the dimension order is kept
+            // ONLY while the set is fresh, and is reported back so the UI reloads even when no NEW rows were created.
+            ['created' => $created, 'reordered' => $reordered] = ItemFieldsAdminHelper::generateFromPanel(
+                itemId: $itemId,
+                valuesByField: $valuesByField,
+            );
 
             echo new \Joomla\CMS\Response\JsonResponse(['created' => $created, 'reordered' => $reordered]);
         } catch (ExecutionFailureException | ConnectionFailureException $e) {
@@ -1291,73 +1266,26 @@ class ItemController extends FormController
                 throw new RuntimeException(Text::_('JINVALID_TOKEN'), 403);
             }
 
-            // Scope first (input only). Every field action can write the product's field config:
-            // an order-scope save lands on the item (ItemFieldsPlugin::saveConfig), so editing
-            // items is always required; an order-scope action is also work on the order.
-            $scope = in_array($data['scope'] ?? '', ['item', 'combination', 'option', 'order'], true)
-                ? $data['scope'] : 'item';
-            $identity = $app->getIdentity();
-            $mayAct = AlfaHelper::can(section: 'items', action: 'edit', user: $identity)
-                && ($scope !== 'order' || AlfaHelper::can(section: 'orders', action: 'edit', user: $identity));
+            // Scope first (input only), then the permission it asks, the field, and the run through its plugin, the
+            // code the REST API's field action routes run too (ItemFieldActions).
+            $scope = ItemFieldActions::scopeOf(data: $data);
 
-            if (!$mayAct) {
+            if (!ItemFieldActions::mayAct(scope: $scope, user: $app->getIdentity())) {
                 throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
             }
 
-            $db = Factory::getContainer()->get('DatabaseDriver');
-
-            // Load field
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->select('*')
-                    ->from($db->qn('#__alfa_item_fields'))
-                    ->where($db->qn('id') . ' = ' . $fieldId),
-            );
-            $field = $db->loadObject();
+            $field = ItemFieldActions::field(fieldId: $fieldId);
 
             if (!$field) {
                 throw new RuntimeException("Item field #{$fieldId} not found.");
             }
 
-            // Resolve the scope row
-            $scopeId = (int) ($data['scope_id'] ?? 0);
-            $itemId = (int) ($data['item_id'] ?? 0);
-
-            // An action changes state unless the field's plugin offers it
-            // read-only for this row: such an action answers only a POST, and
-            // is refused here before the plugin is asked.
-            if (strtoupper((string) $app->getInput()->getMethod()) !== 'POST'
-                && ActionRegistry::actionMutates(
-                    offered: ActionRegistry::getItemFieldActions(field: $field, scope: $scope, scopeId: $scopeId, itemId: $itemId),
-                    actionId: $action,
-                )) {
-                throw new RuntimeException(Text::_('COM_ALFA_PANEL_TASK_POST_ONLY'), 405);
-            }
-
-            // The field's own plugin, through the plugin helper (targeted): unavailable or without the hook, the
-            // action is refused; its handler's exception is the action's failure.
-            $plugins = AlfaPluginHelper::get();
-
-            try {
-                $plugin = $plugins->bootSingle(PluginId::from('alfa-item-fields', (string) $field->type));
-            } catch (PluginUnavailable|InvalidArgumentException) {
-                $plugin = null;
-            }
-
-            if ($plugin === null || !$plugins->declares($plugin, 'onExecuteFieldAction')) {
-                throw new RuntimeException("Item-field plugin \"{$field->type}\" not found or outdated.");
-            }
-
-            $event = new ExecuteFieldActionEvent('onExecuteFieldAction', [
-                'action' => $action,
-                'scope' => $scope,
-                'scopeId' => $scopeId,
-                'itemId' => $itemId,
-                'field' => $field,
-                'data' => $data,
-            ]);
-
-            $plugins->dispatchTo($plugin, $event);
+            $event = ItemFieldActions::run(
+                field: $field,
+                action: $action,
+                data: $data,
+                isPost: strtoupper((string) $app->getInput()->getMethod()) === 'POST',
+            );
 
             header('Content-Type: application/json; charset=utf-8');
             echo $event->toResponseJson();
@@ -1495,26 +1423,13 @@ class ItemController extends FormController
         $app->sendHeaders();
 
         try {
-            $saved = ItemFieldsAdminHelper::saveItemShowon(
+            // Saved, then the new inline display (state + human summary) answered so the editor swaps it in place: no
+            // full reload, no JS re-implementation of the wording. The code the REST API's visibility route runs too.
+            echo new \Joomla\CMS\Response\JsonResponse(ItemFieldsAdminHelper::saveVisibility(
                 itemId: $itemId,
                 fieldId: $fieldId,
                 rule: (string) RequestScalar::read($this->input, 'showon', '', 'raw'),
-            );
-
-            // Return the new inline display (state + human summary) so the editor swaps
-            // it in place: no full reload, no JS re-implementation of the wording.
-            $fields = ItemFieldsAdminHelper::getFieldsPopupData(
-                itemId: $itemId,
-                categoryIds: ItemFieldsAdminHelper::getItemCategoryIds(itemId: $itemId),
-            );
-            $display = ItemFieldsAdminHelper::getShowonDisplay(itemId: $itemId, fields: $fields)[$fieldId]
-                ?? ['state' => 'none', 'summary' => ''];
-
-            echo new \Joomla\CMS\Response\JsonResponse([
-                'saved' => $saved,
-                'state' => $display['state'],
-                'summary' => $display['summary'],
-            ]);
+            ));
         } catch (ExecutionFailureException | ConnectionFailureException $e) {
             echo $this->databaseRefused(endpoint: 'saveVisibility', itemId: $itemId, failure: $e);
         } catch (RuntimeException $e) {
@@ -1603,56 +1518,27 @@ class ItemController extends FormController
             || $this->input->exists('categories')
             || $this->input->exists('manufacturers')
             || $this->input->exists('discount_rules');
-        $unsaved = !$formContext ? null : UnsavedItem::fromForm(
-            defaultCategory: RequestScalar::string($this->input, 'id_category_default'),
-            categories: $this->input->get('categories', [], 'array'),
-            manufacturers: $this->input->get('manufacturers', [], 'array'),
-            itemId: max(0, $itemId),
-            discountRules: $this->input->exists('discount_rules') ? RequestScalar::string($this->input, 'discount_rules') : 1,
+
+        // The preview, or the refusal the editor shows as such, through the code the REST API's preview route asks too.
+        $preview = PricePreview::answer(
+            itemId: $itemId,
+            row: [
+                'currency_id' => RequestScalar::int($this->input, 'currency_id'),
+                'country_id' => RequestScalar::int($this->input, 'country_id'),
+                'usergroup_id' => RequestScalar::int($this->input, 'usergroup_id'),
+                'user_id' => RequestScalar::int($this->input, 'user_id'),
+                'quantity_start' => RequestScalar::string($this->input, 'quantity_start'),
+                'quantity_end' => RequestScalar::string($this->input, 'quantity_end'),
+            ],
+            form: !$formContext ? null : [
+                'id_category_default' => RequestScalar::string($this->input, 'id_category_default'),
+                'categories' => $this->input->get('categories', [], 'array'),
+                'manufacturers' => $this->input->get('manufacturers', [], 'array'),
+                'discount_rules' => $this->input->exists('discount_rules') ? RequestScalar::string($this->input, 'discount_rules') : 1,
+            ],
+            combinationId: RequestScalar::int($this->input, 'combination_id'),
+            variantRules: $this->input->exists('variant_rules') ? RequestScalar::string($this->input, 'variant_rules') : null,
         );
-
-        if ($unsaved !== null && !$unsaved->hasCategory()) {
-            // The form's product with no category yet: the one refusal the editor
-            // shows as such (its with-tax price depends on the category's taxes).
-            $preview = new RuntimeException(Text::_('COM_ALFA_PRICES_FINAL_CATEGORY_FIRST'));
-        } else {
-            try {
-                $preview = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::rowPreview(
-                    itemId: $itemId,
-                    row: [
-                        'currency_id' => RequestScalar::int($this->input, 'currency_id'),
-                        'country_id' => RequestScalar::int($this->input, 'country_id'),
-                        'usergroup_id' => RequestScalar::int($this->input, 'usergroup_id'),
-                        'user_id' => RequestScalar::int($this->input, 'user_id'),
-                        'quantity_start' => RequestScalar::string($this->input, 'quantity_start'),
-                        'quantity_end' => RequestScalar::string($this->input, 'quantity_end'),
-                    ],
-                    unsaved: $unsaved,
-                    combinationId: RequestScalar::int($this->input, 'combination_id'),
-                    variantRules: $this->input->exists('variant_rules') ? RequestScalar::string($this->input, 'variant_rules') : null,
-                );
-            } catch (RuntimeException $e) {
-                // A stored item's refusal stays the request's error; the form's
-                // product's is answered, and the editor shuts its with-tax box.
-                if ($unsaved === null) {
-                    throw $e;
-                }
-
-                // Answered with a fixed sentence and logged: the failure's own text
-                // (a failed query's SQL and table names among them) never reaches the page.
-                try {
-                    Log::add(
-                        sprintf('Price preview of item #%d (0: a product not saved yet) failed: %s: %s', $itemId, $e::class, ErrorText::of($e)),
-                        Log::ERROR,
-                        'com_alfa.prices',
-                    );
-                } catch (Throwable) {
-                    // The answer below holds whether or not the log can be written.
-                }
-
-                $preview = new RuntimeException(Text::_('COM_ALFA_PRICES_PREVIEW_FAILED'));
-            }
-        }
 
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
         $app->sendHeaders();

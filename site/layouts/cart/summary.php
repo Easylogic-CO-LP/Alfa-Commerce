@@ -73,7 +73,7 @@ $removeLabel = static fn (string $code): string => $escape(Text::sprintf('COM_AL
                 <?php elseif ($row->later): ?>
                 <span class="summary-later"><?php echo Text::_('COM_ALFA_CART_SUMMARY_SHIPPING_LATER'); ?></span>
                 <?php else: ?>
-                <span class="summary-amount"><?php echo $row->reduction ? '−' : ''; ?><?php echo PriceDisplay::isPrice(row: $row) ? PriceDisplay::price(price: $row->amount) : $row->amount->format(); ?></span>
+                <span class="summary-amount"><?php echo $row->reduction ? "\u{2212}" : ''; ?><?php echo PriceDisplay::isPrice(row: $row) ? PriceDisplay::price(price: $row->amount) : $row->amount->format(); ?></span>
                 <?php endif; ?>
             </dd>
         </div>

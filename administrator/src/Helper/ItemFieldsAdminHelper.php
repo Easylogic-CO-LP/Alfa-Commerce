@@ -39,6 +39,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolver;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
+use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -918,6 +919,38 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * The variants grid's Generate, whole, as its panel and the REST API's generate route ask it: the product marked
+     * for its catalogue rebuild first and rebuilt after the rows, so none of its new variants is ever left unbuilt; the
+     * missing combinations of the values picked created ({@see self::generateCombinations()}); and, while the product
+     * had no variant yet, the order the fields were given in kept as its variant columns' order
+     * ({@see self::applyGeneratorFieldOrder()}), said back even when no row was created (a pure reorder).
+     *
+     * @param int $itemId The item id.
+     * @param array $valuesByField [field_id => [value_id, ...]], in the order of the panel's fields.
+     *
+     * @return array{created: int, reordered: bool}
+     *
+     * @throws RuntimeException With a merchant-readable message when generation is refused.
+     * @throws StockHeldRefusedException When the product's own stock still holds.
+     *
+     * @since  2.3.0
+     */
+    public static function generateFromPanel(int $itemId, array $valuesByField): array
+    {
+        $wasFresh = self::getCombinationFieldIds(itemId: $itemId) === [];
+        $change = ProjectionManager::markChange(itemId: $itemId);
+
+        try {
+            $created = self::generateCombinations(itemId: $itemId, valuesByField: $valuesByField);
+            $reordered = $wasFresh && self::applyGeneratorFieldOrder(itemId: $itemId, orderedVariantIds: array_keys($valuesByField));
+        } finally {
+            ProjectionManager::rebuildChanged(change: $change);
+        }
+
+        return ['created' => $created, 'reordered' => $reordered];
+    }
+
+    /**
      * Generate combinations EXPLICITLY from a chosen subset of values:
      * the admin picks which values per variant field to
      * cross, presses Generate, and ONLY the missing tuples are created:
@@ -1444,6 +1477,45 @@ class ItemFieldsAdminHelper
             itemId: $itemId,
             config: $config,
         );
+    }
+
+    /**
+     * Save a field's visibility rule for one product, as the field's Visibility popup saves it and the REST API's
+     * visibility route saves it ({@see self::saveItemShowon()}), and answer the field's visibility as the product now
+     * shows it ({@see self::visibilityOf()}).
+     *
+     * @param int $itemId The product.
+     * @param int $fieldId The item field.
+     * @param string $rule The builder's canonical rule JSON ('' clears it).
+     *
+     * @return array{saved: bool, state: string, summary: string}
+     *
+     * @since  2.3.0
+     */
+    public static function saveVisibility(int $itemId, int $fieldId, string $rule): array
+    {
+        $saved = self::saveItemShowon(itemId: $itemId, fieldId: $fieldId, rule: $rule);
+
+        return ['saved' => $saved] + self::visibilityOf(itemId: $itemId, fieldId: $fieldId);
+    }
+
+    /**
+     * A field's visibility on one product, as the product's field shows it ({@see self::getShowonDisplay()}): its
+     * state (set, inherited, none, invalid) and the rule's summary in words.
+     *
+     * @param int $itemId The product.
+     * @param int $fieldId The item field.
+     *
+     * @return array{state: string, summary: string}
+     *
+     * @since  2.3.0
+     */
+    public static function visibilityOf(int $itemId, int $fieldId): array
+    {
+        $fields = self::getFieldsPopupData(itemId: $itemId, categoryIds: self::getItemCategoryIds(itemId: $itemId));
+        $display = self::getShowonDisplay(itemId: $itemId, fields: $fields)[$fieldId] ?? ['state' => 'none', 'summary' => ''];
+
+        return ['state' => (string) $display['state'], 'summary' => (string) $display['summary']];
     }
 
     /**

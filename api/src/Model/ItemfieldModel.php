@@ -49,6 +49,15 @@ class ItemfieldModel extends AdminItemfieldModel
             }
         }
 
+        // Its visibility rule, as its form shows it: the rule builder's rule (null for none) and what an inactive rule
+        // does (hide or disable). Both live inside the field's params.
+        if ($item && !empty($item->id)) {
+            $params = \is_string($item->params ?? null) ? (json_decode($item->params, true) ?: []) : (array) ($item->params ?? []);
+            $rule = json_decode((string) ($params['showon'] ?? ''), true);
+            $item->showon = \is_array($rule) && $rule !== [] ? $rule : null;
+            $item->showon_effect = (string) ($params['showon_effect'] ?? '') !== '' ? (string) $params['showon_effect'] : 'hide';
+        }
+
         // Every content language's texts, only when the read asks for them (include=translations).
         if ($item && !empty($item->id) && ApiInclude::asks(ApiInclude::TRANSLATIONS)) {
             // Full per-language map ({"en_gb": {...}, "el_gr": {...}}) so API

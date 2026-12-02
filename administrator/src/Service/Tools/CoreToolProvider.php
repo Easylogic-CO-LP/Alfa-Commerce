@@ -649,7 +649,7 @@ final class CoreToolProvider
                 $stats = Tasks::sweepSingles(budgetMs: self::TASKS_CHUNK_MS, trigger: 'tools');
                 PendingRun::add('jobs', (int) $stats['claimed']);
                 PendingRun::add('errors', (int) $stats['failed'] + (int) $stats['held'] + (int) $stats['lost']);
-                $erred = $erred || (int) $stats['failed'] + (int) $stats['held'] + (int) $stats['lost'] > 0;
+                $erred = (int) $stats['failed'] + (int) $stats['held'] + (int) $stats['lost'] > 0;
 
                 if ((int) $stats['claimed'] > 0) {
                     return [true, false, $erred];

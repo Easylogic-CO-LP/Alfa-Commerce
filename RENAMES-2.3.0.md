@@ -379,6 +379,7 @@ The `alfa-` prefix left the class names, the element ids and the data attributes
 | `alfa-value-row-template` | `value-row-template` |
 | `alfa-value-rows` | `value-rows` |
 | `alfa-webhook-deliveries` | `webhook-deliveries` |
+| `seo-google-preview` (the SEO panel's search preview; its heading's key `COM_ALFA_SEO_GOOGLE_PREVIEW`) | `seo-search-preview` (`COM_ALFA_SEO_SEARCH_PREVIEW`) |
 
 ## Data attributes
 

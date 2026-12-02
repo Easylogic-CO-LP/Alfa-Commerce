@@ -151,7 +151,7 @@ $showMoney = static fn($money) => $money !== null && !$money->isZero();
                         <td style="<?php echo $labelStyle; ?>">
                             <?php echo htmlspecialchars((string) $rule->label, ENT_COMPAT, 'UTF-8'); ?>
                         </td>
-                        <td style="<?php echo $valueStyle; ?>">−<?php echo $rule->amount->format(); ?></td>
+                        <td style="<?php echo $valueStyle; ?>">&minus;<?php echo $rule->amount->format(); ?></td>
                     </tr>
                 <?php endforeach; ?>
             <?php elseif ($showMoney($discount)) : ?>
@@ -159,7 +159,7 @@ $showMoney = static fn($money) => $money !== null && !$money->isZero();
                     <td style="<?php echo $labelStyle; ?>">
                         <?php echo htmlspecialchars(Text::_('COM_ALFA_ORDEREMAIL_TOTALS_DISCOUNT'), ENT_COMPAT, 'UTF-8'); ?>
                     </td>
-                    <td style="<?php echo $valueStyle; ?>">−<?php echo $discount->format(); ?></td>
+                    <td style="<?php echo $valueStyle; ?>">&minus;<?php echo $discount->format(); ?></td>
                 </tr>
             <?php endif; ?>
 

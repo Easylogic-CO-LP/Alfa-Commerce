@@ -150,28 +150,6 @@ class AlfaHelper
     }
 
     /**
-     * Stamp the rows of one page of a tree list with their depth and path, read from
-     * the whole table. A page holds whatever rows its sort and offset give it, so a
-     * row's ancestors sit on other pages as often as not: depth and path must come
-     * from the table, never from the page (a tree rebuilt from the page alone drops
-     * every row whose parent is elsewhere, which empties every page after the first).
-     *
-     * Two statements per page, whatever the page size: the id and parent of every
-     * row of the table (the trees this serves, categories and places, are small by
-     * nature), then the names of the ancestors the page needs. Names come through the
-     * per-language table when one is named, as the list itself reads them.
-     *
-     * @param array<int, object> $items        The page's rows, each with id, parent_id and the name field
-     * @param string             $table        The tree table, with the #__ prefix
-     * @param string             $nameField    The row property and column holding the display name
-     * @param string|null        $langTable    The per-language table base (#__ prefix) when names are translated, else null
-     * @param string|null        $langPrimary  The per-language table's column pointing at the tree row
-     *
-     * @return array<int, object> The same rows, in the same order, each with depth (0 for a root) and path (names from the root, joined by " / ")
-     *
-     * @since  2.3.0
-     */
-    /**
      * The cache identity of a list, carrying every filter of its state, including the
      * filters a plugin declares through onAlfaAdminListFilters: a hand-written list of
      * keys would miss them and serve a stale page. A filter that holds a list or a
@@ -207,6 +185,28 @@ class AlfaHelper
         return $id;
     }
 
+    /**
+     * Stamp the rows of one page of a tree list with their depth and path, read from
+     * the whole table. A page holds whatever rows its sort and offset give it, so a
+     * row's ancestors sit on other pages as often as not: depth and path must come
+     * from the table, never from the page (a tree rebuilt from the page alone drops
+     * every row whose parent is elsewhere, which empties every page after the first).
+     *
+     * Two statements per page, whatever the page size: the id and parent of every
+     * row of the table (the trees this serves, categories and places, are small by
+     * nature), then the names of the ancestors the page needs. Names come through the
+     * per-language table when one is named, as the list itself reads them.
+     *
+     * @param array<int, object> $items        The page's rows, each with id, parent_id and the name field
+     * @param string             $table        The tree table, with the #__ prefix
+     * @param string             $nameField    The row property and column holding the display name
+     * @param string|null        $langTable    The per-language table base (#__ prefix) when names are translated, else null
+     * @param string|null        $langPrimary  The per-language table's column pointing at the tree row
+     *
+     * @return array<int, object> The same rows, in the same order, each with depth (0 for a root) and path (names from the root, joined by " / ")
+     *
+     * @since  2.3.0
+     */
     public static function stampTreeRows(array $items, string $table, string $nameField = 'name', ?string $langTable = null, ?string $langPrimary = null): array
     {
         if ($items === []) {

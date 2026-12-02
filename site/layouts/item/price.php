@@ -265,7 +265,7 @@ $discountPercent = $prices->getSavingsPercent();
 
 						// Determine operation sign
 						if ($operation === 'subtract' && $amount) {
-							$sign = '−';
+							$sign = "\u{2212}";
 						} elseif ($operation === 'add' && $amount) {
 							$sign = '+';
 						}

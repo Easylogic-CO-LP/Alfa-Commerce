@@ -163,7 +163,7 @@ $renderMap = [
 		$isOut    = \in_array($type, ['refund', 'chargeback'], true);
 		$isBack   = $type === 'reversal';
 		$class    = $isOut ? 'text-danger fw-bold' : ($isBack ? 'text-success fw-bold' : 'fw-bold');
-		$prefix   = $isOut ? '−' : ($isBack ? '+' : '');
+		$prefix   = $isOut ? "\u{2212}" : ($isBack ? '+' : '');
 
 		if (is_object($value) && method_exists($value, 'format')) {
 			return '<span class="' . $class . '">' . $prefix . $value->format() . '</span>';

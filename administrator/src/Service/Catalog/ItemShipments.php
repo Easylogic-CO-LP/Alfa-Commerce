@@ -321,6 +321,42 @@ final class ItemShipments
     }
 
     /**
+     * The methods of a list a write names that its form would not offer: an id that is no shipping method, or a method
+     * not published now that the unit's list does not hold already. The forms offer the published methods and keep the
+     * unpublished ones a list holds ({@see self::heldUnpublished()}); a write that names ids itself, the REST API's, is
+     * held to the same choice. One statement; none for an empty list.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param int[] $shipmentIds The methods the write names.
+     * @param int[] $held The methods the unit's list holds now, [] for none.
+     *
+     * @return int[] The ids it cannot take, each once, in the order given.
+     *
+     * @since  2.3.0
+     */
+    public static function notOffered(DatabaseInterface $db, array $shipmentIds, array $held): array
+    {
+        $ids = self::methodIds($shipmentIds);
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $states = array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'state']))
+                ->from($db->quoteName('#__alfa_shipments'))
+                ->whereIn($db->quoteName('id'), $ids),
+        )->loadAssocList('id', 'state') ?: []);
+        $held = self::methodIds($held);
+
+        return array_values(array_filter(
+            $ids,
+            static fn (int $id): bool => !isset($states[$id]) || ($states[$id] !== 1 && !\in_array($id, $held, true)),
+        ));
+    }
+
+    /**
      * The rows a posted choice stores for a unit, or null for none: every method is no row for a product and the
      * wildcard row for a combination; the chosen methods are their rows; as the product is no row. The chosen
      * methods only with none chosen is refused ({@see self::choiceRefusal()}).

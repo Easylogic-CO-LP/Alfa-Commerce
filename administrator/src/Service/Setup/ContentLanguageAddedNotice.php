@@ -27,10 +27,11 @@ use Throwable;
  * Tells the administrators how much of the shop a content language added later still lacks.
  *
  * A content language published after the shop already has products, categories and the rest
- * reads every untranslated text in the default content language, so nothing is broken: this is a
- * warning, never an error. One notice per language says how many records of each translatable
- * kind have no text of their own in it yet, and links to Tools: Backfill empty translations. It
- * never runs Backfill.
+ * reads every untranslated text in the default content language, so nothing is broken and nothing
+ * needs doing: this is information, never a warning. One notice per language says how many records
+ * of each translatable kind have no text of their own in it yet, that they read the default
+ * language's meanwhile, and names Tools: Backfill empty translations only as the way to copy the
+ * texts one time. It never runs Backfill.
  *
  * NEW TO ALFA. A language is new when it is published while Alfa has no language tables for it
  * ({@see self::newLanguages()}, read before the language sync makes them). The languages published
@@ -62,7 +63,8 @@ final class ContentLanguageAddedNotice
     public const KEY_PREFIX = 'alfa.translations.';
 
     /**
-     * Where the notice leads: the Maintenance tab of Tools, where Backfill empty translations is.
+     * Where the notice leads: the Maintenance tab of Tools, where Backfill empty translations, which it names as a
+     * choice, is.
      *
      * @var string
      * @since  2.1.1
@@ -339,7 +341,7 @@ final class ContentLanguageAddedNotice
     }
 
     /**
-     * Write one language's notice with its counts: a warning, dismissible, leading to Backfill.
+     * Write one language's notice with its counts: information, dismissible, leading to Backfill's tab.
      *
      * @param string $langCode The language.
      * @param array<string, int> $counts What {@see self::counts()} returned.
@@ -367,7 +369,7 @@ final class ContentLanguageAddedNotice
             title:    NotificationText::of('COM_ALFA_NOTIFY_TRANSLATIONS_TITLE', $label),
             options:  [
                 'group' => NotificationHelper::GROUP_SETUP,
-                'severity' => 'warning',
+                'severity' => 'info',
                 'message' => NotificationText::of('COM_ALFA_NOTIFY_TRANSLATIONS_MSG', $label, $list),
                 'url' => self::BACKFILL_URL,
             ],

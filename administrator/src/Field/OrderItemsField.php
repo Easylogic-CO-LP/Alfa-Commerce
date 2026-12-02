@@ -176,7 +176,7 @@ class OrderItemsField extends ListField
                     $text .= ' [' . $item->sku . ']';
                 }
                 if ($showQuantity) {
-                    $text .= ' (×' . (int) $item->quantity . ')';
+                    $text .= " (\u{00D7}" . (int) $item->quantity . ')';
                 }
 
                 $options[] = (object) [
@@ -249,7 +249,7 @@ class OrderItemsField extends ListField
                 }
 
                 if ($showQuantity) {
-                    $text .= ' (×' . (int) $available[(int) $item->id] . ')';
+                    $text .= " (\u{00D7}" . (int) $available[(int) $item->id] . ')';
                 }
 
                 $options[] = (object) [

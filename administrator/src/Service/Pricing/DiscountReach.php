@@ -14,6 +14,11 @@ namespace Alfa\Component\Alfa\Administrator\Service\Pricing;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\DiscountReachJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
+use Alfa\Component\Alfa\Administrator\Service\Task\RunnerTrigger;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseInterface;
@@ -112,6 +117,94 @@ final class DiscountReach
         )->loadResult();
 
         return ['count' => min($read, self::DISPLAY_BOUND), 'more' => $read > self::DISPLAY_BOUND];
+    }
+
+    /**
+     * The reach check of a saved rule asked for again (its form's Check again, the REST API's reach route): a job of the
+     * rule waiting or running is stepped and answered as it stands; else the estimate decides (estimate()): within the
+     * threshold the check is done now and stored, above it the rule's job is queued, due now, and stepped once the way
+     * the Background screen steps a job.
+     *
+     * @param int $discountId The rule.
+     *
+     * @return array{state: string, reach?: array, job_id?: int, percent?: int, retry_after?: int} done with the stored
+     *                                                                                          check (reach), or working
+     *                                                                                          with its job, how far it is
+     *                                                                                          and when to ask again.
+     *
+     * @throws \RuntimeException When there is no such rule, or its job ended with nothing stored.
+     *
+     * @since  2.3.0
+     */
+    public function checkAgain(int $discountId): array
+    {
+        if ($discountId <= 0) {
+            throw new \RuntimeException('no saved rule');
+        }
+
+        $jobId = (int) $this->db->setQuery(
+            $this->db->getQuery(true)
+                ->select($this->db->quoteName('id'))
+                ->from($this->db->quoteName(Tasks::TABLE))
+                ->where($this->db->quoteName('active_key') . ' = ' . $this->db->quote(DiscountReachJob::scopeFor(discountId: $discountId)))
+                ->order($this->db->quoteName('id') . ' DESC'),
+            0,
+            1,
+        )->loadResult();
+
+        // A job of this rule waiting or running: stepped, then answered as it stands.
+        if ($jobId > 0 && TaskStaff::job(id: $jobId) !== null) {
+            return $this->step(discountId: $discountId, jobId: $jobId);
+        }
+
+        if ($this->estimate(discountId: $discountId)['now']) {
+            $result = $this->of(discountId: $discountId);
+
+            if ($result === null) {
+                throw new \RuntimeException('the rule is gone');
+            }
+
+            $this->store(discountId: $discountId, reach: $result);
+
+            return ['state' => 'done', 'reach' => $result];
+        }
+
+        return $this->step(discountId: $discountId, jobId: DiscountReachJob::enqueueFor(discountId: $discountId)->id);
+    }
+
+    /**
+     * One tick on the rule's job, then the check as it stands: done with the stored check, or working.
+     *
+     * @param int $discountId The rule.
+     * @param int $jobId Its job.
+     *
+     * @return array{state: string, reach?: array, job_id?: int, percent?: int, retry_after?: int}
+     *
+     * @throws \RuntimeException When the job ended with nothing stored.
+     *
+     * @since  2.3.0
+     */
+    private function step(int $discountId, int $jobId): array
+    {
+        TaskStaff::dueNow(id: $jobId);
+        RunnerTrigger::closeSession();
+        $tick = Runner::tick(trigger: 'progress', budgetMs: Runner::PROCESS_MS, onlyJob: $jobId);
+        $job = TaskStaff::job(id: $jobId);
+        $waiting = $job !== null && \in_array((string) $job['state'], [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], true);
+
+        if (!$waiting) {
+            $stored = $this->stored(discountId: $discountId);
+
+            if ($stored === null) {
+                throw new \RuntimeException('the job ended with nothing stored' . ($job !== null && $job['error'] !== '' ? ': ' . Tasks::errorText($job['error']) : ''));
+            }
+
+            return ['state' => 'done', 'reach' => $stored];
+        }
+
+        // The tick worked the job: ask again at once; it could not (another tick holds it, the runner is paused): the
+        // endpoint's gap.
+        return ['state' => 'working', 'job_id' => $jobId, 'percent' => (int) ($job['percent'] ?? 0), 'retry_after' => $tick->chunks > 0 ? 0 : Runner::ENDPOINT_GAP_SECONDS];
     }
 
     /**
