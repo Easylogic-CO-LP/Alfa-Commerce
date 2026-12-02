@@ -65,12 +65,14 @@ class ItemModel extends AdminItemModel
 
             $this->attachFieldGraph($item);
 
-            // The shipping list of each combination: null as the product's (the item's shipments), [] every method,
-            // else the method ids it ships with only. Read only, as the product's.
+            // The shipping list of each combination, as its window shows it: shipments_scope inherit (as the product),
+            // all or only, and shipments, null as the product's (the item's shipments), [] every method, else the
+            // method ids it ships with only. Written on the combination's own route, as the window writes it.
             $scope = ItemShipments::forItems($this->getDatabase(), [(int) $item->id])[(int) $item->id] ?? null;
 
             foreach ($item->combinations as &$combination) {
                 $combinationId = (int) ($combination['id'] ?? 0);
+                $combination['shipments_scope'] = ItemShipments::combinationChoice($scope->combinations[$combinationId] ?? null);
                 $combination['shipments'] = isset($scope->combinations[$combinationId]) ? ItemShipments::allowed($scope, $combinationId) : null;
             }
 

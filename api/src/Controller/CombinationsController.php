@@ -14,22 +14,26 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationReader;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Uri\Uri;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * A product's combinations over the REST API, through the one way a combination is written
  * ({@see CombinationService}) and read ({@see CombinationReader}):
  *
  * - GET v1/alfa/items/:id/combinations, GET v1/alfa/items/:id/combinations/:combinationId: the current combinations
- *   (published and unpublished), with values, price rows, stock records, overrides and names;
+ *   (published and unpublished), with values, price rows, stock records, overrides, shipping list and names;
  * - POST v1/alfa/items/:id/combinations: a new combination by its values, with its fields;
- * - PATCH v1/alfa/items/:id/combinations/:combinationId: a change of its fields (never of its values);
+ * - PATCH v1/alfa/items/:id/combinations/:combinationId: a change of its fields (never of its values), its shipping list
+ *   among them, as its window's Logistics tab writes it;
  * - DELETE v1/alfa/items/:id/combinations/:combinationId: removed as the variants' grid removes it;
  * - GET v1/alfa/combinations: every product's combinations, flat, filter[sku], filter[item_id], filter[state].
  *
@@ -48,7 +52,8 @@ class CombinationsController extends ApiController
      *
      * @since  2.3.0
      */
-    private const BODY_KEYS = ['values', 'sku', 'gtin', 'mpn', 'state', 'default', 'prices', 'manage_stock', 'opening_stock', 'stock', 'overrides', 'translations'];
+    private const BODY_KEYS = ['values', 'sku', 'gtin', 'mpn', 'state', 'default', 'prices', 'manage_stock', 'opening_stock', 'stock', 'overrides', 'translations',
+        'shipments_scope', 'shipments'];
 
     /**
      * @var string
@@ -242,8 +247,9 @@ class CombinationsController extends ApiController
     }
 
     /**
-     * The write a body states, in the variant window's names: its fields, prices, stock and opening stock; the
-     * refusals of keys that cannot be read; the warnings of keys it does not take.
+     * The write a body states, in the variant window's names: its fields, its shipping list (read with the window's
+     * checks, {@see ReadsCatalogBodies::shippingList()}), prices, stock and opening stock; the refusals of keys that
+     * cannot be read; the warnings of keys it does not take.
      *
      * @return array{0: CombinationService, 1: list<Refusal>, 2: list<array<string, string>>}
      *
@@ -260,6 +266,14 @@ class CombinationsController extends ApiController
         [$fields, $prices, $refusals, $fieldWarnings] = $this->combinationFields(body: $body);
         array_push($warnings, ...$fieldWarnings);
         $write->with(fields: $fields);
+
+        // The variant's own shipping list, a method not published now taken only when its list holds it already.
+        $held = $combinationId > 0
+            ? (ItemShipments::forItems(Factory::getContainer()->get(DatabaseInterface::class), [$itemId])[$itemId]->combinations[$combinationId] ?? [])
+            : [];
+        [$shipping, $shippingRefusals] = $this->shippingList(body: $body, held: $held, combination: true);
+        array_push($refusals, ...$shippingRefusals);
+        $write->with(fields: $shipping);
 
         if ($prices !== null) {
             $write->prices(rows: $prices);

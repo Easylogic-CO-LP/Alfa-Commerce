@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
@@ -28,6 +29,7 @@ use Closure;
 use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Serializer\JoomlaSerializer;
@@ -107,6 +109,15 @@ class ItemsController extends ApiController
      * @since  2.3.0
      */
     private array $graphWarnings = [];
+
+    /**
+     * The product's shipping list the write sends, as its form posts it (shipments_scope, shipments); null when it sends
+     * none, and the list stays as it is.
+     *
+     * @var array<string, mixed>|null
+     * @since  2.3.0
+     */
+    private ?array $shipping = null;
 
     /**
      * The tasks of the items and what each asks: the batch of units writes prices and stock, so it asks edit, as a
@@ -430,8 +441,7 @@ class ItemsController extends ApiController
      * (the variants' grid, the option and specification lists, the field order, the downloads grid), which the item
      * save reads from the request as the form posts them. Options, specifications, combinations and field values are
      * written as the API's own lists, and the related products (`related`) with the item, as the Related tab writes
-     * them. The shipping methods a product ships with (shipments, shipments_scope) are read only here: the item screen
-     * and the variant window set them.
+     * them.
      *
      * @return string[]
      *
@@ -440,8 +450,7 @@ class ItemsController extends ApiController
     protected function unwrittenKeys(): array
     {
         return ['fields', 'combinations_default', 'deleted_combination_ids',
-            'deleted_option_value_ids', 'deleted_info_value_ids', 'info_values', 'field_order', 'field_required', 'item_downloads',
-            'shipments', 'shipments_scope'];
+            'deleted_option_value_ids', 'deleted_info_value_ids', 'info_values', 'field_order', 'field_required', 'item_downloads'];
     }
 
     /**
@@ -453,7 +462,7 @@ class ItemsController extends ApiController
     {
         return 'the item screen\'s own lists (the variants\' grid, the option and specification lists, the field order, the'
             . ' downloads) are not keys of the API; options, informational, combinations and field_values are sent as the'
-            . ' API\'s lists; the shipping methods a product ships with (shipments) are set on the item screen. Nothing was saved.';
+            . ' API\'s lists. Nothing was saved.';
     }
 
     /**
@@ -484,17 +493,26 @@ class ItemsController extends ApiController
             unset($data[$key]);
         }
 
+        // The shipping list as the item form posts it, its choice and its methods, when the write sends one
+        // ({@see self::refuseUnwrittenKeys()}); a write that sends none leaves the list as it is.
+        unset($data['shipments'], $data['shipments_scope']);
+
+        if ($this->shipping !== null) {
+            $data = $this->shipping + $data;
+        }
+
         return $this->guardedPreprocessSaveData(data: $data);
     }
 
     /**
      * The guards' refusal of the keys the write does not take, then the refusal of a stock shape the item does not
-     * take ({@see self::refuseStockShapes()}): both before core's edit checks the record out and before anything
-     * is saved.
+     * take ({@see self::refuseStockShapes()}), and of a shipping list the item form would not save
+     * ({@see self::readShipping()}): all before core's edit checks the record out and before anything is saved.
      *
      * @param bool $update Whether the write is an update (PATCH) rather than a create (POST).
      *
      * @throws Save When the body carries an unwritten key or a stock shape the item does not take (422).
+     * @throws ItemGraphRefusedException When its shipping list or its graph cannot be read (422, at its JSON pointer).
      *
      * @since  2.3.0
      */
@@ -504,7 +522,36 @@ class ItemsController extends ApiController
         $this->refuseLabelPlacesAlone(body: $this->requestBody());
         $this->refuseStockShapes(body: $this->requestBody());
         $this->pricesState = $this->sentPricesState(body: $this->requestBody(), update: $update);
+        $this->readShipping(body: $this->requestBody(), update: $update);
         $this->readGraph(body: $this->requestBody());
+    }
+
+    /**
+     * The product's shipping list the write sends, as the item form's Logistics tab posts it: shipments_scope, all (every
+     * method) or only, and shipments, the methods of only; shipments alone is read as its scope ([] every method). Read
+     * with the form's checks ({@see ReadsCatalogBodies::shippingList()}), a method not published now taken only when
+     * the product's list holds it already. A variant's own list is written on its route, one variant at a time.
+     *
+     * @param array $body The request body.
+     * @param bool $update Whether the write is an update (PATCH).
+     *
+     * @throws ItemGraphRefusedException When the list cannot be saved as sent (422, at its JSON pointer).
+     *
+     * @since  2.3.0
+     */
+    private function readShipping(array $body, bool $update): void
+    {
+        $itemId = $update ? RequestScalar::int($this->input, 'id') : 0;
+        $held = $itemId > 0
+            ? (ItemShipments::forItems(Factory::getContainer()->get(DatabaseInterface::class), [$itemId])[$itemId]->item ?? [])
+            : [];
+        [$fields, $refusals] = $this->shippingList(body: $body, held: $held, combination: false);
+
+        if ($refusals !== []) {
+            throw new ItemGraphRefusedException(refusals: $refusals);
+        }
+
+        $this->shipping = $fields === [] ? null : $fields;
     }
 
     /**
@@ -694,6 +741,11 @@ class ItemsController extends ApiController
                 $refusals[] = new Refusal(code: 'values_missing', sentence: 'send values, an object of field (id or field_name) to value (id or code), {"colour": "silver", "6": 23}.', pointer: $at . '/values');
 
                 continue;
+            }
+
+            // A variant's shipping list is written as its window writes it, one variant at a time, on its own route.
+            foreach (array_intersect(['shipments_scope', 'shipments'], array_keys($entry)) as $key) {
+                $refusals[] = new Refusal(code: 'one_variant', sentence: Text::_('COM_ALFA_API_ITEM_GRAPH_SHIPMENTS'), pointer: $at . '/' . $key);
             }
 
             array_push($warnings, ...$this->unknownKeys(
