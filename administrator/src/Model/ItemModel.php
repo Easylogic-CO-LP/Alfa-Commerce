@@ -1649,6 +1649,7 @@ class ItemModel extends AlfaAdminModel
                     itemId:         $currentId,
                     mediaOrigin:    $this->name,
                     customFileName: $data['alias_' . $defaultLangTag] ?? '',
+                    copiedFrom:     $write->isCopy() ? $write->copyOf() : 0,
                 );
             }
 

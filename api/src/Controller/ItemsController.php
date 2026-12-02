@@ -361,20 +361,21 @@ class ItemsController extends ApiController
     }
 
     /**
-     * The keys of a product as its form loads it that a copy does not take: its identity and housekeeping, its images
-     * and its stock (a copy starts with neither; stock comes in through the inventory) and the read-only figures.
+     * The keys of a product as its form loads it that a copy does not take: its identity and housekeeping, its stock (a
+     * copy starts with none; stock comes in through the inventory) and the read-only figures.
      *
      * @since  2.3.0
      */
-    private const NOT_COPIED = ['id', 'asset_id', 'checked_out', 'checked_out_time', 'created', 'created_by', 'modified', 'modified_by', 'hits', 'medias', 'media',
+    private const NOT_COPIED = ['id', 'asset_id', 'checked_out', 'checked_out_time', 'created', 'created_by', 'modified', 'modified_by', 'hits',
         'stock', 'available_quantity', 'inventory_stock', 'inventory_stock_baseline', 'projection_dirty_at', 'commerce_changed_at', 'version', 'typeAlias', 'tagsHelper'];
 
     /**
      * POST v1/alfa/items/:id/copy: the product form's Save as Copy, the product as stored saved as a new one by the item
      * model's save, told the original it copies (ItemModel::expectCopyOf(), the write's asCopyOf() the form's Save as
      * Copy runs): the copy takes the product's fields, its texts in every language, its categories, manufacturers,
-     * prices, labels, related products, sections, shipping list, who may see and buy it and its layouts; its addresses
-     * (aliases) are made its own, and a SKU the original holds is left empty, said in meta.warnings. Its images,
+     * prices, labels, related products, sections, shipping list, who may see and buy it, its layouts and its images
+     * (its own rows of the same files, in their order with their alt texts; the original's rows are not touched); its
+     * addresses (aliases) are made its own, and a SKU the original holds is left empty, said in meta.warnings. Its
      * variants, options, specifications, downloads and stock are not copied. The request takes no body; the copy is
      * then changed with a PATCH. Answered 201 with the copy, its address in Location; asks Products: Create, as the
      * form's Save as Copy.
@@ -408,6 +409,10 @@ class ItemsController extends ApiController
         $data = MultilingualHelper::getMultilingualDataFlat(currentId: $originalId, primaryColumnName: 'id_item', tableName: '#__alfa_items')
             + array_diff_key(get_object_vars($original), array_flip(self::NOT_COPIED));
         $data['id'] = 0;
+
+        // Its images as the form's tiles, by the original's row ids (the API's own bridge of a read's images to the
+        // form's): the save makes each the copy's own row (MediaHelper::saveMedia(), copiedFrom).
+        $data = $this->normaliseMediaPayload(data: $data);
         $this->input->post->set('jform', $data);
         $this->copyOf = $originalId;
         $writer = $this->getModel('Item', 'Administrator', ['ignore_request' => true]);

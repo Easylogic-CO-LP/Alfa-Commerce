@@ -23,7 +23,10 @@
  *          does not exist is refused
  *   [CP4]  ★ Save as Copy: 201, Location, a new product with the original's names in every language, its categories,
  *          its own addresses, and no SKU (the original's), said in meta.warnings; a body is refused; a product that does
- *          not exist is 404
+ *          not exist is 404. ★ Its images: by REST and by the form's Save as Copy (the item screen's controller, as the
+ *          form posts it), the copy has the original's images as rows of its own, the same files in their order with
+ *          their alt texts, and the original's rows are not touched; a write naming another product's rows passes them
+ *          over
  *   [CP5]  ★ Generate: the product's two variants of the field's two values, meta.generated.created 2; refused at its
  *          pointer: no values, a field the panel does not offer, a value not of the field
  *   [CP6]  ★ the Downloads tab: a file sent as base64 is stored (201, Location, its name, size and hash, no storage key),
@@ -80,6 +83,7 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
@@ -198,6 +202,8 @@ $teardown = static function () use (&$owned, $db, $p, $fieldNames, $languages, $
         foreach (['alfa_items_shipments', 'alfa_skus', 'alfa_item_field_overrides', 'alfa_item_combination_field_params'] as $table) {
             $db->setQuery("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})")->execute();
         }
+
+        $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE origin = 'item' AND item_id IN ({$list})")->execute();
 
         if ($combinations !== []) {
             $ids = implode(',', $combinations);
@@ -400,7 +406,20 @@ try {
         $into['status'], $inGroup, $none['status'], $noGroup, $errors($badGroup), $groupOf(),
     ], [200, $owned['group'], 200, 0, ['422 /batch/group_id'], 0]);
 
-    // [CP4]
+    // [CP4] The product's two images, rows of its own (their files need not exist: a copy names the same files).
+    foreach (['a' => 0, 'b' => 1] as $tag => $place) {
+        $image = (object) ['item_id' => $item, 'type' => 'image', 'path' => 'images/commerce/' . strtolower($run) . '-' . $tag . '.jpg',
+            'thumbnail' => 'images/commerce/' . strtolower($run) . '-' . $tag . '-thumb.jpg', 'color' => '#11223' . $place, 'alt' => $run . ' ' . $tag,
+            'ordering' => $place, 'origin' => 'item', 'thumbnail_origin' => 'image'];
+        $db->insertObject('#__alfa_media', $image, 'id');
+    }
+
+    // An item's image rows as they stand, on the second connection: whole for the original, its image for a copy.
+    $imagesOf = static fn (int $id, bool $whole): array => array_map(
+        static fn (array $row): array => $whole ? $row : array_intersect_key($row, array_flip(['type', 'path', 'thumbnail', 'color', 'alt', 'ordering', 'origin', 'thumbnail_origin'])),
+        $oracle->setQuery("SELECT * FROM `{$p}alfa_media` WHERE item_id = {$id} AND origin = 'item' ORDER BY ordering, id")->loadAssocList() ?: [],
+    );
+    $originalImages = $imagesOf($item, true);
     $copy = $ask('POST', $route . '/copy');
     $copyId = (int) ($copy['json']['data']['id'] ?? 0);
 
@@ -420,6 +439,72 @@ try {
         (string) ($attributes($copied)['sku'] ?? ''), \count((array) ($copy['json']['meta']['warnings'] ?? [])) > 0], [[], true, '', true]);
     check('[CP4] a body is refused; a product that does not exist is 404', [$ask('POST', $route . '/copy', ['sku' => 'x'])['status'],
         $ask('POST', 'v1/alfa/items/' . $missing . '/copy')['status']], [422, 404]);
+    check('[CP4] ★ the copy has the original\'s images as rows of its own, in their order with their alt texts; the original\'s rows are not touched', [
+        \count($originalImages), $imagesOf($copyId, false), array_intersect(array_column($imagesOf($copyId, true), 'id'), array_column($originalImages, 'id')),
+        $imagesOf($item, true),
+    ], [2, $imagesOf($item, false), [], $originalImages]);
+
+    // The form's Save as Copy, run by the item screen's controller as the form posts it: the original as its form loads
+    // it, its images as the form's tiles by the original's row ids, the task save2copy with the original's id.
+    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+    $input = $app->getInput();
+    $reader = $factory->createModel('Item', 'Administrator', ['ignore_request' => true]);
+    $loaded = $reader->getItem($item);
+    $tiles = [];
+
+    foreach ($originalImages as $row) {
+        $tiles[(string) $row['id']] = ['source' => $row['path'], 'thumbnail' => $row['thumbnail'], 'alt' => $row['alt'], 'type' => $row['type'], 'delete' => 0];
+    }
+
+    $jform = ['media' => $tiles] + MultilingualHelper::getMultilingualDataFlat(currentId: $item, primaryColumnName: 'id_item', tableName: '#__alfa_items')
+        + array_diff_key(get_object_vars($loaded), array_flip(['medias', 'asset_id', 'checked_out', 'checked_out_time', 'created', 'created_by', 'modified', 'modified_by',
+            'hits', 'stock', 'available_quantity', 'inventory_stock', 'inventory_stock_baseline', 'projection_dirty_at', 'commerce_changed_at', 'version', 'typeAlias',
+            'tagsHelper']));
+    $screen = static function (string $task, int $id, ?array $post) use ($app, $input, $factory, &$owned): string {
+        $app->loadIdentity(new User((int) $owned['user']));
+        $token = Session::getFormToken();
+        $input->post->set($token, '1');
+        $input->post->set('jform', $post);
+        $input->set('id', $id);
+        $controller = $factory->createController('Item', 'Administrator', [], $app, $input);
+
+        try {
+            $controller->execute($task);
+            $redirect = (new ReflectionProperty($controller, 'redirect'))->getValue($controller);
+        } catch (\Throwable $e) {
+            $redirect = \get_class($e) . ': ' . $e->getMessage();
+        } finally {
+            $input->post->set($token, null);
+            $input->post->set('jform', null);
+            $input->set('id', null);
+            $app->loadIdentity(new User(0));
+        }
+
+        return (string) $redirect;
+    };
+    $screen('edit', $item, null);
+    $landed = $screen('save2copy', $item, $jform);
+    parse_str((string) parse_url($landed, PHP_URL_QUERY), $landing);
+    $formCopy = (int) ($landing['id'] ?? 0);
+
+    if ($formCopy > 0 && $formCopy !== $item) {
+        $owned['items'][] = $formCopy;
+        // The copy's form closed, as its Close button closes it: checked in, its id let go.
+        $screen('cancel', $formCopy, null);
+    }
+
+    check('[CP4] ★ by the form: the copy has the original\'s images as rows of its own; the original\'s rows are not touched', [
+        $formCopy > 0 && $formCopy !== $item && $formCopy !== $copyId, $imagesOf($formCopy, false),
+        array_intersect(array_column($imagesOf($formCopy, true), 'id'), array_column($originalImages, 'id')), $imagesOf($item, true),
+    ], [true, $imagesOf($item, false), [], $originalImages]);
+
+    // A write that names another product's image rows passes them over: the original's rows stay as they are, and so do
+    // the copy's own.
+    $copyImages = $imagesOf($copyId, true);
+    $foreign = $ask('PATCH', 'v1/alfa/items/' . $copyId, ['medias' => array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'path' => $row['path'],
+        'thumbnail' => $row['thumbnail'], 'alt' => 'changed', 'type' => 'image'], $originalImages)]);
+    check('[CP4] ★ a write naming another product\'s image rows leaves them as they are', [$foreign['status'], $imagesOf($item, true), $imagesOf($copyId, true)],
+        [200, $originalImages, $copyImages]);
 
     // [CP5]
     $generate = $ask('POST', $route . '/combinations/generate', ['values' => [(string) $fid => $values]]);
