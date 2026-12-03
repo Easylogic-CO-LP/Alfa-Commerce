@@ -571,7 +571,7 @@ try {
     $check('DF11 ★ the counts the layout gives the strip are the balanced ones, for 1 to 20 tiles', $layoutCounts, $ownCounts);
 
     // The stylesheet's rules a column count: the width it starts at, the count it reads, the columns it gives.
-    preg_match_all('/@container \(min-width: ([\d.]+)rem\) \{\s*:where\(#alfa-app\) \.attention\[data-columns~="(\d+)"\] \{\s*grid-template-columns: repeat\((\d+), minmax\(0, 1fr\)\);/', $css, $rules, PREG_SET_ORDER);
+    preg_match_all('/@container \(min-width: ([\d.]+)rem\) \{\s*:where\(\.alfa-app\) \.attention\[data-columns~="(\d+)"\] \{\s*grid-template-columns: repeat\((\d+), minmax\(0, 1fr\)\);/', $css, $rules, PREG_SET_ORDER);
     $columnsAt = static function (array $counts, float $widthPx) use ($rules): int {
         $columns = 1;
 
@@ -602,7 +602,7 @@ try {
         [array_map(static fn (int $width): int => $columnsAt(AttentionColumns::choices(tiles: 6), $width), [380, 600, 1000, 1900]), array_map(static fn (int $width): int => $columnsAt(AttentionColumns::choices(tiles: 7), $width), [380, 600, 1400, 1900])],
         [[1, 2, 3, 6], [1, 2, 4, 7]],
     );
-    $base = substr($css, (int) strpos($css, ':where(#alfa-app) .attention {'), 200);
+    $base = substr($css, (int) strpos($css, ':where(.alfa-app) .attention {'), 200);
     $base = substr($base, 0, (int) strpos($base, '}'));
     $two = substr($css, (int) strpos($css, '.attention[data-columns~="2"]'), 200);
     $check(

@@ -51,8 +51,9 @@
  *         named Featured; a categories tab hands the Categories model the filter, and its tree reads the featured
  *         ones at the first level only; a manufacturers tab hands the Manufacturers model the filter.
  *   [CT9] the source: every rule of the stylesheet is scoped with :where(.mod-alfa-catalog), none is forced, no
- *         class, data attribute or id in a layout or a script carries the alfa- prefix, nothing names another
- *         module, every language key used is defined, and the registry names the files the build made.
+ *         class, data attribute or id in a layout or a script carries the alfa- prefix (the root's shared class
+ *         alfa-app aside, which brings the shop's rules to the cards), nothing names another module, every language
+ *         key used is defined, and the registry names the files the build made.
  *
  * It runs in the repository and on a site alike. In the repository the module's language files and media are in its
  * own folder; on a site the installer has put them in the site's language and media folders, and the suite reads
@@ -1423,14 +1424,14 @@ namespace {
         }
     }
 
-    is_same('[CT9] no class in a layout carries the alfa- prefix', array_values(array_filter(array_unique($classes), static fn (string $class): bool => str_starts_with($class, 'alfa-'))), []);
+    is_same('[CT9] no class in a layout carries the alfa- prefix, but the shop\'s shared class alfa-app', array_values(array_filter(array_unique($classes), static fn (string $class): bool => str_starts_with($class, 'alfa-') && $class !== 'alfa-app')), []);
     is_true('[CT9] the layouts were read', \count(array_unique($classes)) > 15);
     is_same(
         '[CT9] no data attribute, element id or script name carries the prefix either',
         array_keys(array_filter($sources, static fn (string $source, string $name): bool => !str_ends_with($name, '.md') && preg_match('/data-alfa-|dataset\.alfa|id="alfa-|[\s"\'.]alfa-look|com-alfa\b/', $source) === 1, ARRAY_FILTER_USE_BOTH)),
         [],
     );
-    is_true('[CT9] the root is the module\'s own class and nothing of the shop\'s', str_contains($sources['tmpl/default.php'], '<div class="mod-alfa-catalog mod-alfa-catalog-<?php echo $moduleId; ?>'));
+    is_true('[CT9] the root carries the shop\'s shared class, then the module\'s own', str_contains($sources['tmpl/default.php'], '<div class="alfa-app mod-alfa-catalog mod-alfa-catalog-<?php echo $moduleId; ?>'));
     is_same(
         '[CT9] nothing but the migration notes names another module of the shop',
         array_keys(array_filter($sources, static fn (string $source, string $name): bool => $name !== 'MIGRATION-NOTES.md' && preg_match('/mod[_-]alfa[_-](items|categories|manufacturers)/i', $source) === 1, ARRAY_FILTER_USE_BOTH)),

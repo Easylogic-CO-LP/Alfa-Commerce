@@ -1,0 +1,435 @@
+<?php
+
+/**
+ * THE PRODUCT PAGE WITH THE SHOP'S MODULES ON IT: ONE PAGE ID, THE SHARED CLASS ON EVERY ROOT, NO ID TWICE.
+ *
+ * The component's wrapper is <div id="alfa-app" class="alfa-app ...">: the id names the component's page once, the
+ * class is the shared scope, carried by every module that draws the shop's parts. This suite puts two catalogue
+ * modules (one with two tabs, one with one), two cart modules and two search modules on every page of the site, in a
+ * position the template draws, opens a product's page as a visitor who is not logged in, and reads what the visitor
+ * gets: the whole page, drawn by the site's own application, router, template and modules, in a process of its own.
+ * The six modules are this run's own and are deleted when it ends, whatever the outcome; nothing else is written.
+ *
+ *   [AP1] ★ the page carries the id alfa-app exactly once: the component's wrapper, with the class alfa-app and the
+ *         product page's view.
+ *   [AP2] ★ the six modules are on the page, each root by its own class, and every root of the shop's modules on the
+ *         page (this run's and the site's own: catalogue, cart, filters, search) carries the class alfa-app.
+ *   [AP3] ★ no id repeats anywhere in the page.
+ *   [AP4] every label's for, and every aria-controls, aria-labelledby and aria-describedby, inside the shop's class
+ *         names an id the page has.
+ *   [AP5] the page answered 200 and logged no PHP error.
+ *   [T1]  the modules table and its pages table hold exactly the rows they held: this run's six are gone.
+ *
+ * The position: --position=<name>, else the position of the site's published cart module, else the position most
+ * modules shown on every page use. The product: the first card of the products list a visitor sees.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/modules/alfa-app-page-live-suite.php [--position=<name>]
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ * @since      2.3.0
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+const AP_MARK = '@@ALFA-APP-PAGE@@';
+
+// THE PAGE PROCESS: one storefront page, as index.php runs it, for a visitor who is not logged in. It sets the request
+// a web server hands PHP for a GET of the address below the site's root, runs Joomla's site application whole, and
+// prints after AP_MARK the status, the redirect's address, the body and the PHP errors logged.
+if (($argv[1] ?? '') === '--page') {
+    [, , $site, $target] = $argv + [null, null, '', ''];
+    $parts = parse_url((string) $site) ?: [];
+    $base = rtrim((string) ($parts['path'] ?? ''), '/');
+    [$path, $query] = array_pad(explode('?', (string) $target, 2), 2, '');
+    $cwd = (string) getcwd();
+
+    $_SERVER['HTTP_HOST'] = (string) ($parts['host'] ?? 'localhost');
+    $_SERVER['SERVER_NAME'] = (string) ($parts['host'] ?? 'localhost');
+    $_SERVER['SERVER_PORT'] = ($parts['scheme'] ?? 'https') === 'https' ? '443' : '80';
+    $_SERVER['HTTPS'] = ($parts['scheme'] ?? 'https') === 'https' ? 'on' : 'off';
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REQUEST_URI'] = $base . '/' . $target;
+    $_SERVER['SCRIPT_NAME'] = $base . '/index.php';
+    $_SERVER['SCRIPT_FILENAME'] = $cwd . '/index.php';
+    $_SERVER['PHP_SELF'] = $base . '/' . $path;
+    $_SERVER['QUERY_STRING'] = $query;
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    $_SERVER['HTTP_USER_AGENT'] = 'alfa-app-page-live-suite';
+    parse_str($query, $_GET);
+    $_POST = [];
+    $_REQUEST = $_GET;
+
+    \define('_JEXEC', 1);
+    \define('JPATH_BASE', $cwd);
+    require_once JPATH_BASE . '/includes/defines.php';
+    require_once JPATH_BASE . '/includes/framework.php';
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+    CliSessionRow::watch();
+
+    error_reporting(E_ALL);
+    ini_set('display_errors', '0');
+    $errorLog = JPATH_ROOT . '/tmp/alfa-app-page-' . bin2hex(random_bytes(6)) . '.log';
+    ini_set('log_errors', '1');
+    ini_set('error_log', $errorLog);
+
+    $container = \Joomla\CMS\Factory::getContainer();
+    $container->alias('session', 'session.cli')
+        ->alias('JSession', 'session.cli')
+        ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
+        ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
+    $container->get('config')->set('live_site', (string) $site);
+
+    $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
+    \Joomla\CMS\Factory::$application = $app;
+    $app->loadIdentity(new \Joomla\CMS\User\User(0));
+    $app->createExtensionNamespaceMap();
+
+    $level = ob_get_level();
+    ob_start();
+
+    register_shutdown_function(static function () use ($app, $level, $errorLog): void {
+        $body = '';
+
+        while (ob_get_level() > $level) {
+            $body = (string) ob_get_clean() . $body;
+        }
+
+        $headers = [];
+
+        foreach ($app->getHeaders() as $header) {
+            $headers[strtolower((string) $header['name'])] = (string) $header['value'];
+        }
+
+        $logged = is_file($errorLog) ? (string) file_get_contents($errorLog) : '';
+        is_file($errorLog) && unlink($errorLog);
+        $error = error_get_last();
+
+        echo "\n" . AP_MARK . json_encode([
+            'status' => (int) ($headers['status'] ?? 200),
+            'location' => $headers['location'] ?? null,
+            'body' => base64_encode($body),
+            'fatal' => \in_array($error['type'] ?? 0, [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true) ? (string) strtok((string) $error['message'], "\n") : '',
+            'log' => $logged,
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+    });
+
+    $app->execute();
+
+    exit(0);
+}
+
+\define('_JEXEC', 1);
+\define('JPATH_BASE', (string) getcwd());
+
+if (!is_file(JPATH_BASE . '/includes/defines.php')) {
+    fwrite(STDERR, "Run from the site's root.\n");
+    exit(2);
+}
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+CliSessionRow::watch();
+
+use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
+
+foreach (['mod_alfa_catalog', 'mod_alfa_cart', 'mod_alfa_search'] as $module) {
+    if (!is_file(JPATH_SITE . '/modules/' . $module . '/' . $module . '.xml')) {
+        fwrite(STDERR, "{$module} is not installed on this site.\n");
+        exit(2);
+    }
+}
+
+$options = getopt('', ['position:']);
+$db = Factory::getContainer()->get(DatabaseInterface::class);
+$config = Factory::getContainer()->get('config');
+$live = rtrim(trim((string) $config->get('live_site')), '/');
+$site = ($live !== '' ? $live : 'https://alfa.demosites.gr') . '/';
+$run = bin2hex(random_bytes(4));
+$pass = 0;
+$fail = 0;
+
+/**
+ * One check: what is got against what is wanted.
+ *
+ * @param string $what What the check proves.
+ * @param mixed $got What the page says.
+ * @param mixed $want What it must say.
+ *
+ * @return void
+ */
+function check(string $what, mixed $got, mixed $want): void
+{
+    global $pass, $fail;
+
+    if ($got === $want) {
+        $pass++;
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL  {$what}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+}
+
+/**
+ * One storefront page, read in a process of its own (the page process above), one redirect followed.
+ *
+ * @param string $site The site's root address.
+ * @param string $target The address below the root.
+ *
+ * @return array{status: int, location: ?string, body: string, fatal: string, log: string}|null The answer, null when
+ *         the process did not answer.
+ */
+function page(string $site, string $target): ?array
+{
+    for ($hop = 0; $hop < 2; $hop++) {
+        $process = proc_open([PHP_BINARY, __FILE__, '--page', $site, $target], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, JPATH_BASE);
+
+        if (!\is_resource($process)) {
+            return null;
+        }
+
+        fclose($pipes[0]);
+        $output = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $at = strrpos($output, AP_MARK);
+        $answer = $at === false ? null : json_decode(trim(substr($output, $at + \strlen(AP_MARK))), true);
+
+        if (!\is_array($answer)) {
+            echo '  note the page process did not answer: ', trim(substr($output, 0, 1500)), "\n";
+
+            return null;
+        }
+
+        $answer['body'] = (string) base64_decode((string) $answer['body']);
+        $location = (string) ($answer['location'] ?? '');
+
+        if ($answer['status'] < 300 || $answer['status'] >= 400 || $location === '') {
+            return $answer;
+        }
+
+        // The redirect's address, below the site's root.
+        $path = (string) parse_url($location, PHP_URL_PATH);
+        $query = (string) parse_url($location, PHP_URL_QUERY);
+        $basePath = rtrim((string) parse_url($site, PHP_URL_PATH), '/');
+        $target = ltrim(substr($path, \strlen($basePath)), '/') . ($query !== '' ? '?' . $query : '');
+    }
+
+    return $answer;
+}
+
+/**
+ * A page's markup as a document to query.
+ *
+ * @param string $html The page.
+ *
+ * @return DOMXPath The document's query.
+ */
+function document_of(string $html): DOMXPath
+{
+    $document = new DOMDocument();
+    $previous = libxml_use_internal_errors(true);
+    $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_COMPACT);
+    libxml_clear_errors();
+    libxml_use_internal_errors($previous);
+
+    return new DOMXPath($document);
+}
+
+/** An XPath test for one class in an element's class list. */
+$class = static fn (string $name): string => "contains(concat(' ', normalize-space(@class), ' '), ' {$name} ')";
+
+// The position the six modules go to.
+$position = (string) ($options['position'] ?? '');
+
+if ($position === '') {
+    $position = (string) $db->setQuery(
+        $db->getQuery(true)
+            ->select($db->quoteName('position'))
+            ->from($db->quoteName('#__modules'))
+            ->where([$db->quoteName('client_id') . ' = 0', $db->quoteName('published') . ' = 1', $db->quoteName('module') . ' = ' . $db->quote('mod_alfa_cart'), $db->quoteName('position') . ' <> ' . $db->quote('')])
+            ->order($db->quoteName('id')),
+        0,
+        1,
+    )->loadResult();
+}
+
+if ($position === '') {
+    $position = (string) $db->setQuery(
+        $db->getQuery(true)
+            ->select($db->quoteName('m.position'))
+            ->from($db->quoteName('#__modules', 'm'))
+            ->join('INNER', $db->quoteName('#__modules_menu', 'mm'), $db->quoteName('mm.moduleid') . ' = ' . $db->quoteName('m.id') . ' AND ' . $db->quoteName('mm.menuid') . ' = 0')
+            ->where([$db->quoteName('m.client_id') . ' = 0', $db->quoteName('m.published') . ' = 1', $db->quoteName('m.position') . ' <> ' . $db->quote('')])
+            ->group($db->quoteName('m.position'))
+            ->order('COUNT(*) DESC'),
+        0,
+        1,
+    )->loadResult();
+}
+
+if ($position === '') {
+    fwrite(STDERR, "No position found that the site shows on every page: give one as --position=<name>.\n");
+    exit(2);
+}
+
+// The product: the first card of the products list a visitor sees.
+$list = page($site, 'index.php?option=com_alfa&view=items&alfaapp=' . $run);
+$product = 0;
+
+if ($list !== null && preg_match('/<article class="list-item" data-item-id="(\d+)"/', $list['body'], $found)) {
+    $product = (int) $found[1];
+}
+
+if ($product === 0) {
+    fwrite(STDERR, "The products list shows a visitor no product: the suite has no product page to read.\n");
+    exit(2);
+}
+
+$count = static fn (string $table): int => (int) $db->setQuery($db->getQuery(true)->select('COUNT(*)')->from($db->quoteName($table)))->loadResult();
+$before = ['#__modules' => $count('#__modules'), '#__modules_menu' => $count('#__modules_menu')];
+
+// The six modules of this run, on every page.
+$modules = [
+    'catalog-two-tabs' => ['mod_alfa_catalog', ['tabs' => [['kind' => 'products', 'limit' => 4], ['kind' => 'categories', 'cat_limit' => 4]], 'owncache' => 0]],
+    'catalog-one-tab' => ['mod_alfa_catalog', ['tabs' => [['kind' => 'products', 'limit' => 4]], 'owncache' => 0]],
+    'cart-one' => ['mod_alfa_cart', []],
+    'cart-two' => ['mod_alfa_cart', []],
+    'search-one' => ['mod_alfa_search', []],
+    'search-two' => ['mod_alfa_search', []],
+];
+$ids = [];
+
+$remove = static function () use (&$ids, $db): void {
+    if ($ids === []) {
+        return;
+    }
+
+    $list = array_values(array_map('intval', $ids));
+    $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__modules_menu'))->whereIn($db->quoteName('moduleid'), $list))->execute();
+    $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__modules'))->whereIn($db->quoteName('id'), $list))->execute();
+    $ids = [];
+};
+
+register_shutdown_function($remove);
+
+try {
+    foreach ($modules as $name => [$module, $params]) {
+        $row = (object) [
+            'title' => 'alfa-app suite ' . $run . ' ' . $name,
+            'note' => 'alfa-app-page-live-suite, removed when the run ends',
+            'content' => '',
+            'ordering' => 99,
+            'position' => $position,
+            'published' => 1,
+            'module' => $module,
+            'access' => 1,
+            'showtitle' => 0,
+            'params' => json_encode((object) $params),
+            'client_id' => 0,
+            'language' => '*',
+        ];
+        $db->insertObject('#__modules', $row, 'id');
+        $ids[$name] = (int) $row->id;
+        $db->setQuery(
+            $db->getQuery(true)
+                ->insert($db->quoteName('#__modules_menu'))
+                ->columns([$db->quoteName('moduleid'), $db->quoteName('menuid')])
+                ->values(':moduleid, 0')
+                ->bind(':moduleid', $ids[$name], ParameterType::INTEGER),
+        )->execute();
+    }
+
+    $answer = page($site, 'index.php?option=com_alfa&view=item&id=' . $product . '&alfaapp=' . $run);
+} finally {
+    $shown = $ids;
+    $remove();
+}
+
+$after = ['#__modules' => $count('#__modules'), '#__modules_menu' => $count('#__modules_menu')];
+$left = (int) $db->setQuery($db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__modules'))->where($db->quoteName('title') . ' LIKE ' . $db->quote('alfa-app suite ' . $run . '%')))->loadResult();
+
+if ($answer === null) {
+    check('[AP5] the product page answered', false, true);
+} else {
+    check('[AP5] the product page answered 200 and logged no PHP error', [$answer['status'], $answer['fatal'], trim($answer['log'])], [200, '', '']);
+
+    $x = document_of($answer['body']);
+
+    // [AP1] The page's id.
+    $wrappers = $x->query('//*[@id="alfa-app"]');
+    $wrapper = $wrappers->item(0);
+    check('[AP1] ★ the id alfa-app is on the page exactly once', $wrappers->length, 1);
+    check(
+        '[AP1] ★ it is the component\'s wrapper: the class alfa-app, the product page\'s view',
+        $wrapper instanceof DOMElement ? [\in_array('alfa-app', preg_split('/\s+/', $wrapper->getAttribute('class')), true), $wrapper->getAttribute('data-view')] : null,
+        [true, 'item'],
+    );
+
+    // [AP2] The modules' roots.
+    $own = [];
+
+    foreach ($shown as $name => $id) {
+        $root = str_starts_with($name, 'catalog') ? 'mod-alfa-catalog-' . $id : (str_starts_with($name, 'cart') ? 'mod-alfa-cart-' . $id : 'alfasearch-wrapper-' . $id);
+        $found = $x->query('//*[' . $class($root) . ']');
+        $own[$name] = $found->length === 1 && $found->item(0) instanceof DOMElement && \in_array('alfa-app', preg_split('/\s+/', $found->item(0)->getAttribute('class')), true);
+    }
+
+    check('[AP2] ★ the six modules are on the page, each root once and carrying alfa-app (position ' . $position . ')', $own, array_fill_keys(array_keys($modules), true));
+
+    $without = [];
+
+    foreach (['mod-alfa-catalog', 'mod-alfa-cart', 'mod-alfa-filters-wrapper', 'alfasearch-wrapper'] as $root) {
+        foreach ($x->query('//*[' . $class($root) . ' and not(' . $class('alfa-app') . ')]') as $element) {
+            $without[] = $root . ': ' . ($element instanceof DOMElement ? $element->getAttribute('class') : '');
+        }
+    }
+
+    check('[AP2] ★ every root of the shop\'s modules on the page carries alfa-app', $without, []);
+
+    // [AP3] No id twice.
+    $seen = [];
+
+    foreach ($x->query('//*[@id]') as $element) {
+        if ($element instanceof DOMElement) {
+            $seen[$element->getAttribute('id')] = ($seen[$element->getAttribute('id')] ?? 0) + 1;
+        }
+    }
+
+    check('[AP3] the page has ids to compare', \count($seen) > 10, true);
+    check('[AP3] ★ no id repeats in the page', array_filter($seen, static fn (int $times): bool => $times > 1), []);
+
+    // [AP4] The pairs inside the shop's class.
+    $broken = [];
+
+    foreach ($x->query('//*[' . $class('alfa-app') . ']//*[@for or @aria-controls or @aria-labelledby or @aria-describedby]') as $element) {
+        if (!$element instanceof DOMElement) {
+            continue;
+        }
+
+        foreach (['for', 'aria-controls', 'aria-labelledby', 'aria-describedby'] as $attribute) {
+            foreach (preg_split('/\s+/', trim($element->getAttribute($attribute)), -1, PREG_SPLIT_NO_EMPTY) as $named) {
+                if (!isset($seen[$named])) {
+                    $broken[] = $attribute . '=' . $named;
+                }
+            }
+        }
+    }
+
+    check('[AP4] every for and aria reference inside the shop\'s class names an id the page has', array_values(array_unique($broken)), []);
+}
+
+// [T1] This run's modules are gone.
+check('[T1] the modules table and its pages table hold exactly the rows they held, this run\'s six gone', [$after, $left], [$before, 0]);
+
+echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+
+exit($fail ? 1 : 0);
