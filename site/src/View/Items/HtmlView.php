@@ -204,9 +204,9 @@ class HtmlView extends BaseHtmlView
     private array $cardImagesCache = [];
 
     /**
-     * The reload context of a card drawn outside a listing, a related product's on a product page or a product's a text
-     * names ({@see \Alfa\Component\Alfa\Site\Service\Catalog\ProductCards}): its reload URL carries it, so the card
-     * is drawn again from the same levels it was drawn from ({@see self::cardsFor()}).
+     * The reload context of a card drawn outside a listing, a related product's on a product page or a product's an
+     * extension draws in a text: its reload URL carries it, so the card is drawn again from the same levels it was drawn
+     * from ({@see self::cardsFor()}).
      *
      * @since  2.3.0
      */
@@ -657,7 +657,7 @@ class HtmlView extends BaseHtmlView
 
     /**
      * The cards of these products as the listing draws them, for cards drawn outside a listing: the product page's
-     * related products, and the products and categories a text names (ProductCards). Each goes through the listing's
+     * related products, and the cards an extension draws in a text. Each goes through the listing's
      * own card template ({@see self::cardTplFor()}), its images part and its slider, price, stock line and buy form, so
      * a template's override of the card shows here too. A card's levels are the product's own, then its default
      * category's (stamped by the model, which reads these products with no category of its own), then the Options; no
@@ -788,9 +788,10 @@ class HtmlView extends BaseHtmlView
 
     /**
      * The menu item's or the Options' choice of the cards' images, for the rows that set none of their own: the
-     * sub-template of the "card_images" slot and how many images its slider shows (0 for all). The listing then
-     * declares the slider's script: a card a filter or a variant change swaps in may be a slider card on a page that
-     * drew none, and a page without one leaves it nothing to do.
+     * sub-template of the "card_images" slot and how many images its slider shows (0 for all). The slider's script is
+     * among the files every page of cards loads ({@see \Alfa\Component\Alfa\Site\Helper\CardAssets::cards()}): a card a
+     * filter or a variant change swaps in may be a slider card on a page that drew none, and a page without one leaves
+     * it nothing to do.
      *
      * @param string $layout The view's active main layout, for variants an alternative layout ships
      *
@@ -805,8 +806,6 @@ class HtmlView extends BaseHtmlView
             layout: $layout,
         );
         $this->cardImagesCount = max(0, (int) $this->params->get('items_card_images_count', 0));
-
-        $this->getDocument()->getWebAssetManager()->useScript('com_alfa.card.slider');
     }
 
     /**

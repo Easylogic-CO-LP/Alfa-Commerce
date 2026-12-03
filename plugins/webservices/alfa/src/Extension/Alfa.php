@@ -181,6 +181,8 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/users/:id/credit', 'users.credit', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/users/:id/credit/add', 'users.addCredit', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/users/:id/credit/deduct', 'users.deductCredit', ['id' => '\d+'], $defaults),
+            // A credit account by the Joomla user id it is kept under, the deleted customer's kept for the books included.
+            new Route(['GET'], 'v1/alfa/credit-accounts/:id', 'users.creditAccount', ['id' => '\d+'], $defaults),
             new Route(['GET'], 'v1/alfa/users/:id/addresses', 'users.addresses', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/users/:id/addresses', 'users.addAddress', ['id' => '\d+'], $defaults),
             new Route(['PATCH'], 'v1/alfa/users/:id/addresses/:addressId', 'users.updateAddress', ['id' => '\d+', 'addressId' => '\d+'], $defaults),

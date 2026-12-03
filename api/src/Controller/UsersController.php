@@ -103,6 +103,7 @@ class UsersController extends ApiController
     {
         return [
             'credit' => ['view'],
+            'creditAccount' => ['view'],
             'addCredit' => ['edit'],
             'deductCredit' => ['edit'],
             'addresses' => ['view'],
@@ -127,7 +128,32 @@ class UsersController extends ApiController
     {
         [$profileId, $userId] = $this->requireAccount();
 
-        return $this->answer(data: $this->creditOf(profileId: $profileId, userId: $userId));
+        return $this->answer(data: $this->creditOf(id: $profileId, userId: $userId));
+    }
+
+    /**
+     * A credit account by the Joomla user id it is kept under, the id_user every credit answer carries: its balance and
+     * entries as the Credit tab shows them, and its holder. The account of a deleted customer is kept for the books and
+     * reads here as it did, its holder of kind deleted with the name and e-mail address the account kept. The answer's id
+     * is the route's, the user id.
+     *
+     * GET v1/alfa/credit-accounts/:id
+     *
+     * @return static
+     *
+     * @throws ResourceNotFound When no account and no credit account go by that id (404).
+     *
+     * @since  2.3.0
+     */
+    public function creditAccount()
+    {
+        $userId = $this->routeId(name: 'id');
+
+        if ($userId <= 0 || CustomerCreditLedger::holder(userId: $userId)['kind'] === 'none') {
+            throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
+        }
+
+        return $this->answer(data: $this->creditOf(id: $userId, userId: $userId));
     }
 
     /**
@@ -294,7 +320,7 @@ class UsersController extends ApiController
             return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: Text::_('COM_ALFA_USER_CREDIT_NOT_RECORDED'), status: Refusal::CONFLICT)]);
         }
 
-        $this->answer(data: $this->creditOf(profileId: $profileId, userId: $userId), warnings: $warnings);
+        $this->answer(data: $this->creditOf(id: $profileId, userId: $userId), warnings: $warnings);
         ApiDocument::of($this->app->getDocument())->addMeta('entry', [
             'id' => (int) $entry->id,
             'amount' => PublishedDecimal::money(Money::of((string) $entry->amount, $wallet)),
@@ -402,22 +428,23 @@ class UsersController extends ApiController
     }
 
     /**
-     * The account as the Credit tab shows it.
+     * The account as the Credit tab shows it, and its holder ({@see CustomerCreditLedger::holder()}).
      *
-     * @param int $profileId The customer's profile.
-     * @param int $userId Its Joomla user id.
+     * @param int $id The answer's id, the route's: the customer's profile, or for v1/alfa/credit-accounts/:id the user id.
+     * @param int $userId The Joomla user id the account is kept under.
      *
      * @return array<string, mixed>
      *
      * @since  2.3.0
      */
-    private function creditOf(int $profileId, int $userId): array
+    private function creditOf(int $id, int $userId): array
     {
         $wallet = Currency::getDefault();
 
         return [
-            'id' => $profileId,
+            'id' => $id,
             'id_user' => $userId,
+            'holder' => CustomerCreditLedger::holder(userId: $userId),
             'currency' => $wallet->getCode(),
             'balance' => PublishedDecimal::money(CustomerCreditLedger::balanceMoney($userId)),
             'entries' => array_map(static fn (object $entry): array => [

@@ -92,34 +92,6 @@
       ]
     },
     {
-      "name": "com_alfa.editor-button",
-      "type": "script",
-      "uri": "com_alfa/admin/editor-button.min.js",
-      "dependencies": [
-        "core",
-        "editors"
-      ],
-      "attributes": {
-        "type": "module"
-      }
-    },
-    {
-      "name": "com_alfa.editor-window",
-      "type": "style",
-      "uri": "com_alfa/admin/editor-window.min.css"
-    },
-    {
-      "name": "com_alfa.editor-window",
-      "type": "script",
-      "uri": "com_alfa/admin/editor-window.min.js",
-      "dependencies": [
-        "core"
-      ],
-      "attributes": {
-        "defer": true
-      }
-    },
-    {
       "name": "com_alfa.section-variables",
       "type": "style",
       "uri": "com_alfa/admin/section-variables.min.css"
@@ -322,14 +294,6 @@
       "name": "com_alfa.tokens",
       "type": "style",
       "uri": "com_alfa/site/tokens.min.css"
-    },
-    {
-      "name": "com_alfa.variables",
-      "type": "style",
-      "uri": "com_alfa/site/variables.min.css",
-      "dependencies": [
-        "com_alfa.tokens"
-      ]
     },
     {
       "name": "com_alfa.stepper",

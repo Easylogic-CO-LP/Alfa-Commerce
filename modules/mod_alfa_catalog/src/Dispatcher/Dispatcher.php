@@ -11,12 +11,12 @@ namespace Alfa\Module\AlfaCatalog\Site\Dispatcher;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Site\Helper\CardAssets;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Module\AlfaCatalog\Site\Helper\AlfaCatalogHelper;
 use Alfa\Module\AlfaCatalog\Site\Provider\Providers;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Session\Session;
 use Joomla\Registry\Registry;
 use Throwable;
 
@@ -171,13 +171,7 @@ class Dispatcher extends AbstractModuleDispatcher
         // and re-pricing are CSRF-protected posts; on a page where no component published the token, the card
         // scripts still need one.
         if ($needs['buy'] && $this->cardsSell()) {
-            $wa->useScript('core')
-                ->useScript('com_alfa.item.recalculate')
-                ->usePreset('com_alfa.item.addtocart')
-                ->useScript('com_alfa.item.variant')
-                ->useScript('com_alfa.showon.engine');
-
-            $document->addScriptOptions('csrf.token', Session::getFormToken());
+            CardAssets::buy(document: $document);
         }
 
         // Every grid tab's gap and columns, on wide screens and at the module's two widths; then the cards: what

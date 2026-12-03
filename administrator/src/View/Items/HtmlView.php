@@ -14,10 +14,8 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
@@ -55,63 +53,6 @@ class HtmlView extends BaseHtmlView
     public $filterForm;
 
     public $activeFilters;
-
-    /**
-     * The modal layout picks a product for a form's product field (Modal_Item): its name sends the product's id.
-     *
-     * @since  2.3.0
-     */
-    public const PICK_RECORD = 'record';
-
-    /**
-     * The modal layout is the Fields tab of the editor's Alfa Commerce window in a text of no product: a product's
-     * Choose opens the fields of that product ({@see EditorWindow::fields()}).
-     *
-     * @since  2.3.0
-     */
-    public const PICK_FOR_FIELDS = 'fields';
-
-    /**
-     * The modal layout is the Products tab of the editor's Alfa Commerce window: a product's Link, Card and Parts, and
-     * its variants' cards.
-     *
-     * @since  2.3.0
-     */
-    public const PICK_TOKEN = 'token';
-
-    /**
-     * What choosing a product in the modal layout does, by what opened it ({@see self::preparePicker()}).
-     *
-     * @since  2.3.0
-     */
-    public string $pick = self::PICK_RECORD;
-
-    /**
-     * The tabs of the editor's window the user may open, the tab => its address ({@see EditorWindow::tabs()}); none
-     * for a form's product field.
-     *
-     * @var array<string, string>
-     * @since  2.3.0
-     */
-    public array $windowTabs = [];
-
-    /**
-     * The published variants of the products of the modal's page, by product id, for the Products tab: each
-     * variant's number, name, SKU and values by field
-     * ({@see \Alfa\Component\Alfa\Administrator\Model\ItemsModel::pickerVariants()}).
-     *
-     * @var array<int, list<array{id: int, label: string, sku: string, selection: array<int, int>}>>
-     * @since  2.3.0
-     */
-    public array $pickVariants = [];
-
-    /**
-     * The editor button's window the modal layout is a page of: its editor ('' for a form's product field), the screen
-     * the editor writes on and, on a product's own screen, the product being edited.
-     *
-     * @since  2.3.0
-     */
-    public EditorWindow $window;
 
     /**
      * The Reach layout's heading: the rule, its standing (DiscountReach::standing()) and the bounded live count of the
@@ -195,9 +136,7 @@ class HtmlView extends BaseHtmlView
         // The modal layout picks a product by its name: no prices and no toolbar either.
         if ($this->getLayout() === 'reach') {
             $this->prepareReach();
-        } elseif ($this->getLayout() === 'modal') {
-            $this->preparePicker();
-        } else {
+        } elseif ($this->getLayout() !== 'modal') {
             $this->preparePrices();
             $this->stockPerLocation = \count(LocationPolicy::enabledIds(db: Factory::getContainer()->get(DatabaseInterface::class))) > 1;
             $this->addToolbar();
@@ -265,82 +204,13 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The modal layout: what choosing a product does, by what opened the modal. A form's product field opens it with
-     * no editor; the editor's Alfa Commerce window opens it as its Products tab, and with fields=1 as its Fields tab in
-     * a text of no product, to choose whose fields.
-     *
-     * @since  2.3.0
-     */
-    private function preparePicker(): void
-    {
-        $input = Factory::getApplication()->getInput();
-        $this->window = EditorWindow::fromRequest(input: $input);
-
-        $this->pick = match (true) {
-            $this->window->editor === '' => self::PICK_RECORD,
-            RequestScalar::int(input: $input, name: 'fields') === 1 => self::PICK_FOR_FIELDS,
-            default => self::PICK_TOKEN,
-        };
-
-        if ($this->pick !== self::PICK_RECORD) {
-            $this->windowTabs = $this->window->tabs(user: $this->getCurrentUser());
-        }
-
-        // The Products tab lists each product's variants under it, each a card of its own and a combination of Parts.
-        if ($this->pick === self::PICK_TOKEN) {
-            $this->pickVariants = Models::of($this->getModel(), ItemsModel::class)->pickerVariants(
-                itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
-            );
-        }
-    }
-
-    /**
-     * The modal layout's own address, which its search, ordering and pages post to: what opened it travels with it.
+     * The modal layout's own address, which its search, ordering and pages post to.
      *
      * @since  2.3.0
      */
     public function pickAddress(): string
     {
-        return match ($this->pick) {
-            self::PICK_FOR_FIELDS => $this->window->productsForFields(),
-            self::PICK_TOKEN => $this->window->products(),
-            default => 'index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1&' . Session::getFormToken() . '=1',
-        };
-    }
-
-    /**
-     * Where a product's Choose leads in the Fields tab: the fields of that product.
-     *
-     * @param int $itemId The product.
-     *
-     * @since  2.3.0
-     */
-    public function fieldsAddress(int $itemId): string
-    {
-        return $this->window->fields(itemId: $itemId);
-    }
-
-    /**
-     * A product's page as a link in a text stores it: the plain address of the product in its main category (else its
-     * first), index.php?option=com_alfa&view=item&id=12&category_id=3. Joomla's System SEF plugin turns it into the
-     * page's address when the text is shown, in the reader's language: a product has one number in every language,
-     * so the address names no language (the router builds the alias of the language the page is shown in), unlike
-     * Joomla's article links, which name the article's own language.
-     *
-     * @param object $item A row of the list.
-     *
-     * @since  2.3.0
-     */
-    public function productAddress(object $item): string
-    {
-        $categoryId = (int) ($item->id_category_default ?? 0);
-
-        if ($categoryId <= 0) {
-            $first = array_key_first((array) ($item->categories ?? []));
-            $categoryId = (int) ($first ?? 0);
-        }
-
-        return 'index.php?option=com_alfa&view=item&id=' . (int) $item->id . ($categoryId > 0 ? '&category_id=' . $categoryId : '');
+        return 'index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1&' . Session::getFormToken() . '=1';
     }
 
     /**

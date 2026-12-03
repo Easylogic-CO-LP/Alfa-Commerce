@@ -781,3 +781,14 @@ ALTER TABLE `#__alfa_form_fields` ADD COLUMN `checked_out_time` datetime DEFAULT
 
 ALTER TABLE `#__alfa_media` MODIFY `path` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'The image: its file from the site''s root (images/commerce/photo.jpg), or for type url the outside address whole';
 ALTER TABLE `#__alfa_media` MODIFY `thumbnail` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'The thumbnail file from the site''s root; empty or NULL for none';
+
+-- A credit account whose holder's account was deleted
+
+-- The account and its entries stay for the books when the holder's Joomla account is deleted; the account keeps who it
+-- was, as an order keeps its customer, and when. Additions only; each statement carries the CAN FAIL marker, so an
+-- update run again finds the column and goes on. A site that ran an earlier copy of this file gets them from
+-- script.php. The install SQL creates the same columns.
+
+ALTER TABLE `#__alfa_customer_credit_accounts` ADD COLUMN `customer_name` varchar(400) NOT NULL DEFAULT '' COMMENT 'The holder''s name when the holder''s account was deleted, as an order keeps its customer; empty while the account exists' AFTER `modified` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_customer_credit_accounts` ADD COLUMN `customer_email` varchar(254) NOT NULL DEFAULT '' COMMENT 'The holder''s e-mail address when the holder''s account was deleted; empty while the account exists' AFTER `customer_name` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_customer_credit_accounts` ADD COLUMN `holder_deleted` datetime DEFAULT NULL COMMENT 'When the holder''s Joomla account was deleted (UTC); NULL while it exists. The account and its entries stay for the books' AFTER `customer_email` /** CAN FAIL **/;
