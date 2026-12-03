@@ -26,7 +26,9 @@ use Throwable;
  * order.dispute_event: onAlfaDisputeChanged, once, after a dispute's committed save, written in that save only when the
  * event has a listener. Each listener is a unit and its completion is written to the task's history as it goes; a
  * listener that throws is recorded with its error and the others still run. The task then ends failed, never run again
- * by itself; staff press Run again, which calls the listeners not recorded as completed.
+ * by itself; staff press Run again, which calls the listeners not recorded as completed. A task whose order was deleted
+ * before it ran ends done without calling a listener, one line in its history saying so: its dispute went with the
+ * order, and a call without the record gives a listener nothing to act on.
  *
  * @since  2.3.0
  */
@@ -79,11 +81,22 @@ final class OrderDisputeEvent extends OrderTaskHandler
      */
     public function run(TaskRun $run): void
     {
+        if (self::orderGone(run: $run)) {
+            return;
+        }
+
         $payload = $run->payload();
         $disputeId = (int) ($payload['dispute'] ?? 0);
         $record = DisputeLedger::get(disputeId: $disputeId);
+
+        if ($record === null) {
+            // A dispute is deleted only with its order, in the same transaction: missing beside a live order, the
+            // books disagree, and staff look before any listener is told.
+            throw TaskFailure::failed(message: 'Dispute #' . $disputeId . ' of order #' . $run->subjectId() . ' does not exist.');
+        }
+
         $event = new DisputeChangedEvent(DisputeChangedEvent::NAME, [
-            'dispute' => $record === null ? null : (array) $record,
+            'dispute' => (array) $record,
             'disputeId' => $disputeId,
             'orderId' => $run->subjectId(),
             'paymentId' => (int) ($payload['payment'] ?? 0),

@@ -39,6 +39,13 @@ use Joomla\Database\ParameterType;
 abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
 {
     /**
+     * The history line of a task that ended without its work because its order no longer exists.
+     *
+     * @since  2.3.0
+     */
+    public const OUTCOME_ORDER_GONE = 'order_gone';
+
+    /**
      * What the task is, named in its timeline sentences: a text ({@see self::text()}), e.g. "the status e-mail for
      * status 3".
      *
@@ -196,6 +203,25 @@ abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
             context: ['task' => $run->id(), 'handler' => $run->handler(), 'text' => $text],
             actorId: 0,
         );
+    }
+
+    /**
+     * Whether the task's order no longer exists; when so, one line in the task's history says it, and the task ends
+     * done without its work, as every waiting task of a deleted order does.
+     *
+     * @param TaskRun $run The task.
+     *
+     * @since  2.3.0
+     */
+    protected static function orderGone(TaskRun $run): bool
+    {
+        if (self::currentStatus(orderId: $run->subjectId()) !== null) {
+            return false;
+        }
+
+        $run->note(outcome: self::OUTCOME_ORDER_GONE);
+
+        return true;
     }
 
     /**

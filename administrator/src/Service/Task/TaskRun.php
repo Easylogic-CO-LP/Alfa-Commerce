@@ -255,6 +255,19 @@ final class TaskRun
     }
 
     /**
+     * Record in the task's history why this run did what it did, e.g. that it ended without its work because its
+     * subject is gone. The line is written with the run's settle; a run whose claim was lost writes nothing.
+     *
+     * @param string $outcome The line's code, said where the history is read by COM_ALFA_TASKS_OUTCOME_ and the code.
+     *
+     * @since  2.3.0
+     */
+    public function note(string $outcome): void
+    {
+        $this->history[] = Tasks::entry(trigger: $this->trigger, userId: $this->userId, outcome: $outcome);
+    }
+
+    /**
      * Whether this task recorded a unit whose outcome is unknown: it is then never retried automatically.
      *
      * @since  2.1.4
