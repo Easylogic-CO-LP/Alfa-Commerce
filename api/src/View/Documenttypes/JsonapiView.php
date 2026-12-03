@@ -11,16 +11,17 @@ namespace Alfa\Component\Alfa\Api\View\Documenttypes;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Documenttypes view
  *
  * @since  2.0.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
+
     use ListsTranslations;
 
     /**
