@@ -277,6 +277,47 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/tasks/:id/cancel', 'tasks.cancel', ['id' => '\d+'], $defaults),
             new Route(['DELETE'], 'v1/alfa/tasks/:id', 'tasks.delete', ['id' => '\d+'], $defaults),
 
+            // Outgoing notifications (Use Maintenance Tools, as the screen): who is told of the shop's changes, webhooks
+            // and the extensions that tell other systems, with the card's Retry, Discard, Pause and Resume; and every
+            // change owed or sent, with Try again now and the Delete of a finished one.
+            new Route(['GET'], 'v1/alfa/outbound/consumers', 'outboundconsumers.displayList', [], $defaults),
+            new Route(['GET'], 'v1/alfa/outbound/consumers/:id', 'outboundconsumers.displayItem', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/consumers/:id/retry', 'outboundconsumers.retry', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/consumers/:id/discard', 'outboundconsumers.discard', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/consumers/:id/pause', 'outboundconsumers.pause', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/consumers/:id/resume', 'outboundconsumers.resume', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/outbound/deliveries', 'outbounddeliveries.displayList', [], $defaults),
+            new Route(['GET'], 'v1/alfa/outbound/deliveries/:id', 'outbounddeliveries.displayItem', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/deliveries/:id/retry', 'outbounddeliveries.trynow', ['id' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/outbound/deliveries/:id', 'outbounddeliveries.delete', ['id' => '\d+'], $defaults),
+
+            // The tools of the Tools screen and the Background toolbar, core's and the extensions' (Use Maintenance Tools):
+            // listed as their cards show them, run as their buttons run them, a single tool at once, a chunked one by
+            // its plan and its steps.
+            new Route(['GET'], 'v1/alfa/tools', 'tools.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/tools/run', 'tools.run', [], $defaults),
+            new Route(['POST'], 'v1/alfa/tools/plan', 'tools.plan', [], $defaults),
+            new Route(['POST'], 'v1/alfa/tools/chunk', 'tools.chunk', [], $defaults),
+
+            // The price check (Super User): where it stands, a section's findings, and Check again.
+            new Route(['GET'], 'v1/alfa/priceaudit', 'priceaudit.displayItem', [], $defaults),
+            new Route(['GET'], 'v1/alfa/priceaudit/findings', 'priceaudit.findings', [], $defaults),
+            new Route(['POST'], 'v1/alfa/priceaudit/recheck', 'priceaudit.recheck', [], $defaults),
+
+            // Tools > Media (Use Maintenance Tools): the media rows and the untracked files, deleted one by one or all of
+            // a kind.
+            new Route(['GET'], 'v1/alfa/media', 'media.displayList', [], $defaults),
+            new Route(['DELETE'], 'v1/alfa/media/:id', 'media.delete', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/media/untracked', 'media.untracked', [], $defaults),
+            new Route(['POST'], 'v1/alfa/media/untracked/delete', 'media.deleteFiles', [], $defaults),
+            new Route(['POST'], 'v1/alfa/media/clean', 'media.clean', [], $defaults),
+
+            // The Dashboard, as it reads for its viewer: its figures, checks and tiles, Update all, and Check again on a
+            // tile (owner:id).
+            new Route(['GET'], 'v1/alfa/dashboard', 'dashboard.displayItem', [], $defaults),
+            new Route(['POST'], 'v1/alfa/dashboard/update', 'dashboard.update', [], $defaults),
+            new Route(['POST'], 'v1/alfa/dashboard/tiles/:tile/recheck', 'dashboard.recheck', ['tile' => '[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+'], $defaults),
+
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
             // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.

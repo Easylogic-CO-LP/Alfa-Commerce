@@ -26,6 +26,34 @@
  *          finished entry 204, again 404, of one still waiting 409 (kept); Retry of a failed job while another job of
  *          the same work waits refused (409, kept failed), then 200 back in the queue; Cancel without a reason 422 at
  *          /reason, with one 200 cancelled
+ *   [TP4]  ★ Outgoing notifications, on an extension's consumer of the run's own (kind plugin) with a change given up,
+ *          one waiting out its wait and one sent: the consumers listed and read as the card shows them (404 for none);
+ *          the changes listed as the screen (waiting first, then given up, then finished), by consumer and by kind (an
+ *          unknown kind or consumer 400), read one by one; Try again now on the change given up 200 back in the queue,
+ *          on the sent one 409; the card's Retry and Discard with meta.retry and meta.discard; Pause and Resume with
+ *          the screen's sentence; Delete of a waiting change 409 (kept), of the sent one 204, again 404; every route
+ *          asks Use Maintenance Tools on the API routes page
+ *   [TP5]  ★ the tools, through the registry their buttons run: listed as their cards show them (how each runs, whether
+ *          it changes the shop; the price check a page of its own); the price index check, which only reads, run with
+ *          no key; refused at their pointers: no action, a tool no one lists, the price check's page, an owner that does
+ *          not list it, a tool that changes the shop with no key, a step with no place to start; Delete finished tasks
+ *          (the hourly prune's own rules) planned and stepped to its end, a fresh key each request, a key used again
+ *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task), deleted before any tick;
+ *          every route asks Use Maintenance Tools on the API routes page
+ *   [TP6]  ★ the price check: where it stands (its state, its sections when a result is kept); a section's findings a
+ *          page at a time with meta.total, a section the check does not have 400; Check again 202 with the run due now
+ *          (Location its task, meta.message the page's sentence), the run deleted before any tick, one already waiting
+ *          joined and kept; every route asks Super User on the API routes page
+ *   [TP7]  ★ Tools > Media, on rows and a file of the run's own (two rows of a product that does not exist, a row of a
+ *          live product, none with its file, and an upload file no row names): the rows by status (orphan, missing)
+ *          and the untracked files listed as the screen lists them, a status or a sort it does not offer 400; Delete of
+ *          one row 204, again 404; the untracked file deleted by its path (no paths 422 at /paths); Delete all of the
+ *          orphans and of the rows whose file is missing, each run only when the shop holds none of its own (said
+ *          when it holds some), a kind it does not have 422 at /kind; every route asks Use Maintenance Tools
+ *   [TP8]  ★ the Dashboard as it reads for the run's user: its figures, its checks (the figures first, the price check
+ *          among them), its tiles; Check again on the price check's tile 202, joining the run TP6 asked for (Location
+ *          its task), a tile the user does not see 404; Update all 202, every check asked for, none failed, the runs it
+ *          queued deleted before any tick and its record put back; every route asks nothing beyond the API's sign-in
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -58,7 +86,21 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.p
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
+use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\ThumbnailsRecreateJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -161,9 +203,56 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 };
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null];
+$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => [], 'once' => [], 'meta' => [], 'media' => [], 'files' => []];
 $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api): void {
     $logged = [];
+
+    // The run's media rows, and its files and folder in the upload folder.
+    if ($owned['media'] !== []) {
+        $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE id IN (" . implode(',', array_map('intval', $owned['media'])) . ')')->execute();
+        $owned['media'] = [];
+    }
+
+    foreach (array_reverse($owned['files']) as $path) {
+        if (is_file($path)) {
+            unlink($path);
+        } elseif (is_dir($path)) {
+            rmdir($path);
+        }
+    }
+
+    $owned['files'] = [];
+
+    // The one-time keys the run's tools claimed.
+    if ($owned['once'] !== []) {
+        $db->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE id_user = " . (int) $api->userId . ' AND key_hash IN ('
+            . implode(', ', array_map(static fn (string $key): string => $db->quote(hash('sha256', $key)), $owned['once'])) . ')')->execute();
+        $owned['once'] = [];
+    }
+
+    // The rows of #__alfa_meta the run's requests wrote (the thumbnails' mode, the Dashboard's last Update all), as
+    // they were: none, or the value they held.
+    foreach ($owned['meta'] as $name => $before) {
+        $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote((string) $name))->execute();
+
+        if (\is_string($before)) {
+            $db->setQuery("INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote((string) $name) . ', ' . $db->quote($before) . ')')->execute();
+        }
+    }
+
+    $owned['meta'] = [];
+
+    // The run's consumer: its changes, its row, its notices in the bell and the job that sends its changes.
+    foreach (array_map('intval', $owned['consumers']) as $consumer) {
+        $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE consumer_id = ' . $consumer)->execute();
+        $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $consumer . ' AND kind = ' . $db->quote(OutboundConsumers::KIND_PLUGIN))->execute();
+        $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE dedup_key IN ('
+            . $db->quote(OutboundConsumers::NOTICE . $consumer) . ', ' . $db->quote(OutboundConsumers::FAULT_NOTICE . $consumer) . ')')->execute();
+        $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE scope_key = ' . $db->quote(OutboundDeliveryJob::NAME . ':' . $consumer))->execute();
+        OutboundFeed::forget();
+    }
+
+    $owned['consumers'] = [];
 
     if ($owned['tasks'] !== []) {
         $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id IN (" . implode(',', array_map('intval', $owned['tasks'])) . ')')->execute();
@@ -209,6 +298,13 @@ $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api):
 register_shutdown_function($teardown);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
+
+/** A row of #__alfa_meta a request of the run writes, kept as it was before the first, put back by the teardown. */
+$remember = static function (string $name) use (&$owned, $db, $p): void {
+    if (!\array_key_exists($name, $owned['meta'])) {
+        $owned['meta'][$name] = $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($name))->loadResult();
+    }
+};
 $errors = static fn (array $answer): array => array_map(
     static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''),
     (array) ($answer['json']['errors'] ?? []),
@@ -334,6 +430,381 @@ try {
         (int) $retried['status'], (string) ($attributes($retried)['state'] ?? ''), (string) ($retried['json']['meta']['message'] ?? '') !== '',
         (int) $uncancelled['status'], $errors($uncancelled), (int) $cancelled['status'], (string) ($attributes($cancelled)['state'] ?? ''), $stateOf($job),
     ], [200, Tasks::STATE_PENDING, true, 422, ['422 /reason'], 200, Tasks::STATE_CANCELLED, Tasks::STATE_CANCELLED]);
+
+    // [TP4] Outgoing notifications: an extension's consumer of the run's own, a plugin that is not installed (the
+    // runner's ticks stay paused, so nothing is handed to it), with three changes: one given up, one waiting out its
+    // wait after a failed attempt, one sent.
+    $consumerRow = (object) ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run), 'name' => $run . ' extension',
+        'topics' => OutboundTopics::ORDER_STATUS . ',' . OutboundTopics::ORDER_CREATED, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s')];
+    $db->insertObject(OutboundFeed::CONSUMERS, $consumerRow, 'id');
+    $owned['consumers'][] = $consumer = (int) $consumerRow->id;
+    $order = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_orders'))->loadResult() + 5001;
+    $write = static function (string $topic, int $subject, string $state, string $extra) use ($db, $consumer): int {
+        $db->setQuery(
+            'INSERT INTO ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET consumer_id = ' . $consumer . ', topic = ' . $db->quote($topic) . ', subject_id = ' . $subject
+            . ', unit_id = 0, payload = ' . $db->quote($topic === OutboundTopics::ORDER_STATUS ? '1:2' : '') . ', state = ' . $db->quote($state)
+            . ', created = UTC_TIMESTAMP(6)' . $extra,
+        )->execute();
+
+        return (int) $db->insertid();
+    };
+    $given = $write(OutboundTopics::ORDER_STATUS, $order, OutboundDelivery::STATE_DEAD, ', attempts = 7, last_error = ' . $db->quote('suite: refused') . ', dead_at = UTC_TIMESTAMP(6)');
+    $waiting = $write(OutboundTopics::ORDER_STATUS, $order + 1, OutboundDelivery::STATE_PENDING, ', attempts = 2, next_attempt_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR, last_error = ' . $db->quote('suite: busy'));
+    $sent = $write(OutboundTopics::ORDER_CREATED, $order + 2, OutboundDelivery::STATE_SENT, ', sent_at = UTC_TIMESTAMP(6), sent_json = ' . $db->quote('{"id":1,"topic":"order.created"}'));
+    $deliveryRow = static fn (int $id): array => (array) ($oracle->setQuery('SELECT * FROM ' . $oracle->quoteName(OutboundFeed::DELIVERIES) . ' WHERE id = ' . $id)->loadAssoc() ?: []);
+    $consumerRoute = 'v1/alfa/outbound/consumers/' . $consumer;
+    $deliveriesRoute = 'v1/alfa/outbound/deliveries';
+
+    $consumers = $ask('GET', 'v1/alfa/outbound/consumers');
+    $listedConsumer = [];
+
+    foreach ((array) ($consumers['json']['data'] ?? []) as $one) {
+        if ((int) ($one['id'] ?? 0) === $consumer) {
+            $listedConsumer = (array) ($one['attributes'] ?? []);
+        }
+    }
+
+    $shown = static fn (array $attributes): array => array_intersect_key($attributes, array_flip(['kind', 'plugin', 'host', 'name', 'topics', 'state', 'waiting', 'dead']));
+    $readConsumer = $ask('GET', $consumerRoute);
+    check('[TP4] ★ the consumers as the card shows them: the run\'s extension, its plugin, topics, what waits and what was given up; one read; none 404', [
+        (int) $consumers['status'], $shown($listedConsumer), (int) $readConsumer['status'], $shown($attributes($readConsumer)),
+        (int) $ask('GET', 'v1/alfa/outbound/consumers/' . ($consumer + 100000))['status'],
+    ], [200, $expectedConsumer = ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run), 'host' => null, 'name' => $run . ' extension',
+        'topics' => [OutboundTopics::ORDER_CREATED, OutboundTopics::ORDER_STATUS], 'state' => 1, 'waiting' => 1, 'dead' => 1], 200, $expectedConsumer, 404]);
+
+    $byConsumer = $ask('GET', $deliveriesRoute . '?filter[consumer]=' . $consumer);
+    $byKind = $ask('GET', $deliveriesRoute . '?filter[kind]=' . OutboundConsumers::KIND_PLUGIN . '&filter[search]=' . rawurlencode('#' . $given));
+    $readDelivery = $ask('GET', $deliveriesRoute . '/' . $sent);
+    check('[TP4] ★ the changes as the screen lists them (waiting first, then given up, then finished), by consumer and by kind; one read with its consumer; refusals 400', [
+        (int) $byConsumer['status'], $ids($byConsumer), $ids($byKind),
+        (int) $readDelivery['status'], (int) ($attributes($readDelivery)['consumer_id'] ?? 0), (string) ($attributes($readDelivery)['consumer_kind'] ?? ''),
+        (string) ($attributes($readDelivery)['sent']['topic'] ?? ''),
+        (int) $ask('GET', $deliveriesRoute . '?filter[kind]=fax')['status'], (int) $ask('GET', $deliveriesRoute . '?filter[consumer]=0')['status'],
+        (int) $ask('GET', $deliveriesRoute . '?list[ordering]=topic')['status'], (int) $ask('GET', $deliveriesRoute . '/' . ($sent + 100000))['status'],
+    ], [200, [$waiting, $given, $sent], [$given], 200, $consumer, OutboundConsumers::KIND_PLUGIN, OutboundTopics::ORDER_CREATED, 400, 400, 400, 404]);
+
+    $back = $ask('POST', $deliveriesRoute . '/' . $given . '/retry');
+    $notWaiting = $ask('POST', $deliveriesRoute . '/' . $sent . '/retry');
+    check('[TP4] ★ Try again now: the change given up back in the queue, its attempts reset; on the sent one 409, kept', [
+        (int) $back['status'], (string) ($back['json']['meta']['outcome']['code'] ?? ''), (string) ($deliveryRow($given)['state'] ?? ''), (int) ($deliveryRow($given)['attempts'] ?? -1),
+        (int) $notWaiting['status'], ApiCall::errorTitle($notWaiting) !== '', (string) ($deliveryRow($sent)['state'] ?? ''),
+    ], [200, OutboundConsumers::ROW_BACK, OutboundDelivery::STATE_PENDING, 0, 409, true, OutboundDelivery::STATE_SENT]);
+
+    $giveUp = static fn () => $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET state = ' . $db->quote(OutboundDelivery::STATE_DEAD)
+        . ', pending = NULL, dead_at = UTC_TIMESTAMP(6) WHERE id = ' . $given)->execute();
+    $giveUp();
+    $retried = $ask('POST', $consumerRoute . '/retry');
+    $giveUp();
+    $discarded = $ask('POST', $consumerRoute . '/discard');
+    check('[TP4] ★ the card\'s Retry and Discard: the consumer with meta.retry (one back) and meta.discard (one discarded)', [
+        (int) $retried['status'], (int) ($retried['json']['meta']['retry']['back'] ?? -1), $retried['json']['meta']['retry']['more'] ?? null,
+        (int) $discarded['status'], (int) ($discarded['json']['meta']['discard']['discarded'] ?? -1), (string) ($deliveryRow($given)['state'] ?? ''),
+        (int) ($attributes($discarded)['dead'] ?? -1),
+    ], [200, 1, false, 200, 1, OutboundDelivery::STATE_DISCARDED, 0]);
+
+    $paused = $ask('POST', $consumerRoute . '/pause');
+    $pausedState = $count('SELECT state FROM ' . $oracle->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $consumer);
+    $resumed = $ask('POST', $consumerRoute . '/resume');
+    check('[TP4] ★ Pause and Resume: the consumer with the screen\'s sentence; none 404', [
+        (int) $paused['status'], (int) ($attributes($paused)['state'] ?? -1), $pausedState, (string) ($paused['json']['meta']['message'] ?? '') !== '',
+        (int) $resumed['status'], (int) ($attributes($resumed)['state'] ?? -1),
+        (int) $ask('POST', 'v1/alfa/outbound/consumers/' . ($consumer + 100000) . '/pause')['status'],
+    ], [200, 0, 0, true, 200, 1, 404]);
+
+    $keptWaiting = $ask('DELETE', $deliveriesRoute . '/' . $waiting);
+    $deletedSent = $ask('DELETE', $deliveriesRoute . '/' . $sent);
+    check('[TP4] ★ Delete: a change waiting 409 and kept; the sent one 204 and gone, again 404', [
+        (int) $keptWaiting['status'], $deliveryRow($waiting) !== [], (int) $deletedSent['status'], $deliveryRow($sent), (int) $ask('DELETE', $deliveriesRoute . '/' . $sent)['status'],
+    ], [409, true, 204, [], 404]);
+
+    $listedRoutes = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/outbound')) {
+            $listedRoutes[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedRoutes);
+    $tools = ['alfa.tools'];
+    check('[TP4] ★ the API routes page lists every Outgoing notifications route with Use Maintenance Tools', $listedRoutes, [
+        'DELETE v1/alfa/outbound/deliveries/:id' => $tools,
+        'GET v1/alfa/outbound/consumers' => $tools,
+        'GET v1/alfa/outbound/consumers/:id' => $tools,
+        'GET v1/alfa/outbound/deliveries' => $tools,
+        'GET v1/alfa/outbound/deliveries/:id' => $tools,
+        'POST v1/alfa/outbound/consumers/:id/discard' => $tools,
+        'POST v1/alfa/outbound/consumers/:id/pause' => $tools,
+        'POST v1/alfa/outbound/consumers/:id/resume' => $tools,
+        'POST v1/alfa/outbound/consumers/:id/retry' => $tools,
+        'POST v1/alfa/outbound/deliveries/:id/retry' => $tools,
+    ]);
+
+    // [TP5] The tools: core's, as the Tools screen and the Background toolbar list them.
+    $toolsList = $ask('GET', 'v1/alfa/tools');
+    $card = static function (string $action) use ($toolsList): array {
+        foreach ((array) ($toolsList['json']['data'] ?? []) as $one) {
+            if ((string) ($one['id'] ?? '') === 'core/com_alfa:' . $action) {
+                return (array) ($one['attributes'] ?? []);
+            }
+        }
+
+        return [];
+    };
+    $runs = static fn (array $attributes): array => array_intersect_key($attributes, array_flip(['action', 'owner', 'surface', 'runs', 'mutates', 'enabled']));
+    check('[TP5] ★ the tools as their cards show them: the price index check reads only, Delete finished tasks a chunked tool that changes the shop, the price check a page of its own', [
+        (int) $toolsList['status'], $runs($card('pricing.check')), (string) ($card('pricing.check')['title'] ?? '') !== '',
+        $runs($card('tasks.prune')), (string) ($card('pricing.audit')['runs'] ?? ''),
+    ], [200, ['action' => 'pricing.check', 'owner' => 'core/com_alfa', 'surface' => 'maintenance', 'runs' => 'single', 'mutates' => false, 'enabled' => true], true,
+        ['action' => 'tasks.prune', 'owner' => 'core/com_alfa', 'surface' => 'background', 'runs' => 'chunked', 'mutates' => true, 'enabled' => true], 'page']);
+
+    $checked = $ask('POST', 'v1/alfa/tools/run', ['action' => 'pricing.check']);
+    check('[TP5] ★ the price index check run with no key (it reads only): its sentence', [
+        (int) $checked['status'], ApiCall::errorTitle($checked), (string) ($checked['json']['data']['id'] ?? ''), (string) ($attributes($checked)['message'] ?? '') !== '',
+        $attributes($checked)['refresh'] ?? null,
+    ], [200, '', 'core/com_alfa:pricing.check', true, false]);
+
+    $key = static function (string $what) use (&$owned, $run): string {
+        return $owned['once'][] = $run . '-tool-' . $what;
+    };
+    check('[TP5] ★ refused at their pointers: no action, a tool no one lists, a page, an owner that does not list it, no key, no place to start', [
+        $errors($ask('POST', 'v1/alfa/tools/run', [])),
+        $errors($ask('POST', 'v1/alfa/tools/run', ['action' => 'nosuch.' . strtolower($run)])),
+        $errors($ask('POST', 'v1/alfa/tools/run', ['action' => 'pricing.audit'])),
+        $errors($ask('POST', 'v1/alfa/tools/run', ['action' => 'pricing.check', 'owner' => 'alfa/nosuch' . strtolower($run)])),
+        $errors($ask('POST', 'v1/alfa/tools/plan', ['action' => 'tasks.prune'])),
+        $errors($ask('POST', 'v1/alfa/tools/chunk', ['action' => 'tasks.prune', 'once' => $key('offset'), 'offset' => -1])),
+    ], [['422 /action'], ['422 /action'], ['422 /action'], ['422 /owner'], ['422 /once'], ['422 /offset']]);
+
+    $planKey = $key('plan');
+    $planned = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'tasks.prune', 'once' => $planKey]);
+    $replayed = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'tasks.prune', 'once' => $planKey]);
+    $steps = [];
+    $offset = 0;
+
+    for ($step = 1; $step <= 50; $step++) {
+        $steps[] = $answer = $ask('POST', 'v1/alfa/tools/chunk', ['action' => 'tasks.prune', 'once' => $key('step' . $step), 'offset' => $offset]);
+
+        if ((int) $answer['status'] !== 200 || ($attributes($answer)['done'] ?? true) === true) {
+            break;
+        }
+
+        $offset = (int) ($attributes($answer)['next'] ?? 0);
+    }
+
+    $last = $steps[array_key_last($steps)];
+    check('[TP5] ★ Delete finished tasks: planned (its total, no job), the same key again 409 at /once, stepped to its end with a fresh key each step', [
+        (int) $planned['status'], (int) ($attributes($planned)['total'] ?? 0) >= 1, \array_key_exists('job', $attributes($planned)) ? $attributes($planned)['job'] : 'absent',
+        (int) $replayed['status'], $errors($replayed),
+        array_values(array_unique(array_map(static fn (array $one): int => (int) $one['status'], $steps))), $attributes($last)['done'] ?? null,
+        (string) ($attributes($last)['message'] ?? '') !== '',
+    ], [200, true, null, 409, ['409 /once'], [200], true, true]);
+
+    // The gallery's missing thumbnails: the job it queues waits (every tick is paused) and is deleted with the run's
+    // tasks; one already waiting or running is joined, and kept.
+    $remember(ThumbnailRecreation::META);
+    $activeThumbnails = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE scope_key = " . $db->quote(ThumbnailsRecreateJob::NAME)
+        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
+    $queued = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'media.thumbnails.missing', 'once' => $key('thumbnails')]);
+    $thumbnailsJob = (int) ($attributes($queued)['job'] ?? 0);
+
+    if ($activeThumbnails === 0 && $thumbnailsJob > 0) {
+        $owned['tasks'][] = $thumbnailsJob;
+    }
+
+    check('[TP5] ★ a tool that queues a job: 202 with the job, Location the task (one already waiting joined)', [
+        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > 0, str_ends_with((string) ($queued['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $thumbnailsJob),
+        $activeThumbnails === 0 || $thumbnailsJob === $activeThumbnails,
+    ], [202, '', true, true, true]);
+
+    $listedTools = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/tools')) {
+            $listedTools[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedTools);
+    check('[TP5] ★ the API routes page lists every tools route with Use Maintenance Tools', $listedTools, [
+        'GET v1/alfa/tools' => $tools,
+        'POST v1/alfa/tools/chunk' => $tools,
+        'POST v1/alfa/tools/plan' => $tools,
+        'POST v1/alfa/tools/run' => $tools,
+    ]);
+
+    // [TP6] The price check, as its page reads it; its run asked for waits (every tick is paused) and is deleted with
+    // the run's tasks, one already waiting or running joined and kept.
+    $standing = $ask('GET', 'v1/alfa/priceaudit');
+    $standingState = (string) ($attributes($standing)['state'] ?? '');
+    $sectionsShown = \is_array($attributes($standing)['sections'] ?? null) ? array_keys($attributes($standing)['sections']) : [];
+    $findings = $ask('GET', 'v1/alfa/priceaudit/findings?filter[section]=' . PriceAudit::SECTION_UNPRICED . '&page[limit]=5');
+    $findingIds = array_map(static fn (array $one): string => (string) ($one['id'] ?? ''), (array) ($findings['json']['data'] ?? []));
+    check('[TP6] ★ the price check as its page reads it; a section\'s findings a page at a time; a section it does not have 400', [
+        (int) $standing['status'], \in_array($standingState, [PriceAuditStore::STATE_NEVER, PriceAuditStore::STATE_RUNNING, PriceAuditStore::STATE_COMPLETE, PriceAuditStore::STATE_STALE, PriceAuditStore::STATE_FAILED], true),
+        array_diff($sectionsShown, PriceAudit::SECTIONS), (int) $findings['status'], \is_int($findings['json']['meta']['total'] ?? null), \count($findingIds) <= 5,
+        array_values(array_filter($findingIds, static fn (string $id): bool => !str_starts_with($id, PriceAudit::SECTION_UNPRICED . ':'))),
+        (int) $ask('GET', 'v1/alfa/priceaudit/findings?filter[section]=prices')['status'], (int) $ask('GET', 'v1/alfa/priceaudit/findings')['status'],
+    ], [200, true, [], 200, true, true, [], 400, 400]);
+
+    $activeCheck = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE handler = " . $db->quote(PriceAuditJob::NAME)
+        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
+    $rechecked = $ask('POST', 'v1/alfa/priceaudit/recheck');
+    $checkJob = (int) ($attributes($rechecked)['job']['id'] ?? 0);
+
+    if ($activeCheck === 0 && $checkJob > 0) {
+        $owned['tasks'][] = $checkJob;
+    }
+
+    check('[TP6] ★ Check again: 202 with the run due now, Location its task, the page\'s sentence (one already waiting joined)', [
+        (int) $rechecked['status'], ApiCall::errorTitle($rechecked), $checkJob > 0, (string) ($attributes($rechecked)['state'] ?? ''),
+        str_ends_with((string) ($rechecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $checkJob), (string) ($rechecked['json']['meta']['message'] ?? '') !== '',
+        $activeCheck === 0 || $checkJob === $activeCheck,
+    ], [202, '', true, PriceAuditStore::STATE_RUNNING, true, true, true]);
+
+    $listedCheck = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/priceaudit')) {
+            $listedCheck[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedCheck);
+    check('[TP6] ★ the API routes page lists every price check route with Super User', $listedCheck, [
+        'GET v1/alfa/priceaudit' => ['core.admin'],
+        'GET v1/alfa/priceaudit/findings' => ['core.admin'],
+        'POST v1/alfa/priceaudit/recheck' => ['core.admin'],
+    ]);
+
+    // [TP7] Tools > Media: rows and a file of the run's own, in a folder of its own inside the upload folder.
+    $uploadRoot = rtrim(MediaHelper::getUploadRoot(), '/');
+    $folder = 'suite-' . strtolower($run);
+    $relative = ltrim(substr($uploadRoot, \strlen(rtrim(JPATH_ROOT, '/'))), '/') . '/' . $folder;
+    $ghost = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_items`") + 100000;
+    $live = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_items`");
+    $mediaRow = static function (int $itemId, string $name) use ($db, $relative, &$owned): int {
+        $row = (object) ['item_id' => $itemId, 'type' => 'image', 'path' => $relative . '/' . $name, 'thumbnail' => '', 'alt' => '', 'ordering' => 0, 'origin' => 'item'];
+        $db->insertObject('#__alfa_media', $row, 'id');
+
+        return $owned['media'][] = (int) $row->id;
+    };
+    $orphanOne = $mediaRow($ghost, 'gone-one.webp');
+    $orphanTwo = $mediaRow($ghost, 'gone-two.webp');
+    $missingOne = $live > 0 ? $mediaRow($live, 'gone-three.webp') : 0;
+    $owned['files'][] = $uploadRoot . '/' . $folder;
+    mkdir($uploadRoot . '/' . $folder, 0755, true);
+    $owned['files'][] = $uploadRoot . '/' . $folder . '/stray.txt';
+    file_put_contents($uploadRoot . '/' . $folder . '/stray.txt', 'suite');
+    $search = '&filter[search]=' . rawurlencode($folder);
+    $mediaIds = static fn (array $answer): array => array_map(static fn (array $one): int => (int) ($one['id'] ?? 0), (array) ($answer['json']['data'] ?? []));
+    $orphans = $ask('GET', 'v1/alfa/media?filter[status]=orphan' . $search . '&list[ordering]=id&list[direction]=asc');
+    $missing = $ask('GET', 'v1/alfa/media?filter[status]=missing' . $search . '&list[ordering]=id&list[direction]=asc');
+    $firstOrphan = (array) ($orphans['json']['data'][0]['attributes'] ?? []);
+    $untracked = $ask('GET', 'v1/alfa/media/untracked?filter[search]=' . rawurlencode($folder));
+    check('[TP7] ★ the rows by status and the untracked files as the screen lists them; a status or a sort it does not offer 400', [
+        (int) $orphans['status'], $mediaIds($orphans), $firstOrphan['is_orphan'] ?? null, $firstOrphan['file_missing'] ?? null, (int) ($orphans['json']['meta']['total'] ?? -1),
+        $mediaIds($missing), (int) $untracked['status'], array_map(static fn (array $one): string => (string) ($one['id'] ?? ''), (array) ($untracked['json']['data'] ?? [])),
+        (int) ($untracked['json']['data'][0]['attributes']['size'] ?? -1),
+        (int) $ask('GET', 'v1/alfa/media?filter[status]=gone')['status'], (int) $ask('GET', 'v1/alfa/media?list[ordering]=size')['status'],
+    ], [200, [$orphanOne, $orphanTwo], true, true, 2, array_values(array_filter([$orphanOne, $orphanTwo, $missingOne])), 200, [$relative . '/stray.txt'], 5, 400, 400]);
+
+    $deletedRow = $ask('DELETE', 'v1/alfa/media/' . $orphanOne);
+    $noPaths = $ask('POST', 'v1/alfa/media/untracked/delete', ['paths' => []]);
+    $deletedFile = $ask('POST', 'v1/alfa/media/untracked/delete', ['paths' => [$relative . '/stray.txt']]);
+    check('[TP7] ★ Delete of one row 204, again 404; the untracked file deleted by its path, no paths 422 at /paths', [
+        (int) $deletedRow['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_media` WHERE id = {$orphanOne}"), (int) $ask('DELETE', 'v1/alfa/media/' . $orphanOne)['status'],
+        $errors($noPaths), (int) $deletedFile['status'], (int) ($deletedFile['json']['meta']['deleted'] ?? -1), is_file($uploadRoot . '/' . $folder . '/stray.txt'),
+        $errors($ask('POST', 'v1/alfa/media/clean', ['kind' => 'everything'])),
+    ], [204, 0, 404, ['422 /paths'], 200, 1, false, ['422 /kind']]);
+
+    // Delete all runs on every leftover of its kind in the shop: run only when the run's own rows are the only ones.
+    $ownOrphans = array_values(array_diff(MediaHelper::findOrphanMediaIds(), [$orphanTwo]));
+
+    if ($ownOrphans === []) {
+        $cleanedOrphans = $ask('POST', 'v1/alfa/media/clean', ['kind' => 'orphan']);
+        check('[TP7] ★ Delete all orphans: the run\'s orphan row gone, meta.deleted and the screen\'s sentence', [
+            (int) $cleanedOrphans['status'], (int) ($cleanedOrphans['json']['meta']['deleted'] ?? -1), (string) ($cleanedOrphans['json']['meta']['message'] ?? '') !== '',
+            $count("SELECT COUNT(*) FROM `{$p}alfa_media` WHERE id = {$orphanTwo}"),
+        ], [200, 1, true, 0]);
+    } else {
+        echo '  note [TP7] Delete all orphans not run: the shop holds ' . \count($ownOrphans) . " orphan media rows of its own, which it would delete\n";
+    }
+
+    $ownMissing = array_values(array_diff(MediaHelper::findMissingFileMediaIds(), [$orphanTwo, $missingOne]));
+
+    if ($missingOne > 0 && $ownMissing === []) {
+        $cleanedMissing = $ask('POST', 'v1/alfa/media/clean', ['kind' => 'missing']);
+        check('[TP7] ★ Delete all rows whose file is missing: the run\'s rows gone, meta.deleted', [
+            (int) $cleanedMissing['status'], (int) ($cleanedMissing['json']['meta']['deleted'] ?? -1) >= 1,
+            $count("SELECT COUNT(*) FROM `{$p}alfa_media` WHERE id = {$missingOne}"),
+        ], [200, true, 0]);
+    } else {
+        echo '  note [TP7] Delete all rows whose file is missing not run: the shop holds ' . \count($ownMissing) . " such rows of its own, which it would delete\n";
+    }
+
+    $listedMedia = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/media')) {
+            $listedMedia[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedMedia);
+    check('[TP7] ★ the API routes page lists every media route with Use Maintenance Tools', $listedMedia, [
+        'DELETE v1/alfa/media/:id' => $tools,
+        'GET v1/alfa/media' => $tools,
+        'GET v1/alfa/media/untracked' => $tools,
+        'POST v1/alfa/media/clean' => $tools,
+        'POST v1/alfa/media/untracked/delete' => $tools,
+    ]);
+
+    // [TP8] The Dashboard, as it reads for the run's user; the runs its buttons ask for wait (every tick is paused).
+    $board = $ask('GET', 'v1/alfa/dashboard');
+    $checkKeys = array_map(static fn (array $one): string => (string) ($one['key'] ?? ''), (array) ($attributes($board)['checks'] ?? []));
+    check('[TP8] ★ the Dashboard as it reads: its figures, its checks (the figures first, the price check among them), its tiles', [
+        (int) $board['status'], \array_key_exists('figures', $attributes($board)), $checkKeys[0] ?? '', \in_array(PriceAuditStore::key(), $checkKeys, true),
+        \is_array($attributes($board)['tiles'] ?? null),
+    ], [200, true, DashboardFiguresStore::key(), true, true]);
+
+    $tileRoute = 'v1/alfa/dashboard/tiles/' . CoreCardProvider::ID . ':';
+    $tileChecked = $ask('POST', $tileRoute . 'prices/recheck');
+    check('[TP8] ★ Check again on the price check\'s tile: 202 joining the run TP6 asked for, Location its task, the Dashboard\'s sentence; a tile not seen 404', [
+        (int) $tileChecked['status'], ApiCall::errorTitle($tileChecked), (string) ($attributes($tileChecked)['key'] ?? ''), (int) ($attributes($tileChecked)['job']['id'] ?? 0) === $checkJob,
+        str_ends_with((string) ($tileChecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $checkJob), (string) ($tileChecked['json']['meta']['message'] ?? '') !== '',
+        (int) $ask('POST', $tileRoute . 'nosuch/recheck')['status'],
+    ], [202, '', PriceAuditStore::key(), true, true, true, 404]);
+
+    $remember(DashboardFiguresStore::key() . '.update');
+    $taskCeiling = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks`");
+    $updated = $ask('POST', 'v1/alfa/dashboard/update');
+
+    foreach ((array) ($updated['json']['meta']['update']['jobs'] ?? []) as $job) {
+        if ((int) $job > $taskCeiling) {
+            $owned['tasks'][] = (int) $job;
+        }
+    }
+
+    check('[TP8] ★ Update all: 202, every check the Dashboard reads asked for, none failed, the Dashboard\'s sentence', [
+        (int) $updated['status'], ApiCall::errorTitle($updated), (int) ($updated['json']['meta']['update']['queued'] ?? -1), (int) ($updated['json']['meta']['update']['failed'] ?? -1),
+        (string) ($updated['json']['meta']['message'] ?? '') !== '',
+    ], [202, '', \count($checkKeys), 0, true]);
+
+    $listedBoard = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/dashboard')) {
+            $listedBoard[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedBoard);
+    check('[TP8] ★ the API routes page lists every Dashboard route, asking nothing beyond the API\'s sign-in', $listedBoard, [
+        'GET v1/alfa/dashboard' => [],
+        'POST v1/alfa/dashboard/tiles/:tile/recheck' => [],
+        'POST v1/alfa/dashboard/update' => [],
+    ]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 } finally {

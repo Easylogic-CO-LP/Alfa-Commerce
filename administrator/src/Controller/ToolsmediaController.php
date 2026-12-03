@@ -68,19 +68,19 @@ class ToolsmediaController extends BaseController
     }
 
     /**
-     * Delete every orphan media row (and its files) across all pages. Gated by
-     * the alfa.tools permission.
+     * Delete every orphan media row (and its files) across all pages ({@see MediaHelper::deleteAll()}). Gated by the
+     * alfa.tools permission.
      *
      *
      * @since  1.0.0
      */
     public function deleteAllOrphans(): void
     {
-        $this->deleteAll([MediaHelper::class, 'findOrphanMediaIds']);
+        $this->deleteAll(kind: 'orphan');
     }
 
     /**
-     * Delete every media row whose file is missing on disk, across all pages.
+     * Delete every media row whose file is missing on disk, across all pages ({@see MediaHelper::deleteAll()}).
      * Gated by the alfa.tools permission.
      *
      *
@@ -88,52 +88,31 @@ class ToolsmediaController extends BaseController
      */
     public function deleteAllMissing(): void
     {
-        $this->deleteAll([MediaHelper::class, 'findMissingFileMediaIds']);
+        $this->deleteAll(kind: 'missing');
     }
 
     /**
-     * Delete every untracked upload file (a file on disk with no #__alfa_media
-     * row) across all pages. Unlike the orphan/missing actions this works on
-     * file paths, not row ids; deleteUntrackedFiles() re-validates each path is
-     * inside the upload root and still untracked before removing it. Gated by the
-     * alfa.tools permission.
+     * Delete every untracked upload file (a file on disk with no #__alfa_media row) across all pages
+     * ({@see MediaHelper::deleteAll()}): each path is checked again to be inside the upload root and still untracked
+     * before it is removed. Gated by the alfa.tools permission.
      *
      *
      * @since  1.0.0
      */
     public function deleteAllUntracked(): void
     {
-        $this->checkToken();
-
-        if (!$this->app->getIdentity()->authorise('alfa.tools', 'com_alfa')) {
-            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
-        }
-
-        try {
-            $paths = array_map(
-                static fn (object $file): string => $file->path,
-                MediaHelper::findUntrackedFiles(),
-            );
-
-            $deleted = MediaHelper::deleteUntrackedFiles($paths);
-            $this->setMessage(Text::sprintf('COM_ALFA_TOOLSMEDIA_N_FILES_DELETED', $deleted));
-        } catch (Throwable $e) {
-            $this->setMessage(ErrorText::of($e), 'error');
-        }
-
-        $this->setRedirect(Route::_('index.php?option=com_alfa&view=toolsmedia', false));
+        $this->deleteAll(kind: 'untracked');
     }
 
     /**
-     * Shared driver for the "delete all" maintenance actions: resolve the full
-     * id set via the given finder, then delete it (the helper slices internally).
+     * Delete every leftover of a kind ({@see MediaHelper::deleteAll()}) and say how many went.
      *
-     * @param callable $finder Returns the int[] of media ids to delete.
+     * @param string $kind One of {@see MediaHelper::LEFTOVERS}.
      *
      *
      * @since  1.0.0
      */
-    private function deleteAll(callable $finder): void
+    private function deleteAll(string $kind): void
     {
         $this->checkToken();
 
@@ -142,9 +121,8 @@ class ToolsmediaController extends BaseController
         }
 
         try {
-            $ids = (array) $finder();
-            $deleted = MediaHelper::deleteMediaByIds($ids);
-            $this->setMessage(Text::sprintf('COM_ALFA_TOOLSMEDIA_N_DELETED', $deleted));
+            $deleted = MediaHelper::deleteAll(kind: $kind);
+            $this->setMessage(Text::sprintf($kind === 'untracked' ? 'COM_ALFA_TOOLSMEDIA_N_FILES_DELETED' : 'COM_ALFA_TOOLSMEDIA_N_DELETED', $deleted));
         } catch (Throwable $e) {
             $this->setMessage(ErrorText::of($e), 'error');
         }
