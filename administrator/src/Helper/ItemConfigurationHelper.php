@@ -240,6 +240,10 @@ class ItemConfigurationHelper
      * none. A field type that comes to publish a fact must give this state the same fact from its composition, or
      * the browser and the cart part.
      *
+     * A field the product page does not draw ({@see self::isDrawn()}: its plugin is unavailable) has no answer in the
+     * state either, whatever the request says for it: the browser has no element for it, so a condition on it is
+     * skipped there, and is skipped here alike.
+     *
      * @param object $item The product, with its fields (effective rules resolved) and combinations.
      * @param array $request The selection, requestSelection() shape.
      *
@@ -249,26 +253,48 @@ class ItemConfigurationHelper
      */
     public static function hiddenFields(object $item, array $request): array
     {
-        $request = self::withFixedDimensions(item: $item, request: $request);
         $rules = [];
+
+        foreach ((array) ($item->fields ?? []) as $field) {
+            $rule = self::ruleOf(field: $field);
+
+            if ($rule !== null && (int) ($field->id ?? 0) > 0) {
+                $rules[(int) $field->id] = $rule;
+            }
+        }
+
+        if ($rules === []) {
+            return [];
+        }
+
+        $request = self::withFixedDimensions(item: $item, request: $request);
         $answers = [];
 
         foreach ((array) ($item->fields ?? []) as $field) {
             $fieldId = (int) ($field->id ?? 0);
 
-            if ($fieldId <= 0) {
-                continue;
-            }
-
-            $answers[$fieldId] = self::answerOf(request: $request, fieldId: $fieldId);
-            $rule = self::ruleOf(field: $field);
-
-            if ($rule !== null) {
-                $rules[$fieldId] = $rule;
+            if ($fieldId > 0 && self::isDrawn(field: $field)) {
+                $answers[$fieldId] = self::answerOf(request: $request, fieldId: $fieldId);
             }
         }
 
-        return $rules === [] ? [] : SubmitAuthority::hiddenItemFields(rules: $rules, answers: $answers);
+        return SubmitAuthority::hiddenItemFields(rules: $rules, answers: $answers);
+    }
+
+    /**
+     * Whether the product page draws a field: its plugin is available ({@see self::fieldPlugin()}). A field whose
+     * plugin is unavailable is left off the page (the product page asks a field's plugin to draw it, and one that
+     * cannot be booted draws nothing), so it is in neither the browser's state nor the server's: the state the page
+     * is painted with ({@see \Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder::fromItem()}) and the
+     * state a selection is judged by ({@see self::hiddenFields()}) both leave it out.
+     *
+     * @param object $field The field (its type names its plugin).
+     *
+     * @since  2.3.0
+     */
+    public static function isDrawn(object $field): bool
+    {
+        return !self::fieldPlugin(field: $field) instanceof PluginUnavailable;
     }
 
     /**

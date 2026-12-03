@@ -8,7 +8,8 @@
  * 7, the editor offers 7.value, the summaries label it with the field's name. The update rewrites the rules that named a
  * field by key (colour.value) to its number once. RuleEvaluator, StateBag, SubmitAuthority, ItemFieldsHelper,
  * ShowonSummary, ShowonOperators, Surfaces and the installer script are the component's own; Joomla is not booted and
- * nothing is read from a database: Text answers the key, and the installer's parent class is a stand-in.
+ * nothing is read from a database: Text answers the key, the installer's parent class is a stand-in, and the plugin
+ * list is tests/item/plugin-list-without-joomla.php.
  *
  *   [SN1] ★ the update: colour.value becomes 7.value in every group at any depth, another facet of the field too
  *         (colour.ready becomes 7.ready); a key made only of digits is a key (2026.value becomes 2.value), never read
@@ -58,6 +59,10 @@ namespace {
 
     require_once $docroot . '/libraries/vendor/autoload.php';
 
+    // The plugin list: a product's field is drawn, and in the ShowOn state, only while its plugin boots
+    // (ItemConfigurationHelper::isDrawn()), and with no Joomla booted the list is the tests' own.
+    require_once \dirname(__DIR__) . '/item/plugin-list-without-joomla.php';
+
     // The component's own files: beside this suite in the repository, in the component's folders on a site.
     $sources = [
         'StateBag' => ['site/src/Service/FieldState/StateBag.php', 'components/com_alfa/src/Service/FieldState/StateBag.php'],
@@ -70,6 +75,10 @@ namespace {
         'ShowonOperators' => ['administrator/src/Helper/ShowonOperators.php', 'administrator/components/com_alfa/src/Helper/ShowonOperators.php'],
         'ShowonSummary' => ['administrator/src/Helper/ShowonSummary.php', 'administrator/components/com_alfa/src/Helper/ShowonSummary.php'],
         'Surfaces' => ['administrator/src/Event/ItemFields/Surfaces.php', 'administrator/components/com_alfa/src/Event/ItemFields/Surfaces.php'],
+        'ItemConfigurationHelper' => ['administrator/src/Helper/ItemConfigurationHelper.php', 'administrator/components/com_alfa/src/Helper/ItemConfigurationHelper.php'],
+        'PluginId' => ['administrator/src/Plugin/PluginId.php', 'administrator/components/com_alfa/src/Plugin/PluginId.php'],
+        'PluginUnavailable' => ['administrator/src/Plugin/PluginUnavailable.php', 'administrator/components/com_alfa/src/Plugin/PluginUnavailable.php'],
+        'LoadedPlugin' => ['administrator/src/Plugin/LoadedPlugin.php', 'administrator/components/com_alfa/src/Plugin/LoadedPlugin.php'],
         'script' => ['script.php', 'administrator/components/com_alfa/script.php'],
         'FormFieldsPlugin' => ['administrator/src/Plugin/FormFieldsPlugin.php', 'administrator/components/com_alfa/src/Plugin/FormFieldsPlugin.php'],
         'filters' => ['modules/mod_alfa_filters/tmpl/default_filters.php', 'modules/mod_alfa_filters/tmpl/default_filters.php'],
