@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
@@ -171,7 +172,9 @@ class SeriesModel extends AlfaAdminModel
                 );
 
                 if ((int) $db->loadResult() > 0) {
-                    Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_ERROR_SERIES_UNSCOPE_WITH_DOCUMENTS'), 'error');
+                    // The model's error, as every refusal of a save: the form says it in its failed save, the REST API
+                    // answers it.
+                    $this->setError(Text::_('COM_ALFA_ERROR_SERIES_UNSCOPE_WITH_DOCUMENTS'));
 
                     return false;
                 }
@@ -305,7 +308,7 @@ class SeriesModel extends AlfaAdminModel
     protected function canDelete($record)
     {
         if (!empty($record->id) && $this->hasIssuedDocuments(seriesId: (int) $record->id)) {
-            $this->setError(Text::_('COM_ALFA_SERIES_ERROR_DELETE_HAS_DOCUMENTS'));
+            $this->setError(new DeleteRefusedException(Text::_('COM_ALFA_SERIES_ERROR_DELETE_HAS_DOCUMENTS')));
 
             return false;
         }
