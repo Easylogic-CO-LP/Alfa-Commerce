@@ -55,6 +55,14 @@ class ShipmentModel extends AlfaAdminModel
      */
     protected string $alfaEntity = 'shipment';
 
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
     /*
      * CONTRACT COVERAGE NOTES:
      * - save() writes the row, the per-language translations, the five scope pivots
@@ -432,8 +440,9 @@ class ShipmentModel extends AlfaAdminModel
      * restriction, ships with none meanwhile, and ships again when one is published. Such a change is warned of before
      * it is made: when it would leave products with no published method on their lists, judged on the whole selection,
      * nothing is changed until the request confirms it (the state unpublish.confirmed, set by the list's controller
-     * from the request). The back office is told how many products, with the link to them and the button that sends
-     * the same change again, confirmed; the confirmed change is judged again.
+     * from the request, and over the REST API by force=1). The back office is told how many products, with the link to
+     * them and the button that sends the same change again, confirmed; the REST API answers the sentence with force=1
+     * to send. The confirmed change is judged again.
      *
      * @param array &$pks A list of the primary keys to change; emptied when the change waits for its confirmation.
      * @param int $value The value of the published state.
@@ -449,8 +458,10 @@ class ShipmentModel extends AlfaAdminModel
 
         if ($leaving['count'] > 0 && !$this->getState('unpublish.confirmed', false)) {
             $sentence = Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', $leaving['count']);
-            $this->setError($sentence);
             $app = Factory::getApplication();
+            // The back office is shown the sentence with its button below; the REST API answers the error, with its way
+            // to confirm.
+            $this->setError($app->isClient('administrator') ? $sentence : $sentence . ' ' . Text::_('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM_REST'));
 
             // The button sends the back office's own list task again: printed there alone.
             if ($app->isClient('administrator')) {

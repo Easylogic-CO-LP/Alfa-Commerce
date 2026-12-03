@@ -11,8 +11,7 @@
 namespace Alfa\Plugin\WebServices\Alfa\Extension;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
-use Alfa\Component\Alfa\Administrator\Service\Api\ApiBatch;
-use Alfa\Component\Alfa\Administrator\Service\Api\ApiCheckin;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiListActions;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Joomla\CMS\Access\Exception\AuthenticationFailed;
@@ -339,6 +338,10 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/extensions/remove-data', 'extensions.removeData', [], $defaults),
             new Route(['POST'], 'v1/alfa/extensions/:id/retry-load', 'extensions.retryLoad', ['id' => '\d+'], $defaults),
 
+            // The checkout fields list's chips (Form fields: Change State): where a field shows in one section, hidden,
+            // optional or required, through the model the chip runs.
+            new Route(['POST'], 'v1/alfa/formfields/:id/visibility', 'formfields.visibility', ['id' => '\d+'], $defaults),
+
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
             // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.
@@ -387,6 +390,10 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/discounts/:id/reach', 'discounts.reach', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/discounts/:id/reach', 'discounts.checkReach', ['id' => '\d+'], $defaults),
         ]);
+
+        // The Change status of the document types' and the document series' lists, whose routes are written above.
+        $this->listStatus(router: $router, path: 'documenttypes', controller: 'documenttypes');
+        $this->listStatus(router: $router, path: 'documentseries', controller: 'series');
 
         $this->smallParityRoutes(router: $router, defaults: $defaults);
 
@@ -471,12 +478,12 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * A resource's routes: Joomla's CRUD routes, and POST v1/alfa/<resource>/batch when its list has a Batch, its
-     * administrator model declaring batch commands (ApiBatch), in the shape the Batch dialog posts it
-     * ({"cid": [...], "batch": {...}}), run by that model's batch commands with the list's permission (Edit).
-     * Joomla's web services have no batch of their own. POST v1/alfa/<resource>/checkin when its list has a Check-in,
-     * its records carrying an edit lock (ApiCheckin), {"cid": [...]}, released by the model's checkin() with the
-     * list's permission (Edit).
+     * A resource's routes: Joomla's CRUD routes, and the buttons its list has (ApiListActions): POST
+     * v1/alfa/<resource>/batch for a Batch, its model declaring batch commands, in the shape the Batch dialog posts it
+     * ({"cid": [...], "batch": {...}}), run by that model's batch commands with the list's permission (Edit); Joomla's
+     * web services have no batch of their own. POST v1/alfa/<resource>/checkin for a Check-in, its records carrying an
+     * edit lock, {"cid": [...]}, released by the model's checkin() with the list's permission (Edit). And the list's
+     * Change status when it has one ({@see self::listStatus()}).
      *
      * @param ApiRouter $router The router.
      * @param string $resource The resource (items, categories, ...).
@@ -487,12 +494,39 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
     {
         $router->createCRUDRoutes('v1/alfa/' . $resource, $resource, ['component' => 'com_alfa']);
 
-        if (ApiBatch::modelName(resource: $resource) !== null) {
+        if (ApiListActions::batches(resource: $resource)) {
             $router->addRoute(new Route(['POST'], 'v1/alfa/' . $resource . '/batch', $resource . '.batch', [], ['component' => 'com_alfa', 'public' => false]));
         }
 
-        if (ApiCheckin::modelName(resource: $resource) !== null) {
+        if (ApiListActions::checksIn(resource: $resource)) {
             $router->addRoute(new Route(['POST'], 'v1/alfa/' . $resource . '/checkin', $resource . '.checkin', [], ['component' => 'com_alfa', 'public' => false]));
+        }
+
+        $this->listStatus(router: $router, path: $resource, controller: $resource);
+    }
+
+    /**
+     * A list's Change status over REST, for a resource whose list has one (ApiListActions): POST v1/alfa/<path>/state,
+     * the states its buttons set ({"cid": [...], "state": 0}), and on a list that has Feature and Unfeature POST
+     * v1/alfa/<path>/featured ({"cid": [...], "featured": 1}), each run by the model those buttons run, with the
+     * permission they ask (Change State).
+     *
+     * @param ApiRouter $router The router.
+     * @param string $path The resource's address below v1/alfa (items, documentseries, ...).
+     * @param string $controller Its controller (items, series, ...).
+     *
+     * @since  2.3.0
+     */
+    private function listStatus(ApiRouter $router, string $path, string $controller): void
+    {
+        $defaults = ['component' => 'com_alfa', 'public' => false];
+
+        if (ApiListActions::states(resource: $controller) !== []) {
+            $router->addRoute(new Route(['POST'], 'v1/alfa/' . $path . '/state', $controller . '.changeState', [], $defaults));
+        }
+
+        if (ApiListActions::features(resource: $controller)) {
+            $router->addRoute(new Route(['POST'], 'v1/alfa/' . $path . '/featured', $controller . '.changeFeatured', [], $defaults));
         }
     }
 

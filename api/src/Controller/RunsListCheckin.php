@@ -12,7 +12,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
-use Alfa\Component\Alfa\Administrator\Service\Api\ApiCheckin;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiListActions;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
@@ -20,9 +20,9 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
- * A list's Check-in over the REST API, the one check-in of every resource whose list has one (ApiCheckin): the records
- * left checked out by someone, their edit locks released by the resource's model's checkin(), the one the list's
- * Check-in button runs (AlfaAdminModel::checkin()).
+ * A list's Check-in over the REST API, the one check-in of every resource whose list has one (ApiListActions): the
+ * records left checked out by someone, their edit locks released by the resource's model's checkin(), the one the
+ * list's Check-in button runs (AlfaAdminModel::checkin()).
  *
  * POST v1/alfa/<resource>/checkin takes the ticked records as JSON, {"cid": [12, 14]}. The task asks the resource's
  * Edit permission, as the list shows its Check-in button ({@see HasApiGuards::taskActions()}); a record locked by
@@ -47,8 +47,11 @@ trait RunsListCheckin
      */
     public function checkin()
     {
-        $name = ApiCheckin::modelName(resource: $this->contentType) ?? throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
-        $model = $this->getModel($name, '', ['ignore_request' => true]);
+        if (!ApiListActions::checksIn(resource: $this->contentType)) {
+            throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
+        }
+
+        $model = $this->getModel(ApiListActions::modelName(resource: $this->contentType), '', ['ignore_request' => true]);
 
         if (!$model instanceof AlfaAdminModel) {
             throw new Save(Text::_('JLIB_APPLICATION_ERROR_MODEL_CREATE'), 500);

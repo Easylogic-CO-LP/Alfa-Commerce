@@ -144,6 +144,14 @@ class OrderModel extends AlfaAdminModel
     protected string $alfaEntity = 'order';
 
     /**
+     * The states its list's Change status sets: Trash and, in the trash, Restore (published).
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, -2];
+
+    /**
      * Whether the form being preprocessed is the MAIN order form. This model loads three
      * popup forms (shipment, payment, order item) under the SAME name 'com_alfa.order',
      * so the contract's name guard cannot tell them apart: only the main form may take

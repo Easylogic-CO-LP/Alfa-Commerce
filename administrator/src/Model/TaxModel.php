@@ -77,6 +77,14 @@ class TaxModel extends AlfaAdminModel
      */
     protected string $alfaEntity = 'tax';
 
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
     /*
      * CONTRACT COVERAGE NOTES:
      * - save()/delete() extend the parent mid-method (price index sync + pivot

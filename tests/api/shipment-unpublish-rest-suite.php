@@ -7,7 +7,9 @@
  * The back office warns before such a change (the list asks for a confirmation, the method's form shows the warning
  * under its status: cart/item-shipments-suite.php [IS9], [IS15]). A REST client has no screen to be warned on: its PATCH
  * is made, and the answer's meta.warnings names how many products cannot be shipped until one of their methods is
- * published again or they are given another, {code: no_published_method, title}. No product's list changes.
+ * published again or they are given another, {code: no_published_method, title}. No product's list changes. The list's
+ * Unpublish over REST (POST v1/alfa/shipmentmethods/state) runs what the list runs and asks what it asks: such a change
+ * waits for its confirmation, force=1, as the list's button sends it again.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
@@ -19,6 +21,9 @@
  *         meta.warnings says one product cannot be shipped now; the product's list is unchanged
  *   [UR2] a PATCH publishing it again: 200, no warning
  *   [UR3] a PATCH unpublishing a method no list needs: 200, no warning
+ *   [UR5] ★ the Shipping methods list's Unpublish over REST (POST v1/alfa/shipmentmethods/state) asks the confirmation
+ *         the list asks: unpublishing the only method of a product answers 409 with the list's sentence and the way to
+ *         confirm, nothing changed; sent again with force=1 it is made; Publish of both needs none
  *   [UR4] nothing of the run is left: every table holds exactly the rows it held, read on a second connection
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/shipment-unpublish-rest-suite.php
@@ -239,6 +244,27 @@ try {
     // [UR3]
     $freeOff = $patch($free, 0);
     check('[UR3] a PATCH unpublishing a method no list needs is made and warns of nothing', [$freeOff['status'], $freeOff['error'], $stateOf($free), $freeOff['warnings']], [200, '', 0, []]);
+
+    // [UR5] The list's Change status, as its Unpublish and its confirmation button send it.
+    $listed = static function (array $ids, int $state, bool $force) use ($api): array {
+        $answer = $api->request('POST', 'v1/alfa/shipmentmethods/state' . ($force ? '?force=1' : ''), ['cid' => $ids, 'state' => $state], raw: true);
+
+        return [
+            'status' => (int) $answer['status'],
+            'changed' => $answer['json']['meta']['state']['changed'] ?? null,
+            'error' => (string) ($answer['json']['errors'][0]['title'] ?? ''),
+            'log' => $answer['log'],
+        ];
+    };
+    $asked = $listed([$only], 0, false);
+    check('[UR5] ★ the list\'s Unpublish of a product\'s only method: 409, the list\'s sentence and force=1 to confirm, nothing changed', [
+        $asked['status'], str_starts_with($asked['error'], sprintf($apiLanguage->_('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM_1'), 1)),
+        str_ends_with($asked['error'], $apiLanguage->_('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM_REST')), $stateOf($only), $listOf(), $asked['log'],
+    ], [409, true, true, 1, [$only], []]);
+    $confirmed = $listed([$only], 0, true);
+    check('[UR5] ★ sent again with force=1: 200, the method unpublished, the product\'s list unchanged', [$confirmed['status'], $confirmed['error'], $confirmed['changed'], $stateOf($only), $listOf(), $confirmed['log']], [200, '', [$only], 0, [$only], []]);
+    $both = $listed([$only, $free], 1, false);
+    check('[UR5] the list\'s Publish of both asks no confirmation: 200, both published', [$both['status'], $both['error'], $both['changed'], $stateOf($only), $stateOf($free), $both['log']], [200, '', [$only, $free], 1, 1, []]);
 } catch (\Throwable $e) {
     check('[UR0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 } finally {

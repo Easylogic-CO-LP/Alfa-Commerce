@@ -11,9 +11,15 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\FormfieldModel;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
+use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
+use RuntimeException;
 
 /**
  * The Formfields controller
@@ -25,6 +31,7 @@ class FormfieldsController extends ApiController
     use HasApiGuards {
         preprocessSaveData as private guardedPreprocessSaveData;
         refuseUnwrittenKeys as private guardedRefuseUnwrittenKeys;
+        taskActions as private crudTaskActions;
     }
 
     /**
@@ -152,5 +159,85 @@ class FormfieldsController extends ApiController
     protected function deletesFromTrash(): bool
     {
         return true;
+    }
+
+    /**
+     * The tasks this controller answers, by the permissions each asks: the list's visibility chips ask Change State, as
+     * the chip does.
+     *
+     * @return array<string, list<string>>
+     *
+     * @since  2.3.0
+     */
+    protected function taskActions(): array
+    {
+        return ['visibility' => ['edit.state']] + $this->crudTaskActions();
+    }
+
+    /**
+     * POST v1/alfa/formfields/:id/visibility: where the field shows in one section, as the list's chip sets it, through
+     * the model the chip runs (FormfieldModel::setVisibility()). The body names the section (registration, shipping for
+     * the checkout's delivery details, billing for its invoice details) and the level (0 hidden, 1 optional,
+     * 2 required): {"section": "shipping", "level": 2}. A system field is never set below what its role needs, so the
+     * level stored can be higher than the one sent. The answer is the field as a GET answers it, with meta.visibility
+     * (the section and the level stored) and meta.message, the list's sentence. A section or a level the chips do not
+     * offer answers 422 at its pointer; a field that is not there 404; one another user has open 409; nothing changed.
+     *
+     * @return static
+     *
+     * @throws ResourceNotFound When the field does not exist (404).
+     * @throws Save When another user has the field open (409).
+     *
+     * @since  2.3.0
+     */
+    public function visibility()
+    {
+        $id = $this->routeId(name: 'id');
+        $body = $this->bodyObject(example: '{"section": "shipping", "level": 2}');
+        $warnings = $this->unknownKeys(body: $body, keys: ['section', 'level'], what: 'a visibility');
+        $section = $body['section'] ?? null;
+        $level = $body['level'] ?? null;
+        $levels = [FieldsHelper::LEVEL_HIDDEN, FieldsHelper::LEVEL_OPTIONAL, FieldsHelper::LEVEL_REQUIRED];
+        $refusals = [];
+
+        if (!\is_string($section) || !\in_array($section, FormfieldModel::VISIBILITY_SECTIONS, true)) {
+            $refusals[] = new Refusal(code: 'invalid', sentence: 'send section, registration, shipping (the checkout\'s delivery details) or billing (its invoice details).', pointer: '/section');
+        }
+
+        if (!\is_int($level) || !\in_array($level, $levels, true)) {
+            $refusals[] = new Refusal(code: 'invalid', sentence: 'send level, 0 (hidden), 1 (optional) or 2 (required).', pointer: '/level');
+        }
+
+        if ($refusals !== [] || !\is_string($section) || !\is_int($level)) {
+            return $this->refuse(refusals: $refusals);
+        }
+
+        $model = $this->getModel('formfield', '', ['ignore_request' => true]);
+
+        if (!$model instanceof FormfieldModel) {
+            throw new Save(Text::_('JLIB_APPLICATION_ERROR_MODEL_CREATE'), 500);
+        }
+
+        if ($id <= 0 || !$model->getTable()->load($id)) {
+            throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
+        }
+
+        try {
+            $applied = $model->setVisibility(id: $id, section: $section, level: $level);
+        } catch (RuntimeException $e) {
+            // The field and the section were judged above: the one refusal left is another user's open form.
+            throw new Save(self::plain(text: $e->getMessage()) . ' Nothing was changed.', 409, $e);
+        }
+
+        $this->displayItem($id);
+        $document = $this->app->getDocument();
+        $document->addMeta('visibility', ['section' => $section, 'level' => $applied]);
+        $document->addMeta('message', self::plain(text: $model->visibilitySentence(id: $id, section: $section, level: $applied)));
+
+        if ($warnings !== []) {
+            $document->addMeta('warnings', $warnings);
+        }
+
+        return $this;
     }
 }

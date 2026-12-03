@@ -99,7 +99,8 @@ class CartrulesController extends ApiController
 
     /**
      * A cart rule is deleted from the trash only, as the administrator's list of cart rules deletes it: a DELETE of a
-     * rule in another state answers 409; a PATCH of state -2 moves it to the trash first.
+     * rule in another state answers 409; the list's Trash, POST v1/alfa/cartrules/state with state -2, moves it there
+     * first.
      *
      * @since  2.3.0
      */
