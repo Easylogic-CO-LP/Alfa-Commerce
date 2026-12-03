@@ -389,11 +389,17 @@ try {
     $settings = ['requires_paid' => 1, 'allow_unpaid_exception' => 1, 'documents_require_paid' => 1, 'attach_document_pdf' => 1, 'grants_downloads' => 1, 'issues_delivery_note' => 1];
     $patched = $ask('PATCH', $statusRoute, $settings + ['email_layout_admin' => 'emails.order.default', 'email_positions_customer' => [$defaultTag => $parts]]);
     $statusRead = $attributes($ask('GET', $statusRoute));
+    // The switches are compared by name: the order of an answer's attributes is not part of it.
+    $byName = static function (array $values): array {
+        ksort($values);
+
+        return $values;
+    };
     check('[SP3] ★ the Documents tab\'s switches, the layouts and a language\'s e-mail parts written by PATCH and read back', [
-        $patched['status'], $errors($patched), array_map('intval', array_intersect_key($statusRead, $settings)), $statusRead['issues_doc_rules'] ?? 'absent',
+        $patched['status'], $errors($patched), $byName(array_map('intval', array_intersect_key($statusRead, $settings))), $statusRead['issues_doc_rules'] ?? 'absent',
         [$statusRead['email_layout_customer'] ?? 'absent', $statusRead['email_layout_admin'] ?? 'absent'], $statusRead['email_positions_customer'][$defaultTag] ?? 'absent',
         \is_array($statusRead['email_positions_admin'] ?? null),
-    ], [200, [], $settings, [], ['emails.order.default', 'emails.order.default'], $parts, true]);
+    ], [200, [], $byName($settings), [], ['emails.order.default', 'emails.order.default'], $parts, true]);
 
     $onePart = $ask('PATCH', $statusRoute, ['email_positions_customer' => [$defaultTag => ['subject' => $run . ' changed']]]);
     $foreign = $ask('PATCH', $statusRoute, ['email_positions_customer' => ['xx_yy' => ['subject' => 'x']]]);
