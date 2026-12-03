@@ -10,6 +10,7 @@
 namespace Alfa\Module\AlfaItems\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
@@ -1229,8 +1230,9 @@ final class AlfaItemsHelper
             $ordering = (string) ($row['ordering'] ?? '');
 
             $rows[] = [
-                // The label in the page's language.
-                'label' => self::inLanguage($row['label'] ?? ''),
+                // The label in the page's language, as Alfa Commerce reads a text kept per language: a language
+                // left empty takes the default language's (MultilingualHelper::resolveLangMap()).
+                'label' => trim(MultilingualHelper::resolveLangMap(map: $row['label'] ?? '')),
                 'source' => self::source((string) ($row['source'] ?? '')),
                 'categories' => array_values(array_unique(array_filter(array_map('intval', (array) ($row['categories'] ?? []))))),
                 'labels' => array_values(array_unique(array_filter(array_map('intval', (array) ($row['labels'] ?? []))))),
@@ -1243,25 +1245,6 @@ final class AlfaItemsHelper
         }
 
         return $rows;
-    }
-
-    /**
-     * A text kept per language (a {language: text} map) in the page's language, trimmed; '' when it has none there. A
-     * text written as one, before it was kept per language, stands for every language.
-     *
-     * @param mixed $value The stored value: the map (an object from the params, or an array), or one text.
-     *
-     * @since  2.3.0
-     */
-    private static function inLanguage(mixed $value): string
-    {
-        if (\is_string($value)) {
-            return trim($value);
-        }
-
-        $text = ((array) $value)[strtolower(str_replace('-', '_', Factory::getApplication()->getLanguage()->getTag()))] ?? '';
-
-        return \is_string($text) ? trim($text) : '';
     }
 
     /**
