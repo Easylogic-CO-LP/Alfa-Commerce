@@ -47,16 +47,13 @@ final class OrderEntitlements extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.1.4
+     * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $orderId = $run->subjectId();
-        $status = self::currentStatus(orderId: $orderId);
-
-        if ($status === null) {
-            return;
-        }
+        // An order deleted since the run started reads as no status: nothing is granted or revoked.
+        $status = (int) self::currentStatus(orderId: $orderId);
 
         // Cancellation always revokes, even if the status also carries the grant flag: a cancelled order must never
         // re-open downloads. Otherwise the status must say so explicitly.

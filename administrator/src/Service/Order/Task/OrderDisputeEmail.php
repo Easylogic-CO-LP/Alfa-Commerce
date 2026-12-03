@@ -86,15 +86,21 @@ final class OrderDisputeEmail extends OrderTaskHandler implements TaskSettleReco
      *
      * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $address = self::recipient();
         $payload = $run->payload();
         $record = DisputeLedger::get(disputeId: (int) ($payload['dispute'] ?? 0));
 
-        // A record deleted with its order owes nothing; a shop that removed its address meanwhile has the bell.
-        if ($record === null || $address === '') {
+        // A shop that removed its address meanwhile has the bell.
+        if ($address === '') {
             return;
+        }
+
+        if ($record === null) {
+            // A dispute is deleted only with its order, in the same transaction: missing beside a live order, the
+            // books disagree, and staff look before anyone is told.
+            throw TaskFailure::failed(message: 'Dispute #' . (int) ($payload['dispute'] ?? 0) . ' of order #' . $run->subjectId() . ' does not exist.');
         }
 
         $unit = 'store:' . $address;

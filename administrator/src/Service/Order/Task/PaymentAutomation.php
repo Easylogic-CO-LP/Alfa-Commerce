@@ -52,17 +52,14 @@ final class PaymentAutomation extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.2.0
+     * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $orderId = $run->subjectId();
         $payload = $run->payload();
         $paymentId = (int) ($payload['payment'] ?? 0);
         $to = (string) ($payload['to'] ?? '');
-        if (self::currentStatus(orderId: $orderId) === null) {
-            return;
-        }
 
         // The row's guard here; the order's status is asked under Transition's own lock (expectStatus()).
         if (PaymentLedger::statusOf(id: $paymentId) !== $to) {

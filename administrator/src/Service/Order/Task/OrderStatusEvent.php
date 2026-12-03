@@ -93,9 +93,9 @@ final class OrderStatusEvent extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.1.4
+     * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $orderId = $run->subjectId();
         $payload = $run->payload();
@@ -108,8 +108,9 @@ final class OrderStatusEvent extends OrderTaskHandler
                 ->bind(':id', $orderId, ParameterType::INTEGER),
         )->loadObject();
 
+        // Deleted since the run started: the run after this one ends by the rule for a deleted order.
         if ($order === null) {
-            return;
+            throw TaskFailure::failed(message: 'Order #' . $orderId . ' was deleted as its status event started; Run again ends it.');
         }
 
         $from = (int) ($payload['from'] ?? 0);

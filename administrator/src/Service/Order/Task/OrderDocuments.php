@@ -52,19 +52,14 @@ final class OrderDocuments extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.1.4
+     * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $orderId = $run->subjectId();
         $payload = $run->payload();
-        $current = self::currentStatus(orderId: $orderId);
-
-        if ($current === null) {
-            return;
-        }
-
-        $status = !empty($payload['current']) ? $current : (int) ($payload['status'] ?? 0);
+        // An order deleted since the run started reads as no status: nothing is issued.
+        $status = !empty($payload['current']) ? (int) self::currentStatus(orderId: $orderId) : (int) ($payload['status'] ?? 0);
 
         if ($status <= 0) {
             return;

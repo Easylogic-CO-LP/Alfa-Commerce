@@ -859,7 +859,8 @@ class EmailService
      * delivered) or OUTCOME_UNKNOWN (handed over with no answer).
      * With sending mail switched off for the site nothing is sent: each recipient is OUTCOME_MAIL_OFF.
      * A send never throws: an exception from here was raised before any recipient was sent to, so nothing was
-     * delivered. An order or a status that no longer exists owes nothing.
+     * delivered. A status that no longer exists owes nothing; the order is its task's to check (OrderTaskHandler::run()),
+     * so one deleted since is a failure to read it, and the task's next run ends by that rule.
      *
      * @param int $orderId The order.
      * @param int $statusId The status the e-mail is about.
@@ -880,19 +881,6 @@ class EmailService
     public static function deliverForStatus(int $orderId, int $statusId, callable $attempt, callable $outcome, bool $customer = true, bool $customerAsked = false, string $note = ''): void
     {
         if ($orderId <= 0 || $statusId <= 0) {
-            return;
-        }
-
-        // A deleted order owes nothing; one that exists but cannot be read is a failure to retry, never a quiet end.
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $exists = (int) $db->setQuery(
-            $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_orders'))
-                ->where($db->quoteName('id') . ' = ' . $orderId),
-        )->loadResult();
-
-        if ($exists === 0) {
             return;
         }
 

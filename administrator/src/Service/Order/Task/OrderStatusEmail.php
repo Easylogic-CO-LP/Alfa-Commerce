@@ -144,9 +144,9 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
     /**
      * {@inheritdoc}
      *
-     * @since  2.1.4
+     * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $failed = [];
         $unknown = [];
