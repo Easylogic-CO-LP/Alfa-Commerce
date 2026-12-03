@@ -150,20 +150,22 @@ echo "What the shopper is asked to pay\n", str_repeat('=', 70), "\n\n";
 $currency = (int) Currency::getDefault()->getId();
 // 2026-10-06 (owner ruling): a suite never sells a shop product, so the
 // product is this run's own: plain, managing no stock, published for half
-// an hour in an unpublished category of this run's, priced for every visitor
-// as the shop product it replaces was. The fixture helper removes it by its
-// recorded ids on every exit path.
+// an hour, priced for every visitor as the shop product it replaces was. The
+// fixture helper removes it by its recorded ids on every exit path.
+// It is filed under no category unless one is named. The helper's own category
+// is unpublished, and a product whose only categories are unpublished is hidden
+// (Options: Products of an unpublished category, Hidden by default): its cart
+// line is unavailable and the checkout refuses the order. A product under no
+// category is not asked, and a method that serves every category serves it as
+// it served the helper's category, which no method lists.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 $fx = new InventoryFixtures(db: $db, token: 'PA' . bin2hex(random_bytes(5)));
 $fxProduct = static function (InventoryFixtures $fx, float $price, int $virtual = 0, int $category = 0): int {
     $columns = [
         'state' => 1, 'manage_stock' => 0, 'is_virtual' => $virtual, 'quantity_min' => 1, 'quantity_step' => 1, 'weight' => 0,
         'publish_up' => gmdate('Y-m-d H:i:s', time() - 60), 'publish_down' => gmdate('Y-m-d H:i:s', time() + 1800),
+        'id_category_default' => $category,
     ];
-
-    if ($category > 0) {
-        $columns['id_category_default'] = $category;
-    }
 
     $itemId = $fx->item(columns: $columns);
     $fx->price(itemId: $itemId, combinationId: null, value: $price);
@@ -310,6 +312,8 @@ $teardown = static function () use ($since, &$db, &$p, &$created, &$creditAccoun
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . (int) $orderId)->execute());
         }
 
+        // The work the order's changes owed after their commit, with the order.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 
@@ -1554,7 +1558,7 @@ if ($memberId > 0) {
             (string) ($collectedRow['payment_type'] ?? ''),
             (string) ($collectedRow['transaction_status'] ?? ''),
             $eight(\Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger::refundableNow((int) $noteOrder->id)->getAmount()),
-            $eight(\Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper::getOrderTotal((int) $noteOrder->id)),
+            $eight(\Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper::getOrderTotal((int) $noteOrder->id)->getAmount()),
         ], [true, '', 'payment', 'completed', '50.00000000', '50.00000000']);
 
         $firstCredit  = 'accepted';
@@ -4236,11 +4240,17 @@ check('    created_by is whoever placed it', [$asCustomer['created_by'], $asOper
 
 // The order's own pricing context agrees with the money on its lines. It always
 // named the right subject; now the lines do too.
-$context = \Alfa\Component\Alfa\Administrator\Helper\OrderHelper::buildOrderPriceContext((int) $asOperator['orderId']);
-check('    the order price context names the same subject the lines were priced for',
-    \in_array($groupId, $context->getUserGroups(), true), true);
-check('    and not the operator\'s',
-    \in_array($operatorGroupId, $context->getUserGroups(), true), false);
+// A placement that made no order has no context: the reader refuses its id, and that is a failure of these arms, not
+// the end of the run, so the teardown and the census below still run.
+try {
+    $context = \Alfa\Component\Alfa\Administrator\Helper\OrderHelper::buildOrderPriceContext((int) $asOperator['orderId']);
+    check('    the order price context names the same subject the lines were priced for',
+        \in_array($groupId, $context->getUserGroups(), true), true);
+    check('    and not the operator\'s',
+        \in_array($operatorGroupId, $context->getUserGroups(), true), false);
+} catch (\Throwable $e) {
+    check('    the order price context of the operator\'s order can be read', \get_class($e) . ': ' . $e->getMessage(), null);
+}
 
 // ── the contrast: what an UNNAMED subject still means ──────────────────────
 // Kept deliberately. A caller that names nobody gets "whoever is signed in",

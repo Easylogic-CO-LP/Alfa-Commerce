@@ -1036,13 +1036,21 @@ try {
     // category nobody registered is a silent swallow wearing a Log::add, and
     // this suite refuses to accept one.
     //
-    // The injection still targets the grants_downloads lookup, which remains
-    // the sole reader of that column in the component.
+    // Download access is a single the change writes (order.entitlements), not
+    // a call Transition makes after its commit, and the change first asks the single's guard whether it is owed: a cancelled status, or
+    // one that grants downloads. That guard is now the first reader of the
+    // grants_downloads column on this path, so the injection fails it. The
+    // change contains the failure there: it writes the single all the same,
+    // for its handler to decide when it runs, and writes a WARNING naming the
+    // handler and the order to the orders log. Recorded means that line, in
+    // the log the site is configured to write, and the single still written.
+    // Neither status of this suite grants downloads, so no other path writes
+    // that single for this order.
     $postCommit = $makeOrder('Post-commit throw ' . $run);
     $postMonitor = new FailAt('grants_downloads', 'SELECT', [], true);
 
-    $downloadLog = JPATH_ADMINISTRATOR . '/logs/com_alfa_downloads.php';
-    $logMark     = is_file($downloadLog) ? filesize($downloadLog) : 0;
+    $ordersLog = rtrim((string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/') . '/com_alfa_orders.php';
+    $logMark   = is_file($ordersLog) ? filesize($ordersLog) : 0;
 
     $db->setMonitor($postMonitor);
 
@@ -1054,8 +1062,10 @@ try {
 
     $appended = '';
 
-    if (is_file($downloadLog) && filesize($downloadLog) > $logMark) {
-        $handle = fopen($downloadLog, 'rb');
+    clearstatcache(true, $ordersLog);
+
+    if (is_file($ordersLog) && filesize($ordersLog) > $logMark) {
+        $handle = fopen($ordersLog, 'rb');
         fseek($handle, $logMark);
         $appended = (string) stream_get_contents($handle);
         fclose($handle);
@@ -1068,10 +1078,11 @@ try {
     )->loadResult(), 'Post Commit Buyer ' . $run);
     $check('[post-commit] the status IS persisted, read back from the row',
         OrderModel::persistedStatus($postCommit['order']), $issuing);
-    // The fault no longer reaches Transition at all, so :719 runs and the row
-    // carries its own explanation. A status that moved with no record of why
-    // was the whole complaint behind the old operator warning; the fix removes
-    // the incompleteness rather than narrating it.
+    // The fault is contained where it is met, at the single's guard, so the
+    // status event is still written and the row carries its own explanation.
+    // A status that moved with no record of why was the whole complaint behind
+    // the old operator warning; the fix removes the incompleteness rather than
+    // narrating it.
     $check('[post-commit→] the status event IS written — the transition finished, because '
         . 'the follow-up contained its failure instead of escaping through it', (int) $db->setQuery(
         "SELECT COUNT(*) FROM `{$p}alfa_order_activity_log`
@@ -1099,12 +1110,21 @@ try {
     $check('[post-commit] the reporting path caused no second document', (int) $db->setQuery(
         "SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE id_order = " . $postCommit['order'],
     )->loadResult() <= 1, true);
-    // Contained is only acceptable if contained is recorded. This runs headless:
-    // AlfaComponent::boot() never fires here, so the entry lands ONLY because
-    // the catch registers the category itself. If someone drops that
-    // register(), the line is silently discarded and this arm goes red.
-    $check('[post-commit→] the contained failure IS recorded — contained, not swallowed',
-        str_contains($appended, 'handleStatusTransition failed for order ' . $postCommit['order']), true);
+    // Contained is only acceptable if contained is recorded: the orders log has
+    // the guard's WARNING for this order, naming the single and the fault, and
+    // the single is written once for this order, so the work is still owed. The
+    // orders category lands because the suite booted the component, whose boot
+    // registers every category; a line dropped for want of a registration, or
+    // a guard that refused the single, turns this arm red.
+    $entitlements = \Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderEntitlements::NAME;
+    $check('[post-commit→] the contained failure IS recorded, contained, not swallowed', [
+        str_contains($appended, 'Transition for order ' . $postCommit['order'] . ': the ' . $entitlements
+            . ' guard could not be read; the single is written and its handler decides when it runs: Error: Injected fault for this test'),
+        (int) $db->setQuery(
+            "SELECT COUNT(*) FROM `{$p}alfa_tasks`
+              WHERE handler = " . $db->quote($entitlements) . " AND subject_type = 'order' AND subject_id = " . $postCommit['order'],
+        )->loadResult(),
+    ], [true, 1]);
 
     // ══ 8. ORDINARY EDITS AND CREATION ═════════════════════════════════════
     $plainOrder = $makeOrder('Plain ' . $run);
@@ -1633,6 +1653,8 @@ try {
             . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('orders.activitylog.' . (int) $id),
         )->execute();
 
+        // The work the order's changes owed after their commit, with the order.
+        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $id)->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $id)->execute();
     }
 
