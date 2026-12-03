@@ -33,8 +33,9 @@ use Joomla\Database\DatabaseInterface;
  * alias null: a restricted category is never named to someone it is restricted from (CatalogAccessPolicy).
  *
  * The storefront's own reads come from the same two reads: the categories a page shows the visitor, each with the
- * categories above it ({@see self::shown()}), and the ones shown inside a category, in the tree's order
- * ({@see self::shownChildren()}).
+ * categories above it ({@see self::shown()}), the ones shown inside a category, in the tree's order
+ * ({@see self::shownChildren()}), and whether a category's own page opens ({@see self::pageOpens()}), by the one rule
+ * the cards are shown by.
  *
  * @since  2.3.0
  */
@@ -194,21 +195,10 @@ final class CategoryAncestry
                 continue;
             }
 
-            $chain = [];
-            $seen = [];
+            $chain = self::chain(categoryId: $categoryId, all: $all, visible: $visible, states: [1]);
 
-            for ($id = $categoryId; $id !== 0; $id = $all[$id][0]) {
-                if (!isset($all[$id]) || isset($seen[$id]) || $all[$id][1] !== 1 || !isset($visible[$id])) {
-                    continue 2;
-                }
-
-                $seen[$id] = true;
-                array_unshift($chain, ['id' => $id, 'name' => $all[$id][2]]);
-            }
-
-            $self = array_pop($chain);
-
-            if ($self !== null) {
+            if ($chain !== null) {
+                $self = array_pop($chain);
                 $shown[$categoryId] = ['name' => $self['name'], 'path' => $chain];
             }
         }
@@ -254,6 +244,26 @@ final class CategoryAncestry
     }
 
     /**
+     * Whether a category's own page opens to the visitor: when it is shown ({@see self::shown()}), it and every
+     * category above it published and allowed to the visitor, as its cards are; never for a category that does not
+     * exist. With $unpublished, a category or one above it that is unpublished counts too, for whoever may edit
+     * categories, as a product's page shows them a product that is not published; an archived or trashed one does
+     * not, and the visitor's access still decides. Category 31 under 30: with 30 unpublished, its page opens only with
+     * $unpublished.
+     *
+     * Read from the request's one read of the categories and its one read of what the visitor may see.
+     *
+     * @param int $categoryId The category.
+     * @param bool $unpublished Whether an unpublished category, or one under an unpublished one, opens too.
+     *
+     * @since  2.3.0
+     */
+    public static function pageOpens(int $categoryId, bool $unpublished = false): bool
+    {
+        return self::chain(categoryId: $categoryId, all: self::all(), visible: self::visible(), states: $unpublished ? [0, 1] : [1]) !== null;
+    }
+
+    /**
      * Forget what this request read: the next question reads the categories again. For a run that changes the
      * categories and reads them again in the same request.
      *
@@ -263,6 +273,37 @@ final class CategoryAncestry
     {
         self::$categories = [];
         self::$visible = [];
+    }
+
+    /**
+     * A category and every category above it, from the top-level one down to itself, each {id, name}, when each of
+     * them exists, is in one of these states and is one the visitor may see; null when one is not, when the chain
+     * loops, or for no category at all (0). The one walk {@see self::shown()} and {@see self::pageOpens()} make.
+     *
+     * @param int $categoryId The category.
+     * @param array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}> $all Every category ({@see self::all()}).
+     * @param array<int, true> $visible The categories the visitor may see ({@see self::visible()}).
+     * @param list<int> $states The states that count: [1] published, [0, 1] unpublished too.
+     *
+     * @return list<array{id: int, name: string}>|null
+     *
+     * @since  2.3.0
+     */
+    private static function chain(int $categoryId, array $all, array $visible, array $states): ?array
+    {
+        $chain = [];
+        $seen = [];
+
+        for ($id = $categoryId; $id !== 0; $id = $all[$id][0]) {
+            if (!isset($all[$id]) || isset($seen[$id]) || !\in_array($all[$id][1], $states, true) || !isset($visible[$id])) {
+                return null;
+            }
+
+            $seen[$id] = true;
+            array_unshift($chain, ['id' => $id, 'name' => $all[$id][2]]);
+        }
+
+        return $chain === [] ? null : $chain;
     }
 
     /**

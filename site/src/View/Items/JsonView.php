@@ -92,12 +92,15 @@ class JsonView extends BaseJsonView
 
         $itemsModel = Models::of($this->getModel(), ItemsModel::class);
 
+        // The category first: a category whose page does not open to the visitor is refused with a 404 before its
+        // products are read, as its page is.
+        $this->category = $itemsModel->getItemsCategory();
+
         // Get data from model
         $this->items = $itemsModel->getItems();
         $this->pagination = $itemsModel->getPagination();
         $this->state = $itemsModel->getState();
         $this->categories = $itemsModel->getItemsCategories();
-        $this->category = $itemsModel->getItemsCategory();
 
         // Check for errors from the model
         if (count($errors = $this->get('Errors'))) {
