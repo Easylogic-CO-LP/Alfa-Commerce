@@ -277,7 +277,7 @@ try {
     $plainCost = $cost($plainCart);
     $hiddenCost = $cost($hiddenCart);
     $shownCost = $cost($shownCart);
-    check('[SC2] fixture: Gift wrap Yes with Ribbon Red is added and keeps Ribbon', [$shown['line'] > 0, $stored($shown['line'])], [true, [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]]);
+    check('[SC2] fixture: Gift wrap Yes with Ribbon Red is added and keeps Ribbon (what the add was told: none)', [$shown['line'] > 0, $shown['told'], $stored($shown['line'])], [true, [], [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]]);
     check('[SC2] fixture: every line is priced', [$plainCost !== null, $hiddenCost !== null, $shownCost !== null], [true, true, true]);
     check('[SC2] ★ the hidden Ribbon\'s price is not added: the line costs what the line with no Ribbon costs', $hiddenCost, $plainCost);
     check('[SC2] ★ while Ribbon shows, its +5 is counted: that line costs more', (float) $shownCost > (float) $plainCost, true);
@@ -300,8 +300,14 @@ try {
     // [SC5]
     $editCart = $cart();
     $first = $add($editCart, [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]);
+
+    // Read before the edit: the edit is what takes Ribbon off this line.
+    check(
+        '[SC5] fixture: the line of Gift wrap Yes and Ribbon Red is added and keeps Ribbon (what the add was told: none)',
+        [$first['line'] > 0, $first['told'], $stored($first['line'])[$ribbonId] ?? null],
+        [true, [], $red],
+    );
     $edited = $add($editCart, [$wrapId => $no, $ribbonId => $red, $packagingId => $box], $first['line']);
-    check('[SC5] fixture: the line of Gift wrap Yes and Ribbon Red is added', $stored($first['line'])[$ribbonId] ?? null, $red);
     check(
         '[SC5] ★ edited to Gift wrap No with Ribbon still sent, the same line keeps no Ribbon and costs what the line with no Ribbon costs',
         [$edited['line'] === $first['line'], $edited['told'], $stored($first['line']), $cost($editCart), $lineCount($editCart)],
@@ -314,9 +320,9 @@ try {
     $stale = $add($staleCart, [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]);
     $staleBefore = $cost($staleCart);
     check(
-        '[SC6] fixture: the line of Gift wrap Yes and Ribbon Red is added, keeps Ribbon and costs more than the line with no Ribbon',
-        [$stale['line'] > 0, $stored($stale['line'])[$ribbonId] ?? null, (float) $staleBefore > (float) $plainCost],
-        [true, $red, true],
+        '[SC6] fixture: the line of Gift wrap Yes and Ribbon Red is added, keeps Ribbon and costs more than the line with no Ribbon (what the add was told: none)',
+        [$stale['line'] > 0, $stale['told'], $stored($stale['line'])[$ribbonId] ?? null, (float) $staleBefore > (float) $plainCost],
+        [true, [], $red, true],
     );
 
     $changed = ['match' => 'all', 'action' => 'show', 'rules' => [['operand' => $wrapId . '.value', 'operator' => '=', 'value' => $no]]];
