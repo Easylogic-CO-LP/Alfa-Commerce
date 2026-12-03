@@ -480,15 +480,32 @@ try {
                 $db->setMonitor(null);
             }
 
-            return [$read, \count($monitor->getLogs()), \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => str_contains($sql, 'new_until')))];
+            return [$read, \count($monitor->getLogs()), \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => str_contains($sql, 'new_until'))), $monitor->getLogs()];
+        };
+        /** The statements one read runs that the other does not, by their shape (numbers and quoted values as ?), each once per run of it. */
+        $beyond = static function (array $these, array $those): array {
+            $shape = static fn (string $sql): string => (string) preg_replace(['/\'(?:[^\'\\\\]|\\\\.)*\'/', '/\b\d+\b/', '/\s+/'], ['?', '?', ' '], trim($sql));
+            $left = array_count_values(array_map($shape, $those));
+            $extra = [];
+
+            foreach (array_map($shape, $these) as $sql) {
+                if (($left[$sql] ?? 0) > 0) {
+                    $left[$sql]--;
+                } else {
+                    $extra[] = mb_substr($sql, 0, 400);
+                }
+            }
+
+            return $extra;
         };
         // Each read warmed once first, so the counts compare the reads and not a first read's caches.
         $listed([])->getItems();
         $listed(['filter.new' => 1])->getItems();
-        [$all, $allQueries] = $counted([]);
-        [$new, $newQueries, $newNaming] = $counted(['filter.new' => 1]);
+        [$all, $allQueries, , $allLogs] = $counted([]);
+        [$new, $newQueries, $newNaming, $newLogs] = $counted(['filter.new' => 1]);
         sort($new);
-        $filtered = ['error' => null, 'new' => $new, 'all' => \count($all), 'queries' => [$allQueries, $newQueries], 'naming' => $newNaming];
+        $filtered = ['error' => null, 'new' => $new, 'all' => \count($all), 'queries' => [$allQueries, $newQueries], 'naming' => $newNaming,
+            'beyond' => ['without' => $beyond($allLogs, $newLogs), 'with' => $beyond($newLogs, $allLogs)]];
     } catch (\Throwable $e) {
         $filtered['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
     }
@@ -639,6 +656,17 @@ if (isset($result['error'])) {
         check('[NU5] ★ New arrivals lists the very products the New label is on', $result['filtered']['new'], $keptIds);
         check('[NU5] ★ the filter asks no query of its own: the list reads with as many statements with it as without it, the own date read in the list\'s statement',
             [$result['filtered']['queries'][0] === $result['filtered']['queries'][1], $result['filtered']['naming'] >= 1, $result['filtered']['all']], [true, true, \count($products)]);
+
+        // When the two reads differ, the statements only one of them ran, so the cause is read from the run.
+        if ($result['filtered']['queries'][0] !== $result['filtered']['queries'][1]) {
+            echo '    statements: ' . $result['filtered']['queries'][0] . ' without the filter, ' . $result['filtered']['queries'][1] . " with it\n";
+
+            foreach ($result['filtered']['beyond'] as $read => $statements) {
+                foreach ($statements as $sql) {
+                    echo "    only {$read} the filter: {$sql}\n";
+                }
+            }
+        }
     }
 
     echo "\nthe discount rules\n";
