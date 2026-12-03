@@ -286,16 +286,4 @@ class ToolsController extends ApiController
     {
         return ($tool->metadata['owner_group'] ?? '') . '/' . ($tool->metadata['owner_name'] ?? '');
     }
-
-    /**
-     * A text written for a page (a language string may carry HTML and entities), as plain words.
-     *
-     * @param string $text The text.
-     *
-     * @since  2.3.0
-     */
-    private static function plain(string $text): string
-    {
-        return trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-    }
 }

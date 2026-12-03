@@ -23,7 +23,7 @@ use Tobscure\JsonApi\Resource;
 /**
  * The answers of a REST controller that writes through a core service: the record or the list as a JSON:API document,
  * the service's refusals as errors (each with its JSON pointer, the first refusal's status), the keys a body does not
- * take as meta.warnings (code not_a_field), and the ids the route names.
+ * take as meta.warnings (code not_a_field), the ids the route names, and a page's text as plain words.
  *
  * @since  2.3.0
  */
@@ -61,7 +61,8 @@ trait AnswersFromServices
     }
 
     /**
-     * Answer the refusals: the first refusal's status, one error each with its JSON pointer; nothing was written.
+     * Answer the refusals: the first refusal's status, one error each with its JSON pointer; nothing was written, and
+     * each sentence says so (a sentence that says nothing was saved or changed already stands as it is).
      *
      * @param list<Refusal> $refusals The refusals.
      *
@@ -81,7 +82,8 @@ trait AnswersFromServices
 
         foreach ($refusals as $refusal) {
             $sentence = $refusal->placed();
-            $errors[] = ['title' => str_ends_with($sentence, 'Nothing was saved.') ? $sentence : $sentence . ' Nothing was saved.', 'code' => $refusal->status]
+            $said = str_ends_with($sentence, 'Nothing was saved.') || str_ends_with($sentence, 'Nothing was changed.');
+            $errors[] = ['title' => $said ? $sentence : $sentence . ' Nothing was saved.', 'code' => $refusal->status]
                 + ($refusal->pointer === '' ? [] : ['source' => ['pointer' => $refusal->pointer]]);
         }
 
@@ -174,6 +176,18 @@ trait AnswersFromServices
         }
 
         return [$fields, $refusals, $warnings];
+    }
+
+    /**
+     * A text written for a page (a language string may carry HTML and entities), as plain words.
+     *
+     * @param string $text The text.
+     *
+     * @since  2.3.0
+     */
+    protected static function plain(string $text): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
     }
 
     /**

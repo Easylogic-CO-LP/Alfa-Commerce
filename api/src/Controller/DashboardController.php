@@ -204,16 +204,4 @@ class DashboardController extends ApiController
             'failure' => (string) $status['failure'] === '' ? null : (string) $status['failure'],
         ];
     }
-
-    /**
-     * A text written for the page (it may carry HTML and entities), as plain words.
-     *
-     * @param string $text The text.
-     *
-     * @since  2.3.0
-     */
-    private static function plain(string $text): string
-    {
-        return trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-    }
 }

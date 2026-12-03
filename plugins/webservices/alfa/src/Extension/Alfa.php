@@ -318,6 +318,14 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/dashboard/update', 'dashboard.update', [], $defaults),
             new Route(['POST'], 'v1/alfa/dashboard/tiles/:tile/recheck', 'dashboard.recheck', ['tile' => '[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+'], $defaults),
 
+            // Tools > Extensions (Use Maintenance Tools, and what each action asks beside it): Alfa's extensions as the
+            // screen lists them, Clear Data, Remove extension only, Remove extension and its data, and Try loading again.
+            new Route(['GET'], 'v1/alfa/extensions', 'extensions.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/extensions/clear', 'extensions.clear', [], $defaults),
+            new Route(['POST'], 'v1/alfa/extensions/remove', 'extensions.remove', [], $defaults),
+            new Route(['POST'], 'v1/alfa/extensions/remove-data', 'extensions.removeData', [], $defaults),
+            new Route(['POST'], 'v1/alfa/extensions/:id/retry-load', 'extensions.retryLoad', ['id' => '\d+'], $defaults),
+
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
             // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.

@@ -14,8 +14,6 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
-use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataStatus;
-use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceAudit;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -176,14 +174,7 @@ class ExtensionsController extends BaseController
      */
     private function unexpected(string $task, Throwable $error): void
     {
-        MaintenanceAudit::detail(run: 'clear-data', line: sprintf(
-            'Tools > Extensions (%s) stopped with %s: %s (%s:%d)',
-            $task,
-            $error::class,
-            ClearDataStatus::clean(text: ErrorText::of($error)),
-            $error->getFile(),
-            $error->getLine(),
-        ));
+        ClearDataExtensions::logUnexpected(task: $task, error: $error);
         $this->setRedirect($this->page(), Text::_('COM_ALFA_EXTENSIONS_ERROR_UNEXPECTED'), 'error');
     }
 

@@ -18,16 +18,21 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginSettings;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\FactoryReset;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\SchemaRecreator;
+use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaCoreRange;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
+use Alfa\Component\Alfa\Administrator\Service\Setup\LanguagePacks;
 use Alfa\Component\Alfa\Administrator\Service\Task\WorkDeclarations;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
 use Joomla\Component\Installer\Administrator\Model\ManageModel;
 use Joomla\Database\DatabaseDriver;
@@ -349,6 +354,85 @@ final class ClearDataExtensions
         ClearDataStatus::loading(key: $key, loading: false);
 
         return $support;
+    }
+
+    /**
+     * The rows of Tools > Extensions as the page and the REST API show them: a mark left by a request that died inside
+     * an extension's hook made cleanup failed first, with the reason; then each row inspected without waiting for THE
+     * lock (while a clear is at work, what could be read, and busy says so), with the last Clear Data of each
+     * (ClearDataStatus), whether it is a language pack (it owns no data), and whether the user may open its settings
+     * (a plugin whose manifest declares any, for a user who may edit plugins); a package's extensions the same way.
+     * Beside them, whether each plugin and module is built for this version of Alfa Commerce
+     * ({@see ExtensionCompatibility::verdicts()}, by key), or null when that could not be read (logged as a warning).
+     *
+     * @param User $user Who reads them.
+     *
+     * @return array{rows: list<array<string, mixed>>, busy: bool, verdicts: array<string, array{key: string, name: string, verdict: string, range: ?AlfaCoreRange, why: string}>|null}
+     *
+     * @since  2.3.0
+     */
+    public function listing(User $user): array
+    {
+        $this->recoverStale();
+
+        $rows = $this->inspect(entries: $this->rows(), wait: 0);
+        $statuses = ClearDataStatus::all();
+        $last = static fn (array $entry): ?array => \is_array($statuses[$entry['key']] ?? null) && isset($statuses[$entry['key']]['status']) ? $statuses[$entry['key']] : null;
+        $packs = LanguagePacks::installed();
+        $mayEditPlugins = PluginSettings::mayEdit(user: $user);
+        $settings = static fn (array $entry): bool => $mayEditPlugins
+            && $entry['type'] === 'plugin'
+            && PluginSettings::declared(group: (string) $entry['folder'], element: (string) $entry['element']);
+        $listed = [];
+
+        foreach ($rows as $row) {
+            $row['last'] = $last($row);
+            $row['language_pack'] = isset($packs[(int) $row['extension_id']]);
+            $row['settings'] = $settings($row);
+            $row['children'] = array_map(static fn (array $child): array => $child + ['last' => $last($child), 'settings' => $settings($child)], (array) $row['children']);
+            $listed[] = $row;
+        }
+
+        try {
+            $verdicts = ExtensionCompatibility::verdicts();
+        } catch (Throwable $e) {
+            Log::add('Tools > Extensions could not read which extensions are built for this version: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
+            $verdicts = null;
+        }
+
+        return ['rows' => $listed, 'busy' => $this->busy(), 'verdicts' => $verdicts];
+    }
+
+    /**
+     * What a Clear Data or a Remove extension and its data answers when the typed phrase is not the one asked.
+     *
+     * @since  2.3.0
+     */
+    public static function phraseRefusal(): string
+    {
+        return Text::sprintf('COM_ALFA_CLEAR_ERROR_PHRASE', self::PHRASE);
+    }
+
+    /**
+     * Write an unexpected failure of a request of Tools > Extensions (a lost lock, a database error, an extension's or
+     * the system's failure) to the maintenance log: its class, message, file and line. The page and the REST API say
+     * one actionable sentence instead (COM_ALFA_EXTENSIONS_ERROR_UNEXPECTED).
+     *
+     * @param string $task The request.
+     * @param Throwable $error What was thrown.
+     *
+     * @since  2.3.0
+     */
+    public static function logUnexpected(string $task, Throwable $error): void
+    {
+        MaintenanceAudit::detail(run: 'clear-data', line: sprintf(
+            'Tools > Extensions (%s) stopped with %s: %s (%s:%d)',
+            $task,
+            $error::class,
+            ClearDataStatus::clean(text: ErrorText::of($error)),
+            $error->getFile(),
+            $error->getLine(),
+        ));
     }
 
     /**
@@ -817,7 +901,7 @@ final class ClearDataExtensions
         $selected = $this->selected(ids: $ids);
 
         if (trim($phrase) !== self::PHRASE) {
-            throw new RuntimeException(Text::sprintf('COM_ALFA_CLEAR_ERROR_PHRASE', self::PHRASE), 400);
+            throw new RuntimeException(self::phraseRefusal(), 400);
         }
 
         if (MaintenanceState::current() !== null) {

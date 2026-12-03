@@ -54,6 +54,12 @@
  *          among them), its tiles; Check again on the price check's tile 202, joining the run TP6 asked for (Location
  *          its task), a tile the user does not see 404; Update all 202, every check asked for, none failed, the runs it
  *          queued deleted before any tick and its record put back; every route asks nothing beyond the API's sign-in
+ *   [TP10] ★ Tools > Extensions: listed as the screen lists them (each row with what Clear Data can do with it; meta
+ *          busy, may clear, may remove, the words a clear asks); Clear Data with no ids nor words 422 at /ids and
+ *          /phrase, with the wrong words 422 at /phrase; Clear Data, Remove extension only and Remove extension and
+ *          its data of Alfa Commerce itself each answer it refused (the screen does not list it), with the screen's
+ *          sentence, and it stays installed; Try loading again of a row no failed load marks 200, of one the screen
+ *          does not list 404; every route asks Use Maintenance Tools on the API routes page
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -90,6 +96,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
+use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
@@ -106,6 +113,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
@@ -361,7 +369,7 @@ try {
     // The positions are read and written by the language's code, as the site names it (en-GB).
     $defaultCode = (string) (array_values(array_filter(
         array_keys(LanguageHelper::getLanguages('lang_code') ?: []),
-        static fn (string $code): bool => MultilingualHelper::normaliseTag(tag: $code) === $defaultTag,
+        static fn (string $code): bool => MultilingualHelper::normaliseTag(tag: $code) === MultilingualHelper::normaliseTag(tag: $defaultTag),
     ))[0] ?? $defaultTag);
     $placed = $ask('PATCH', $seriesRoute, ['positions' => [$defaultCode => ['footer' => $run . ' footer']]]);
     $retitled = $ask('PATCH', $seriesRoute, ['title' => $run . ' series renamed']);
@@ -810,6 +818,70 @@ try {
         'GET v1/alfa/dashboard' => [],
         'POST v1/alfa/dashboard/tiles/:tile/recheck' => [],
         'POST v1/alfa/dashboard/update' => [],
+    ]);
+
+    // [TP10] Tools > Extensions. Its actions are asked only of Alfa Commerce itself, which the screen does not list, so
+    // nothing is cleared or removed; Try loading again only of a row no failed load marks, which it leaves as it is.
+    $listing = $ask('GET', 'v1/alfa/extensions');
+    $listed = (array) ($listing['json']['data'] ?? []);
+    $supports = ['supported', 'unsupported', 'failed', 'unread', 'remove_only', 'busy'];
+    check('[TP10] ★ listed as the screen lists them: its rows, each with what Clear Data can do with it, and meta (busy, may clear, may remove, the words a clear asks)', [
+        (int) $listing['status'], ApiCall::errorTitle($listing), $ids($listing),
+        array_values(array_filter($listed, static fn (array $row): bool => !\in_array($row['attributes']['support']['status'] ?? null, $supports, true))),
+        $listing['json']['meta']['may_clear'] ?? null, $listing['json']['meta']['may_remove'] ?? null, $listing['json']['meta']['phrase'] ?? null,
+    ], [200, '', array_map(static fn (array $row): int => (int) $row['extension_id'], (new ClearDataExtensions())->rows()), [], true, true, ClearDataExtensions::PHRASE]);
+
+    $alfaId = $count("SELECT extension_id FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'");
+    $pointers = static fn (array $answer): array => array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($answer['json']['errors'] ?? []));
+    $outcomes = static fn (array $answer): array => array_map(static fn (array $row): string => (string) ($row['attributes']['status'] ?? ''), (array) ($answer['json']['data'] ?? []));
+    $nothing = $ask('POST', 'v1/alfa/extensions/clear', []);
+    $wrongWords = $ask('POST', 'v1/alfa/extensions/clear', ['ids' => [$alfaId], 'phrase' => 'delete']);
+    $cleared = $ask('POST', 'v1/alfa/extensions/clear', ['ids' => [$alfaId], 'phrase' => ClearDataExtensions::PHRASE]);
+    $removed = $ask('POST', 'v1/alfa/extensions/remove', ['ids' => [$alfaId]]);
+    $removedWithData = $ask('POST', 'v1/alfa/extensions/remove-data', ['ids' => [$alfaId], 'phrase' => ClearDataExtensions::PHRASE, 'force' => 1]);
+    check('[TP10] ★ Clear Data with no ids nor words 422 at /ids and /phrase, with the wrong words 422 at /phrase (the screen\'s sentence); of Alfa Commerce itself, Clear Data, Remove extension only and Remove extension and its data each answer it refused, the screen\'s sentence, a key the body does not take a warning; it stays installed', [
+        (int) $nothing['status'], $pointers($nothing), (int) $wrongWords['status'], $pointers($wrongWords),
+        ApiCall::errorTitle($wrongWords) === 'phrase: ' . ClearDataExtensions::phraseRefusal(),
+        (int) $cleared['status'], $outcomes($cleared), (int) $removed['status'], $outcomes($removed), (int) $removedWithData['status'], $outcomes($removedWithData),
+        (string) ($removed['json']['data'][0]['attributes']['message'] ?? '') === Text::sprintf('COM_ALFA_EXTENSIONS_REFUSED_NOT_LISTED', $alfaId),
+        array_column((array) ($removedWithData['json']['meta']['warnings'] ?? []), 'pointer'),
+        $count("SELECT COUNT(*) FROM `{$p}extensions` WHERE extension_id = {$alfaId}"),
+    ], [422, ['/ids', '/phrase'], 422, ['/phrase'], true, 200, ['refused'], 200, ['refused'], 200, ['refused'], true, ['/force'], 1]);
+
+    // Try loading again: of a row neither it nor one of its extensions failed to load (no mark to take away).
+    $untouched = array_values(array_filter($listed, static function (array $row): bool {
+        $marked = static fn (array $entry): bool => (bool) ($entry['support']['stale'] ?? false) || \in_array($entry['support']['status'] ?? '', ['failed', 'unread', 'busy'], true);
+
+        return !$marked($row['attributes']) && array_filter((array) ($row['attributes']['children'] ?? []), $marked) === [];
+    }))[0]['attributes'] ?? null;
+    $notListedLoad = $ask('POST', 'v1/alfa/extensions/' . $alfaId . '/retry-load');
+
+    if ($untouched === null) {
+        echo "  note [TP10] the shop lists no extension that loaded cleanly: Try loading again is checked only on one the screen does not list\n";
+        check('[TP10] ★ Try loading again of one the screen does not list 404', (int) $notListedLoad['status'], 404);
+    } else {
+        $reloaded = $ask('POST', 'v1/alfa/extensions/' . (int) $untouched['id'] . '/retry-load');
+        check('[TP10] ★ Try loading again: 200 naming the extension with the screen\'s sentence; of one the screen does not list 404', [
+            (int) $reloaded['status'], ApiCall::errorTitle($reloaded), (string) ($attributes($reloaded)['name'] ?? ''), (string) ($reloaded['json']['meta']['message'] ?? '') !== '',
+            (int) $notListedLoad['status'],
+        ], [200, '', (string) $untouched['name'], true, 404]);
+    }
+
+    $listedExtensions = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/extensions')) {
+            $listedExtensions[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = [$entry['route']->getController(), $entry['access']?->permissions];
+        }
+    }
+
+    ksort($listedExtensions);
+    check('[TP10] ★ the API routes page lists every Tools > Extensions route, each running its task and asking Use Maintenance Tools', $listedExtensions, [
+        'GET v1/alfa/extensions' => ['extensions.displayList', $tools],
+        'POST v1/alfa/extensions/:id/retry-load' => ['extensions.retryLoad', $tools],
+        'POST v1/alfa/extensions/clear' => ['extensions.clear', $tools],
+        'POST v1/alfa/extensions/remove' => ['extensions.remove', $tools],
+        'POST v1/alfa/extensions/remove-data' => ['extensions.removeData', $tools],
     ]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
