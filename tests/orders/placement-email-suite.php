@@ -86,6 +86,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -188,6 +189,9 @@ $attentionBefore = (int) $db->setQuery(
 
 $opening = $census();
 $began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
+// When the run began: a committed write of an order's facts owes the shop's checks a delayed run that no id of the run
+// names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
 $operatorId = (int) $db->setQuery(
     "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id LIMIT 1",
@@ -478,6 +482,9 @@ try {
     if ($orders !== [] && $attentionBefore === 0) {
         $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->execute();
     }
+
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
 }
 
 $closing = $census();
@@ -517,6 +524,7 @@ if ($busy !== '') {
 }
 
 $check('[T1] every table touched holds exactly the rows it held', $residue, []);
+$check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
 exit($fail > 0 ? 1 : 0);

@@ -56,6 +56,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -118,6 +119,10 @@ $census = static function () use ($oracle, $p): array {
 };
 
 $before = $census();
+// When the run began: a parcel the ledger commits owes the shop's reconciliation check a delayed run that no id of the
+// run names. The run's parcels are written by SQL inside a transaction that is rolled back, so they owe none; the
+// teardown withdraws those owed since then all the same, and the census proves none is left (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $run = bin2hex(random_bytes(3));
 $mine = 'srmine' . $run;
 $theirs = 'srtheirs' . $run;
@@ -197,6 +202,8 @@ try {
     ], [null, null, null]);
 } finally {
     $db->transactionRollback();
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
 }
 
 // [SR6] The plugin base's documentation is the file's header, above its namespace, where plugin authors read it: the
@@ -225,6 +232,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nshipment reference: {$pass} passed, {$fail} failed\n";
 

@@ -9,8 +9,9 @@
  * path (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, stock obligations and
  * commands, one-time keys), and the census of the tables the suites touch must read the same before and after; of the
  * queue, the bells and the action log, which the shop writes meanwhile, none of the run's own rows may be left, nor a
- * delayed run of the shop's checks its writes owed (DelayedRuns), which the teardown withdraws. No shop product is
- * used: the orders are placed, with deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that
+ * delayed run of the shop's checks its writes owed (DelayedRuns), which the teardown withdraws. No shop customer is
+ * used: the orders are placed for an account the kit makes and removes. No shop product is used: the orders are
+ * placed, with deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that
  * tracks no stock unless the suite asks the kit for stock of its own; finish() removes it last, with its whole stock
  * ledger and location, and every inventory table must then read as it did before the product was made.
  *
@@ -108,7 +109,11 @@ final class DisputeKit
      */
     public int $item = 0;
 
+    /** The customer the kit's orders are placed for: an account of the run's own, made by the kit and removed with it. */
     public int $member = 0;
+
+    /** The account the kit made, by its id: what the teardown removes, whatever a suite sets $member to. */
+    private int $memberMade = 0;
 
     public int $status = 0;
 
@@ -156,7 +161,6 @@ final class DisputeKit
         $this->super = new User($superId);
         $app->loadIdentity($this->super);
         $this->currency = Currency::getDefault();
-        $this->member = $superId;
         $shopItem = (int) $this->db->setQuery(
             "SELECT i.id FROM `{$this->p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$this->p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
             0,
@@ -183,10 +187,25 @@ final class DisputeKit
         $this->attentionBefore = (int) $this->db->setQuery("SELECT COUNT(*) FROM `{$this->p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
         register_shutdown_function(fn () => $this->teardown());
 
+        // The customer of the run's orders: a registered account of the run alone, with no password, so it cannot sign
+        // in; made once the teardown that removes it is registered.
+        $member = (object) [
+            'name' => 'Dispute Suite Member', 'username' => 'alfa.dispute.member.' . strtolower($this->run),
+            'email' => 'dispute-member-' . strtolower($this->run) . '@example.invalid', 'password' => '',
+            'block' => 0, 'sendEmail' => 0, 'registerDate' => gmdate('Y-m-d H:i:s'), 'params' => '{}', 'authProvider' => '',
+        ];
+        $this->db->insertObject('#__users', $member, 'id');
+        $this->memberMade = (int) ($member->id ?? 0);
+        $this->member = $this->memberMade;
+
+        if ($this->memberMade > 0) {
+            $this->db->setQuery("INSERT INTO `{$this->p}user_usergroup_map` (user_id, group_id) VALUES ({$this->memberMade}, 2)")->execute();
+        }
+
         echo $name, "\n", str_repeat('=', 70), "\n\n";
 
-        if ($superId <= 0 || $this->item <= 0 || $this->status <= 0) {
-            $this->check('[0] fixtures: a Super User, a product of the run\'s own and a quiet status', [$superId > 0, $this->item > 0, $this->status > 0], [true, true, true]);
+        if ($superId <= 0 || $this->memberMade <= 0 || $this->item <= 0 || $this->status <= 0) {
+            $this->check('[0] fixtures: a Super User, a customer and a product of the run\'s own and a quiet status', [$superId > 0, $this->memberMade > 0, $this->item > 0, $this->status > 0], [true, true, true, true]);
             $this->finish();
         }
     }
@@ -225,6 +244,13 @@ final class DisputeKit
         }
 
         $this->check('[census] every table holds what it held before the run', $judged($after), $judged($this->before));
+        $this->check('[census] the run\'s customer is gone, with its credit rows, its addresses and its group', $this->memberMade <= 0 ? [] : array_filter([
+            'alfa_customer_credit_transactions' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}alfa_customer_credit_transactions` WHERE id_user = " . $this->memberMade),
+            'alfa_customer_credit_accounts' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}alfa_customer_credit_accounts` WHERE id_user = " . $this->memberMade),
+            'alfa_user_info' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}alfa_user_info` WHERE id_user = " . $this->memberMade),
+            'user_usergroup_map' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}user_usergroup_map` WHERE user_id = " . $this->memberMade),
+            'users' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}users` WHERE id = " . $this->memberMade),
+        ]), []);
         $left = $this->leftOfRun();
         $this->check('[census] nothing of the run is left in the queue, the bells or the action log', $left, []);
         // A payment, parcel or dispute row committed by the run owes the reconciliation check a delayed, shop-wide run.
@@ -242,6 +268,12 @@ final class DisputeKit
         echo "\n{$this->name}: {$this->pass} passed, {$this->fail} failed\n";
 
         exit($this->fail === 0 ? 0 : 1);
+    }
+
+    /** One count, read by the census. */
+    private function countOf(string $sql): int
+    {
+        return (int) $this->db->setQuery($sql)->loadResult();
     }
 
     /**
@@ -582,6 +614,16 @@ final class DisputeKit
 
         foreach ($this->owned['once'] as [$userId, $hash]) {
             $exec("DELETE FROM `{$p}alfa_action_once` WHERE id_user = " . (int) $userId . ' AND key_hash = ' . $db->quote($hash));
+        }
+
+        // The run's customer, after the orders that named it: its credit rows, its addresses, its group and the account.
+        if ($this->memberMade > 0) {
+            foreach (['alfa_customer_credit_transactions', 'alfa_customer_credit_accounts', 'alfa_user_info'] as $table) {
+                $exec("DELETE FROM `{$p}{$table}` WHERE id_user = " . $this->memberMade);
+            }
+
+            $exec("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = " . $this->memberMade);
+            $exec("DELETE FROM `{$p}users` WHERE id = " . $this->memberMade);
         }
 
         // The delayed runs of the shop's checks the run's writes owed and that have not started.

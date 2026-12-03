@@ -73,6 +73,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -137,8 +138,14 @@ $census = static function () use ($oracle, $p): array {
 };
 
 $before = $census();
+// When the run began: a committed write of an order's facts owes the shop's checks a delayed run that no id of the run
+// names. Every write of the run is inside the fixture transaction and rolled back with what it owed; the teardown
+// withdraws those owed since then all the same, and the census proves none is left (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'SC' . $run);
+// Registered after the fixtures' own teardown, so at shutdown it runs after it, outside any transaction.
+register_shutdown_function(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 $fx->begin();
 
 try {
@@ -375,6 +382,8 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $fx->rollback();
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
 }
 
 $after = $census();
@@ -393,6 +402,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nitem showon cart: {$pass} passed, {$fail} failed\n";
 

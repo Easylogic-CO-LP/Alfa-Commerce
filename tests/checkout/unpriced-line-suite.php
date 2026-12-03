@@ -48,6 +48,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Site\Service\Checkout\OrderPlacement;
@@ -139,6 +140,10 @@ final class PriceLostAtFreeze extends OrderPlacement
 
 echo "A checkout line with no price is a refusal\n", str_repeat('=', 70), "\n";
 
+// When the run began: a placement that commits owes the shop's reconciliation check a delayed run that no id of the run
+// names. This one is refused and rolls back with what it owed; the teardown withdraws those owed since then all the
+// same (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $fx = new InventoryFixtures(db: $db, token: 'UL' . bin2hex(random_bytes(5)));
 // In no category: the harness's own is unpublished, and a product all of whose categories are unpublished is hidden
 // (Products of an unpublished category), its line unavailable before the freeze is reached.
@@ -160,9 +165,16 @@ $line = (object) ['id_cart' => $cartId, 'id_item' => $itemId, 'id_combination' =
 $db->insertObject('#__alfa_cart_items', $line, 'id');
 $lineId = (int) $line->id;
 
-register_shutdown_function(static function () use ($db, $p, $cartId): void {
-    $db->setQuery("DELETE FROM `{$p}alfa_cart_items` WHERE id_cart = {$cartId}")->execute();
-    $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = {$cartId}")->execute();
+// Registered after the fixtures' own teardown, so at shutdown it runs after it.
+register_shutdown_function(static function () use ($db, $p, $cartId, $since): void {
+    try {
+        $db->setQuery("DELETE FROM `{$p}alfa_cart_items` WHERE id_cart = {$cartId}")->execute();
+        $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = {$cartId}")->execute();
+    } finally {
+        // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last,
+        // and even when a delete above failed.
+        DelayedRuns::withdraw(db: $db, since: $since);
+    }
 });
 echo "fixture ids: product {$itemId}, cart {$cartId}, cart line {$lineId}\n";
 
