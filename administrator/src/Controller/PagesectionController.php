@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
+use Alfa\Component\Alfa\Administrator\Field\SectionchecksField;
 use Alfa\Component\Alfa\Administrator\Field\SectionreachField;
 use Alfa\Component\Alfa\Administrator\Field\SectionvariablesField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -39,9 +40,11 @@ class PagesectionController extends FormController
     protected $view_list = 'pagesections';
 
     /**
-     * The parts of the section's form that follow its categories, drawn again for the categories the form holds now,
-     * before anything is saved: the fields of the Variables panel (the layout pagesection.variables_fields) and the
-     * products the section reaches (the layout pagesection.reach). Answers JSON {fields, reach}, the two as markup.
+     * The parts of the section's form that follow its categories, its placement and its text, drawn again as the form
+     * holds them now, before anything is saved: the fields of the Variables panel (the layout
+     * pagesection.variables_fields), the products the section reaches (the layout pagesection.reach) and what the
+     * product pages would leave out of it (the layout pagesection.checks, from the posted placement and the editors'
+     * texts, jform[body_<language>]). Answers JSON {fields, reach, checks}, the three as markup.
      *
      * @return void
      *
@@ -75,9 +78,13 @@ class PagesectionController extends FormController
                     withSubcategories: $withSubcategories,
                     excluded: array_map('intval', (array) ($form['excluded_categories'] ?? [])),
                 ), null, $options),
+                'checks' => LayoutHelper::render('pagesection.checks', SectionchecksField::checksData(
+                    placement: (string) ($form['placement'] ?? ''),
+                    texts: array_values(array_filter($form, static fn (mixed $value, mixed $name): bool => \is_string($value) && str_starts_with((string) $name, 'body_'), ARRAY_FILTER_USE_BOTH)),
+                ), null, $options),
             ]);
         } catch (Throwable $e) {
-            Log::add('Page section: the variables and the reach could not be drawn again: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+            Log::add('Page section: the variables, the reach and the checks could not be drawn again: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
             echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED'), true);
         }
 

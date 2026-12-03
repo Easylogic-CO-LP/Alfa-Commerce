@@ -33,6 +33,12 @@
         <field name="placement" type="pagesectionplacement" default="sections" validate="options"
                label="COM_ALFA_FORM_LBL_PAGESECTION_PLACEMENT" description="COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT"/>
 
+        <!-- Under the placement: the methods the body names that no product page shows, and the site template's own
+             product pages that do not print the placement (SectionchecksField), drawn again when the placement or the
+             categories change. -->
+        <field name="checks" type="sectionchecks" editor_field="body" filter="unset"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_CHECKS"/>
+
         <field name="categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_CATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES"/>
 

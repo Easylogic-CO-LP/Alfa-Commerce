@@ -74,8 +74,10 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="col-lg-9">
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_PAGESECTION_FS_CONTENT'); ?></legend>
-                <?php // Where the page shows it first, then its text with the Variables panel beside the editor. ?>
+                <?php // Where the page shows it first, with what the product pages would leave out of it, then its text with
+                      // the Variables panel beside the editor. ?>
                 <?php echo $this->form->renderField('placement'); ?>
+                <?php echo $this->form->getInput('checks'); ?>
                 <div class="row">
                     <div class="col-xl-8">
                         <?php echo $this->form->renderField('body'); ?>
