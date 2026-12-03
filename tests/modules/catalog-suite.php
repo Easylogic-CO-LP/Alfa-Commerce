@@ -108,25 +108,36 @@ namespace {
     define('JPATH_SITE', $docroot);
     define('JPATH_ROOT', $docroot);
 
-    // The component's text helper, the one the module asks for a description without its content plugins' tokens:
-    // beside this suite in the repository, in the component's folder on a site.
-    foreach ([\dirname(__DIR__, 2) . '/site/src/Helper/AlfaHelper.php', $docroot . '/components/com_alfa/src/Helper/AlfaHelper.php'] as $helper) {
-        if (is_file($helper)) {
-            require_once $helper;
+    // The component's own classes the module calls and this suite does not stand in for (the text helper that takes a
+    // description's content plugin tags out, with the classes it reads them by; the reader of a text kept per
+    // language), each loaded by its namespace when first asked for, as Joomla's autoloader does: beside this suite in
+    // the repository, in the component's folders on a site. One loader, so a class a helper starts to use later is
+    // found too, never a fatal before the first line is printed.
+    $component = [
+        'Alfa\\Component\\Alfa\\Site\\' => [\dirname(__DIR__, 2) . '/site/src', $docroot . '/components/com_alfa/src'],
+        'Alfa\\Component\\Alfa\\Administrator\\' => [\dirname(__DIR__, 2) . '/administrator/src', $docroot . '/administrator/components/com_alfa/src'],
+    ];
 
-            break;
+    spl_autoload_register(static function (string $class) use ($component): void {
+        foreach ($component as $prefix => $folders) {
+            if (!str_starts_with($class, $prefix)) {
+                continue;
+            }
+
+            foreach ($folders as $folder) {
+                $file = $folder . '/' . str_replace('\\', '/', substr($class, \strlen($prefix))) . '.php';
+
+                if (is_file($file)) {
+                    require_once $file;
+
+                    return;
+                }
+            }
         }
-    }
+    });
 
-    // The component's reader of a text kept per language, the one the module reads a tab's label with, its default
-    // language set to English as a site's configuration would set it, so that it never asks the database.
-    foreach ([\dirname(__DIR__, 2) . '/administrator/src/Helper/MultilingualHelper.php', $docroot . '/administrator/components/com_alfa/src/Helper/MultilingualHelper.php'] as $helper) {
-        if (is_file($helper)) {
-            require_once $helper;
-
-            break;
-        }
-    }
+    // The reader of a text kept per language, the one the module reads a tab's label with: its default language set
+    // to English as a site's configuration would set it, so that it never asks the database.
 
     (new ReflectionProperty(\Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::class, 'defaultLanguage'))->setValue(null, ['configured' => 'en_gb', 'used' => 'en_gb', 'valid' => true, 'read' => true, 'published' => true]);
 
@@ -615,6 +626,27 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog {
         public function cacheKey(): string
         {
             return 'show';
+        }
+    }
+}
+
+namespace Alfa\Component\Alfa\Administrator\Plugin {
+    /**
+     * The shop's plugin layer, as a site where no extension declares a text code of its own: the description of a
+     * category loses the shop's codes and Joomla's tags (PluginTokens, the component's own, reads them), and nothing
+     * else in braces. The component's layer asks Joomla's application for its dispatcher, which this suite does not
+     * boot, so it is stood in with the same contract.
+     */
+    final class AlfaPluginHelper
+    {
+        public static function get(): self
+        {
+            return new self();
+        }
+
+        public function dispatchIsolated(\Joomla\Event\EventInterface $event): array
+        {
+            return [];
         }
     }
 }
