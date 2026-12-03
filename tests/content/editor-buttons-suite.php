@@ -161,6 +161,17 @@ $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById((i
 
 $pass = 0;
 $fail = 0;
+$finished = false;
+
+// A run that ends before its last line (a redirect closes the application, a fatal error) says so as its last line,
+// so it is never read as a pass.
+register_shutdown_function(static function (): void {
+    global $pass, $fail, $finished;
+
+    if (!$finished) {
+        echo "\neditor button: STOPPED before its end, after {$pass} passed and {$fail} failed\n";
+    }
+});
 
 function check(string $what, $got, $want): void
 {
@@ -727,22 +738,24 @@ try {
         ],
     );
     check(
-        '[EB7] ★ each option shown for the shows that take it; Link after them a switcher on Yes, New tab on No; the settings, the line and Insert in one bar; the chips\' place; every option\'s "?" a details element',
+        '[EB7] ★ each option shown for the shows that take it; Link after them a switcher on Yes, New tab on No; the settings, the line and Insert in one bar; the chips\' place and the line under them that says which ticks a show of one category unticked; every option\'s "?" a details element, right after its label (How many ?)',
         [
             array_column($elements($categoriesTab['html'], 'data-ew-for-show'), 'data-ew-for-show'),
             array_map(static fn (array $radio): array => [$radio['data-ew-switch'], $radio['value'] ?? '', isset($radio['checked'])], $elements($categoriesTab['html'], 'data-ew-switch')),
             array_column($elements($categoriesTab['html'], 'data-ew-panel'), 'data-ew-panel'),
-            [\count($elements($categoriesTab['html'], 'data-ew-bar')), \count($elements($categoriesTab['html'], 'data-ew-ticked')), \count($elements($categoriesTab['html'], 'data-ew-insert'))],
+            [\count($elements($categoriesTab['html'], 'data-ew-bar')), \count($elements($categoriesTab['html'], 'data-ew-ticked')), \count($elements($categoriesTab['html'], 'data-ew-insert')), \count($elements($categoriesTab['html'], 'data-ew-dropped'))],
             \count($elements($categoriesTab['html'], 'data-ew-help')) === preg_match_all('/<details\b[^>]*\sdata-ew-help\b/', $categoriesTab['html']),
             \count($elements($categoriesTab['html'], 'data-ew-help')) >= 7,
+            preg_match('/<label\b[^>]*\sfor="ew-number"[^>]*>[^<]*<\/label>\s*<details\b[^>]*\sdata-ew-help\b/', $categoriesTab['html']),
         ],
         [
             ['card children', 'products', 'products', 'products', 'products link'],
             [['link', '0', false], ['link', '1', true], ['blank', '0', true], ['blank', '1', false]],
             ['choices', 'link'],
-            [1, 1, 1],
+            [1, 1, 1, 1],
             true,
             true,
+            1,
         ],
     );
     check(
@@ -977,7 +990,10 @@ try {
                 $sef['built'][$kind] = Route::_($stored[$kind]);
 
                 try {
-                    $uri = new Uri('http://localhost' . html_entity_decode((string) ($shown[$i][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                    // Read as a visitor's browser asks for it: over https, as a site that forces HTTPS for the entire
+                    // site is asked. An http address there is answered by Joomla's router with a redirect to https,
+                    // which ends this process (SiteRouter::parseCheckSSL()), the checks after it never run.
+                    $uri = new Uri('https://localhost' . html_entity_decode((string) ($shown[$i][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                     $vars = $siteApp->getRouter()->parse($uri, false);
                     $sef['parsed'][$kind] = [$vars['option'] ?? '', $vars['view'] ?? '', (int) ($vars['id'] ?? 0), (int) ($vars['category_id'] ?? 0), $vars['filter'] ?? [], $vars['sel'] ?? []];
                 } catch (\Throwable $e) {
@@ -1197,6 +1213,7 @@ if ($busy !== '') {
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
 
+$finished = true;
 echo "\neditor button: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);
