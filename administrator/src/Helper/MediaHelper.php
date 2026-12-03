@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Service\Media\MediaFetch;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaUrls;
 use Exception;
 use FilesystemIterator;
+use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\AbstractEvent;
 use Joomla\CMS\Factory;
@@ -151,6 +152,15 @@ class MediaHelper
      * @since  2.2.0
      */
     public const THUMBNAIL_CHOSEN = 'chosen';
+
+    /**
+     * The kinds of leftover media Tools > Media deletes all of at once ({@see self::deleteAll()}): the rows whose
+     * product, category, manufacturer, combination or method is gone (orphan), the rows whose file is gone (missing),
+     * and the upload files no row names (untracked).
+     *
+     * @since  2.3.0
+     */
+    public const LEFTOVERS = ['orphan', 'missing', 'untracked'];
 
     /**
      * Standard image MIME types accepted out of the box.
@@ -568,7 +578,8 @@ class MediaHelper
                     ->whereIn($db->quoteName('id'), $batch),
             )->execute();
 
-            $deleted += count($batch);
+            // The rows there were, never the ids asked: an id of a row already gone deletes nothing.
+            $deleted += \count($rows);
         }
 
         self::$mediaRead = [];
@@ -702,6 +713,28 @@ class MediaHelper
         $folder = trim($folder, '/');
 
         return $folder !== '' && str_starts_with(ltrim($file, '/'), $folder . '/');
+    }
+
+    /**
+     * Delete every leftover of a kind, as Tools > Media's Delete all buttons: every orphan row or every row whose file
+     * is missing with its files, or every untracked upload file.
+     *
+     * @param string $kind One of {@see self::LEFTOVERS}.
+     *
+     * @return int The rows deleted (orphan, missing) or the files deleted (untracked).
+     *
+     * @throws InvalidArgumentException When the kind is none of them.
+     *
+     * @since  2.3.0
+     */
+    public static function deleteAll(string $kind): int
+    {
+        return match ($kind) {
+            'orphan' => self::deleteMediaByIds(self::findOrphanMediaIds()),
+            'missing' => self::deleteMediaByIds(self::findMissingFileMediaIds()),
+            'untracked' => self::deleteUntrackedFiles(array_map(static fn (object $file): string => $file->path, self::findUntrackedFiles())),
+            default => throw new InvalidArgumentException('A kind of leftover media is one of ' . implode(', ', self::LEFTOVERS) . ' (given: ' . $kind . ').'),
+        };
     }
 
     /**

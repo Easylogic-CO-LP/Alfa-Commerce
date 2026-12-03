@@ -304,6 +304,14 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/priceaudit/findings', 'priceaudit.findings', [], $defaults),
             new Route(['POST'], 'v1/alfa/priceaudit/recheck', 'priceaudit.recheck', [], $defaults),
 
+            // Tools > Media (Use Maintenance Tools): the media rows and the untracked files, deleted one by one or all of
+            // a kind.
+            new Route(['GET'], 'v1/alfa/media', 'media.displayList', [], $defaults),
+            new Route(['DELETE'], 'v1/alfa/media/:id', 'media.delete', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/media/untracked', 'media.untracked', [], $defaults),
+            new Route(['POST'], 'v1/alfa/media/untracked/delete', 'media.deleteFiles', [], $defaults),
+            new Route(['POST'], 'v1/alfa/media/clean', 'media.clean', [], $defaults),
+
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
             // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.

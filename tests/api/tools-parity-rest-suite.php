@@ -44,6 +44,12 @@
  *          page at a time with meta.total, a section the check does not have 400; Check again 202 with the run due now
  *          (Location its task, meta.message the page's sentence), the run deleted before any tick, one already waiting
  *          joined and kept; every route asks Super User on the API routes page
+ *   [TP7]  ★ Tools > Media, on rows and a file of the run's own (two rows of a product that does not exist, a row of a
+ *          live product, none with its file, and an upload file no row names): the rows by status (orphan, missing)
+ *          and the untracked files listed as the screen lists them, a status or a sort it does not offer 400; Delete of
+ *          one row 204, again 404; the untracked file deleted by its path (no paths 422 at /paths); Delete all of the
+ *          orphans and of the rows whose file is missing, each run only when the shop holds none of its own (said
+ *          when it holds some), a kind it does not have 422 at /kind; every route asks Use Maintenance Tools
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -76,6 +82,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.p
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
@@ -190,9 +197,25 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 };
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => [], 'once' => [], 'thumbnails' => null];
+$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => [], 'once' => [], 'thumbnails' => null, 'media' => [], 'files' => []];
 $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api): void {
     $logged = [];
+
+    // The run's media rows, and its files and folder in the upload folder.
+    if ($owned['media'] !== []) {
+        $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE id IN (" . implode(',', array_map('intval', $owned['media'])) . ')')->execute();
+        $owned['media'] = [];
+    }
+
+    foreach (array_reverse($owned['files']) as $path) {
+        if (is_file($path)) {
+            unlink($path);
+        } elseif (is_dir($path)) {
+            rmdir($path);
+        }
+    }
+
+    $owned['files'] = [];
 
     // The one-time keys the run's tools claimed.
     if ($owned['once'] !== []) {
@@ -638,6 +661,89 @@ try {
         'GET v1/alfa/priceaudit' => ['core.admin'],
         'GET v1/alfa/priceaudit/findings' => ['core.admin'],
         'POST v1/alfa/priceaudit/recheck' => ['core.admin'],
+    ]);
+
+    // [TP7] Tools > Media: rows and a file of the run's own, in a folder of its own inside the upload folder.
+    $uploadRoot = rtrim(MediaHelper::getUploadRoot(), '/');
+    $folder = 'suite-' . strtolower($run);
+    $relative = ltrim(substr($uploadRoot, \strlen(rtrim(JPATH_ROOT, '/'))), '/') . '/' . $folder;
+    $ghost = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_items`") + 100000;
+    $live = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_items`");
+    $mediaRow = static function (int $itemId, string $name) use ($db, $relative, &$owned): int {
+        $row = (object) ['item_id' => $itemId, 'type' => 'image', 'path' => $relative . '/' . $name, 'thumbnail' => '', 'alt' => '', 'ordering' => 0, 'origin' => 'item'];
+        $db->insertObject('#__alfa_media', $row, 'id');
+
+        return $owned['media'][] = (int) $row->id;
+    };
+    $orphanOne = $mediaRow($ghost, 'gone-one.webp');
+    $orphanTwo = $mediaRow($ghost, 'gone-two.webp');
+    $missingOne = $live > 0 ? $mediaRow($live, 'gone-three.webp') : 0;
+    $owned['files'][] = $uploadRoot . '/' . $folder;
+    mkdir($uploadRoot . '/' . $folder, 0755, true);
+    $owned['files'][] = $uploadRoot . '/' . $folder . '/stray.txt';
+    file_put_contents($uploadRoot . '/' . $folder . '/stray.txt', 'suite');
+    $search = '&filter[search]=' . rawurlencode($folder);
+    $mediaIds = static fn (array $answer): array => array_map(static fn (array $one): int => (int) ($one['id'] ?? 0), (array) ($answer['json']['data'] ?? []));
+    $orphans = $ask('GET', 'v1/alfa/media?filter[status]=orphan' . $search . '&list[ordering]=id&list[direction]=asc');
+    $missing = $ask('GET', 'v1/alfa/media?filter[status]=missing' . $search . '&list[ordering]=id&list[direction]=asc');
+    $firstOrphan = (array) ($orphans['json']['data'][0]['attributes'] ?? []);
+    $untracked = $ask('GET', 'v1/alfa/media/untracked?filter[search]=' . rawurlencode($folder));
+    check('[TP7] ★ the rows by status and the untracked files as the screen lists them; a status or a sort it does not offer 400', [
+        (int) $orphans['status'], $mediaIds($orphans), $firstOrphan['is_orphan'] ?? null, $firstOrphan['file_missing'] ?? null, (int) ($orphans['json']['meta']['total'] ?? -1),
+        $mediaIds($missing), (int) $untracked['status'], array_map(static fn (array $one): string => (string) ($one['id'] ?? ''), (array) ($untracked['json']['data'] ?? [])),
+        (int) ($untracked['json']['data'][0]['attributes']['size'] ?? -1),
+        (int) $ask('GET', 'v1/alfa/media?filter[status]=gone')['status'], (int) $ask('GET', 'v1/alfa/media?list[ordering]=size')['status'],
+    ], [200, [$orphanOne, $orphanTwo], true, true, 2, array_values(array_filter([$orphanOne, $orphanTwo, $missingOne])), 200, [$relative . '/stray.txt'], 5, 400, 400]);
+
+    $deletedRow = $ask('DELETE', 'v1/alfa/media/' . $orphanOne);
+    $noPaths = $ask('POST', 'v1/alfa/media/untracked/delete', ['paths' => []]);
+    $deletedFile = $ask('POST', 'v1/alfa/media/untracked/delete', ['paths' => [$relative . '/stray.txt']]);
+    check('[TP7] ★ Delete of one row 204, again 404; the untracked file deleted by its path, no paths 422 at /paths', [
+        (int) $deletedRow['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_media` WHERE id = {$orphanOne}"), (int) $ask('DELETE', 'v1/alfa/media/' . $orphanOne)['status'],
+        $errors($noPaths), (int) $deletedFile['status'], (int) ($deletedFile['json']['meta']['deleted'] ?? -1), is_file($uploadRoot . '/' . $folder . '/stray.txt'),
+        $errors($ask('POST', 'v1/alfa/media/clean', ['kind' => 'everything'])),
+    ], [204, 0, 404, ['422 /paths'], 200, 1, false, ['422 /kind']]);
+
+    // Delete all runs on every leftover of its kind in the shop: run only when the run's own rows are the only ones.
+    $ownOrphans = array_values(array_diff(MediaHelper::findOrphanMediaIds(), [$orphanTwo]));
+
+    if ($ownOrphans === []) {
+        $cleanedOrphans = $ask('POST', 'v1/alfa/media/clean', ['kind' => 'orphan']);
+        check('[TP7] ★ Delete all orphans: the run\'s orphan row gone, meta.deleted and the screen\'s sentence', [
+            (int) $cleanedOrphans['status'], (int) ($cleanedOrphans['json']['meta']['deleted'] ?? -1), (string) ($cleanedOrphans['json']['meta']['message'] ?? '') !== '',
+            $count("SELECT COUNT(*) FROM `{$p}alfa_media` WHERE id = {$orphanTwo}"),
+        ], [200, 1, true, 0]);
+    } else {
+        echo '  note [TP7] Delete all orphans not run: the shop holds ' . \count($ownOrphans) . " orphan media rows of its own, which it would delete\n";
+    }
+
+    $ownMissing = array_values(array_diff(MediaHelper::findMissingFileMediaIds(), [$orphanTwo, $missingOne]));
+
+    if ($missingOne > 0 && $ownMissing === []) {
+        $cleanedMissing = $ask('POST', 'v1/alfa/media/clean', ['kind' => 'missing']);
+        check('[TP7] ★ Delete all rows whose file is missing: the run\'s rows gone, meta.deleted', [
+            (int) $cleanedMissing['status'], (int) ($cleanedMissing['json']['meta']['deleted'] ?? -1) >= 1,
+            $count("SELECT COUNT(*) FROM `{$p}alfa_media` WHERE id = {$missingOne}"),
+        ], [200, true, 0]);
+    } else {
+        echo '  note [TP7] Delete all rows whose file is missing not run: the shop holds ' . \count($ownMissing) . " such rows of its own, which it would delete\n";
+    }
+
+    $listedMedia = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/media')) {
+            $listedMedia[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedMedia);
+    check('[TP7] ★ the API routes page lists every media route with Use Maintenance Tools', $listedMedia, [
+        'DELETE v1/alfa/media/:id' => $tools,
+        'GET v1/alfa/media' => $tools,
+        'GET v1/alfa/media/untracked' => $tools,
+        'POST v1/alfa/media/clean' => $tools,
+        'POST v1/alfa/media/untracked/delete' => $tools,
     ]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
