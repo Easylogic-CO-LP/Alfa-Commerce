@@ -183,7 +183,7 @@ final class CoreCardProvider
             ->width(25)
             ->subtitle('COM_ALFA_DASHCARD_ORDERS_TODAY_SUB')
             ->icon('receipt')
-            ->url(Route::_('index.php?option=com_alfa&view=orders&' . http_build_query(['filter' => ['date_range' => 'today']]), false))
+            ->url(Route::link('administrator', 'index.php?option=com_alfa&view=orders&' . http_build_query(['filter' => ['date_range' => 'today']]), false))
             ->when($canSeeOrders)
             ->setLayoutData(fn (): array => ['value' => $this->tile(name: 'orders_today')]);
 
@@ -193,7 +193,7 @@ final class CoreCardProvider
             ->width(25)
             ->subtitle('COM_ALFA_DASHCARD_ORDERS_AWAITING_SUB')
             ->icon('clock')
-            ->url(Route::_('index.php?option=com_alfa&view=orders&' . http_build_query(['filter' => ['id_order_status' => (int) OrderStatusHelper::getInitialId(), 'date_range' => '', 'date_start' => '', 'date_end' => '']]), false))
+            ->url(Route::link('administrator', 'index.php?option=com_alfa&view=orders&' . http_build_query(['filter' => ['id_order_status' => (int) OrderStatusHelper::getInitialId(), 'date_range' => '', 'date_start' => '', 'date_end' => '']]), false))
             ->when($canSeeOrders)
             ->setLayoutData(fn (): array => ['value' => $this->tile(name: 'orders_awaiting')]);
 
@@ -212,7 +212,7 @@ final class CoreCardProvider
             ->width(25)
             ->subtitle('COM_ALFA_DASHCARD_TAKINGS_SUB')
             ->icon('coins')
-            ->url($documentsUrl(Route::_('index.php?option=com_alfa&view=documents&' . http_build_query(['filter' => ['date_range' => 'today']]), false)))
+            ->url($documentsUrl(Route::link('administrator', 'index.php?option=com_alfa&view=documents&' . http_build_query(['filter' => ['date_range' => 'today']]), false)))
             ->when($canSeeOrders)
             ->setLayoutData(fn (): array => ['value' => $this->takingsTile()]);
 
@@ -222,7 +222,7 @@ final class CoreCardProvider
             ->width(25)
             ->subtitle('COM_ALFA_DASHCARD_STOCK_LOW_SUB')
             ->icon('box')
-            ->url(Route::_('index.php?option=com_alfa&view=items&' . http_build_query(['filter' => ['stock' => 'low']]), false))
+            ->url(Route::link('administrator', 'index.php?option=com_alfa&view=items&' . http_build_query(['filter' => ['stock' => 'low']]), false))
             ->when($canSeeItems)
             ->setLayoutData(fn (): array => ['value' => $this->tile(name: 'low_stock')]);
 
@@ -230,7 +230,7 @@ final class CoreCardProvider
             ->ordering(110)
             ->setLayout('card.orders')
             ->icon('list')
-            ->url(Route::_('index.php?option=com_alfa&view=orders', false))
+            ->url(Route::link('administrator', 'index.php?option=com_alfa&view=orders', false))
             ->width(100)
             ->when($canSeeOrders)
             ->setLayoutData(fn (): array => ['rows' => $this->latestOrders()]);
@@ -246,7 +246,7 @@ final class CoreCardProvider
             ->ordering(100)
             ->setLayout('card.chart')
             ->width(100)
-            ->url($documentsUrl(Route::_('index.php?option=com_alfa&view=documents', false)))
+            ->url($documentsUrl(Route::link('administrator', 'index.php?option=com_alfa&view=documents', false)))
             ->when($canSeeOrders)
             ->setLayoutData(fn (): array => $this->trendCard());
 
@@ -302,7 +302,7 @@ final class CoreCardProvider
             // The notice's own sentence, its three values given, the times in the reader's zone.
             $health = $waiting['count'] === 0 ? [] : [
                 'text' => Text::sprintf('COM_ALFA_NOTIFY_RUNNER_HEALTH_MSG', $at($waiting['since']), $waiting['count'], $at($lastRun['at'] ?? $waiting['since'])),
-                'url' => Route::_(RunnerHealth::URL, false),
+                'url' => Route::link('administrator', RunnerHealth::URL, false),
             ];
         }
 
@@ -335,7 +335,7 @@ final class CoreCardProvider
 
         $jobs = $update === null ? [] : [[
             'text' => Text::sprintf('COM_ALFA_DASHCARD_RUNNER_UPDATE', $update['done'], $update['total']),
-            'url' => Route::_(AttentionStrip::PAGE, false),
+            'url' => Route::link('administrator', AttentionStrip::PAGE, false),
         ]];
 
         foreach ($rows as $row) {
@@ -346,7 +346,7 @@ final class CoreCardProvider
             $jobs[] = [
                 // A job its extension cannot run says why it waits, in place of a start it will not keep.
                 'text' => Text::sprintf('COM_ALFA_DASHCARD_RUNNER_JOB', $row['labelText'], (string) ($row['waits'] ?? '') !== '' ? $row['waits'] : $row['progressText']),
-                'url' => Route::_('index.php?option=com_alfa&view=tasks&job=' . (int) $row['id'], false),
+                'url' => Route::link('administrator', 'index.php?option=com_alfa&view=tasks&job=' . (int) $row['id'], false),
             ];
         }
 
@@ -501,7 +501,7 @@ final class CoreCardProvider
                 ->figure(StatsCards::count($count))
                 ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_BESTSELLER', NotificationText::readParameter($extra['name'] ?? ''), $money)
                     . ((int) ($extra['more'] ?? 0) > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_BESTSELLER_MORE', (int) $extra['more']) : ''))
-                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEM'), $canEditItems ? Route::_(AlfaHelper::withReturn('index.php?option=com_alfa&task=item.edit&id=' . (int) ($extra['id'] ?? 0)), false) : ''),
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEM'), $canEditItems ? Route::link('administrator', AlfaHelper::withReturn('index.php?option=com_alfa&task=item.edit&id=' . (int) ($extra['id'] ?? 0)), false) : ''),
             'outofstock' => $tile->severity('info')
                 ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_OUTOFSTOCK'))
                 ->figure(StatsCards::count($count))
@@ -513,7 +513,7 @@ final class CoreCardProvider
                 ->figure($money)
                 ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_PROMO', (string) ($extra['name'] ?? ''), $this->cards()->money((float) ($extra['revenue'] ?? 0.0)), $count)
                     . ((int) ($extra['more'] ?? 0) > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_PROMO_MORE', (int) $extra['more']) : ''))
-                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_CARTRULE'), $canEditCartrules ? Route::_(AlfaHelper::withReturn('index.php?option=com_alfa&task=cartrule.edit&id=' . (int) ($extra['id'] ?? 0)), false) : ''),
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_CARTRULE'), $canEditCartrules ? Route::link('administrator', AlfaHelper::withReturn('index.php?option=com_alfa&task=cartrule.edit&id=' . (int) ($extra['id'] ?? 0)), false) : ''),
             'refunds' => $tile->severity('warning')
                 ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_REFUNDS'))
                 ->figure('+' . StatsCards::count($count) . '%')
@@ -557,7 +557,7 @@ final class CoreCardProvider
             $summary = (array) ($status['summary'] ?? []);
             $tile->severity($failed ? 'danger' : 'warning')
                 ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_PRICES'))
-                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_PRICES'), Route::_('index.php?option=com_alfa&view=priceaudit', false));
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_PRICES'), Route::link('administrator', 'index.php?option=com_alfa&view=priceaudit', false));
 
             foreach ($this->priceLines(counts: $counts, building: (bool) ($summary['index']['building'] ?? false), share: (string) ($summary['options']['large_share'] ?? PriceAudit::LARGE_SHARE_DEFAULT)) as $line) {
                 $tile->line($line['text'], $line['url']);
@@ -569,7 +569,7 @@ final class CoreCardProvider
         if ($id === 'stock') {
             $tile->severity($failed ? 'danger' : 'warning')
                 ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK'))
-                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_STOCK'), Route::_('index.php?option=com_alfa&view=inventoryaudit', false));
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_STOCK'), Route::link('administrator', 'index.php?option=com_alfa&view=inventoryaudit', false));
 
             foreach ($this->stockLines(counts: $counts) as $line) {
                 $tile->line($line['text'], $line['url']);
@@ -598,7 +598,7 @@ final class CoreCardProvider
      */
     private static function list(string $view, array $filter): string
     {
-        return Route::_('index.php?option=com_alfa&view=' . $view . '&' . http_build_query(['filter' => $filter]), false);
+        return Route::link('administrator', 'index.php?option=com_alfa&view=' . $view . '&' . http_build_query(['filter' => $filter]), false);
     }
 
     /**
@@ -615,7 +615,7 @@ final class CoreCardProvider
      */
     private function priceLines(array $counts, bool $building, string $share): array
     {
-        $page = Route::_('index.php?option=com_alfa&view=priceaudit', false);
+        $page = Route::link('administrator', 'index.php?option=com_alfa&view=priceaudit', false);
         $lines = [];
 
         foreach (self::largestFirst(counts: $counts) as $key => $count) {
@@ -640,7 +640,7 @@ final class CoreCardProvider
      */
     private function stockLines(array $counts): array
     {
-        $page = Route::_('index.php?option=com_alfa&view=inventoryaudit', false);
+        $page = Route::link('administrator', 'index.php?option=com_alfa&view=inventoryaudit', false);
         $lines = [];
 
         foreach (self::largestFirst(counts: $counts) as $category => $count) {
@@ -816,7 +816,7 @@ final class CoreCardProvider
                 'status' => (string) ($row->name ?? ''),
                 'color' => (string) ($row->color ?? ''),
                 'bg_color' => (string) ($row->bg_color ?? ''),
-                'url' => $canEditOrders ? Route::_(AlfaHelper::withReturn('index.php?option=com_alfa&task=order.edit&id=' . (int) $row->id), false) : '',
+                'url' => $canEditOrders ? Route::link('administrator', AlfaHelper::withReturn('index.php?option=com_alfa&task=order.edit&id=' . (int) $row->id), false) : '',
             ];
         }
 

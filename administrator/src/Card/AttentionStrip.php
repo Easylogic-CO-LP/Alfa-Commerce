@@ -97,7 +97,7 @@ final class AttentionStrip
             $row['lines'] = self::firstLines(lines: $row['lines'], page: $row['url']);
             $row['when'] = self::when(status: $status);
             $row['action'] = $running ? [] : [
-                'url' => Route::_('index.php?option=com_alfa&task=dashboard.recheck&tile=' . rawurlencode($tile->key()), false),
+                'url' => Route::link('administrator', 'index.php?option=com_alfa&task=dashboard.recheck&tile=' . rawurlencode($tile->key()), false),
                 'label' => Text::_($waiting ? 'COM_ALFA_STORED_CHECK_NOW' : 'COM_ALFA_STORED_RECHECK'),
                 'return' => base64_encode(self::PAGE),
             ];

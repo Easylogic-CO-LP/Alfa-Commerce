@@ -39,7 +39,9 @@
  *        drawn in its place, tiles of one place by contributor, then id;
  *   DF15 ★ a tile's Check again finds the tile among those the viewer may see and runs the check it reads and no other,
  *        a second ask joining the run; the tile shows its check due, waiting to be picked up, and offers no Check
- *        again until it ends;
+ *        again until it ends; the button's work (DashboardChecks::recheck(), which the action and the REST API's
+ *        tile route run) joins that run and makes it due now, a tile not seen running nothing, and the action goes
+ *        back to the page it was pressed on;
  *   DF16 ★ Update all queues every check the Dashboard reads once, a second Update all joins every one; the update is
  *        kept as one, which the background-work card says as one entry and Background marks on each of its checks;
  *        the open page's follow says when one of them has ended;
@@ -716,11 +718,20 @@ try {
         [$stockRow['when'] ?? null, $stockRow['action'] ?? null],
         [Text::_('COM_ALFA_STORED_STATE_WAITING'), []],
     );
+    // The button's work, as the Dashboard's action and the REST API's tile route run it: the tile found among those the
+    // viewer may see, its result's job joined and made due now; a tile not seen runs nothing.
+    $rechecked = DashboardChecks::recheck(tile: CoreCardProvider::ID . ':stock');
+    $dueNow = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE id = " . (int) ($rechecked['job'] ?? 0)
+        . " AND state = 'pending' AND run_after <= UTC_TIMESTAMP(3)")->loadResult();
     $controller = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Controller/DashboardController.php');
     $check(
         'DF15 ★ the action finds the tile among those the viewer may see, runs its result\'s job due now, and goes back to the page it was pressed on',
-        [str_contains($controller, 'AttentionStrip::find(tiles: CardRegistry::tiles('), str_contains($controller, '$result::owe();'), str_contains($controller, 'TaskStaff::dueNow(id: $queued->id);'), str_contains($controller, 'AlfaHelper::returnAddress(input: $this->input)')],
-        [true, true, true, true],
+        [
+            $rechecked['job'] ?? null, $rechecked['joined'] ?? null, ($rechecked['result'] ?? null) instanceof StockAuditStore, $dueNow, $jobsOf(StockAuditJob::NAME),
+            DashboardChecks::recheck(tile: CoreCardProvider::ID . ':nothing'), $jobsOf(StockAuditJob::NAME),
+            str_contains($controller, 'DashboardChecks::recheck(tile: RequestScalar::string($this->input, \'tile\'))'), str_contains($controller, 'AlfaHelper::returnAddress(input: $this->input)'),
+        ],
+        [$first?->id, true, true, 1, 1, null, 1, true, true],
     );
 
     // ── DF16 ──────────────────────────────────────────────────────────────────

@@ -66,6 +66,9 @@
  *          first refused before anything is written, each at its pointer: a product, a line, an order that do not
  *          exist, values missing, a reason too long; Repair all of a product that does not exist stopped at it with
  *          nothing repaired; every route asks Super User on the API routes page
+ *   [TP12] ★ every tools and Dashboard route the API routes page lists was asked by the arms above and none answered
+ *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
+ *          line the shop's error log (com_alfa_errors.php) holds for it
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -106,6 +109,7 @@ use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAuditActions;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Log\ErrorRecorder;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
@@ -212,10 +216,14 @@ $typeNames = $nameTables('alfa_document_types', 'id_document_type');
 
 $logs = [];
 
+/** Every answer of the run: its method, its address, its status and the reference a server error's answer carries. */
+$answered = [];
+
 /** One request as a REST client sends it, its PHP problems kept. */
-$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
+$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs, &$answered): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
+    $answered[] = [$method, (string) strtok($route, '?'), (int) $answer['status'], (string) ($answer['headers'][strtolower(ErrorRecorder::HEADER)] ?? '')];
 
     return $answer;
 };
@@ -979,6 +987,41 @@ try {
     $teardown();
     $api->close();
 }
+
+// [TP12] Every tools and Dashboard route the API routes page lists, as the arms above asked it: none answered a server
+// error. A server error is shown with the reference its answer carries and the line the shop's error log holds for it.
+$errorLog = rtrim((string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/\\') . '/' . ErrorRecorder::FILE;
+$logged = static function (string $reference) use ($errorLog): string {
+    foreach ($reference !== '' && is_readable($errorLog) ? (file($errorLog, FILE_IGNORE_NEW_LINES) ?: []) : [] as $line) {
+        if (str_contains($line, 'reference ' . $reference)) {
+            return mb_substr($line, 0, 800);
+        }
+    }
+
+    return 'no line in ' . ErrorRecorder::FILE;
+};
+$served = [];
+
+foreach (ApiRouteRegistrar::collectCore() as $entry) {
+    $route = $entry['route'];
+
+    if (!str_starts_with($route->getPattern(), 'v1/alfa/tools') && !str_starts_with($route->getPattern(), 'v1/alfa/dashboard')) {
+        continue;
+    }
+
+    $answers = [];
+
+    foreach ($answered as [$method, $address, $status, $reference]) {
+        if (\in_array($method, $route->getMethods(), true) && preg_match($route->getRegex(), $address) === 1) {
+            $answers[] = $status >= 500 ? $status . ' ' . $address . ', reference ' . ($reference !== '' ? $reference : 'none') . ': ' . $logged($reference) : 'answered';
+        }
+    }
+
+    $served[implode(',', $route->getMethods()) . ' ' . $route->getPattern()] = $answers === [] ? ['not asked'] : array_values(array_unique($answers));
+}
+
+ksort($served);
+check('[TP12] ★ every tools and Dashboard route answered without a server error (a 500 shown with its reference and the error log\'s line)', $served, array_fill_keys(array_keys($served), ['answered']));
 
 // [TP9]
 check('[TP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
