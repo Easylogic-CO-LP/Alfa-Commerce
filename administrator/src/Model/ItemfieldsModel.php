@@ -162,7 +162,7 @@ class ItemfieldsModel extends AlfaListModel
             ),
         );
 
-        $query->from($db->qn('#__alfa_item_fields', 'a'));
+        $query->from($db->quoteName('#__alfa_item_fields', 'a'));
 
         // MULTILINGUAL: resolve the field name in the active language from the
         // per-language tables (LEFT JOIN + COALESCE keeps untranslated rows).

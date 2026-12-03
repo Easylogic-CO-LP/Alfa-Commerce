@@ -96,6 +96,7 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
+use Joomla\Database\ParameterType;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -4508,9 +4509,10 @@ class ItemModel extends AlfaAdminModel
         $query = $db->getQuery(true);
         $query
             ->select('*')
-            ->from('#__alfa_items_prices')
-            ->where('item_id = ' . $db->quote($id))
-            ->where($db->quoteName('combination_id') . ' IS NULL');
+            ->from($db->quoteName('#__alfa_items_prices'))
+            ->where($db->quoteName('item_id') . ' = :itemId')
+            ->where($db->quoteName('combination_id') . ' IS NULL')
+            ->bind(':itemId', $id, ParameterType::INTEGER);
 
         // Execute the query
         $db->setQuery($query);

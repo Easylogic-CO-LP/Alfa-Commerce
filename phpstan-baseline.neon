@@ -115,12 +115,6 @@ parameters:
 			path: administrator/src/Model/FormfieldModel.php
 
 		-
-			message: '#^Parameter \#1 \$text of method Joomla\\Database\\DatabaseInterface\:\:quote\(\) expects array\|string, int\<1, max\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: administrator/src/Model/ItemModel.php
-
-		-
 			message: '#^Property Alfa\\Component\\Alfa\\Administrator\\Model\\ItemModel\:\:\$batch_copymove \(string\) does not accept default value of type false\.$#'
 			identifier: property.defaultValue
 			count: 1
