@@ -304,6 +304,18 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/priceaudit/findings', 'priceaudit.findings', [], $defaults),
             new Route(['POST'], 'v1/alfa/priceaudit/recheck', 'priceaudit.recheck', [], $defaults),
 
+            // The stock check (Super User, as its page): where it stands, a section's findings, Check again, and the
+            // page's audited actions: Repair figures of one product, of a section or of the products named, Write off,
+            // Resolve an order line's stock identity and Serve an order first.
+            new Route(['GET'], 'v1/alfa/inventoryaudit', 'inventoryaudit.displayItem', [], $defaults),
+            new Route(['GET'], 'v1/alfa/inventoryaudit/findings', 'inventoryaudit.findings', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/recheck', 'inventoryaudit.recheck', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/repair', 'inventoryaudit.repair', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/repair-all', 'inventoryaudit.repairAll', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/write-off', 'inventoryaudit.writeOff', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/resolve-line', 'inventoryaudit.resolveLine', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/serve-first', 'inventoryaudit.serveFirst', [], $defaults),
+
             // Tools > Media (Use Maintenance Tools): the media rows and the untracked files, deleted one by one or all of
             // a kind.
             new Route(['GET'], 'v1/alfa/media', 'media.displayList', [], $defaults),

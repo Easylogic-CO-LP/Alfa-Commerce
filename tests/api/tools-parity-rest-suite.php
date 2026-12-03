@@ -60,6 +60,12 @@
  *          its data of Alfa Commerce itself each answer it refused (the screen does not list it), with the screen's
  *          sentence, and it stays installed; Try loading again of a row no failed load marks 200, of one the screen
  *          does not list 404; every route asks Use Maintenance Tools on the API routes page
+ *   [TP11] ★ the stock check: where it stands, a section's findings a page at a time (a section it does not have
+ *          400); Check again 202 with the run due now (Location its task), the run deleted before any tick, one already
+ *          waiting joined and kept; Repair figures, Repair all, Write off, Resolve an order line and Serve an order
+ *          first refused before anything is written, each at its pointer: a product, a line, an order that do not
+ *          exist, values missing, a reason too long; Repair all of a product that does not exist stopped at it with
+ *          nothing repaired; every route asks Super User on the API routes page
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -97,6 +103,9 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAuditActions;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
@@ -882,6 +891,87 @@ try {
         'POST v1/alfa/extensions/clear' => ['extensions.clear', $tools],
         'POST v1/alfa/extensions/remove' => ['extensions.remove', $tools],
         'POST v1/alfa/extensions/remove-data' => ['extensions.removeData', $tools],
+    ]);
+
+    // [TP11] The stock check. Its actions are asked of a product, an order line and an order that do not exist, and
+    // with values missing, so each is refused before anything is written; the run Check again asks for waits (every
+    // tick is paused) and is deleted with the run's tasks, one already waiting or running joined and kept.
+    $stockSections = StockAuditStore::sections();
+    $stock = $ask('GET', 'v1/alfa/inventoryaudit');
+    $stockShown = \is_array($attributes($stock)['sections'] ?? null) ? array_keys($attributes($stock)['sections']) : [];
+    $stockFindings = $ask('GET', 'v1/alfa/inventoryaudit/findings?filter[section]=' . $stockSections[0] . '&page[limit]=5');
+    $stockFindingIds = array_map(static fn (array $one): string => (string) ($one['id'] ?? ''), (array) ($stockFindings['json']['data'] ?? []));
+    check('[TP11] ★ the stock check as its page reads it; a section\'s findings a page at a time; a section it does not have 400', [
+        (int) $stock['status'], (string) ($attributes($stock)['id'] ?? ''),
+        \in_array((string) ($attributes($stock)['state'] ?? ''), [StockAuditStore::STATE_NEVER, StockAuditStore::STATE_RUNNING, StockAuditStore::STATE_COMPLETE, StockAuditStore::STATE_STALE, StockAuditStore::STATE_FAILED], true),
+        array_values(array_diff($stockShown, $stockSections)), (int) $stockFindings['status'], \is_int($stockFindings['json']['meta']['total'] ?? null), \count($stockFindingIds) <= 5,
+        array_values(array_filter($stockFindingIds, static fn (string $id): bool => !str_starts_with($id, $stockSections[0] . ':'))),
+        (int) $ask('GET', 'v1/alfa/inventoryaudit/findings?filter[section]=nosuch')['status'],
+    ], [200, StockAuditStore::key(), true, [], 200, true, true, [], 400]);
+
+    $activeStock = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE handler = " . $db->quote(StockAuditStore::handler())
+        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
+    $stockRechecked = $ask('POST', 'v1/alfa/inventoryaudit/recheck');
+    $stockJob = (int) ($attributes($stockRechecked)['job']['id'] ?? 0);
+
+    if ($activeStock === 0 && $stockJob > 0) {
+        $owned['tasks'][] = $stockJob;
+    }
+
+    check('[TP11] ★ Check again: 202 with the run due now, Location its task, the page\'s sentence (one already waiting joined)', [
+        (int) $stockRechecked['status'], ApiCall::errorTitle($stockRechecked), $stockJob > 0, (string) ($attributes($stockRechecked)['state'] ?? ''),
+        str_ends_with((string) ($stockRechecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $stockJob), (string) ($stockRechecked['json']['meta']['message'] ?? '') !== '',
+        $activeStock === 0 || $stockJob === $activeStock,
+    ], [202, '', true, StockAuditStore::STATE_RUNNING, true, true, true]);
+
+    $noItem = $count("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_items`");
+    $noLine = $count("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_order_items`");
+    $noOrder = $count("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_orders`");
+    $refusedAt = static fn (array $answer): array => [(int) $answer['status'], $pointers($answer)];
+    $repairedGone = $ask('POST', 'v1/alfa/inventoryaudit/repair', ['item_id' => $noItem]);
+    $stoppedRun = $ask('POST', 'v1/alfa/inventoryaudit/repair-all', ['item_ids' => [$noItem]]);
+    check('[TP11] ★ Repair figures: of a product that does not exist 422 at /item_id (the page\'s words), no id 422 at /item_id; Repair all with neither a section nor products 422, a section the check does not have 422 at /section, no products 422 at /item_ids, of a product that does not exist stopped at it with nothing repaired', [
+        $refusedAt($repairedGone), str_starts_with(ApiCall::errorTitle($repairedGone), 'item_id: ' . Text::_('COM_ALFA_INVENTORY_AUDIT_REASON_ITEM_GONE')),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/repair', ['item_id' => 'twelve'])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/repair-all', [])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/repair-all', ['section' => 'nosuch'])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/repair-all', ['item_ids' => []])),
+        (int) $stoppedRun['status'], ApiCall::errorTitle($stoppedRun),
+        [$attributes($stoppedRun)['stopped'] ?? null, $attributes($stoppedRun)['stopped_at'] ?? null, $attributes($stoppedRun)['repaired'] ?? null, \array_key_exists('job', $attributes($stoppedRun)) ? $attributes($stoppedRun)['job'] : 'absent'],
+        (string) ($stoppedRun['json']['meta']['message'] ?? '') !== '',
+    ], [[422, ['/item_id']], true, [422, ['/item_id']], [422, ['']], [422, ['/section']], [422, ['/item_ids']], 200, '', [true, $noItem, 0, null], true]);
+
+    $longReason = str_repeat('x', InventoryAuditActions::REASON_MAX + 1);
+    check('[TP11] ★ Write off, Resolve an order line and Serve an order first refused before anything is written: no reason or a reason too long 422 at /reason; a product, a line that does not exist 422 at /item_id, /line_id; no action 422 at /action; an order with no open reservation 409', [
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/write-off', ['item_id' => $noItem])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/write-off', ['item_id' => $noItem, 'reason' => $longReason])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/write-off', ['item_id' => $noItem, 'combination_id' => 0, 'reason' => $run])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/resolve-line', ['line_id' => $noLine, 'reason' => $run])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/resolve-line', ['line_id' => $noLine, 'action' => InventoryService::RESOLVE_HISTORICAL_PARENT, 'reason' => ''])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/resolve-line', ['line_id' => $noLine, 'action' => InventoryService::RESOLVE_HISTORICAL_PARENT, 'reason' => $run])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/serve-first', ['order_id' => $noOrder, 'reason' => ' '])),
+        $refusedAt($ask('POST', 'v1/alfa/inventoryaudit/serve-first', ['order_id' => $noOrder, 'reason' => $run])),
+    ], [[422, ['/reason']], [422, ['/reason']], [422, ['/item_id']], [422, ['/action']], [422, ['/reason']], [422, ['/line_id']], [422, ['/reason']], [409, ['']]]);
+
+    $listedStock = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/inventoryaudit')) {
+            $listedStock[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = [$entry['route']->getController(), $entry['access']?->permissions];
+        }
+    }
+
+    ksort($listedStock);
+    $admin = ['core.admin'];
+    check('[TP11] ★ the API routes page lists every stock check route, each running its task and asking Super User', $listedStock, [
+        'GET v1/alfa/inventoryaudit' => ['inventoryaudit.displayItem', $admin],
+        'GET v1/alfa/inventoryaudit/findings' => ['inventoryaudit.findings', $admin],
+        'POST v1/alfa/inventoryaudit/recheck' => ['inventoryaudit.recheck', $admin],
+        'POST v1/alfa/inventoryaudit/repair' => ['inventoryaudit.repair', $admin],
+        'POST v1/alfa/inventoryaudit/repair-all' => ['inventoryaudit.repairAll', $admin],
+        'POST v1/alfa/inventoryaudit/resolve-line' => ['inventoryaudit.resolveLine', $admin],
+        'POST v1/alfa/inventoryaudit/serve-first' => ['inventoryaudit.serveFirst', $admin],
+        'POST v1/alfa/inventoryaudit/write-off' => ['inventoryaudit.writeOff', $admin],
     ]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');

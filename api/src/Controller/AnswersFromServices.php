@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Serializer\JoomlaSerializer;
@@ -23,7 +24,8 @@ use Tobscure\JsonApi\Resource;
 /**
  * The answers of a REST controller that writes through a core service: the record or the list as a JSON:API document,
  * the service's refusals as errors (each with its JSON pointer, the first refusal's status), the keys a body does not
- * take as meta.warnings (code not_a_field), the ids the route names, and a page's text as plain words.
+ * take as meta.warnings (code not_a_field), the ids the route names, a 202 naming the task it queued, and a page's text
+ * as plain words.
  *
  * @since  2.3.0
  */
@@ -81,7 +83,9 @@ trait AnswersFromServices
         $errors = [];
 
         foreach ($refusals as $refusal) {
-            $sentence = $refusal->placed();
+            // A sentence the page shows inside another may have no full stop of its own (The item no longer exists).
+            $sentence = rtrim($refusal->placed());
+            $sentence = preg_match('/[.!?:]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
             $said = str_ends_with($sentence, 'Nothing was saved.') || str_ends_with($sentence, 'Nothing was changed.');
             $errors[] = ['title' => $said ? $sentence : $sentence . ' Nothing was saved.', 'code' => $refusal->status]
                 + ($refusal->pointer === '' ? [] : ['source' => ['pointer' => $refusal->pointer]]);
@@ -176,6 +180,22 @@ trait AnswersFromServices
         }
 
         return [$fields, $refusals, $warnings];
+    }
+
+    /**
+     * Make the answer 202 for work the request queued, Location naming its task (v1/alfa/tasks/{id}), whose own work
+     * follows. The answer's body is set before.
+     *
+     * @param int $job The task.
+     *
+     * @since  2.3.0
+     */
+    protected function acceptedFor(int $job): void
+    {
+        // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx, and the
+        // status set after it puts 202 back (the headers go out in the order they were set).
+        $this->app->setHeader('Location', TaskDocument::path(id: $job), true);
+        $this->app->setHeader('status', '202', true);
     }
 
     /**

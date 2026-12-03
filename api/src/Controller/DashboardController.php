@@ -17,8 +17,6 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
-use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
@@ -48,6 +46,7 @@ use RuntimeException;
 class DashboardController extends ApiController
 {
     use HasApiGuards;
+    use AnswersStoredResults;
 
     /**
      * The content type of the item.
@@ -135,10 +134,7 @@ class DashboardController extends ApiController
         $result = $recheck['result'];
         $this->answer(data: self::check(key: $result::key(), label: DashboardChecks::label(source: $result), status: $result->status()), status: 202);
         $this->app->getDocument()->addMeta('message', $recheck['message']);
-        // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx, and the
-        // status set after it puts 202 back (the headers go out in the order they were set).
-        $this->app->setHeader('Location', TaskDocument::path(id: $recheck['job']), true);
-        $this->app->setHeader('status', '202', true);
+        $this->acceptedFor(job: $recheck['job']);
 
         return $this;
     }
@@ -176,7 +172,8 @@ class DashboardController extends ApiController
     }
 
     /**
-     * A check as the API publishes it: its result's name, its job's name, where it stands and the Dashboard's line of it.
+     * A check as the API publishes it: where it stands ({@see AnswersStoredResults::storedStatus()}), its result's name,
+     * its job's name and the Dashboard's line of it.
      *
      * @param string $key The result's key.
      * @param string $label Its job's name.
@@ -188,20 +185,6 @@ class DashboardController extends ApiController
      */
     private static function check(string $key, string $label, array $status): array
     {
-        $summary = \is_array($status['summary'] ?? null) ? $status['summary'] : null;
-        $job = \is_array($status['job'] ?? null) ? $status['job'] : null;
-
-        return [
-            'id' => $key,
-            'key' => $key,
-            'label' => $label,
-            'state' => (string) $status['state'],
-            'when' => self::plain(text: AttentionStrip::when(status: $status)),
-            'checked_at' => $summary === null ? null : (string) $summary['now'],
-            'finished_at' => $summary === null ? null : ($summary['finished_at'] ?? null),
-            'stale_since' => $status['stale_since'] ?? null,
-            'job' => $job === null ? null : ['id' => (int) ($job['id'] ?? 0), 'state' => (string) ($job['state'] ?? ''), 'starts_at' => StoredResult::startsAt(status: $status)],
-            'failure' => (string) $status['failure'] === '' ? null : (string) $status['failure'],
-        ];
+        return self::storedStatus(key: $key, status: $status) + ['key' => $key, 'label' => $label, 'when' => self::plain(text: AttentionStrip::when(status: $status))];
     }
 }
