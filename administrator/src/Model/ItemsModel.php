@@ -661,13 +661,15 @@ class ItemsModel extends AlfaListModel
     /**
      * The published variants of these products, as the Products tab of the editor's Alfa Commerce window lists them
      * under each product: each variant's number, its name (its values' names in the administrator's language, else the
-     * shop's default, in the fields' order) and its SKU, in the variants' order. One read for the variants and one for
-     * their values, for the products of a page of the modal.
+     * shop's default, in the fields' order), its SKU and its values by field, the choice its product page opens on from
+     * its address (sel[5]=12&sel[7]=33, VariantHelper::requestSelection()), in the variants' order. One read for the
+     * variants and one for their values, for the products of a page of the modal.
      *
      * @param int[] $itemIds The products.
      *
-     * @return array<int, list<array{id: int, label: string, sku: string}>> By product id; a product without published
-     *                                                                       variants is absent.
+     * @return array<int, list<array{id: int, label: string, sku: string, selection: array<int, int>}>> By product id; a
+     *                                                                       product without published variants is
+     *                                                                       absent.
      *
      * @since  2.3.0
      */
@@ -694,7 +696,7 @@ class ItemsModel extends AlfaListModel
         }
 
         $values = $db->getQuery(true)
-            ->select($db->quoteName(['cv.combination_id', 'cv.value_id']))
+            ->select($db->quoteName(['cv.combination_id', 'cv.value_id', 'v.item_field_id']))
             ->from($db->quoteName('#__alfa_item_combination_values', 'cv'))
             ->join('INNER', $db->quoteName('#__alfa_item_field_values', 'v'), $db->quoteName('v.id') . ' = ' . $db->quoteName('cv.value_id'))
             ->join('INNER', $db->quoteName('#__alfa_item_fields', 'f'), $db->quoteName('f.id') . ' = ' . $db->quoteName('v.item_field_id'))
@@ -711,10 +713,12 @@ class ItemsModel extends AlfaListModel
         );
 
         $names = [];
+        $selections = [];
 
         foreach ($db->setQuery($values)->loadObjectList() ?: [] as $row) {
             $name = trim((string) ($row->name ?? ''));
             $names[(int) $row->combination_id][] = $name !== '' ? $name : '#' . (int) $row->value_id;
+            $selections[(int) $row->combination_id][(int) $row->item_field_id] = (int) $row->value_id;
         }
 
         $out = [];
@@ -724,6 +728,7 @@ class ItemsModel extends AlfaListModel
                 'id' => (int) $id,
                 'label' => implode(', ', $names[(int) $id] ?? []) ?: '#' . (int) $id,
                 'sku' => trim((string) ($variant->sku ?? '')),
+                'selection' => $selections[(int) $id] ?? [],
             ];
         }
 

@@ -17,20 +17,24 @@
  *         product's own fields, each page's product, or the products to choose.
  *   [EB2] the button is left out where the editor's field leaves it out by its name, and for a user without access to
  *         Alfa Commerce.
- *   [EB3] ★ the Products tab: each row carries the product's number, name, plain address in its main category and its
- *         published variants; Link, Card and Parts per row; the Link and Parts panels; the tabs and the Will put line;
- *         its search keeps the window; a form's product field still picks a product with no window.
+ *   [EB3] ★ the Products tab: each row carries the product's number, name and plain address in its main category;
+ *         Link and Card per product and per published combination, radios of the page's one pick, each combination
+ *         with its values by field (the choice its page opens on, sel[]); the bar at the foot with the Link panel
+ *         (words required, title, New tab a switcher) and the Card panel (Picture, Name, SKU, Price, Button and Links
+ *         to the product, all ticked); the tabs and the Will put line; its search keeps the window; a form's product
+ *         field still picks a product with no window.
  *   [EB4] ★ the Fields tab on a product's own texts: "Product: this product (its name)", {afield 3} with no item=, the
- *         three outputs per field, a column of its values, a field without one printing nothing; a new product.
+ *         three outputs per field (carried by its row, Show choosing one in the bar: Name and values, Values only,
+ *         Name only), a column of its values, a field without one printing nothing; a new product.
  *   [EB5] ★ in a page section: "the product of each page", Choose one product instead, the products to choose from,
  *         and after a choice the product's name, item=, its values, Change product and Back to each page's product.
  *   [EB6] ★ in an article, a category's or a manufacturer's text: "Product: none yet", the product list, and after a
  *         choice the name, Change product and the variable with item= and its values; the line's example is one of the
  *         product's own fields with its real number; the line is no alert (Atum colours a link in an alert as its
  *         text); a draft chosen says its fields print nothing until it is published.
- *   [EB7] ★ the Categories tab: All products first, then the categories, each with its Filters page; the Show choices,
- *         Picture, Number of products, How many and the sorts; All products a link only where the shop has a page of
- *         all its products.
+ *   [EB7] ★ the Categories tab: All products first, then the categories, each with its Filters page; the settings in
+ *         the bar: Show a segmented row, Picture and Product count, How many, Link after them a switcher, the sorts;
+ *         All products a link only where the shop has a page of all its products.
  *   [EB8] ★ the Filters page of a category: its manufacturers, the fields its filters offer with their values, new,
  *         featured, and the prices only where the shop shows them, each with the key the category's page reads; the
  *         Filters page of all the products: every field the filters can use.
@@ -38,10 +42,11 @@
  *         request of the address the window writes, reads the filters and lists the matching products alone.
  *   [EB10] ★ a stored link is shown as the page's address: Joomla's System SEF plugin rewrites the escaped plain
  *         address on the site, the title, the new tab and the words kept, and the site's router reads it back to the
- *         product, the category and its filters, and the manufacturer.
+ *         product, a combination's product with its choice (sel[]) as the product page reads it, the category and its
+ *         filters, and the manufacturer.
  *   [EB11] ★ the Manufacturers tab: the manufacturers with the list's search, each ticked by its number with its name
- *         and its Filters page; Show: Manufacturer card, Its products, Link; Logo and Name ticked; How many, the link
- *         after the products and the sorts; Filters for Its products only, the manufacturer's page reading no filter;
+ *         and its Filters page; Show: Card, Products, Link; Logo and Name ticked; How many, Link after them on and the
+ *         sorts; Filters for Its products only, the manufacturer's page reading no filter;
  *         its search keeps the window. A manufacturer's Filters page: Its products alone, no manufacturers, the fields
  *         its products carry with their values, new, featured, and the prices only where the shop shows them. The tab
  *         asks the permission of the Manufacturers list: a user without it has every other tab and not this one.
@@ -85,6 +90,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\FilterChoices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
+use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
 use Joomla\CMS\Editor\Button\Button;
 use Joomla\CMS\Factory;
@@ -289,7 +295,8 @@ $step = static fn (array $query): array => [
     $query['view'] ?? '', $query['layout'] ?? '', (int) ($query['item'] ?? 0), (int) ($query['fields'] ?? 0), $query['context'] ?? '', $query['editor'] ?? '',
 ];
 
-/** The Fields tab's rows: the field => what its three buttons put, and the words of its values column (null without). */
+/** The Fields tab's rows: the field => its three variables (Name and values, Values only, Name only, carried by the row
+ *  for Show), and the words of its values column (null without). */
 $fieldRows = static function (string $html) use ($elements): array {
     preg_match_all('/<tr\b[^>]*\sdata-ew-field="(\d+)"[^>]*>(.*?)<\/tr>/s', $html, $rows, PREG_SET_ORDER);
     $out = [];
@@ -298,7 +305,8 @@ $fieldRows = static function (string $html) use ($elements): array {
         $cell = preg_match('/<td\b[^>]*\sdata-ew-values[^>]*>(.*?)<\/td>/s', $row[2], $values) === 1
             ? trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($values[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8')))
             : null;
-        $out[(int) $row[1]] = [array_column($elements($row[2], 'data-ew-output'), 'data-ew-output'), $cell];
+        $outputs = (array) json_decode((string) ($elements($row[0], 'data-ew-field')[0]['data-ew-outputs'] ?? '{}'), true);
+        $out[(int) $row[1]] = [[$outputs['both'] ?? null, $outputs['value'] ?? null, $outputs['label'] ?? null], $cell];
     }
 
     ksort($out);
@@ -494,36 +502,58 @@ try {
         [[$own, $ownName, 'index.php?option=com_alfa&view=item&id=' . $own . '&category_id=' . $category]],
     );
     check(
-        '[EB3] ★ each row offers Link, Card and Parts; the window has the tabs, Products the page\'s, and the line Will put in the text',
+        '[EB3] ★ each row offers Link and Card, radios of the page\'s one pick; the window has the tabs, Products the page\'s, the bar and the line Will put in the text',
         [
-            array_column($elements($productsTab['html'], 'data-ew-action'), 'data-ew-action'),
+            array_map(static fn (array $pick): array => [$pick['data-ew-action'], $pick['type'] ?? '', $pick['name'] ?? '', $pick['class'] ?? ''], $elements($productsTab['html'], 'data-ew-action')),
             array_map(static fn (array $tab): bool => $tab[0], $tabsOf($productsTab['html'])),
             str_contains($productsTab['html'], Text::_('COM_ALFA_EDITOR_WINDOW_WILL_PUT')),
-            \count($elements($productsTab['html'], 'data-ew-insert')),
-            $app->getDocument()->getWebAssetManager()->isAssetActive('script', 'com_alfa.editor-window'),
+            [\count($elements($productsTab['html'], 'data-ew-bar')), \count($elements($productsTab['html'], 'data-ew-insert'))],
+            [
+                $app->getDocument()->getWebAssetManager()->isAssetActive('script', 'com_alfa.editor-window'),
+                $app->getDocument()->getWebAssetManager()->isAssetActive('style', 'com_alfa.editor-window'),
+            ],
         ],
-        [['link', 'card', 'parts'], ['products' => true, 'categories' => false, 'manufacturers' => false, 'fields' => false], true, 1, true],
-    );
-    check(
-        '[EB3] the Link panel asks the words (required), a title and a new tab; the Parts panel ticks the parts, Links to the product ticked',
         [
+            [['link', 'radio', 'ew-pick', 'btn-check'], ['card', 'radio', 'ew-pick', 'btn-check']],
+            ['products' => true, 'categories' => false, 'manufacturers' => false, 'fields' => false],
+            true,
+            [1, 1],
+            [true, true],
+        ],
+    );
+    $switches = $elements($productsTab['html'], 'data-ew-switch');
+    check(
+        '[EB3] ★ the bar\'s panels: Link asks the words (required) and a title, New tab a switcher left on No; Card ticks Picture, Name, SKU, Price, Button and Links to the product, all ticked, so it starts as the shop\'s card; no combination on a product without one',
+        [
+            array_column($elements($productsTab['html'], 'data-ew-panel'), 'data-ew-panel'),
             array_column($elements($productsTab['html'], 'data-ew-link'), 'data-ew-link'),
             isset($elements($productsTab['html'], 'data-ew-link')[0]['required']),
-            array_column($elements($productsTab['html'], 'data-ew-part'), 'data-ew-part'),
+            array_map(static fn (array $radio): array => [$radio['data-ew-switch'], $radio['value'] ?? '', isset($radio['checked'])], $switches),
+            array_map(static fn (array $box): array => [$box['data-ew-part'], $box['type'] ?? '', isset($box['checked'])], $elements($productsTab['html'], 'data-ew-part')),
             isset($elements($productsTab['html'], 'data-ew-part-link')[0]['checked']),
             \count($elements($productsTab['html'], 'data-ew-combination')),
         ],
-        [['words', 'title', 'blank'], true, ['image', 'name', 'sku', 'price', 'button'], true, 1],
+        [
+            ['link', 'card'],
+            ['words', 'title'],
+            true,
+            [['blank', '0', true], ['blank', '1', false]],
+            array_map(static fn (string $part): array => [$part, 'checkbox', true], ['image', 'name', 'sku', 'price', 'button']),
+            true,
+            0,
+        ],
     );
     $withVariants = $modal('Items', ['context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => 'id:' . $variants]]);
     $variantRow = $elements($withVariants['html'], 'data-ew-product')[0] ?? [];
+    $combinations = $elements($withVariants['html'], 'data-ew-combination');
     check(
-        '[EB3] ★ a product\'s published variants, each a card of its own and a combination for Parts; an unpublished one is not offered',
+        '[EB3] ★ a product\'s published combinations, each with Link and Card of its own and its values by field (the choice its page opens on, sel[]); an unpublished one is not offered',
         [
-            array_map(static fn (array $variant): int => (int) $variant['data-ew-variant'], $elements($withVariants['html'], 'data-ew-variant')),
-            array_map(static fn (array $variant): int => (int) $variant['id'], (array) json_decode($variantRow['data-ew-variants'] ?? '[]', true)),
+            array_map(static fn (array $row): array => [(int) $row['data-ew-variant'], (array) json_decode($row['data-ew-selection'] ?? '{}', true)], $combinations),
+            array_column($elements($withVariants['html'], 'data-ew-action'), 'data-ew-action'),
+            str_contains($withVariants['html'], 'data-ew-variants='),
         ],
-        [[$grey], [$grey]],
+        [[[$grey, [$toneId => (int) $tone['values']['Grey']]]], ['link', 'card', 'link', 'card'], false],
     );
     check(
         '[EB3] its search keeps the window: the form posts to the Products tab for the same screen and editor',
@@ -682,18 +712,37 @@ try {
     );
     $sorts = $elements($categoriesTab['html'], 'data-ew-ordering');
     check(
-        '[EB7] ★ Show: Category card, Its subcategories, Its products, Path, Link; Picture and Number of products; How many up to the cards\' most, the link after them; the sorts by their words',
+        '[EB7] ★ Show a segmented row: Card, Subcategories, Products, Path, Link, Card chosen; Picture and Product count; How many up to the cards\' most, its default the placeholder; the sorts by their words',
         [
-            array_column($elements($categoriesTab['html'], 'data-ew-show'), 'value'),
-            array_column($elements($categoriesTab['html'], 'data-ew-option'), 'data-ew-option'),
-            (int) ($elements($categoriesTab['html'], 'data-ew-number')[0]['max'] ?? 0),
+            array_map(static fn (array $radio): array => [$radio['value'], $radio['type'] ?? '', $radio['class'] ?? '', isset($radio['checked'])], $elements($categoriesTab['html'], 'data-ew-show')),
+            array_map(static fn (array $box): array => [$box['data-ew-option'], $box['type'] ?? '', isset($box['checked'])], $elements($categoriesTab['html'], 'data-ew-option')),
+            [(int) ($elements($categoriesTab['html'], 'data-ew-number')[0]['max'] ?? 0), (int) ($elements($categoriesTab['html'], 'data-ew-number')[0]['placeholder'] ?? 0)],
             array_combine(array_column($sorts, 'value'), array_column($sorts, 'data-ew-ordering')),
         ],
         [
-            ['card', 'children', 'products', 'path', 'link'],
-            ['image', 'count', 'link'],
-            ProductCards::CATEGORY_COUNT_MAX,
+            array_map(static fn (string $show): array => [$show, 'radio', 'btn-check', $show === 'card'], ['card', 'children', 'products', 'path', 'link']),
+            [['image', 'checkbox', false], ['count', 'checkbox', false]],
+            [ProductCards::CATEGORY_COUNT_MAX, ProductCards::CATEGORY_COUNT],
             ['' => ''] + array_map(static fn (array $sort): string => $sort['ordering'], FilterChoices::sorts()),
+        ],
+    );
+    check(
+        '[EB7] ★ each option shown for the shows that take it; Link after them a switcher on Yes, New tab on No; the settings, the line and Insert in one bar; the chips\' place; every option\'s "?" a details element',
+        [
+            array_column($elements($categoriesTab['html'], 'data-ew-for-show'), 'data-ew-for-show'),
+            array_map(static fn (array $radio): array => [$radio['data-ew-switch'], $radio['value'] ?? '', isset($radio['checked'])], $elements($categoriesTab['html'], 'data-ew-switch')),
+            array_column($elements($categoriesTab['html'], 'data-ew-panel'), 'data-ew-panel'),
+            [\count($elements($categoriesTab['html'], 'data-ew-bar')), \count($elements($categoriesTab['html'], 'data-ew-ticked')), \count($elements($categoriesTab['html'], 'data-ew-insert'))],
+            \count($elements($categoriesTab['html'], 'data-ew-help')) === preg_match_all('/<details\b[^>]*\sdata-ew-help\b/', $categoriesTab['html']),
+            \count($elements($categoriesTab['html'], 'data-ew-help')) >= 7,
+        ],
+        [
+            ['card children', 'products', 'products', 'products', 'products link'],
+            [['link', '0', false], ['link', '1', true], ['blank', '0', true], ['blank', '1', false]],
+            ['choices', 'link'],
+            [1, 1, 1],
+            true,
+            true,
         ],
     );
     check(
@@ -881,8 +930,19 @@ try {
     // [EB10] A stored link is shown as the page's address: Joomla's System SEF plugin rewrites the plain address the
     // window put, escaped as the window escapes it, as it does a link of Joomla's Article button, on the site.
     $ownHref = (string) (($rows[0] ?? [])['data-ew-href'] ?? '');
+
+    // A combination's Link: its product's address with the combination's value of each field, as the window's script
+    // writes it (variantAddress(), proved in editor-window-output.test.mjs [EW10]).
+    $comboSelection = (array) json_decode((string) (($combinations[0] ?? [])['data-ew-selection'] ?? '{}'), true);
+    ksort($comboSelection);
+    $comboHref = (string) ($variantRow['data-ew-href'] ?? '') . implode('', array_map(
+        static fn (int $fieldId, int $valueId): string => '&sel[' . $fieldId . ']=' . $valueId,
+        array_keys($comboSelection),
+        array_values($comboSelection),
+    ));
     $stored = [
         'product' => $ownHref,
+        'combination' => $comboHref,
         'category' => $base,
         'filtered' => $filtered,
         'manufacturer' => 'index.php?option=com_alfa&view=manufacturer&id=' . $makerOne,
@@ -919,7 +979,7 @@ try {
                 try {
                     $uri = new Uri('http://localhost' . html_entity_decode((string) ($shown[$i][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                     $vars = $siteApp->getRouter()->parse($uri, false);
-                    $sef['parsed'][$kind] = [$vars['option'] ?? '', $vars['view'] ?? '', (int) ($vars['id'] ?? 0), (int) ($vars['category_id'] ?? 0), $vars['filter'] ?? []];
+                    $sef['parsed'][$kind] = [$vars['option'] ?? '', $vars['view'] ?? '', (int) ($vars['id'] ?? 0), (int) ($vars['category_id'] ?? 0), $vars['filter'] ?? [], $vars['sel'] ?? []];
                 } catch (\Throwable $e) {
                     $sef['parsed'][$kind] = \get_class($e) . ': ' . $e->getMessage();
                 }
@@ -956,20 +1016,26 @@ try {
             [],
         );
         $wanted = [
-            'product' => ['com_alfa', 'item', $own, $category, []],
-            'category' => ['com_alfa', 'items', 0, $category, []],
-            'filtered' => ['com_alfa', 'items', 0, $category, ['manufacturer' => [(string) $makerOne], 'fields' => [$colourId => [(string) $red]]]],
-            'manufacturer' => ['com_alfa', 'manufacturer', $makerOne, 0, []],
+            'product' => ['com_alfa', 'item', $own, $category, [], []],
+            'combination' => ['com_alfa', 'item', $variants, $category, [], [$toneId => (string) $tone['values']['Grey']]],
+            'category' => ['com_alfa', 'items', 0, $category, [], []],
+            'filtered' => ['com_alfa', 'items', 0, $category, ['manufacturer' => [(string) $makerOne], 'fields' => [$colourId => [(string) $red]]], []],
+            'manufacturer' => ['com_alfa', 'manufacturer', $makerOne, 0, [], []],
         ];
 
         if ($generalListing) {
-            $wanted['all'] = ['com_alfa', 'items', 0, 0, []];
+            $wanted['all'] = ['com_alfa', 'items', 0, 0, [], []];
         }
 
         check(
-            '[EB10] ★ and each address leads back to the product, the category, the manufacturer, the filters kept, as the site\'s router reads it',
+            '[EB10] ★ and each address leads back to the product, a combination\'s product with its choice, the category, the manufacturer, the filters kept, as the site\'s router reads it',
             $sef['parsed'] ?? null,
             $wanted,
+        );
+        check(
+            '[EB10] ★ the combination\'s choice read back is the one its product page opens on (VariantHelper::selectionOf, as requestSelection reads sel[])',
+            VariantHelper::selectionOf(selected: (array) (($sef['parsed']['combination'] ?? [])[5] ?? []), options: [], payloads: [])['selection'],
+            [$toneId => (int) $tone['values']['Grey']],
         );
     }
 
@@ -994,16 +1060,18 @@ try {
     preg_match_all('/<option value="([^"]*)"/', $makerSelect[1] ?? '', $makerSorts);
     $makerOptions = $elements($manufacturersTab['html'], 'data-ew-option');
     check(
-        '[EB11] ★ Show: Manufacturer card, Its products, Link; Logo and Name ticked, the link after the products ticked; How many up to the cards\' most; the sorts by their words',
+        '[EB11] ★ Show: Card, Products, Link; Logo and Name ticked; Link after them a switcher on Yes; How many up to the cards\' most; the sorts by their words',
         [
             array_column($elements($manufacturersTab['html'], 'data-ew-show'), 'value'),
             array_map(static fn (array $box): array => [$box['data-ew-option'], isset($box['checked'])], $makerOptions),
+            array_map(static fn (array $radio): array => [$radio['data-ew-switch'], $radio['value'] ?? '', isset($radio['checked'])], $elements($manufacturersTab['html'], 'data-ew-switch')),
             (int) ($elements($manufacturersTab['html'], 'data-ew-number')[0]['max'] ?? 0),
             $makerSorts[1],
         ],
         [
             ['card', 'products', 'link'],
-            [['logo', true], ['name', true], ['link', true]],
+            [['logo', true], ['name', true]],
+            [['link', '0', false], ['link', '1', true], ['blank', '0', true], ['blank', '1', false]],
             ProductCards::CATEGORY_COUNT_MAX,
             ['', ...array_keys(FilterChoices::sorts())],
         ],
@@ -1017,7 +1085,7 @@ try {
             str_contains($manufacturersTab['html'], 'data-ew-for-show="products link"'),
             array_map(static fn (array $tab): bool => $tab[0], $tabsOf($manufacturersTab['html'])),
             [$makerRoot['data-ew-editor'] ?? null, isset($makerRoot['data-ew-manufacturer-filters-for'])],
-            [\count($elements($manufacturersTab['html'], 'data-ew-link')), \count($elements($manufacturersTab['html'], 'data-ew-insert'))],
+            [\count($elements($manufacturersTab['html'], 'data-ew-link')), \count($elements($manufacturersTab['html'], 'data-ew-insert')), \count($elements($manufacturersTab['html'], 'data-ew-bar'))],
         ],
         [
             ['card', 'products', 'products', 'products', 'products'],
@@ -1025,7 +1093,7 @@ try {
             false,
             ['products' => false, 'categories' => false, 'manufacturers' => true, 'fields' => false],
             [$editor, false],
-            [3, 1],
+            [2, 1, 1],
         ],
     );
     check(

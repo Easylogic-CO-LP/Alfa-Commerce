@@ -24,6 +24,7 @@
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 
 $esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 $choices = $displayData['choices'];
@@ -64,7 +65,11 @@ $box = static function (string $id, string $word, string $param, string $value, 
         <?php endif; ?>
         <?php echo $box('ew-filter-new', 'new', 'filter[new]', '1', Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_NEW')); ?>
         <?php echo $box('ew-filter-featured', 'featured', 'filter[featured]', '1', Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_FEATURED')); ?>
-        <div class="form-text"><?php echo Text::_($choices['prices'] ? 'COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS_DESC' : 'COM_ALFA_EDITOR_WINDOW_FILTER_NO_PRICES'); ?></div>
+        <?php if ($choices['prices']) : ?>
+            <?php echo LayoutHelper::render('editorwindow.help', ['more' => Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS_DESC'), 'about' => Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS')], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+        <?php else : ?>
+            <div class="form-text"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_NO_PRICES'); ?></div>
+        <?php endif; ?>
     </fieldset>
 
     <?php foreach ($choices['fields'] as $field) : ?>

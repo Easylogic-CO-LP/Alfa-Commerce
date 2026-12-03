@@ -1,0 +1,78 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
+ * The Alfa Commerce editor window (com_alfa.editor-window): only what Atum's own Bootstrap pieces do not give. Every
+ * colour is one of Atum's variables, so the light and the dark scheme both hold.
+ */
+
+/* The bar at the foot of every page: the settings of what was picked, then "Will put in the text:" and Insert. It
+   stays at the bottom of the window while the list above it scrolls, and the list keeps its place. */
+.ew-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding-block: 0.5rem;
+    background-color: var(--body-bg);
+    border-top: var(--border-width, 1px) solid var(--border-color);
+}
+
+/* Long settings scroll inside the bar, so the list above always shows. */
+.ew-settings {
+    max-height: 45vh;
+    overflow-y: auto;
+    margin-bottom: 0.5rem;
+}
+
+/* An option's "?": the short line and a small badge, the browser's own details opening the worked example in place.
+   Atum draws every details element as a boxed panel with a wide margin; here it is a line of help text. */
+.ew-help {
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+}
+
+.ew-help > summary ~ * {
+    padding-block-start: 0.25rem;
+}
+
+.ew-help > summary {
+    display: inline;
+    cursor: pointer;
+    list-style: none;
+}
+
+.ew-help > summary::-webkit-details-marker {
+    display: none;
+}
+
+.ew-help > summary .badge {
+    font-size: 0.7em;
+    vertical-align: 0.1em;
+}
+
+/* A selected category or manufacturer: a small chip whose x unticks it. */
+.ew-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-weight: 400;
+}
+
+.ew-chip .btn-close-sm {
+    font-size: 0.55rem;
+}
+
+/* A number box as wide as its number. */
+.ew-number {
+    width: 6rem;
+}
+
+/* A choice not chosen is an outline in the dark scheme too, as in the light one, so the one chosen (filled) stands
+   out: Atum fills every outline-secondary button in the dark scheme, chosen or not. */
+[data-bs-theme="dark"] [data-ew] .btn-check:not(:checked) + .btn-outline-secondary {
+    --btn-outline-secondary-bg: transparent;
+}

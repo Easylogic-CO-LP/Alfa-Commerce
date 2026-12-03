@@ -8,26 +8,36 @@
  * "Will put in the text:", exactly as Insert puts it, and Insert sends it to the editor, which puts it where the
  * cursor is and closes the window (Joomla's content-select message, as Joomla's own buttons send it).
  *
- *   Products     Link: a plain link to the product's page, from the Link panel (the words, required, start as the
- *                words selected in the editor, else the name; a title; a new tab); Card: {aitem 12}, or with a
- *                variant {aitem 12 variant=17}; Parts: {aitem 12 show=image,name}, from the ticks of the Parts panel,
- *                its combination (variant=17) and "Links to the product" (link=0 when unticked).
- *   Categories   the ticked categories, in the order ticked, shown as Show says: Category card {acategory 31,32},
- *                Its subcategories {acategory 30,40 show=children}, Its products {acategory 31 show=products},
+ *   Products     each product and each of its combinations has Link and Card, radios of one group, so one pick at a
+ *                time. Link: a plain link to the product's page, from the Link panel (the words, required, start as
+ *                the words selected in the editor, else the name; a title; a new tab), a combination's with its
+ *                values in the address (sel[5]=12, the choice the product page opens on). Card: the ticks Picture,
+ *                Name, SKU, Price, Button and Links to the product; all ticked the shop's card, {aitem 12} or
+ *                {aitem 12 variant=17}; fewer only the parts ticked, {aitem 12 show=image,name variant=17}, and
+ *                link=0 when Links to the product is unticked.
+ *   Categories   the ticked categories, in the order ticked, shown as Show says: Card {acategory 31,32},
+ *                Subcategories {acategory 30,40 show=children}, Products {acategory 31 show=products},
  *                Path {acategory 31 show=path}, or Link, a plain link to the category's page. Picture (image=1) and
- *                Number of products (count=1) are for the cards; How many (count=4), the sort (order=price) and the
- *                link to the page after them (link=0 when unticked) for the products. Its products, Path and Link take one category: while one of them is chosen a tick
- *                replaces the one before. "All products" ({acategory all show=products}) takes Its products, and Link
- *                where the shop has a page of all its products. On the Filters page the choices a shopper has on
- *                the category's page are written into the variable (manufacturer=3,7 price_max=50 field5=12,13) or
- *                into the link's address (filter[manufacturer][]=3, as the category's page reads its address).
- *   Manufacturers  the ticked manufacturers, in the order ticked, shown as Show says: Manufacturer card
- *                {amanufacturer 3,5}, Logo and Name unticked logo=0 and name=0; Its products
- *                {amanufacturer 3 show=products}, with How many, the sort and the link after them as a category's, and
- *                on the Filters page the choices a shopper has on the list of its products (on_sale=1 field5=12); or
- *                Link, a plain link to the manufacturer's page, which reads no filter. Its products and Link take one
- *                manufacturer: while one of them is chosen a tick replaces the one before.
- *   Fields       the button chosen on a field's row: {afield 3}, show=value, show=label, item=12 (made by the page).
+ *                Product count (count=1) are for the cards; How many (count=4), the sort (order=price) and Link after
+ *                them (link=0 when No) for the products. Products, Path and Link take one category: while one of them
+ *                is chosen a tick replaces the one before. "All products" ({acategory all show=products}) takes
+ *                Products, and Link where the shop has a page of all its products. On the Filters page the choices a
+ *                shopper has on the category's page are written into the variable (manufacturer=3,7 price_max=50
+ *                field5=12,13) or into the link's address (filter[manufacturer][]=3, as the category's page reads its
+ *                address).
+ *   Manufacturers  the ticked manufacturers, in the order ticked, shown as Show says: Card {amanufacturer 3,5},
+ *                Logo and Name unticked logo=0 and name=0; Products {amanufacturer 3 show=products}, with How many,
+ *                the sort and Link after them as a category's, and on the Filters page the choices a shopper has on
+ *                the list of its products (on_sale=1 field5=12); or Link, a plain link to the manufacturer's page,
+ *                which reads no filter. Products and Link take one manufacturer: while one of them is chosen a tick
+ *                replaces the one before.
+ *   Fields       the field chosen on its row, as Show says: {afield 3}, show=value, show=label, item=12 (each row
+ *                carries its three variables, made by the page).
+ *
+ * Every pick opens its settings in the one bar at the foot of the page (editorwindow.bar), above the line and Insert:
+ * the panels the pick takes are shown there, the others hidden, and the list above keeps its place. The categories or
+ * the manufacturers ticked show as chips whose x unticks them; a yes or no option is Joomla's switcher, two radios
+ * marked data-ew-switch.
  *
  * What a page cannot keep itself is kept in the browser's session storage, under "alfa-editor-window:" and the
  * editor's id, while the window is open: the words selected in the editor (written by editor-button.js as the window
@@ -90,6 +100,26 @@
             + (Number(variantId) > 0 ? ' variant=' + Number(variantId) : '')
             + (linked ? '' : ' link=0') + '}';
     };
+
+    /**
+     * What a product's or a combination's Card puts, from its ticks: every part ticked and linked to the product, the
+     * shop's card, {aitem 12} or {aitem 12 variant=17}; else the parts ticked, as parts() writes them. '' with none.
+     */
+    const productCard = (itemId, chosen, variantId, linked) => (PARTS.every((part) => chosen.includes(part)) && linked
+        ? card(itemId, variantId)
+        : parts(itemId, chosen, variantId, linked));
+
+    /**
+     * The address of a product's page opened on one of its combinations: the product's address with the combination's
+     * value of each field, sel[5]=12, as the product page reads its choice from its address. The fields in the order of
+     * their numbers, the same address for the same combination.
+     */
+    const variantAddress = (href, selection = {}) => String(href || '') + Object.keys(selection)
+        .map(Number)
+        .filter((fieldId) => fieldId > 0 && Number(selection[fieldId]) > 0)
+        .sort((a, b) => a - b)
+        .map((fieldId) => '&sel[' + fieldId + ']=' + Number(selection[fieldId]))
+        .join('');
 
     /** The filters as the variable writes them: each name once, its values joined by commas, in the order given. */
     const filterWords = (filters) => {
@@ -204,7 +234,9 @@
         return filters;
     };
 
-    window.AlfaEditorWindow = Object.freeze({ escape, link, card, parts, filterWords, categoryVariable, categoryAddress, readFilters, manufacturerVariable, manufacturerAddress });
+    window.AlfaEditorWindow = Object.freeze({
+        escape, link, card, parts, productCard, variantAddress, filterWords, categoryVariable, categoryAddress, readFilters, manufacturerVariable, manufacturerAddress,
+    });
 
     const root = document.querySelector('[data-ew]');
 
@@ -233,16 +265,28 @@
 
     const will = root.querySelector('[data-ew-will]');
     const insert = root.querySelector('[data-ew-insert]');
+    const settings = root.querySelector('[data-ew-settings]');
     const panels = root.querySelectorAll('[data-ew-panel]');
-    const linkPanel = root.querySelector('[data-ew-panel="link"]');
-    const partsPanel = root.querySelector('[data-ew-panel="parts"]');
-    const field = (panel, name) => (panel ? panel.querySelector(name) : null);
-    const words = field(linkPanel, '[data-ew-link="words"]');
-    const title = field(linkPanel, '[data-ew-link="title"]');
-    const blank = field(linkPanel, '[data-ew-link="blank"]');
+    const panel = (name) => root.querySelector('[data-ew-panel="' + name + '"]');
+    const linkPanel = panel('link');
+    const words = root.querySelector('[data-ew-link="words"]');
+    const title = root.querySelector('[data-ew-link="title"]');
     let output = '';
     let compose = () => ['', 'NOTHING_YET'];
     let linkFor = '';
+
+    /** A yes or no option (Joomla's switcher): whether Yes is chosen, and choosing it. */
+    const switchOn = (name) => {
+        const yes = root.querySelector('[data-ew-switch="' + name + '"][value="1"]');
+
+        return Boolean(yes && yes.checked);
+    };
+    const setSwitch = (name, on) => {
+        root.querySelectorAll('[data-ew-switch="' + name + '"]').forEach((radio) => {
+            radio.checked = (radio.value === '1') === on;
+            radio.classList.toggle('active', radio.checked);
+        });
+    };
 
     /** Write what Insert will put, or why nothing yet. */
     const render = () => {
@@ -254,31 +298,38 @@
         insert.disabled = made === '';
     };
 
-    const showPanel = (panel, heading) => {
+    /** The settings of a pick: its panels shown in the bar, the others hidden; the first one's heading. */
+    const showPanels = (shown, heading = '') => {
         panels.forEach((each) => {
-            each.hidden = each !== panel;
+            each.hidden = !shown.includes(each);
         });
 
-        if (panel) {
-            field(panel, '[data-ew-panel-title]').textContent = heading;
+        if (settings) {
+            settings.hidden = shown.length === 0;
+        }
+
+        const titled = shown[0] ? shown[0].querySelector('[data-ew-panel-title]') : null;
+
+        if (titled) {
+            titled.textContent = heading;
         }
     };
 
     /** The Link panel for a target: its words start again as the selected words, else the name, when it changes. */
-    const openLink = (key, name, heading) => {
+    const linkPanelFor = (key, name) => {
         if (key !== linkFor) {
             linkFor = key;
             words.value = String(state.selection || '') || name;
         }
 
-        showPanel(linkPanel, heading);
+        if (linkPanel) {
+            linkPanel.querySelector('[data-ew-panel-title]').textContent = text('LINK_TO', name);
+        }
+
+        return linkPanel;
     };
 
-    const linkOf = (href) => [link(href, words.value, title.value, blank.checked), 'LINK_WORDS_MISSING'];
-
-    const press = (button) => {
-        root.querySelectorAll('[aria-pressed]').forEach((each) => each.setAttribute('aria-pressed', each === button ? 'true' : 'false'));
-    };
+    const linkOf = (href) => [link(href, words.value, title.value, switchOn('blank')), 'LINK_WORDS_MISSING'];
 
     insert.addEventListener('click', () => {
         if (output !== '') {
@@ -289,91 +340,155 @@
     root.addEventListener('input', render);
     root.addEventListener('change', render);
 
-    // A button that carries its result (a field's Name and values, Values only, Name only).
-    root.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-ew-output]');
+    // The Fields tab: the field chosen on its row, put as Show says.
+    const fieldPanel = panel('field');
 
-        if (button) {
-            const made = button.getAttribute('data-ew-output') || '';
+    root.querySelectorAll('[data-ew-field-pick]').forEach((radio) => radio.addEventListener('change', () => {
+        const row = radio.closest('[data-ew-field]');
+        let outputs = {};
 
-            press(button);
-            showPanel(null, '');
-            compose = () => [made, 'NOTHING_YET'];
-            render();
-        }
-    });
-
-    // The Products tab.
-    const combination = field(partsPanel, '[data-ew-combination]');
-
-    root.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-ew-action]');
-        const row = button ? button.closest('[data-ew-product]') : null;
-
-        if (!row) {
-            return;
+        try {
+            outputs = JSON.parse(row.getAttribute('data-ew-outputs') || '{}') || {};
+        } catch (error) {
+            outputs = {};
         }
 
+        showPanels([fieldPanel], text('PUT_OF', row.getAttribute('data-ew-name') || ''));
+        compose = () => {
+            const show = root.querySelector('[data-ew-field-show]:checked');
+
+            return [String(outputs[show ? show.value : 'both'] || ''), 'NOTHING_YET'];
+        };
+        render();
+    }));
+
+    // The Products tab: Link or Card on a product or on one of its combinations.
+    const cardPanel = panel('card');
+
+    root.querySelectorAll('[data-ew-product] [data-ew-action]').forEach((radio) => radio.addEventListener('change', () => {
+        const row = radio.closest('[data-ew-product]');
+        const combination = radio.closest('[data-ew-combination]');
         const id = Number(row.getAttribute('data-ew-id'));
-        const name = row.getAttribute('data-ew-name') || '';
-        const action = button.getAttribute('data-ew-action');
+        const variantId = combination ? Number(combination.getAttribute('data-ew-variant')) : 0;
+        const name = (combination || row).getAttribute('data-ew-name') || '';
+        let selection = {};
 
-        press(button);
-
-        if (action === 'link') {
-            const href = row.getAttribute('data-ew-href') || '';
-
-            openLink('product:' + id, name, text('LINK_TO', name));
-            compose = () => linkOf(href);
-        } else if (action === 'parts') {
-            let variants = [];
-
+        if (combination) {
             try {
-                variants = JSON.parse(row.getAttribute('data-ew-variants') || '[]');
+                selection = JSON.parse(combination.getAttribute('data-ew-selection') || '{}') || {};
             } catch (error) {
-                variants = [];
+                selection = {};
             }
+        }
 
-            while (combination.options.length > 1) {
-                combination.remove(1);
-            }
+        if (radio.value === 'link') {
+            const href = variantAddress(row.getAttribute('data-ew-href') || '', selection);
 
-            variants.forEach((variant) => combination.add(new Option(variant.name, String(variant.id))));
-            combination.value = '';
-            field(partsPanel, '[data-ew-combinations]').hidden = variants.length === 0;
-            showPanel(partsPanel, text('PARTS_OF', name));
+            showPanels([linkPanelFor('product:' + id + ':' + variantId, name)], text('LINK_TO', name));
+            compose = () => linkOf(href);
+        } else {
+            showPanels([cardPanel], text('CARD_OF', name));
             compose = () => [
-                parts(
+                productCard(
                     id,
-                    Array.from(partsPanel.querySelectorAll('[data-ew-part]:checked')).map((box) => box.getAttribute('data-ew-part')),
-                    combination.value,
-                    field(partsPanel, '[data-ew-part-link]').checked,
+                    Array.from(cardPanel.querySelectorAll('[data-ew-part]:checked')).map((box) => box.getAttribute('data-ew-part')),
+                    variantId,
+                    cardPanel.querySelector('[data-ew-part-link]').checked,
                 ),
                 'PARTS_NONE',
             ];
-        } else {
-            const made = card(id, button.getAttribute('data-ew-variant'));
-
-            showPanel(null, '');
-            compose = () => [made, 'NOTHING_YET'];
         }
 
         render();
+    }));
+
+    /**
+     * The ticked ones as chips, in the order ticked, each with its x to untick it (Remove <name> for screen readers).
+     */
+    const chips = (holder, entries, untick) => {
+        if (!holder) {
+            return;
+        }
+
+        holder.replaceChildren(...entries.map((entry) => {
+            const chip = document.createElement('span');
+            const close = document.createElement('button');
+
+            chip.className = 'badge text-bg-light border ew-chip';
+            chip.setAttribute('data-bs-theme', 'light');
+            chip.append(document.createTextNode(entry.name));
+            close.type = 'button';
+            close.className = 'btn-close btn-close-sm';
+            close.setAttribute('aria-label', text('REMOVE', entry.name));
+            close.setAttribute('data-ew-remove', String(entry.id));
+            close.addEventListener('click', () => untick(String(entry.id)));
+            chip.append(close);
+
+            return chip;
+        }));
+    };
+
+    /** The shared choices of the Categories and the Manufacturers tabs: what a show takes, kept in one place. */
+    const choiceParts = () => ({
+        option: (name) => root.querySelector('[data-ew-option="' + name + '"]'),
+        number: root.querySelector('[data-ew-number]'),
+        order: root.querySelector('[data-ew-order]'),
+        ticked: root.querySelector('[data-ew-ticked]'),
+        filtersGo: root.querySelector('[data-ew-filters-go]'),
+        filtersBox: root.querySelector('[data-ew-filters]'),
+        shows: root.querySelectorAll('[data-ew-show]'),
+        choices: panel('choices'),
     });
+
+    /** What a show takes, shown for it alone; the number, the sort and Link after them as kept. */
+    const showFor = (parts, kept, show) => {
+        root.querySelectorAll('[data-ew-for-show]').forEach((part) => {
+            part.hidden = !part.getAttribute('data-ew-for-show').split(' ').includes(show);
+        });
+
+        if (parts.number) {
+            parts.number.value = kept.number || '';
+        }
+
+        if (parts.order) {
+            parts.order.value = kept.order || '';
+        }
+
+        setSwitch('link', kept.link !== false);
+    };
+
+    /** The number, the sort and Link after them, kept as they change. */
+    const keepGrid = (parts, kept) => {
+        if (parts.number) {
+            parts.number.addEventListener('input', () => {
+                const value = Math.floor(Number(parts.number.value));
+
+                kept.number = Number.isFinite(value) && value > 0 ? Math.min(value, Number(parts.number.max) || value) : '';
+                save();
+            });
+        }
+
+        if (parts.order) {
+            parts.order.addEventListener('change', () => {
+                kept.order = parts.order.value;
+                save();
+            });
+        }
+
+        root.querySelectorAll('[data-ew-switch="link"]').forEach((radio) => radio.addEventListener('change', () => {
+            kept.link = switchOn('link');
+            setSwitch('link', kept.link);
+            save();
+        }));
+    };
 
     // The Categories tab, and its Filters page.
     const boxes = root.querySelectorAll('[data-ew-category]');
-    const shows = root.querySelectorAll('[data-ew-show]');
     const filtersFor = root.getAttribute('data-ew-filters-for');
 
     if (boxes.length > 0 || filtersFor) {
         const allLink = root.getAttribute('data-ew-all-link') === '1';
-        const option = (name) => root.querySelector('[data-ew-option="' + name + '"]');
-        const number = root.querySelector('[data-ew-number]');
-        const order = root.querySelector('[data-ew-order]');
-        const ticked = root.querySelector('[data-ew-ticked]');
-        const filtersGo = root.querySelector('[data-ew-filters-go]');
-        const filtersBox = root.querySelector('[data-ew-filters]');
+        const parts = choiceParts();
         const allowed = (show) => {
             const first = (state.categories || [])[0];
 
@@ -404,6 +519,11 @@
             save();
         };
 
+        const untick = (id) => {
+            state.categories = state.categories.filter((each) => String(each.id) !== id);
+            sync();
+        };
+
         const sync = () => {
             settle();
 
@@ -414,49 +534,31 @@
             boxes.forEach((box) => {
                 box.checked = ids.includes(box.value);
             });
-            shows.forEach((radio) => {
+            parts.shows.forEach((radio) => {
                 radio.checked = radio.value === state.show;
                 radio.disabled = !allowed(radio.value);
             });
             ['image', 'count'].forEach((name) => {
-                const box = option(name);
+                const box = parts.option(name);
 
                 if (box) {
                     box.checked = Boolean(state[name]);
-                    box.disabled = !CARDS.includes(state.show);
                 }
             });
+            showFor(parts, state, state.show);
+            chips(parts.ticked, state.categories, untick);
 
-            if (option('link')) {
-                option('link').checked = state.link !== false;
-                option('link').disabled = state.show !== 'products';
-            }
-            root.querySelectorAll('[data-ew-for-show]').forEach((part) => {
-                part.hidden = !part.getAttribute('data-ew-for-show').split(' ').includes(state.show);
-            });
-
-            if (number) {
-                number.value = state.number || '';
+            if (parts.filtersGo) {
+                parts.filtersGo.hidden = !one || !['products', 'link'].includes(state.show) || !first.filters;
+                parts.filtersGo.href = first && first.filters ? first.filters : '#';
             }
 
-            if (order) {
-                order.value = state.order || '';
-            }
-
-            if (ticked) {
-                ticked.textContent = state.categories.map((entry) => entry.name).join(', ');
-                ticked.closest('[data-ew-ticked-line]').hidden = state.categories.length === 0 || filtersFor !== null;
-            }
-
-            if (filtersGo) {
-                filtersGo.hidden = !one || !['products', 'link'].includes(state.show) || !first.filters;
-                filtersGo.href = first && first.filters ? first.filters : '#';
-            }
-
-            if (state.show === 'link' && first) {
-                openLink('category:' + first.id, first.name, text('LINK_TO', first.name));
+            if (!first) {
+                showPanels([]);
+            } else if (state.show === 'link') {
+                showPanels([parts.choices, linkPanelFor('category:' + first.id, first.name)]);
             } else {
-                showPanel(null, '');
+                showPanels([parts.choices]);
             }
 
             render();
@@ -469,11 +571,11 @@
                 return ['', 'TICK_ONE'];
             }
 
-            const filters = readFilters(filtersBox);
-            const chosen = order ? order.options[order.selectedIndex] : null;
+            const filters = readFilters(parts.filtersBox);
+            const chosen = parts.order ? parts.order.options[parts.order.selectedIndex] : null;
 
             if (state.show === 'link') {
-                return linkOf(categoryAddress(ids[0], filters, filtersBox && chosen ? chosen.getAttribute('data-ew-ordering') || '' : ''));
+                return linkOf(categoryAddress(ids[0], filters, parts.filtersBox && chosen ? chosen.getAttribute('data-ew-ordering') || '' : ''));
             }
 
             return [categoryVariable(ids, state.show, {
@@ -495,12 +597,12 @@
 
             sync();
         }));
-        shows.forEach((radio) => radio.addEventListener('change', () => {
+        parts.shows.forEach((radio) => radio.addEventListener('change', () => {
             state.show = radio.value;
             sync();
         }));
-        ['image', 'count', 'link'].forEach((name) => {
-            const box = option(name);
+        ['image', 'count'].forEach((name) => {
+            const box = parts.option(name);
 
             if (box) {
                 box.addEventListener('change', () => {
@@ -509,28 +611,7 @@
                 });
             }
         });
-
-        if (number) {
-            number.addEventListener('input', () => {
-                const value = Math.floor(Number(number.value));
-
-                state.number = Number.isFinite(value) && value > 0 ? Math.min(value, Number(number.max) || value) : '';
-                save();
-            });
-        }
-
-        if (order) {
-            order.addEventListener('change', () => {
-                state.order = order.value;
-                save();
-            });
-        }
-
-        root.querySelectorAll('[data-ew-untick]').forEach((button) => button.addEventListener('click', () => {
-            state.categories = [];
-            sync();
-        }));
-
+        keepGrid(parts, state);
         sync();
     }
 
@@ -540,13 +621,7 @@
 
     if (makerBoxes.length > 0 || makerFiltersFor) {
         const kept = state.manufacturers && typeof state.manufacturers === 'object' && !Array.isArray(state.manufacturers) ? state.manufacturers : {};
-        const option = (name) => root.querySelector('[data-ew-option="' + name + '"]');
-        const number = root.querySelector('[data-ew-number]');
-        const order = root.querySelector('[data-ew-order]');
-        const ticked = root.querySelector('[data-ew-ticked]');
-        const filtersGo = root.querySelector('[data-ew-filters-go]');
-        const filtersBox = root.querySelector('[data-ew-filters]');
-        const makerShows = root.querySelectorAll('[data-ew-show]');
+        const parts = choiceParts();
 
         state.manufacturers = kept;
         kept.ticked = Array.isArray(kept.ticked) ? kept.ticked : [];
@@ -559,6 +634,11 @@
             kept.ticked = [{ id: makerFiltersFor, name: root.getAttribute('data-ew-manufacturer-filters-name') || '', filters: known ? known.filters : '' }];
             kept.show = 'products';
         }
+
+        const untick = (id) => {
+            kept.ticked = kept.ticked.filter((each) => String(each.id) !== id);
+            sync();
+        };
 
         const sync = () => {
             if (ONE_MANUFACTURER.includes(kept.show) && kept.ticked.length > 1) {
@@ -573,48 +653,30 @@
             makerBoxes.forEach((box) => {
                 box.checked = ids.includes(box.value);
             });
-            makerShows.forEach((radio) => {
+            parts.shows.forEach((radio) => {
                 radio.checked = radio.value === kept.show;
             });
             ['logo', 'name'].forEach((name) => {
-                const box = option(name);
+                const box = parts.option(name);
 
                 if (box) {
                     box.checked = kept[name] !== false;
-                    box.disabled = kept.show !== 'card';
                 }
             });
+            showFor(parts, kept, kept.show);
+            chips(parts.ticked, kept.ticked, untick);
 
-            if (option('link')) {
-                option('link').checked = kept.link !== false;
-                option('link').disabled = kept.show !== 'products';
-            }
-            root.querySelectorAll('[data-ew-for-show]').forEach((part) => {
-                part.hidden = !part.getAttribute('data-ew-for-show').split(' ').includes(kept.show);
-            });
-
-            if (number) {
-                number.value = kept.number || '';
+            if (parts.filtersGo) {
+                parts.filtersGo.hidden = !first || kept.show !== 'products' || !first.filters;
+                parts.filtersGo.href = first && first.filters ? first.filters : '#';
             }
 
-            if (order) {
-                order.value = kept.order || '';
-            }
-
-            if (ticked) {
-                ticked.textContent = kept.ticked.map((entry) => entry.name).join(', ');
-                ticked.closest('[data-ew-ticked-line]').hidden = kept.ticked.length === 0;
-            }
-
-            if (filtersGo) {
-                filtersGo.hidden = !first || kept.show !== 'products' || !first.filters;
-                filtersGo.href = first && first.filters ? first.filters : '#';
-            }
-
-            if (kept.show === 'link' && first) {
-                openLink('manufacturer:' + first.id, first.name, text('LINK_TO', first.name));
+            if (!first) {
+                showPanels([]);
+            } else if (kept.show === 'link') {
+                showPanels([parts.choices, linkPanelFor('manufacturer:' + first.id, first.name)]);
             } else {
-                showPanel(null, '');
+                showPanels([parts.choices]);
             }
 
             render();
@@ -634,7 +696,7 @@
             return [manufacturerVariable(ids, kept.show, {
                 logo: kept.logo !== false,
                 name: kept.name !== false,
-                filters: readFilters(filtersBox),
+                filters: readFilters(parts.filtersBox),
                 number: kept.number,
                 order: kept.order,
                 link: kept.link !== false,
@@ -655,12 +717,12 @@
 
             sync();
         }));
-        makerShows.forEach((radio) => radio.addEventListener('change', () => {
+        parts.shows.forEach((radio) => radio.addEventListener('change', () => {
             kept.show = radio.value;
             sync();
         }));
-        ['logo', 'name', 'link'].forEach((name) => {
-            const box = option(name);
+        ['logo', 'name'].forEach((name) => {
+            const box = parts.option(name);
 
             if (box) {
                 box.addEventListener('change', () => {
@@ -669,28 +731,7 @@
                 });
             }
         });
-
-        if (number) {
-            number.addEventListener('input', () => {
-                const value = Math.floor(Number(number.value));
-
-                kept.number = Number.isFinite(value) && value > 0 ? Math.min(value, Number(number.max) || value) : '';
-                save();
-            });
-        }
-
-        if (order) {
-            order.addEventListener('change', () => {
-                kept.order = order.value;
-                save();
-            });
-        }
-
-        root.querySelectorAll('[data-ew-untick]').forEach((button) => button.addEventListener('click', () => {
-            kept.ticked = [];
-            sync();
-        }));
-
+        keepGrid(parts, kept);
         sync();
     }
 

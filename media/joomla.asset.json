@@ -105,6 +105,11 @@
     },
     {
       "name": "com_alfa.editor-window",
+      "type": "style",
+      "uri": "com_alfa/admin/editor-window.min.css"
+    },
+    {
+      "name": "com_alfa.editor-window",
       "type": "script",
       "uri": "com_alfa/admin/editor-window.min.js",
       "dependencies": [

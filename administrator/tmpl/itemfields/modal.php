@@ -6,9 +6,11 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
- * The Fields tab of the editor's Alfa Commerce window: the shop's fields, each put in the text as {afield 3} by Name
- * and values, {afield 3 show=value} by Values only, {afield 3 show=label} by Name only. A line at the top always says
- * whose fields and values these are, by the text's screen ($this->modalMode):
+ * The Fields tab of the editor's Alfa Commerce window: the shop's fields, each with Choose, whose settings open in the
+ * window's bar at the bottom (editorwindow.bar), the list keeping its place: Show, a segmented row, puts {afield 3}
+ * by Name and values, {afield 3 show=value} by Values only, {afield 3 show=label} by Name only. Each row carries its
+ * three variables, made here (data-ew-outputs). A line at the top always says whose fields and values these are, by
+ * the text's screen ($this->modalMode):
  *
  *   MODAL_OWN      a product's own texts: "this product", by its name; the variable names no product, and a column
  *                  shows this product's values;
@@ -38,10 +40,8 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 
-$this->getDocument()->getWebAssetManager()
-    ->useScript('core')
-    ->useScript('com_alfa.editor-window');
 $layouts = ['component' => 'com_alfa', 'client' => 1];
+$help = static fn (string $line, string $more, string $about): string => LayoutHelper::render('editorwindow.help', ['line' => $line, 'more' => $more, 'about' => $about], null, $layouts);
 
 $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn = $this->escape($this->state->get('list.direction'));
@@ -49,8 +49,14 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
 
 // The column of values: one product's, or in a page section each page's own product.
 $showValues = $this->modalItem > 0 || $this->modalMode === HtmlView::MODAL_SECTION;
-$button = fn (string $token, string $words): string => '<button type="button" class="btn btn-sm btn-outline-primary" aria-pressed="false"'
-    . ' data-ew-output="' . $this->escape($token) . '">' . $words . '</button>';
+$settings = '<fieldset class="mb-2" data-ew-panel="field" hidden>'
+    . '<legend class="fs-6 fw-semibold mb-1" data-ew-panel-title></legend>'
+    . LayoutHelper::render('editorwindow.segments', [
+        'id' => 'ew-field-show', 'label' => Text::_('COM_ALFA_EDITOR_WINDOW_SHOW'), 'attribute' => 'data-ew-field-show', 'checked' => 'both',
+        'options' => ['both' => Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_BOTH'), 'value' => Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_VALUES'), 'label' => Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_NAME')],
+    ], null, $layouts)
+    . $help('', Text::_('COM_ALFA_EDITOR_WINDOW_FIELDS_HELP'), Text::_('COM_ALFA_EDITOR_WINDOW_SHOW'))
+    . '</fieldset>';
 ?>
 <div class="container-popup" data-ew data-ew-editor="<?php echo $this->escape($this->window->editor); ?>">
     <?php echo LayoutHelper::render('editorwindow.tabs', ['tabs' => $this->windowTabs, 'active' => EditorWindow::TAB_FIELDS], null, $layouts); ?>
@@ -65,7 +71,7 @@ $button = fn (string $token, string $words): string => '<button type="button" cl
             <?php elseif ($this->modalMode === HtmlView::MODAL_SECTION) : ?>
                 <span><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_SECTION'); ?></span>
                 <?php if ($this->modalMayChoose) : ?>
-                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_ONE_INSTEAD'); ?></a>
+                    <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_ONE_INSTEAD'); ?></a>
                 <?php endif; ?>
             <?php elseif ($this->modalMode === HtmlView::MODAL_PRODUCT) : ?>
                 <span><?php echo $this->modalExample !== ''
@@ -75,21 +81,21 @@ $button = fn (string $token, string $words): string => '<button type="button" cl
                     <span class="text-danger-emphasis" data-ew-not-out><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NOT_OUT'); ?></span>
                 <?php endif; ?>
                 <?php if ($this->modalMayChoose) : ?>
-                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHANGE_PRODUCT'); ?></a>
+                    <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHANGE_PRODUCT'); ?></a>
                 <?php endif; ?>
                 <?php if ($this->window->screen === EditorWindow::SECTION_SCREEN) : ?>
-                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->modalAddress(0)); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_EACH'); ?></a>
+                    <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_($this->modalAddress(0)); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_EACH'); ?></a>
                 <?php endif; ?>
             <?php else : ?>
                 <span><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NONE'); ?></span>
                 <?php if ($this->modalMayChoose) : ?>
-                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_PRODUCT'); ?></a>
+                    <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_PRODUCT'); ?></a>
                 <?php endif; ?>
             <?php endif; ?>
         </div>
 
         <?php if ($this->modalMode !== HtmlView::MODAL_CHOOSE) : ?>
-            <p class="small"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_FIELDS_HELP'); ?></p>
+            <div class="mb-2"><?php echo $help(Text::_('COM_ALFA_EDITOR_WINDOW_FIELDS_LINE'), Text::_('COM_ALFA_EDITOR_WINDOW_FIELDS_HELP'), Text::_('COM_ALFA_EDITOR_WINDOW_TAB_FIELDS')); ?></div>
 
             <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>
 
@@ -125,7 +131,15 @@ $button = fn (string $token, string $words): string => '<button type="button" cl
                             $title = trim((string) ($item->name ?? '')) ?: '#' . (int) $item->id;
                             $values = $this->modalValues[(int) $item->id] ?? [];
                             ?>
-                            <tr class="row<?php echo $i % 2; ?>" data-ew-field="<?php echo (int) $item->id; ?>">
+                            <?php
+                            $outputs = [
+                                'both' => $this->fieldToken((int) $item->id),
+                                'value' => $this->fieldToken((int) $item->id, 'value'),
+                                'label' => $this->fieldToken((int) $item->id, 'label'),
+                            ];
+                            ?>
+                            <tr class="row<?php echo $i % 2; ?>" data-ew-field="<?php echo (int) $item->id; ?>" data-ew-name="<?php echo $this->escape($title); ?>"
+                                data-ew-outputs="<?php echo $this->escape((string) json_encode($outputs, JSON_UNESCAPED_UNICODE)); ?>">
                                 <td class="text-center">
                                     <span class="tbody-icon">
                                         <span class="<?php echo $iconStates[(int) $item->state] ?? 'icon-unpublish'; ?>" aria-hidden="true"></span>
@@ -144,11 +158,10 @@ $button = fn (string $token, string $words): string => '<button type="button" cl
                                     </td>
                                 <?php endif; ?>
                                 <td>
-                                    <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="<?php echo $this->escape(Text::sprintf('COM_ALFA_EDITOR_WINDOW_PUT_OF', $title)); ?>">
-                                        <?php echo $button($this->fieldToken((int) $item->id), Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_BOTH')); ?>
-                                        <?php echo $button($this->fieldToken((int) $item->id, 'value'), Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_VALUES')); ?>
-                                        <?php echo $button($this->fieldToken((int) $item->id, 'label'), Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_NAME')); ?>
-                                    </div>
+                                    <input type="radio" class="btn-check" name="ew-pick" id="ew-pick-field-<?php echo (int) $item->id; ?>" value="<?php echo (int) $item->id; ?>" data-ew-field-pick autocomplete="off">
+                                    <label class="btn btn-sm btn-outline-secondary" for="ew-pick-field-<?php echo (int) $item->id; ?>">
+                                        <?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE'); ?><span class="visually-hidden"> <?php echo $this->escape($title); ?></span>
+                                    </label>
                                 </td>
                                 <td class="small d-none d-md-table-cell"><?php echo (int) $item->id; ?></td>
                             </tr>
@@ -163,7 +176,5 @@ $button = fn (string $token, string $words): string => '<button type="button" cl
         <?php echo $this->filterForm->renderControlFields(); ?>
     </form>
 
-    <div class="position-sticky bottom-0 bg-body pt-2 pb-1">
-        <?php echo LayoutHelper::render('editorwindow.insert', [], null, $layouts); ?>
-    </div>
+    <?php echo LayoutHelper::render('editorwindow.bar', ['settings' => $settings], null, $layouts); ?>
 </div>
