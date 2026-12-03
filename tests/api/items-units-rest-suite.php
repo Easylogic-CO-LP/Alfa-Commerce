@@ -48,8 +48,9 @@
  *          hash; the same address again is not fetched again; an address the shop may not fetch answers 422 at its
  *          pointer with the product's id in meta.id, the product saved with everything else the request sent
  *   [IU10] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection; no file the fetch stored is left; every inventory table reads as it
- *          did; no delayed run of the shop's checks the run's writes owed is left
+ *          held, counted on a second connection, and no search word of the run's products is there; no file the fetch
+ *          stored is left; every inventory table reads as it did; no delayed run of the shop's checks the run's writes
+ *          owed is left
  *
  * Not proved here: the permissions the routes ask (Items: Edit for the units, Items: View for the list): the run's
  * user is a Super User.
@@ -223,6 +224,8 @@ $itemTables = array_values(array_filter(
 
 // The run's rows, removed by id on every exit path.
 $owned = ['items' => []];
+// The run's products, kept past the teardown (which empties $owned): [IU10] reads what is left of them.
+$runItems = [];
 $teardown = static function () use (&$owned, $db, $p, $itemTables, $itemTexts, $run, $saveFolder, $pictureFiles, $picturesBefore, $logSince, $since, $api): void {
     // The run's products: OwnProduct's, and any a refused create made all the same (its sku names the run).
     $strays = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_items` WHERE sku LIKE " . $db->quote($run . '-%'))->loadColumn() ?: []);
@@ -375,6 +378,7 @@ try {
     $emptyTracked = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run, columns: $quiet + ['manage_stock' => 1, 'stock' => null, 'available_quantity' => null]);
     $emptyUntracked = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run, columns: $quiet + ['manage_stock' => 0, 'stock' => null, 'available_quantity' => null]);
     $owned['items'] = [$tracked, $priced, $trashed, $emptyTracked, $emptyUntracked];
+    $runItems = $owned['items'];
     $location = OwnProduct::location(db: $db, tag: $run);
     $ghostLocation = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}alfa_inventory_locations`")->loadResult();
     $ghostItem = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}alfa_items`")->loadResult();
@@ -594,6 +598,9 @@ if ($busy !== '') {
 }
 
 check('[IU10] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+// The search words the shop wrote for the run's products, which its saves owed: gone with the products.
+$runIds = implode(',', array_map('intval', array_filter($runItems)));
+check('[IU10] no search word of the run\'s products is left', $runIds === '' ? 0 : $count("SELECT COUNT(*) FROM `{$p}alfa_search_words` WHERE item_id IN ({$runIds})"), 0);
 check('[IU10] no file the fetch stored is left in the save folder', array_values(array_diff($pictureFiles(), $picturesBefore)), []);
 check('[IU10] every inventory table reads as it did before the run\'s products were made', OwnProduct::asFound(), []);
 check('[IU10] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
