@@ -16,7 +16,8 @@ namespace Alfa\Component\Alfa\Administrator\Service;
  * points (a JSON pointer, /lines/0/sku; empty for the request as a whole) and the HTTP status an API answers it with
  * (409 when the shop's data stands in the way, 422 when the request itself is wrong, 404 for a record the caller may
  * not see). A service returns its refusals; the administrator's screens show the sentence, the REST API answers the
- * status with the sentence and the pointer.
+ * status with the sentence and the pointer. A refusal that waits for a confirmation carries how the request confirms
+ * it (force=1), which an API answer says last.
  *
  * @since  2.3.0
  */
@@ -48,6 +49,8 @@ final class Refusal
      * @param string $sentence What staff and the API client read.
      * @param string $pointer Where in the request: a JSON pointer, or empty for the request as a whole.
      * @param int $status The HTTP status an API answers it with.
+     * @param string $confirm How the request confirms what the refusal waits for (Send the change again with force=1 to
+     *                        confirm.); empty for a refusal no confirmation lifts.
      *
      * @since  2.3.0
      */
@@ -56,6 +59,7 @@ final class Refusal
         public readonly string $sentence,
         public readonly string $pointer = '',
         public readonly int $status = self::INVALID,
+        public readonly string $confirm = '',
     ) {
     }
 
@@ -68,7 +72,7 @@ final class Refusal
      */
     public function at(string $pointer): self
     {
-        return new self(code: $this->code, sentence: $this->sentence, pointer: $pointer, status: $this->status);
+        return new self(code: $this->code, sentence: $this->sentence, pointer: $pointer, status: $this->status, confirm: $this->confirm);
     }
 
     /**

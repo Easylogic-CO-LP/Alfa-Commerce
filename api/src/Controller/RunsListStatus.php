@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiListActions;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 
@@ -215,7 +216,12 @@ trait RunsListStatus
         if (!$done || \count($kept) === \count($ids)) {
             $said = implode(' ', array_column($messages, 'title'));
 
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: self::listRefusal(error: $model->getError(), otherwise: $said !== '' ? $said : 'Nothing was changed.'), status: Refusal::CONFLICT)]);
+            $error = $model->getError(null, false);
+
+            // A model's own refusal (one that waits for a confirmation says how to send it) is answered as it is.
+            return $this->refuse(refusals: [$error instanceof RefusedException
+                ? $error->refusal
+                : new Refusal(code: 'refused', sentence: self::listRefusal(error: $error, otherwise: $said !== '' ? $said : 'Nothing was changed.'), status: Refusal::CONFLICT)]);
         }
 
         $document = $this->app->getDocument();
