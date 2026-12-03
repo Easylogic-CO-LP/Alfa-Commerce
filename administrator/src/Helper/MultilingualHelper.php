@@ -556,6 +556,17 @@ class MultilingualHelper
             languages: LanguageHelper::getLanguages('lang_code'),
         );
 
+        // A name sent without its alias, where the record has none in that language, makes the alias as a blank one does.
+        $data = self::withBlankAliases(
+            db:                $db,
+            data:              $data,
+            tableName:         $tableName,
+            primaryColumnName: $primaryColumnName,
+            currentId:         $currentId,
+            aliasFields:       $aliasFields,
+            langCodes:         $langCodes,
+        );
+
         // Only the fields the table translates, and the alias fields the caller names: a stray key of the language
         // shape is written nowhere and asks for no column.
         $languageData = self::extractLanguageData(
@@ -3121,6 +3132,74 @@ class MultilingualHelper
             static fn (string $code): string => self::normaliseTag(tag: $code),
             array_keys($languages),
         );
+    }
+
+    /**
+     * The save's data with a blank alias in each language where the save names the record (a name, or a title, not
+     * empty) and sends no alias, while the record has no alias stored there: that alias is then made from the name and
+     * made unique, as the blank alias the edit form posts is. A REST create or PATCH, an inline edit of a name, sends
+     * the names alone; a category or a product created over REST was stored with no address in any language, which the
+     * router cannot find and a second such record shared. An alias the record has is kept, and a language the save
+     * does not name is left as it is.
+     *
+     * @param object $db Joomla DatabaseDriver.
+     * @param array $data Flat save data (name_en_gb, alias_en_gb ...).
+     * @param string $tableName Base table with Joomla prefix (e.g. "#__alfa_categories").
+     * @param string $primaryColumnName PK column of the language tables.
+     * @param int $currentId The record saved.
+     * @param string[] $aliasFields The alias fields of the table.
+     * @param string[] $langCodes Lower-snake codes of the content languages.
+     *
+     * @return array The data, with the blank aliases added.
+     *
+     * @since  2.3.0
+     */
+    private static function withBlankAliases(
+        $db,
+        array $data,
+        string $tableName,
+        string $primaryColumnName,
+        int $currentId,
+        array $aliasFields,
+        array $langCodes,
+    ): array {
+        foreach ($langCodes as $langCode) {
+            $name = $data[self::buildLangFieldKey(field: 'name', tag: $langCode)] ?? $data[self::buildLangFieldKey(field: 'title', tag: $langCode)] ?? '';
+
+            if (!\is_string($name) || trim($name) === '') {
+                continue;
+            }
+
+            $langTable = $db->replacePrefix($tableName . '_' . $langCode);
+            $columns = null;
+
+            foreach ($aliasFields as $aliasField) {
+                $key = self::buildLangFieldKey(field: $aliasField, tag: $langCode);
+
+                if (\array_key_exists($key, $data)) {
+                    continue;
+                }
+
+                // The language table's columns, read only when an alias is left out (the edit form sends every one).
+                $columns ??= \in_array($langTable, self::fetchTableList(db: $db), true) ? $db->getTableColumns($langTable, true) : [];
+                $stored = \array_key_exists($aliasField, $columns)
+                    ? (string) $db->setQuery(
+                        $db->getQuery(true)
+                            ->select($db->qn($aliasField))
+                            ->from($db->qn($langTable))
+                            ->where($db->qn($primaryColumnName) . ' = ' . (int) $currentId),
+                        0,
+                        1,
+                    )->loadResult()
+                    : '';
+
+                if (trim($stored) === '') {
+                    $data[$key] = '';
+                }
+            }
+        }
+
+        return $data;
     }
 
     /**

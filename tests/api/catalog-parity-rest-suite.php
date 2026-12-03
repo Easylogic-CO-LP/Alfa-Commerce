@@ -56,9 +56,10 @@
  *   [CP15] ★ Location names each record a write created at its address as before (http://localhost/api/index.php/ and
  *          its route): a category and a product made by the create, Save as Copy, a download, a field value made over
  *          REST, a combination made over REST of that value
- *   [CP16] ★ two categories named alike, the name ending in a number (Offers <run> 2026), made by POST: the first's
- *          address is offers-<run>-2026 in every language, the second's offers-<run>-2026-2 after it, never
- *          offers-<run>-2027
+ *   [CP16] ★ two categories named alike, the name ending in a number (Offers <run> 2026), made by POST with their
+ *          names alone: the first's address is offers-<run>-2026 in every language, the second's offers-<run>-2026-2
+ *          after it, never offers-<run>-2027. The run's product, made by POST with its names alone, has its address
+ *          in every language too
  *   [CP17] ★ an address longer than its column: two categories named alike in 255 characters, the name's full length,
  *          the last ones a letter written in two (ß, ss), so the address made from it runs past 255: the first's
  *          address is cut to 255 characters, the second's to 253 with -2, in every language (with Unicode aliases on,
@@ -744,6 +745,10 @@ try {
     check('[CP16] ★ two categories named "Offers <run> 2026": the first\'s address offers-<run>-2026 in every language, the second\'s -2 after it, never the next year', [
         $offerStatus, $aliasesOf($offerIds[0]), $aliasesOf($offerIds[1]),
     ], [[201, 201], array_fill(0, \count($languages), $offersAlias), array_fill(0, \count($languages), $offersAlias . '-2')]);
+    check('[CP16] ★ the run\'s product, made by POST with its names alone, has its address in every language', array_map(
+        static fn (string $language): string => (string) $oracle->setQuery('SELECT alias FROM ' . $oracle->quoteName($p . 'alfa_items_' . $language) . ' WHERE id_item = ' . $item)->loadResult(),
+        $languages,
+    ), array_fill(0, \count($languages), strtolower($run) . '-product'));
 
     // [CP17] Two categories whose name, at the name column's 255 characters, gives an address longer than its column.
     $longName = 'Offers ' . $run . ' ';
