@@ -246,8 +246,21 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             // Void & Replace: the replacement previewed (with buyer edits in the query), and the replacement issued.
             new Route(['GET'], 'v1/alfa/documents/:id/replacement', 'documents.replacement', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/documents/:id/replace', 'documents.replace', ['id' => '\d+'], $defaults),
+            // Document types, as their screen keeps them: edited, published or unpublished (state) and deleted, never
+            // made by hand (a provider registers them: Sync providers, the list's button).
             new Route(['GET'], 'v1/alfa/documenttypes', 'documenttypes.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/documenttypes/sync', 'documenttypes.sync', [], $defaults),
             new Route(['GET'], 'v1/alfa/documenttypes/:id', 'documenttypes.displayItem', ['id' => '\d+'], $defaults),
+            new Route(['PATCH'], 'v1/alfa/documenttypes/:id', 'documenttypes.edit', ['id' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/documenttypes/:id', 'documenttypes.delete', ['id' => '\d+'], $defaults),
+
+            // Document series, as their screen keeps them: listed, made, edited, published or unpublished (state) and
+            // deleted, by the screen's list and the series form's model.
+            new Route(['GET'], 'v1/alfa/documentseries', 'series.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/documentseries', 'series.add', [], $defaults),
+            new Route(['GET'], 'v1/alfa/documentseries/:id', 'series.displayItem', ['id' => '\d+'], $defaults),
+            new Route(['PATCH'], 'v1/alfa/documentseries/:id', 'series.edit', ['id' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/documentseries/:id', 'series.delete', ['id' => '\d+'], $defaults),
 
             // Tasks: what a save left to the shop's background work, and that work. A task is read by its creator or
             // with the permission of its work, and one the caller may not read answers 404, so its existence is never
@@ -256,6 +269,13 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/tasks', 'tasks.displayList', [], $defaults),
             new Route(['GET'], 'v1/alfa/tasks/:id', 'tasks.displayItem', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/tasks/:id/process', 'tasks.process', ['id' => '\d+'], $defaults),
+            // The Background screen's actions on one task, and the list's Delete of a finished one.
+            new Route(['POST'], 'v1/alfa/tasks/:id/resend', 'tasks.resend', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/tasks/:id/run-again', 'tasks.runAgain', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/tasks/:id/resolve', 'tasks.resolve', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/tasks/:id/retry', 'tasks.retry', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/tasks/:id/cancel', 'tasks.cancel', ['id' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/tasks/:id', 'tasks.delete', ['id' => '\d+'], $defaults),
 
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
