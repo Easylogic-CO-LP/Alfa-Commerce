@@ -66,6 +66,9 @@
  *   [SP17] ★ gap 47, the bell: two notifications of the run's own listed as the bell shows them; Mark read records the
  *          reader, Dismiss sends one to the history, one that cannot be dismissed refused (409) and kept; the bell no
  *          longer lists the dismissed one, its history does; a scope that is not one 400, no notification 404
+ *   [SP18] ★ gap 48, the setup checklist: read as the card shows it; Check again 202 with its job; a step that is not
+ *          done ignored and shown again; refused: a step not on the checklist, none named, a fix no step has (422), a
+ *          required step ignored (409). The stored list of ignored steps is put back after; no fix is run
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -103,6 +106,9 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\SetupChecklistJob;
+use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
@@ -743,6 +749,52 @@ try {
         array_column($mine($active), 0), array_column($mine($history), 0), $badScope['status'], $noNotice['status'],
     ], [[$lastingNotice], [$dismissibleNotice, $lastingNotice], 400, 404]);
 
+    // [SP18] gap 48, the setup checklist. Its Check again keeps the checklist among the shop's derived facts, which its
+    // schedule writes anyway. A step ignored is shown again, and the stored list of ignored steps put back after. No
+    // fix is run: a fix makes site menu items and the like.
+    $checklist = $ask('GET', 'v1/alfa/setup');
+    $setup = $attributes($checklist);
+    $steps = (array) ($setup['steps'] ?? []);
+    check('[SP18] ★ gap 48: the checklist as the card shows it: where it stands, the counts, each step named and judged', [
+        $checklist['status'], \in_array($setup['state'] ?? '', ['never', 'running', 'complete', 'stale', 'failed'], true),
+        array_keys((array) ($setup['counts'] ?? [])),
+        array_values(array_filter($steps, static fn (array $step): bool => (string) ($step['label'] ?? '') === '' || !str_contains((string) ($step['owner'] ?? ''), '.')
+            || !\in_array($step['state'] ?? '', [SetupCheck::STATE_PASS, SetupCheck::STATE_WARN, SetupCheck::STATE_FAIL], true))),
+    ], [200, true, ['total', 'done', 'required', 'required_missing', 'recommended_missing', 'optional_missing', 'ignored'], []]);
+    check('[SP18] ★ Check again answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/setup/check'), SetupChecklistJob::NAME), [202, SetupChecklistJob::NAME, true, true, true]);
+
+    $ignorable = array_values(array_filter($steps, static fn (array $step): bool => !empty($step['ignorable']) && empty($step['ignored']) && ($step['state'] ?? '') !== SetupCheck::STATE_PASS))[0] ?? null;
+    $required = array_values(array_filter($steps, static fn (array $step): bool => ($step['tier'] ?? '') === SetupCheck::TIER_REQUIRED))[0] ?? null;
+    $keptIgnored = $metaValue(SetupHelper::IGNORED_META);
+    $stepOf = static fn (array $answer, array $step): ?array => array_values(array_filter(
+        (array) ($attributes($answer)['steps'] ?? []),
+        static fn (array $row): bool => $row['owner'] === $step['owner'] && $row['id'] === $step['id'],
+    ))[0] ?? null;
+
+    try {
+        if ($ignorable !== null) {
+            $ignoredAnswer = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
+            $shownAnswer = $ask('POST', 'v1/alfa/setup/show-again', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
+            check('[SP18] ★ a step that is not done ignored, then shown again: each answers the checklist with the step so', [
+                $ignoredAnswer['status'], $stepOf($ignoredAnswer, $ignorable)['ignored'] ?? null, $shownAnswer['status'], $stepOf($shownAnswer, $ignorable)['ignored'] ?? null,
+            ], [200, true, 200, false]);
+        } else {
+            echo "  note [SP18] no step of the checklist can be ignored now (every one is done, required or ignored); Ignore is judged by its refusals\n";
+        }
+
+        $unknownStep = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => 'core.com_alfa', 'check' => 'sp.' . strtolower($run)]);
+        $emptyIgnore = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => '']);
+        $unknownFix = $ask('POST', 'v1/alfa/setup/provision', ['check' => 'sp.' . strtolower($run)]);
+        $requiredIgnore = $required === null ? null : $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $required['owner'], 'check' => $required['id']]);
+        check('[SP18] refused: a step not on the checklist (422 /check), no step named (an empty owner and no check: 422 /owner, /check), a fix no step has (422 /check), a required step ignored (409, the card\'s sentence)', [
+            $errors($unknownStep), $errors($emptyIgnore), $errors($unknownFix), $requiredIgnore === null ? true : $refusedWith($requiredIgnore, 'COM_ALFA_SETUP_IGNORE_REQUIRED'),
+        ], [['422 /check'], ['422 /owner', '422 /check'], ['422 /check'], true]);
+    } finally {
+        $putBack(SetupHelper::IGNORED_META, $keptIgnored);
+    }
+
+    check('[SP18] the stored list of ignored steps is the shop\'s again', $metaValue(SetupHelper::IGNORED_META), $keptIgnored);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -763,6 +815,11 @@ try {
         'GET v1/alfa/notifications' => ['notifications.displayList', ['alfa.notifications.view']],
         'POST v1/alfa/notifications/:id/read' => ['notifications.markRead', ['alfa.notifications.view', 'alfa.notifications.edit.state']],
         'POST v1/alfa/notifications/:id/dismiss' => ['notifications.dismiss', ['alfa.notifications.view', 'alfa.notifications.edit.state']],
+        'GET v1/alfa/setup' => ['setup.checklist', ['core.manage']],
+        'POST v1/alfa/setup/check' => ['checks.setupChecklist', ['core.manage']],
+        'POST v1/alfa/setup/ignore' => ['setup.ignore', ['core.admin']],
+        'POST v1/alfa/setup/show-again' => ['setup.showAgain', ['core.admin']],
+        'POST v1/alfa/setup/provision' => ['setup.provision', ['core.admin']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

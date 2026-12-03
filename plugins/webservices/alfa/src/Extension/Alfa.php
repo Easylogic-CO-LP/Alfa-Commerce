@@ -425,6 +425,14 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/notifications', 'notifications.displayList', [], $defaults),
             new Route(['POST'], 'v1/alfa/notifications/:id/read', 'notifications.markRead', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/notifications/:id/dismiss', 'notifications.dismiss', ['id' => '\d+'], $defaults),
+
+            // The setup checklist: read (entry to Alfa Commerce), Check again, and a step ignored, shown again or fixed
+            // (Super User).
+            new Route(['GET'], 'v1/alfa/setup', 'setup.checklist', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/check', 'checks.setupChecklist', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/ignore', 'setup.ignore', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/show-again', 'setup.showAgain', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/provision', 'setup.provision', [], $defaults),
         ]);
     }
 
