@@ -71,12 +71,13 @@ class MediaHelper
     public const ALT_MAX_LENGTH = 75;
 
     /**
-     * The longest file name a folder takes, its extension included.
+     * The longest file name a folder takes, in bytes, its extension included (255 on the Linux file systems a shop runs
+     * on, ext4 and XFS).
      *
      * @var int
      * @since  2.3.0
      */
-    private const FILE_NAME_MAX = 255;
+    private const FILE_NAME_BYTES = 255;
 
     /**
      * The thumbnail box a site uses when it stores none (500 x 500; Options' default and the installer's,
@@ -2266,15 +2267,17 @@ class MediaHelper
         }
 
         // The first stem no file and no row has; the counter goes on the stem, before the extension (photo-2026.jpg,
-        // then photo-2026-2.jpg), and the name with its extension stays within a file name's 255 characters.
-        $extension = '.' . $outputFormat;
+        // then photo-2026-2.jpg). The stem leaves room for the longest extension an image of it can be written with (a
+        // plugin may write photo.webp for photo.jpg), so the whole file name stays within a file name's bytes.
+        $longestExtension = max(\strlen($outputFormat), ...array_map('strlen', array_values(self::MIME_EXTENSION_MAP)));
         $stem = FreeName::after(
             name: $name,
             taken: static fn (string $candidate): bool => self::stemTaken(basePath: $basePath, stem: $candidate),
-            limit: self::FILE_NAME_MAX - \strlen($extension),
+            limit: self::FILE_NAME_BYTES - 1 - $longestExtension,
+            inBytes: true,
         );
 
-        return $stem . $extension;
+        return $stem . '.' . $outputFormat;
     }
 
     /**

@@ -23,6 +23,10 @@
  *   [VI8] ★ an image whose name ends in a number, sent with two saves (photo-2026.png): the first is stored as
  *         photo-2026, the second as photo-2026-2, the counter after the name and before the extension, never
  *         photo-2027.
+ *   [VI9] ★ an image of a Greek name of 200 letters (ψάρι fifty times), with Unicode aliases switched on for the run:
+ *         the file name is spelled in Latin letters whatever the setting, and the stem, which runs past a file name's
+ *         255 bytes, is cut to leave room for any image extension: the first file name and the second's (-2 after the
+ *         cut) are each within 255 bytes.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, and no file of the run is left in
  *         the media folder.
  *
@@ -56,6 +60,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Session\Session;
@@ -285,6 +290,28 @@ try {
     check('[VI8] ★ photo-2026.png sent with two saves: stored as photo-2026, then photo-2026-2 (the counter before the extension), never photo-2027', [
         $firstPhoto['saved'], $secondPhoto['saved'], $photos, \count(array_filter($runFiles(), static fn (string $file): bool => str_starts_with($file, $stem . '-photo-2027'))),
     ], [true, true, [$stem . '-photo-2026', $stem . '-photo-2026-2'], 0]);
+
+    // [VI9] With Unicode aliases on for the run's saves, put back after; the stem leaves room for webp or avif (4).
+    $unicodeBefore = $app->get('unicodeslugs');
+    $app->set('unicodeslugs', 1);
+
+    try {
+        $greek = $dropped(str_repeat('ψάρι', 50));
+        $spelled = OutputFilter::stringURLSafe(pathinfo($greek['name'], PATHINFO_FILENAME));
+        $firstGreek = $save($product, [$bare => $greek]);
+        $secondGreek = $save($product, [$bare => $dropped(str_repeat('ψάρι', 50))]);
+    } finally {
+        $app->set('unicodeslugs', $unicodeBefore);
+    }
+
+    $greekFiles = array_map(static fn (array $row): string => basename($row[1]), \array_slice($gallery($bare), 3));
+    check('fixture: the name spelled in Latin letters runs past the 250 bytes a stem may have', [mb_strlen(str_repeat('ψάρι', 50), 'UTF-8'), \strlen($spelled) > 250, preg_match('/^[a-z0-9-]+$/', $spelled)], [200, true, 1]);
+    check('[VI9] ★ a Greek name of 200 letters, Unicode aliases on: stored in Latin letters, cut to 250 bytes, the second -2 after a cut of 248', [
+        $firstGreek['saved'], $secondGreek['saved'], array_map(static fn (string $file): string => pathinfo($file, PATHINFO_FILENAME), $greekFiles),
+    ], [true, true, [rtrim(substr($spelled, 0, 250), '-'), rtrim(substr($spelled, 0, 248), '-') . '-2']]);
+    check('[VI9] ★ each file name is within 255 bytes and on disk', [
+        array_map(static fn (string $file): bool => \strlen($file) <= 255, $greekFiles), array_map(static fn (array $row): bool => $onDisk($row[1]), \array_slice($gallery($bare), 3)),
+    ], [[true, true], [true, true]]);
 } finally {
     $fx->rollback();
 }
