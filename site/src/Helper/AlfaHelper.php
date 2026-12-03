@@ -30,8 +30,9 @@ class AlfaHelper
 {
     /**
      * A token in a text the shop writes: one of Alfa Commerce's variables ({afield 3}, {aproduct weight}, {apayment},
-     * {ashipping}, {aitem 12}, {acategory 5}, see TextTokens) or a tag of Joomla's own content plugins ({loadmodule
-     * mod_custom,Title}, {loadmoduleid 5}, {loadposition banner}, {emailcloak=off}, {field 3}, {fieldgroup 2}), alone or
+     * {ashipping}, {aitem 12}, {acategory 5}, {amanufacturer 3}, see TextTokens) or a tag of Joomla's own content
+     * plugins ({loadmodule mod_custom,Title}, {loadmoduleid 5}, {loadposition banner}, {emailcloak=off}, {field 3},
+     * {fieldgroup 2}), alone or
      * with what it says after a space or an equals sign, or its closing form ({/loadposition}). Any other text in
      * braces, such as "sizes {S M}", is the shop's own words and stays. A non-breaking space, typed or written as an
      * entity, counts as a space, as the editors leave it. The one place that knows the syntax:
@@ -39,7 +40,7 @@ class AlfaHelper
      *
      * @since  2.3.0
      */
-    private const PLUGIN_TOKEN = '/\{\/?(?:afield|aproduct|apayment|ashipping|aitem|acategory|loadmoduleid|loadmodule|loadposition|emailcloak|fieldgroup|field)(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/i';
+    private const PLUGIN_TOKEN = '/\{\/?(?:afield|aproduct|apayment|ashipping|aitem|acategory|amanufacturer|loadmoduleid|loadmodule|loadposition|emailcloak|fieldgroup|field)(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/i';
 
     /**
      * A method's categories keep a line out: it serves only other categories, or does not deliver to one of the line's

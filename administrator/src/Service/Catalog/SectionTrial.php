@@ -47,9 +47,9 @@ use RuntimeException;
  * ({@see ProductMethods::of()}); one that is not is not published, its plugin is off, it is not set to show on the
  * product page, or the one judge of the method lists refuses it ({@see AlfaHelper::methodRefusals()}), each reason named.
  *
- * The administrator draws the shop's variables only: the cards of products and categories ({aitem}, {acategory}) and
- * Joomla's plugin tags ({loadmodule} and the like) are drawn on the site, and the answer says so when the text holds
- * them.
+ * The administrator draws the shop's variables only: the cards of products, categories and manufacturers ({aitem},
+ * {acategory}, {amanufacturer}) and Joomla's plugin tags ({loadmodule} and the like) are drawn on the site, and the
+ * answer says so when the text holds them.
  *
  * @since  2.3.0
  */
@@ -295,7 +295,7 @@ final class SectionTrial
         $answer['body'] = $body;
         $answer['methods'] = self::methods(db: $db, text: $standing['raw'], item: $item, visitor: $visitor, groups: $groups);
 
-        if (TextTokens::of(text: $standing['raw'], names: [TextTokens::ITEM, TextTokens::CATEGORY]) !== []) {
+        if (TextTokens::of(text: $standing['raw'], names: [TextTokens::ITEM, TextTokens::CATEGORY, TextTokens::MANUFACTURER]) !== []) {
             $answer['notes'][] = Text::_('COM_ALFA_PAGESECTION_TRIAL_CARDS');
         }
 

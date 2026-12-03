@@ -40,11 +40,19 @@ use Joomla\CMS\Language\Text;
  *   {acategory all show=products}  the first products of the whole shop, with the same options; "all" names nothing
  *                                  else
  *   {acategory 31 show=path}       the categories from the top down to 31, each a link to its page
+ *   {amanufacturer 3}              manufacturer 3's card: a link to its page with its logo and its name;
+ *                                  {amanufacturer 3,5,9} the cards of several, in the order written; logo=0 leaves the
+ *                                  logo out, name=0 the name (a card with no logo to show keeps its name)
+ *   {amanufacturer 3 show=products}
+ *                                  manufacturer 3's first products, of every category, as cards; the same options and
+ *                                  filters as a category's products, but manufacturer=: count=, order=, link=0,
+ *                                  price_min=, price_max=, on_sale=1, new=1, featured=1, field5=12,13
  *
  * Everything is named by its number, never by a key: a key is a label the shop may change. An option is written
  * name=value; a value with spaces stands in quotes. When an option is written twice, or a product is named both by
  * its number and by sku=, the first one written counts and the other is ignored. Several categories are named as one
- * list of numbers joined by commas (31,32,33), for the cards and the subcategories only; a number written twice in it
+ * list of numbers joined by commas (31,32,33), for the cards and the subcategories only, and several manufacturers so
+ * for their cards (3,5,9); a number written twice in it
  * counts once, and so in a filter's list of numbers (manufacturer=3,7). A variable that says anything else
  * (an option it does not take, a value it does not know) is not recognised: it prints nothing, and the save of a
  * text that holds one says so ({@see self::unrecognised()}).
@@ -83,6 +91,9 @@ final class TextTokens
     /** A category's show= for the path down to it, each category a link. */
     public const SHOW_PATH = 'path';
 
+    /** A manufacturer: its card, or its products (show=products). */
+    public const MANUFACTURER = 'amanufacturer';
+
     /** What {acategory all show=products} names in place of a category: the whole shop. */
     public const ALL = 'all';
 
@@ -108,7 +119,7 @@ final class TextTokens
      * @var list<string>
      * @since  2.3.0
      */
-    public const NAMES = [self::FIELD, self::PRODUCT, self::PAYMENT, self::SHIPPING, self::ITEM, self::CATEGORY];
+    public const NAMES = [self::FIELD, self::PRODUCT, self::PAYMENT, self::SHIPPING, self::ITEM, self::CATEGORY, self::MANUFACTURER];
 
     /**
      * The details of a product {aproduct} names, in the order the variables panel offers them.
@@ -217,6 +228,19 @@ final class TextTokens
             'on_sale' => ['0', '1'],
             'new' => ['0', '1'],
         ],
+        self::MANUFACTURER => [
+            'show' => [self::SHOW_PRODUCTS],
+            'logo' => ['0', '1'],
+            'name' => ['0', '1'],
+            'count' => 'number',
+            'order' => 'order',
+            'featured' => ['0', '1'],
+            'link' => ['0', '1'],
+            'price_min' => 'price',
+            'price_max' => 'price',
+            'on_sale' => ['0', '1'],
+            'new' => ['0', '1'],
+        ],
     ];
 
     /**
@@ -235,6 +259,30 @@ final class TextTokens
         self::SHOW_PRODUCTS => ['options' => ['count', 'order', 'link', ...self::PRODUCT_FILTERS], 'count' => 'id', 'list' => false, 'all' => true, 'fields' => true],
         self::SHOW_PATH => ['options' => [], 'count' => '', 'list' => false, 'all' => false, 'fields' => false],
     ];
+
+    /**
+     * What each way of showing a manufacturer takes besides show=, as {@see self::CATEGORY_SHOWS} says it for a
+     * category. The cards (no show=) take a list and logo= and name=; the products take one manufacturer, count= as how
+     * many, order=, link= and the filters of a category's products but manufacturer= (they are one manufacturer's
+     * already), the fields' among them. Neither takes all.
+     *
+     * @var array<string, array{options: list<string>, count: string, list: bool, all: bool, fields: bool}>
+     * @since  2.3.0
+     */
+    private const MANUFACTURER_SHOWS = [
+        '' => ['options' => ['logo', 'name'], 'count' => '', 'list' => true, 'all' => false, 'fields' => false],
+        self::SHOW_PRODUCTS => ['options' => ['count', 'order', 'link', 'price_min', 'price_max', 'on_sale', 'new', 'featured'], 'count' => 'id', 'list' => false, 'all' => false, 'fields' => true],
+    ];
+
+    /**
+     * The variables shown in more than one way, each with its ways: a variable named here takes a list of numbers
+     * joined by commas and the fields' filters where a way of it takes them, and is refused by the way it is shown
+     * ({@see self::showRefusal()}).
+     *
+     * @var array<string, array<string, array{options: list<string>, count: string, list: bool, all: bool, fields: bool}>>
+     * @since  2.3.0
+     */
+    private const SHOWS = [self::CATEGORY => self::CATEGORY_SHOWS, self::MANUFACTURER => self::MANUFACTURER_SHOWS];
 
     /**
      * The elements whose start or end ends a line of text.
@@ -302,8 +350,9 @@ final class TextTokens
             return self::NOT_A_VARIABLE;
         }
 
-        // A list of categories is one word, however it is spaced: {acategory 31, 32} is {acategory 31,32}.
-        if ($name === self::CATEGORY) {
+        // A list of categories or manufacturers is one word, however it is spaced: {acategory 31, 32} is
+        // {acategory 31,32}.
+        if (isset(self::SHOWS[$name])) {
             $said = (string) preg_replace('/\s*,\s*/u', ',', $said);
         }
 
@@ -330,7 +379,7 @@ final class TextTokens
                 continue;
             }
 
-            $accepts = self::OPTIONS[$name][$option] ?? ($name === self::CATEGORY && preg_match(self::FIELD_FILTER, $option) === 1 ? 'ids' : null);
+            $accepts = self::OPTIONS[$name][$option] ?? (isset(self::SHOWS[$name]) && preg_match(self::FIELD_FILTER, $option) === 1 ? 'ids' : null);
 
             if ($accepts === null) {
                 return self::UNKNOWN_OPTION;
@@ -364,8 +413,8 @@ final class TextTokens
             // The whole shop, in place of a category.
             $detail = self::ALL;
         } elseif ($subject !== null) {
-            // One number; a category takes a list of them, joined by commas.
-            $numbers = $name === self::CATEGORY ? explode(',', $subject) : [$subject];
+            // One number; a category and a manufacturer take a list of them, joined by commas.
+            $numbers = isset(self::SHOWS[$name]) ? explode(',', $subject) : [$subject];
 
             foreach ($numbers as $number) {
                 if (preg_match('/^\d+$/', $number) !== 1 || (int) $number <= 0) {
@@ -390,12 +439,12 @@ final class TextTokens
             if ($id === 0 && !isset($options['sku'])) {
                 return self::NAMES_NOTHING;
             }
-        } elseif (\in_array($name, [self::FIELD, self::CATEGORY], true) && $id === 0 && $detail === '') {
+        } elseif (\in_array($name, [self::FIELD, self::CATEGORY, self::MANUFACTURER], true) && $id === 0 && $detail === '') {
             return self::NAMES_NOTHING;
         }
 
-        if ($name === self::CATEGORY) {
-            $refused = self::categoryRefusal(options: $options, ids: $ids, all: $detail === self::ALL);
+        if (isset(self::SHOWS[$name])) {
+            $refused = self::showRefusal(shows: self::SHOWS[$name], options: $options, ids: $ids, all: $detail === self::ALL);
 
             if ($refused !== null) {
                 return $refused;
@@ -745,24 +794,28 @@ final class TextTokens
     }
 
     /**
-     * Why a category variable is refused by the way it is shown, null when it is not ({@see self::CATEGORY_SHOWS}): an
-     * option that way does not take, a list where it takes one category, all where it takes a category, a count= it
-     * does not take.
+     * Why a category or a manufacturer variable is refused by the way it is shown, null when it is not
+     * ({@see self::SHOWS}): an option that way does not take, a list where it takes one number, all where it takes a
+     * number, a count= it does not take.
      *
-     * {acategory 31 image=1 count=1}, {acategory 30,40 show=children}, {acategory 31 show=products count=4 field5=12}
-     * and {acategory all show=products on_sale=1} are taken; {acategory 31 order=price} (an order without
-     * show=products), {acategory 31 manufacturer=3} (a filter without it), {acategory 31,32 show=path} (a list),
-     * {acategory all} (all without show=products) and {acategory 31 count=4} (a card's count= is 0 or 1) are refused.
+     * {acategory 31 image=1 count=1}, {acategory 30,40 show=children}, {acategory 31 show=products count=4 field5=12},
+     * {acategory all show=products on_sale=1}, {amanufacturer 3,5 logo=0} and {amanufacturer 3 show=products count=4}
+     * are taken; {acategory 31 order=price} (an order without show=products), {acategory 31 manufacturer=3} (a filter
+     * without it), {acategory 31,32 show=path} (a list), {acategory all} (all without show=products),
+     * {acategory 31 count=4} (a card's count= is 0 or 1), {amanufacturer 3,5 show=products} (a list) and
+     * {amanufacturer 3 show=products manufacturer=5} (a filter it does not take) are refused.
      *
+     * @param array<string, array{options: list<string>, count: string, list: bool, all: bool, fields: bool}> $shows
+     *        The variable's ways of being shown, by show= ('' for none).
      * @param array<string, int|string> $options Its options, each accepted by its option.
-     * @param list<int> $ids The categories it names.
-     * @param bool $all Whether it names the whole shop (all) in place of a category.
+     * @param list<int> $ids The numbers it names.
+     * @param bool $all Whether it names the whole shop (all) in place of a number.
      *
      * @since  2.3.0
      */
-    private static function categoryRefusal(array $options, array $ids, bool $all): ?string
+    private static function showRefusal(array $shows, array $options, array $ids, bool $all): ?string
     {
-        $shown = self::CATEGORY_SHOWS[(string) ($options['show'] ?? '')];
+        $shown = $shows[(string) ($options['show'] ?? '')];
 
         foreach (array_keys($options) as $option) {
             $taken = $option === 'show' || \in_array($option, $shown['options'], true)

@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Site\Helper\Layout;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Service\Catalog\CategoryCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
+use Alfa\Component\Alfa\Site\Service\Catalog\ManufacturerCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
@@ -58,6 +59,12 @@ use Throwable;
  *                             the whole shop's first products, with the same options, and a link to the shop's
  *                             products page
  *   {acategory 31 show=path}  the categories from the top down to it, each a link to its page
+ *   {amanufacturer 3}         the manufacturer's card: a link to its page with its logo and its name;
+ *                             {amanufacturer 3,5,9} the cards of several, in the order written; logo=0 and name=0 leave
+ *                             a part out
+ *   {amanufacturer 3 show=products}
+ *                             the manufacturer's first products, of every category, as cards, with a link to the list of
+ *                             them; the options and filters of a category's products but manufacturer=
  *
  * In a product's own texts and in the sections of its page (the context com_alfa.item) a field, a detail or the methods
  * name the page's product when they name no other ({@see PageProduct}). In any other text a field or a detail needs
@@ -67,7 +74,8 @@ use Throwable;
  * A variable with nothing to show prints nothing, its name included, and a line it leaves empty is taken out
  * ({@see TextTokens::replace()}). Each variable is drawn by its layout of the component, layouts/tokens/<name>.php
  * ({@see self::draw()}), which a template overrides as html/layouts/com_alfa/tokens/<name>.php; a category's products and its
- * path have layouts of their own, acategory_products.php and acategory_path.php. A product card is the listing's card,
+ * path have layouts of their own, acategory_products.php and acategory_path.php, and so have a manufacturer's
+ * products, amanufacturer_products.php. A product card is the listing's card,
  * overridden as the listing's is. The data of a text is read once per kind, never once per token: the page's product
  * from what its page already read, the other products, the cards, the categories' products and the categories shown as
  * cards or paths of the text together, each within its display limit.
@@ -111,6 +119,15 @@ final class TextVariables
      * @since  2.3.0
      */
     public const CATEGORY_CARDS_PER_TEXT = 50;
+
+    /**
+     * The most manufacturers one text shows as cards ({amanufacturer 3}, {amanufacturer 3,5,9}): a display limit,
+     * counted in the order the text names them, each manufacturer once. A manufacturer beyond them prints nothing as a
+     * card. A manufacturer's products are a products grid, within CATEGORIES_PER_TEXT with the categories' grids.
+     *
+     * @since  2.3.0
+     */
+    public const MANUFACTURER_CARDS_PER_TEXT = 50;
 
     /**
      * The context Alfa Commerce prepares a product page's texts in.
@@ -179,6 +196,7 @@ final class TextVariables
             draw: static fn (TextToken $token): string => self::token(token: $token, read: $read, page: $page),
             // A card, a grid, a block of methods or one method's row takes the place of the paragraph it stands alone in.
             isBlock: static fn (TextToken $token): bool => \in_array($token->name, [TextTokens::ITEM, TextTokens::CATEGORY], true)
+                || $token->name === TextTokens::MANUFACTURER
                 || (\in_array($token->name, [TextTokens::PAYMENT, TextTokens::SHIPPING], true) && $token->show() === ''),
         );
     }
@@ -200,7 +218,8 @@ final class TextVariables
      * (html/layouts/com_alfa/tokens/<name>.php): the one place a variable's markup comes from.
      *
      * @param string $name The layout's name: afield, aproduct, apayment, ashipping, aitem, acategory (a category's
-     *                     cards), acategory_products or acategory_path.
+     *                     cards), acategory_products or acategory_path, amanufacturer (a manufacturer's cards) or
+     *                     amanufacturer_products.
      * @param array<string, mixed> $displayData What the layout draws.
      *
      * @since  2.3.0
@@ -246,6 +265,7 @@ final class TextVariables
         $skus = [];
         $categories = [];
         $shownCategories = [];
+        $manufacturers = [];
 
         preg_match_all(TextTokens::pattern(TextTokens::NAMES), $text, $matches, PREG_SET_ORDER);
 
@@ -292,6 +312,25 @@ final class TextVariables
                     }
                     break;
 
+                case TextTokens::MANUFACTURER:
+                    // A manufacturer's products are a products grid, asked as the whole shop's after its manufacturer
+                    // and counted with the categories' grids; a grid beyond them reads nothing.
+                    if ($cards && $token->show() === TextTokens::SHOW_PRODUCTS) {
+                        $grid = self::manufacturerGrid(token: $token);
+                        $key = ProductCards::categoryKey(category: $grid);
+
+                        if (!isset($categories[$key]) && \count($categories) >= self::CATEGORIES_PER_TEXT) {
+                            break;
+                        }
+
+                        $categories[$key] = $grid;
+                    }
+
+                    if ($cards) {
+                        $manufacturers[] = $token;
+                    }
+                    break;
+
                 default:
                     $itemId = $token->item() ?: $pageItemId;
 
@@ -333,6 +372,7 @@ final class TextVariables
             'shipment' => isset($methods[TextTokens::SHIPPING]) ? ProductMethods::of(kind: ProductMethods::SHIPMENT, item: $page) : [],
             'cards' => $numbered === [] && $skus === [] && $categories === [] ? ['units' => [], 'skus' => [], 'categories' => []] : ProductCards::of(units: $numbered, skus: $skus, categories: array_values($categories)),
             'categoryCards' => self::readCategoryCards(tokens: $shownCategories),
+            'manufacturers' => self::readManufacturers(tokens: $manufacturers),
         ];
     }
 
@@ -383,6 +423,45 @@ final class TextVariables
     }
 
     /**
+     * The manufacturers a text shows, read together: those of its cards within MANUFACTURER_CARDS_PER_TEXT, in the
+     * order the text names them, and those of its products grids, with the logos when a card shows them.
+     *
+     * @param list<TextToken> $tokens The text's manufacturer variables, in the order they stand: each grid's only when
+     *                                the grid is within the grids' limit.
+     *
+     * @return array{cards: array<int, array{name: string, link: string, logo: string}>, drawn: array<int, true>}
+     *         The manufacturers shown, by id, and those the cards may draw.
+     *
+     * @since  2.3.0
+     */
+    private static function readManufacturers(array $tokens): array
+    {
+        $drawn = [];
+        $grids = [];
+        $logos = false;
+
+        foreach ($tokens as $token) {
+            if ($token->show() === TextTokens::SHOW_PRODUCTS) {
+                $grids[$token->id] = true;
+
+                continue;
+            }
+
+            $logos = $logos || (string) $token->option('logo', '1') !== '0';
+
+            foreach ($token->ids as $manufacturerId) {
+                if (!isset($drawn[$manufacturerId]) && \count($drawn) < self::MANUFACTURER_CARDS_PER_TEXT) {
+                    $drawn[$manufacturerId] = true;
+                }
+            }
+        }
+
+        $ids = array_keys($drawn + $grids);
+
+        return ['cards' => $ids === [] ? [] : ManufacturerCards::of(manufacturerIds: $ids, logos: $logos), 'drawn' => $drawn];
+    }
+
+    /**
      * The categories a category variable draws, in order, each once: those it names, or for show=children the ones
      * inside each category it names, parent after parent, each parent's in the tree's order.
      *
@@ -429,6 +508,9 @@ final class TextVariables
                 TextTokens::SHOW_PATH => self::path(token: $token, read: $read),
                 default => self::categoryCards(token: $token, read: $read),
             },
+            TextTokens::MANUFACTURER => $token->show() === TextTokens::SHOW_PRODUCTS
+                ? self::manufacturerProducts(token: $token, read: $read)
+                : self::manufacturerCards(token: $token, read: $read),
             default => self::productData(token: $token, read: $read),
         };
     }
@@ -625,6 +707,93 @@ final class TextVariables
             'cards' => $grid['cards'],
             'showLink' => (string) $token->option('link', '1') !== '0',
         ]);
+    }
+
+    /**
+     * A manufacturer variable's cards, '' when none of its manufacturers is shown: each a link to the manufacturer's
+     * page with its logo and its name, less the part logo=0 or name=0 leaves out.
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function manufacturerCards(TextToken $token, array $read): string
+    {
+        $cards = [];
+
+        foreach ($token->ids as $manufacturerId) {
+            $card = isset($read['manufacturers']['drawn'][$manufacturerId]) ? ($read['manufacturers']['cards'][$manufacturerId] ?? null) : null;
+
+            if ($card !== null) {
+                $cards[] = ['id' => $manufacturerId] + $card;
+            }
+        }
+
+        if ($cards === []) {
+            return '';
+        }
+
+        return self::draw(name: TextTokens::MANUFACTURER, displayData: [
+            'manufacturerIds' => $token->ids,
+            'cards' => $cards,
+            'logo' => (string) $token->option('logo', '1') !== '0',
+            'name' => (string) $token->option('name', '1') !== '0',
+        ]);
+    }
+
+    /**
+     * A manufacturer's grid of product cards ({amanufacturer 3 show=products}), '' when the manufacturer is not shown,
+     * its grid is beyond the grids' limit, or it shows no product. The link after it leads to the list of all the
+     * manufacturer's products, filtered and sorted as the grid ({@see ManufacturerCards::productsLink()}).
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function manufacturerProducts(TextToken $token, array $read): string
+    {
+        $manufacturer = $read['manufacturers']['cards'][$token->id] ?? null;
+        $asked = self::manufacturerGrid(token: $token);
+        $grid = $manufacturer === null ? null : ($read['cards']['categories'][ProductCards::categoryKey(category: $asked)] ?? null);
+
+        if ($grid === null) {
+            return '';
+        }
+
+        return self::draw(name: TextTokens::MANUFACTURER . '_products', displayData: [
+            'manufacturerId' => $token->id,
+            'name' => $manufacturer['name'],
+            'link' => ManufacturerCards::productsLink(manufacturerId: $token->id, filters: TextTokens::filters(token: $token), ordering: $asked['order']),
+            'cards' => $grid['cards'],
+            'showLink' => (string) $token->option('link', '1') !== '0',
+        ]);
+    }
+
+    /**
+     * A manufacturer variable's products as the cards read them ({@see ProductCards::of()}): the whole shop's (category
+     * 0) after the manufacturer and the filters it names, as the list of the manufacturer's products gives them in its
+     * address (filter[manufacturer]=3 and the rest, {@see TextTokens::filters()}), with the count and the shop's order
+     * asked ('' for the shop's own). The whole shop's listing with the manufacturer's filter is the one that lists a
+     * manufacturer's products: its page has no list of its own and reads no filter.
+     *
+     * @param TextToken $token The variable.
+     *
+     * @return array{id: int, count: int, order: string, filters: array<string, string|array<int, string>>}
+     *
+     * @since  2.3.0
+     */
+    private static function manufacturerGrid(TextToken $token): array
+    {
+        $order = (string) $token->option('order', '');
+
+        return [
+            'id' => 0,
+            'count' => (int) $token->option('count', 0),
+            'order' => $order !== '' ? TextTokens::ORDERS[$order] : '',
+            'filters' => ['manufacturer' => (string) $token->id] + TextTokens::filters(token: $token),
+        ];
     }
 
     /**
