@@ -42,7 +42,7 @@ $item = $this->currentItem;
             <span>
                 <!-- Discount value (tax excl) -->
                 <strong class="text-danger">
-                    −<?php echo $this->escape($cr->value_formatted ?? ''); ?>
+                    &minus;<?php echo $this->escape($cr->value_formatted ?? ''); ?>
                 </strong>
 
                 <!-- Free shipping indicator -->

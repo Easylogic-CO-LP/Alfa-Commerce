@@ -13,7 +13,6 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
@@ -51,10 +50,10 @@ class PagesectionTable extends Table
     }
 
     /**
-     * The row's contract for every writer, the form and the REST API alike: a type of the four, a field section names
-     * an informational item field and no other type names one, a key of its own that the page does not give another
-     * section, a placement of the product page's places (the sections under the product when none is given), an access
-     * level the site has, and a publishing period that ends after it starts.
+     * The row's contract for every writer, the form and the REST API alike: a key of its own that the page does not
+     * give another section, a placement of the product page's places (the sections under the product when none is
+     * given), an access level the site has, a publishing period that ends after it starts, and its categories reaching
+     * their subcategories or not.
      *
      * @return bool True when the row may be stored.
      *
@@ -63,23 +62,6 @@ class PagesectionTable extends Table
     public function check()
     {
         if (!parent::check()) {
-            return false;
-        }
-
-        $type = PageSectionType::tryOf(isset($this->type) ? (string) $this->type : null);
-
-        if ($type === null) {
-            $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_TYPE_UNKNOWN', (string) ($this->type ?? '')));
-
-            return false;
-        }
-
-        $this->type = $type->value;
-        $this->field_id = $type === PageSectionType::Field ? (int) ($this->field_id ?? 0) : 0;
-
-        if ($type === PageSectionType::Field && !$this->informationalField((int) $this->field_id)) {
-            $this->setError(Text::_('COM_ALFA_ERROR_PAGESECTION_FIELD_NOT_INFORMATIONAL'));
-
             return false;
         }
 
@@ -109,6 +91,7 @@ class PagesectionTable extends Table
 
         $this->placement = $placement->value;
         $this->access = (int) ($this->access ?? 0);
+        $this->with_subcategories = (int) !empty($this->with_subcategories ?? 1);
 
         if (!$this->viewLevel((int) $this->access)) {
             $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_ACCESS_UNKNOWN', (string) $this->access));
@@ -146,32 +129,6 @@ class PagesectionTable extends Table
                 ->from($db->quoteName('#__viewlevels'))
                 ->where($db->quoteName('id') . ' = :id')
                 ->bind(':id', $level, ParameterType::INTEGER),
-        )->loadResult() > 0;
-    }
-
-    /**
-     * Whether an item field is informational and neither archived nor trashed.
-     *
-     * @param int $fieldId The field.
-     *
-     * @since  2.3.0
-     */
-    private function informationalField(int $fieldId): bool
-    {
-        if ($fieldId <= 0) {
-            return false;
-        }
-
-        $db = $this->getDatabase();
-
-        return (int) $db->setQuery(
-            $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_item_fields'))
-                ->where($db->quoteName('id') . ' = :id')
-                ->where($db->quoteName('informational') . ' = 1')
-                ->where($db->quoteName('state') . ' IN (0, 1)')
-                ->bind(':id', $fieldId, ParameterType::INTEGER),
         )->loadResult() > 0;
     }
 }

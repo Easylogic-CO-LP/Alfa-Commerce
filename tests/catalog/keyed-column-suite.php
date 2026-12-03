@@ -209,7 +209,8 @@ try {
     $nameIn = static function (int $id, string $name) use ($db, $p, $run): void {
         foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_categories\\_%'")->loadColumn() as $table) {
             if (preg_match('/^' . preg_quote($p, '/') . 'alfa_categories_[a-z]{2,3}_[a-z]{2,3}$/', $table) === 1) {
-                $db->insertObject($table, (object) ['id_category' => $id, 'name' => $name, 'alias' => 'kc-' . $id . '-' . $run]);
+                $row = (object) ['id_category' => $id, 'name' => $name, 'alias' => 'kc-' . $id . '-' . $run];
+                $db->insertObject($table, $row);
             }
         }
     };

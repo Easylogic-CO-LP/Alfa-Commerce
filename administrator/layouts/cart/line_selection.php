@@ -19,7 +19,7 @@
  * configuration reads in the order builder.
  *
  * Display data:
- *   selections  object[]  the line's resolved selections, each with field_name and value_name
+ *   selections  object[]  the line's resolved selections, each with field_label and value_name
  *
  * @since  2.3.0
  */
@@ -40,7 +40,7 @@ if (!$selections) {
         <li>
             <?php echo Text::sprintf(
                 'COM_ALFA_CART_DETAIL_SELECTION',
-                $this->escape($selection->field_name ?? ''),
+                $this->escape($selection->field_label ?? ''),
                 ((string) ($selection->value_name ?? '')) !== ''
                     ? $this->escape($selection->value_name)
                     : Text::_('COM_ALFA_CART_FIELD_CUSTOM'),

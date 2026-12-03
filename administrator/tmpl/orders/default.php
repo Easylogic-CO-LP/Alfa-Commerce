@@ -302,7 +302,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
 									if ((float) ($item->contributions_total ?? 0) > 0 && isset($item->contributions_total_money))
 										$ttParts[] = Text::_('COM_ALFA_CONTRIBUTIONS') . ': ' . $item->contributions_total_money->format();
 									if ((float) ($item->discount_total ?? 0) > 0 && isset($item->discount_total_money))
-										$ttParts[] = Text::_('COM_ALFA_DISCOUNTS') . ': −' . $item->discount_total_money->format();
+										$ttParts[] = Text::_('COM_ALFA_DISCOUNTS') . ": \u{2212}" . $item->discount_total_money->format();
 									$tt = implode('<br>', $ttParts);
 									?>
                                     <div class="price-display tip"

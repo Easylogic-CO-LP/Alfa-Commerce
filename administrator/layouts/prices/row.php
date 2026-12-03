@@ -93,7 +93,7 @@ $storedStep = $stepOf(8);
 // options rows (combinations.js [data-op-cycle] handler).
 $opCycle = static function (string $name, ?string $current): string {
     $current = in_array($current, ['+', '-', '%', '-%'], true) ? $current : '+';
-    $labels = ['+' => '+', '-' => '−', '%' => '+%', '-%' => '−%'];
+    $labels = ['+' => '+', '-' => "\u{2212}", '%' => '+%', '-%' => "\u{2212}%"];
 
     return '<span class="op-cycle">'
         . '<button type="button" data-op-cycle title="' . $labels[$current] . '">' . $labels[$current] . '</button>'
@@ -130,7 +130,7 @@ $appliedDiscounts = (array) ($preview['discounts'] ?? []);
 // combination popup, or under the final price for the item; prices.js refreshes
 // whichever [data-price-pipeline] element by selector.
 $discountChip = static fn (array $d): string => '<span class="applied-discount">' . htmlspecialchars($d['name'], ENT_QUOTES, 'UTF-8')
-    . ($d['type'] === 'percentage' ? ' −' . rtrim(rtrim(number_format((float) $d['percent'], 2, '.', ''), '0'), '.') . '%' : '') . '</span>';
+    . ($d['type'] === 'percentage' ? " \u{2212}" . rtrim(rtrim(number_format((float) $d['percent'], 2, '.', ''), '0'), '.') . '%' : '') . '</span>';
 $taxChip = static fn (array $t): string => '<span class="applied-tax">' . htmlspecialchars($t['name'], ENT_QUOTES, 'UTF-8')
     . ' +' . rtrim(rtrim(number_format((float) $t['rate'], 2, '.', ''), '0'), '.') . '%</span>';
 
@@ -152,7 +152,7 @@ foreach ($appliedDiscounts as $pipelineDiscount) {
 // sale replaces and what they would give (a*net + b, never below zero). Each rule as the chips name it: its name, and
 // the rate the engine applied when it has one. prices.js keeps the sentence live from the names kept on the element.
 $ruleNames = implode(', ', array_map(
-    static fn (array $d): string => (string) $d['name'] . ((float) ($d['percent'] ?? 0) > 0 ? ' −' . rtrim(rtrim(number_format((float) $d['percent'], 2, '.', ''), '0'), '.') . '%' : ''),
+    static fn (array $d): string => (string) $d['name'] . ((float) ($d['percent'] ?? 0) > 0 ? " \u{2212}" . rtrim(rtrim(number_format((float) $d['percent'], 2, '.', ''), '0'), '.') . '%' : ''),
     array_map(static fn ($d): array => (array) $d, $appliedDiscounts),
 ));
 // The product's own switch comes first: excluded from every discount rule, whatever the rules say.

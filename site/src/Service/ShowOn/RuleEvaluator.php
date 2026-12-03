@@ -26,13 +26,14 @@ defined('_JEXEC') or die;
  *     "match": "all",            // all | any
  *     "action": "show",          // show | hide
  *     "rules": [
- *       { "operand": "size.value",         "operator": "in", "value": [12, 13] },
- *       { "operand": "configurator.ready", "operator": "=",  "value": true },
+ *       { "operand": "7.value",  "operator": "in", "value": [12, 13] },
+ *       { "operand": "14.ready", "operator": "=",  "value": true },
  *       { "match": "any", "rules": [ ... ] }   // a nested group
  *     ]
  *   }
  *
- * Operands are ADDRESSES (`size.value`), compare values are stable IDS / primitives
+ * Operands are ADDRESSES, a field's number and a facet (`7.value`, never the field's
+ * key, which the shop may change), compare values are stable IDS / primitives
  * (never labels). Two frozen normalisation rules keep PHP and JS in lock-step:
  *
  *   - equality (`=` `!=` `in` `!in`) compares AS STRING (both sides normalised), so

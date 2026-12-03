@@ -154,7 +154,7 @@
    Search Result Preview Box
    */
 
-:where(#alfa-app) .seo-google-preview {
+:where(#alfa-app) .seo-search-preview {
     background: var(--seo-surface, #fff);
     color: var(--seo-text, #202124);
     border: 1px solid var(--seo-line-soft, #e8eaed);
@@ -164,17 +164,17 @@
     margin-bottom: 1.5rem;
 }
 
-:where(#alfa-app) .seo-google-preview .seo-preview-url {
+:where(#alfa-app) .seo-search-preview .seo-preview-url {
     font-size: 14px;
     line-height: 1.3;
 }
 
-:where(#alfa-app) .seo-google-preview .seo-preview-url .icon-globe {
+:where(#alfa-app) .seo-search-preview .seo-preview-url .icon-globe {
     margin-right: 8px;
     font-size: 16px;
 }
 
-:where(#alfa-app) .seo-google-preview .seo-preview-title {
+:where(#alfa-app) .seo-search-preview .seo-preview-title {
     font-size: 20px;
     line-height: 1.3;
     color: var(--seo-link, #1a0dab);
@@ -183,17 +183,17 @@
     font-weight: 400;
 }
 
-:where(#alfa-app) .seo-google-preview .seo-preview-title:hover {
+:where(#alfa-app) .seo-search-preview .seo-preview-title:hover {
     text-decoration: underline;
 }
 
-:where(#alfa-app) .seo-google-preview .seo-preview-description {
+:where(#alfa-app) .seo-search-preview .seo-preview-description {
     font-size: 14px;
     line-height: 1.58;
     color: var(--seo-desc, #4d5156);
 }
 
-:where(#alfa-app) .seo-google-preview .seo-date {
+:where(#alfa-app) .seo-search-preview .seo-date {
     color: var(--seo-date, #70757a);
     font-weight: 400;
 }
@@ -369,15 +369,15 @@
    */
 
 @media (max-width: 768px) {
-    :where(#alfa-app) .seo-google-preview {
+    :where(#alfa-app) .seo-search-preview {
         padding: 16px;
     }
 
-    :where(#alfa-app) .seo-google-preview .seo-title {
+    :where(#alfa-app) .seo-search-preview .seo-title {
         font-size: 18px;
     }
 
-    :where(#alfa-app) .seo-google-preview .seo-description {
+    :where(#alfa-app) .seo-search-preview .seo-description {
         font-size: 13px;
     }
 
@@ -413,7 +413,7 @@
         border: 2px solid currentColor;
     }
 
-    :where(#alfa-app) .seo-google-preview {
+    :where(#alfa-app) .seo-search-preview {
         border: 2px solid currentColor;
     }
 }

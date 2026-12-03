@@ -214,8 +214,8 @@ final class CartTotals
             'tax_rate' => $charge?->taxRate ?? 0.0,
             'basis' => $charge?->basis,
             'chain' => $charge?->chain ?? [],
-            'mode' => $charge?->mode ?? ShippingTaxMode::Fixed,
-            'parts' => $charge?->parts ?? [],
+            'mode' => $charge->mode ?? ShippingTaxMode::Fixed,
+            'parts' => $charge->parts ?? [],
         ];
     }
 

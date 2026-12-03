@@ -63,9 +63,9 @@ $shipmentFields    = $shipments_subform->getFieldset();
 //                   [Shipped]   <- badge below
 //
 //    'added' => ['shipped', 'delivered']
-//    -> Cell shows:  2026-03-04 17:55
-//                   Shipped: 2026-03-05 10:45   <- blue
-//                   Delivered: 2026-03-05 14:30 <- green bold
+//    -> Cell shows:  the date it was added
+//                   Shipped: its date       <- blue
+//                   Delivered: its date     <- green bold
 $mergeMap = [
 	'id_shipment_method'     => ['status'],                     // Method name + status badge
 	'shipping_cost_tax_incl' => ['shipping_cost_tax_excl', 'shipping_tax_rate'], // Cost incl, excl and VAT rate below

@@ -1,52 +1,60 @@
 <?php
 
 /**
- * THE PRODUCT PAGE'S SECTIONS: WHICH, IN WHAT ORDER, AND WHAT A PRODUCT'S OWN SECTION DOES TO A PAGE SECTION.
+ * THE PRODUCT PAGE'S SECTIONS: WHICH, IN WHAT ORDER, WHAT THEIR VARIABLES LEAVE, AND WHAT A PRODUCT'S OWN SECTION DOES.
  *
  * PageSections::collect() builds the sections under a product's gallery and buy box: the description, the
  * specifications, the page sections that apply to the product (the records of the Page sections screen, in the list's
- * order), the product's own sections and the plugins' sections. This suite proves how it orders them, what a product's
- * section that replaces a page section does to it, what each type of page section shows, and when a page section holds
- * the payment or the shipment methods block instead of the buy form. PageSections, ContentPrepare, PageSectionRecords,
- * PageSectionType and ItemSections are the component's own, and the product view is read as text; Joomla is not booted
- * and nothing is read from a database: the few CMS classes they call are stand-ins declared here (Text answers the
- * key, Surface and Layout draw a mark per slot and layout, HTMLHelper's content.prepare records each text and plays two
- * content plugins), and Joomla's String package comes from the docroot's vendor folder.
+ * order), the product's own sections and the plugins' sections. A page section is a text with variables ({afield 3},
+ * {aproduct weight}, {ashipping}) each product fills with its own. This suite proves how the sections are ordered,
+ * which title and body stand in which language, what a section's variables leave on the page, when a section holds the
+ * payment or the shipping block instead of the buy form, where a placed section goes, and which products a section's
+ * categories reach. PageSections, ContentPrepare, PageSectionRecords, TextTokens and ItemSections are the component's
+ * own, and the product view is read as text; Joomla is not booted and nothing is read from a database: the few CMS
+ * classes they call are stand-ins declared here (Text answers the key, Surface and Layout draw a mark per slot and
+ * layout, HTMLHelper's content.prepare records each text, plays two content plugins and draws the variables as each arm
+ * says through the real TextTokens::replace(), MultilingualHelper says whether a missing translation shows the default
+ * language's), the categories' tree is given to PageSectionRecords, and Joomla's String package comes from the
+ * docroot's vendor folder.
  *
  *   [PS1] the order: the description, the specifications, then the page sections in the list's order (the order the
- *         operator dragged), then the product's sections of their own in the order of its rows, the plugins' sections
- *         last; no number decides it.
- *   [PS2] a product's section that replaces a page section keeps that section's place in the order; its body is the
- *         product's and its title the page section's when it gives none; an empty body, or one not translated into
- *         the page's language, shows the page section's own body and never hides it; only the row's switch Hide this
- *         section on this product hides it; a row that replaces a page section the product does not show adds
- *         nothing.
- *   [PS3] the texts the shop wrote run the content plugins: the description (its line breaks drawn first) and the
- *         bodies of the text sections and of the product's own, in the context com_alfa.item; what the plugins write
- *         is what the page shows, and a text they empty leaves no section; a page section a product's replaces is
- *         never prepared, nor what a block or a plugin draws; a text is prepared once in a request.
- *   [PS4] a Payment methods section that applies to the product draws that block in its place, framed, and the buy
- *         form draws none (holds()); replaced by a product's section with an empty body it still draws the block,
- *         under the product's title when it gives one; replaced by a body of the product's own, hidden by the
- *         product, or not applying, the block stays in the buy form; the Shipment methods block is judged on its own. A Field section shows the values the product carries
- *         for its informational field, titled with the field's name when it has no title of its own, and is not there
- *         for a product that carries none or for a field that is not informational.
- *   [PS5] the keys: a key is lower-case letters, digits and hyphens, at most 64 characters; the page's own keys
+ *         operator dragged), each keyed by its number, then the product's sections of their own in the order of its
+ *         rows, the plugins' sections last.
+ *   [PS2] a product's section that replaces a page section keeps that section's place; an empty body, or one of an
+ *         editor's empty paragraphs, shows the page section's own and never hides it; only the row's switch Hide this
+ *         section on this product hides it; a row that replaces a page section the product does not show adds nothing.
+ *   [PS3] the languages: the title and the body each stand in the order the product's in the page's language, the page
+ *         section's in the page's language, the product's in the default language, the page section's in the default
+ *         language; a Greek title of the product's never hides the English title of the page section on an English
+ *         page; with the Options leaving a missing translation empty, no body of the default language stands and a
+ *         section with none in the page's language is not shown, while a title still falls back.
+ *   [PS4] the texts the shop wrote run the content plugins: the description (its line breaks drawn first) and the
+ *         bodies of the sections, in the context com_alfa.item; what the plugins write is what the page shows, and a
+ *         text they empty leaves no section; a page section a product's replaces is never prepared, nor what a plugin
+ *         draws; a text is prepared once in a request.
+ *   [PS5] the variables: a variable with nothing to show prints nothing and its line goes, the words around the others
+ *         stay; a section its variables leave empty is not shown, its title neither; a section of one variable alone
+ *         and no title is titled with the variable's name; {ashipping} alone draws the shipping block and takes it out
+ *         of the buy form, {ashipping show=label} or {ashipping 2} leaves it there, the payment block is judged on its
+ *         own; a product's section that replaces it with a body of its own, or hides it, gives the block back.
+ *   [PS6] the keys: a key is lower-case letters, digits and hyphens, at most 64 characters; the page's own keys
  *         (description, specifications, own-<id>) are reserved for it.
- *   [PS6] the short description under the title runs the content plugins too, through the same helper, in the product
+ *   [PS7] the short description under the title runs the content plugins too, through the same helper, in the product
  *         view once the page's meta description was taken from the text as written.
- *   [PS7] a section's placement: the placements are the sections under the product (the default) and the six places of
+ *   [PS8] a section's placement: the placements are the sections under the product (the default) and the six places of
  *         an informational field, each a product page slot; a section placed elsewhere is not among the sections under
  *         the product but a block of its title and its content in its place's slot, after what the slot held, in the
  *         list's order among those placed there; a product's section that replaces it is drawn there in its stead, its
- *         switch hides it there too, and a product's section of its own stays under the product; a methods section
- *         placed under the price draws the methods' block there and the buy form draws none; the product view adds the
- *         blocks once the methods are collected.
- *   [PS8] a section's dates and access level: a product shows a section within its publishing dates (its start and its
- *         end included) and to a visitor whose access levels include its level; the sections read once for a request
- *         are the same for every visitor and moment, so a moment after a section's end leaves it out and one after its
- *         start shows it from the same read, and a visitor without the level is never shown it from that read; the
- *         next moment a section the visitor can be shown begins or ends is named, and nothing when none does.
+ *         switch hides it there too; {apayment} placed under the price draws the block there and the buy form draws
+ *         none; the product view adds the blocks once the methods are collected.
+ *   [PS9] a section's dates and access level: a product shows a section within its publishing dates (its start and its
+ *         end included) and to a visitor whose access levels include its level; one read serves every visitor and
+ *         moment; the next moment a section the visitor can be shown begins or ends is named, and nothing when none
+ *         does.
+ *   [PS10] the reach: a section of Clothes with the subcategories reaches a jumper only in Clothes > Knitwear, without
+ *         them only the products of Clothes itself; a section of no category reaches every product; Except Gift cards
+ *         keeps out a product of Gift cards and of Gift cards > Digital, whatever its other categories; a tree that
+ *         loops ends where it loops.
  *
  *   php tests/item/page-sections-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-sections-suite.php
@@ -83,9 +91,11 @@ namespace {
         'ItemSurface' => ['administrator/src/Event/ItemFields/ItemSurface.php', 'administrator/components/com_alfa/src/Event/ItemFields/ItemSurface.php'],
         'SurfaceMap' => ['administrator/src/Event/ItemFields/SurfaceMap.php', 'administrator/components/com_alfa/src/Event/ItemFields/SurfaceMap.php'],
         'PageSectionPlacement' => ['administrator/src/Service/Catalog/PageSectionPlacement.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionPlacement.php'],
-        'PageSectionType' => ['administrator/src/Service/Catalog/PageSectionType.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionType.php'],
+        'TextToken' => ['administrator/src/Service/Catalog/TextToken.php', 'administrator/components/com_alfa/src/Service/Catalog/TextToken.php'],
+        'TextTokens' => ['administrator/src/Service/Catalog/TextTokens.php', 'administrator/components/com_alfa/src/Service/Catalog/TextTokens.php'],
         'PageSectionRecords' => ['administrator/src/Service/Catalog/PageSectionRecords.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionRecords.php'],
         'ItemSections' => ['administrator/src/Service/Catalog/ItemSections.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemSections.php'],
+        'ProductMethods' => ['site/src/Service/Catalog/ProductMethods.php', 'components/com_alfa/src/Service/Catalog/ProductMethods.php'],
         'ContentPrepare' => ['site/src/Helper/ContentPrepare.php', 'components/com_alfa/src/Helper/ContentPrepare.php'],
         'PageSections' => ['site/src/Helper/PageSections.php', 'components/com_alfa/src/Helper/PageSections.php'],
         'HtmlView' => ['site/src/View/Item/HtmlView.php', 'components/com_alfa/src/View/Item/HtmlView.php'],
@@ -115,7 +125,8 @@ namespace {
     use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-    use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
+    use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+    use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
     use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
     use Alfa\Component\Alfa\Site\Helper\PageSections;
 
@@ -139,33 +150,39 @@ namespace {
     /** A page section as PageSectionRecords reads it and forItem() hands it to the item, in the list's order. */
     function page_section(
         int $id,
-        string $key,
         string $title,
         string $body,
-        string $type = 'text',
-        int $fieldId = 0,
         string $placement = 'sections',
         int $access = 1,
         ?string $up = null,
         ?string $down = null,
         array $categories = [],
+        bool $withSubcategories = true,
+        array $excluded = [],
+        string $defaultTitle = '',
+        string $defaultBody = '',
     ): array {
         return [
-            'id' => $id, 'key' => $key, 'type' => $type, 'field_id' => $fieldId, 'placement' => $placement, 'access' => $access,
-            'publish_up' => $up, 'publish_down' => $down, 'title' => $title, 'body' => $body, 'categories' => $categories,
+            'id' => $id, 'key' => 'section-' . $id, 'placement' => $placement, 'access' => $access, 'publish_up' => $up,
+            'publish_down' => $down, 'with_subcategories' => $withSubcategories, 'categories' => $categories,
+            'excluded' => $excluded, 'title' => $title, 'body' => $body, 'default_title' => $defaultTitle,
+            'default_body' => $defaultBody,
         ];
     }
 
     /** A product's own section as the item model hands it on, in the order of its rows. */
-    function product_row(int $id, int $replaces, string $title, string $body, bool $hidden = false): object
+    function product_row(int $id, int $replaces, string $title, string $body, bool $hidden = false, string $defaultTitle = '', string $defaultBody = ''): object
     {
-        return (object) ['id' => $id, 'page_section_id' => $replaces, 'hidden' => $hidden ? 1 : 0, 'title' => $title, 'body' => $body];
+        return (object) [
+            'id' => $id, 'page_section_id' => $replaces, 'hidden' => $hidden ? 1 : 0, 'title' => $title, 'body' => $body,
+            'default_title' => $defaultTitle, 'default_body' => $defaultBody,
+        ];
     }
 
     /** A product with what a test gives it. */
-    function product(array $pageSections = [], array $sections = [], array $surfaces = [], string $description = 'The text.', array $fields = []): object
+    function product(array $pageSections = [], array $sections = [], array $surfaces = [], string $description = 'The text.'): object
     {
-        return (object) ['full_desc' => $description, 'pageSections' => $pageSections, 'sections' => $sections, 'fields' => $fields, 'surfaces' => $surfaces];
+        return (object) ['full_desc' => $description, 'pageSections' => $pageSections, 'sections' => $sections, 'fields' => [], 'surfaces' => $surfaces];
     }
 
     /** The keys of the collection, in order. */
@@ -174,75 +191,80 @@ namespace {
         return array_column($sections, 'key');
     }
 
-    /** One of the product's fields as the page reads it. */
-    function field(int $id, string $name, string $label, bool $informational, array $values): object
+    /** A request of its own: what the earlier arms prepared is forgotten, and the variables draw as given. */
+    function fresh_request(array $drawn = []): void
     {
-        return (object) [
-            'id' => $id,
-            'field_name' => $name,
-            'label' => $label,
-            'display_name' => $label,
-            'informational' => $informational ? 1 : 0,
-            'value' => array_map(static fn (string $value): object => (object) ['display_name' => $value], $values),
-        ];
+        (new \ReflectionProperty(ContentPrepare::class, 'prepared'))->setValue(null, []);
+        \Joomla\CMS\HTML\HTMLHelper::$calls = [];
+        \Joomla\CMS\HTML\HTMLHelper::$drawn = $drawn;
     }
 
     $general = [
-        page_section(11, 'delivery', 'Delivery', '<p>Two days.</p>'),
-        page_section(12, 'warranty', 'Warranty', '<p>Two years.</p>'),
-        page_section(13, 'returns', 'Returns', '<p>Thirty days.</p>'),
+        page_section(11, 'Delivery', '<p>Two days.</p>'),
+        page_section(12, 'Warranty', '<p>Two years.</p>'),
+        page_section(13, 'Returns', '<p>Thirty days.</p>'),
     ];
     $byKey = static fn (array $sections): array => array_column($sections, null, 'key');
 
+    // The categories' tree the reach reads: Clothes 3 > Knitwear 7 > Chunky 8; Gift cards 20 > Digital 21; Furniture 30.
+    (new \ReflectionProperty(PageSectionRecords::class, 'parents'))->setValue(null, [3 => 0, 7 => 3, 8 => 7, 20 => 0, 21 => 20, 30 => 0, 40 => 41, 41 => 40]);
+
     // [PS1] The order.
+    fresh_request();
     $plugin = ['layout' => 'plugin.box', 'layoutData' => ['key' => 'reviews', 'title' => 'Reviews'], 'layoutPluginName' => 'reviews'];
     $sections = PageSections::collect(product($general, [], ['specifications-section' => [['layout' => 'spec']], 'sections' => [$plugin]]));
-    is_same('[PS1] ★ the description and the specifications first, the page sections in the list\'s order, the plugins\' last', keys_of($sections), ['description', 'specifications', 'delivery', 'warranty', 'returns', 'reviews']);
+    is_same('[PS1] ★ the description and the specifications first, the page sections in the list\'s order by their numbers, the plugins\' last', keys_of($sections), ['description', 'specifications', '11', '12', '13', 'reviews']);
 
-    $dragged = [$general[2], $general[0], $general[1]];
-    $sections = PageSections::collect(product($dragged));
-    is_same('[PS1] ★ drag order is page order: the list dragged to Returns, Delivery, Warranty shows them so', keys_of($sections), ['description', 'returns', 'delivery', 'warranty']);
+    $sections = PageSections::collect(product([$general[2], $general[0], $general[1]]));
+    is_same('[PS1] ★ drag order is page order: the list dragged to Returns, Delivery, Warranty shows them so', keys_of($sections), ['description', '13', '11', '12']);
 
     $sections = PageSections::collect(product($general, [product_row(5, 0, 'Story', '<p>Made here.</p>'), product_row(4, 0, 'Care', '<p>Hand wash.</p>')]));
-    is_same('[PS1] ★ the product\'s sections of their own follow the page sections, in the order of its rows', keys_of($sections), ['description', 'delivery', 'warranty', 'returns', 'own-5', 'own-4']);
+    is_same('[PS1] ★ the product\'s sections of their own follow the page sections, in the order of its rows', keys_of($sections), ['description', '11', '12', '13', 'own-5', 'own-4']);
 
     // [PS2] A product's section that replaces a page section.
     $sections = PageSections::collect(product($general, [product_row(1, 12, '', '<p>Three years.</p>')]));
-    is_same('[PS2] ★ a replacing section keeps the page section\'s place in the order', keys_of($sections), ['description', 'delivery', 'warranty', 'returns']);
-    is_same('[PS2] its body is the product\'s, its title the page section\'s when it gives none', [$byKey($sections)['warranty']['body'], $byKey($sections)['warranty']['title'], $byKey($sections)['warranty']['source']], ['<p>Three years.</p>', 'Warranty', 'product']);
+    is_same('[PS2] ★ a replacing section keeps the page section\'s place; its body is the product\'s, its title the page section\'s when it gives none', [keys_of($sections), $byKey($sections)['12']['body'], $byKey($sections)['12']['title'], $byKey($sections)['12']['source']], [['description', '11', '12', '13'], '<p>Three years.</p>', 'Warranty', 'product']);
 
     $sections = PageSections::collect(product($general, [product_row(6, 0, 'Story', '<p>Made here.</p>'), product_row(2, 11, 'Our delivery', '<p>Same day.</p>')]));
-    is_same('[PS2] ★ a replacing row after a row of its own still stands in the page section\'s place, with its own title', [keys_of($sections), $byKey($sections)['delivery']['title']], [['description', 'delivery', 'warranty', 'returns', 'own-6'], 'Our delivery']);
+    is_same('[PS2] a replacing row after a row of its own still stands in the page section\'s place, with its own title', [keys_of($sections), $byKey($sections)['11']['title']], [['description', '11', '12', '13', 'own-6'], 'Our delivery']);
 
-    $sections = PageSections::collect(product($general, [product_row(3, 13, '', '')]));
-    is_same('[PS2] ★ an empty body shows the page section\'s own body and title: it never hides the section', [keys_of($sections), $byKey($sections)['returns']['body'], $byKey($sections)['returns']['title']], [['description', 'delivery', 'warranty', 'returns'], '<p>Thirty days.</p>', 'Returns']);
-
-    // A body not translated into the page's language, with the missing translations left empty, reads empty.
     $sections = PageSections::collect(product($general, [product_row(3, 13, 'Our returns', '<p>  </p><p>&nbsp;</p>')]));
-    is_same('[PS2] ★ an untranslated (empty) body keeps the page section on that language\'s page, under the product\'s title', [keys_of($sections), $byKey($sections)['returns']['body'], $byKey($sections)['returns']['title']], [['description', 'delivery', 'warranty', 'returns'], '<p>Thirty days.</p>', 'Our returns']);
-
-    $sections = PageSections::collect(product($general, [product_row(3, 13, '', '', hidden: true)]));
-    is_same('[PS2] ★ the switch Hide this section on this product hides it', keys_of($sections), ['description', 'delivery', 'warranty']);
+    is_same('[PS2] ★ an empty body, or an editor\'s empty paragraphs, shows the page section\'s own body: it never hides the section', [keys_of($sections), $byKey($sections)['13']['body'], $byKey($sections)['13']['title']], [['description', '11', '12', '13'], '<p>Thirty days.</p>', 'Our returns']);
 
     $sections = PageSections::collect(product($general, [product_row(3, 13, 'Ours', '<p>Our own text.</p>', hidden: true)]));
-    is_same('[PS2] the switch hides it whatever the row\'s texts say', keys_of($sections), ['description', 'delivery', 'warranty']);
+    is_same('[PS2] ★ the switch Hide this section on this product hides it, whatever the row\'s texts say', keys_of($sections), ['description', '11', '12']);
 
     $sections = PageSections::collect(product($general, [product_row(7, 99, 'Sizes here', '<p>One size.</p>')]));
-    is_same('[PS2] a row that replaces a page section the product does not show adds nothing', keys_of($sections), ['description', 'delivery', 'warranty', 'returns']);
+    is_same('[PS2] a row that replaces a page section the product does not show adds nothing', keys_of($sections), ['description', '11', '12', '13']);
 
-    // [PS3] The content plugins.
+    // [PS3] The languages: an English page of a shop whose default language is Greek.
+    $warranty = page_section(14, 'Warranty', '<p>Two years.</p>', defaultTitle: 'Εγγύηση', defaultBody: '<p>Δύο χρόνια.</p>');
+    $sections = PageSections::collect(product([$warranty], [product_row(15, 14, '', '', defaultTitle: 'Εγγύηση 3 ετών', defaultBody: '<p>Τρία χρόνια.</p>')]));
+    is_same('[PS3] ★ a Greek title and body of the product\'s never hide the page section\'s English ones on an English page', [$byKey($sections)['14']['title'], $byKey($sections)['14']['body'], $byKey($sections)['14']['source']], ['Warranty', '<p>Two years.</p>', 'general']);
+
+    $sections = PageSections::collect(product([$warranty], [product_row(15, 14, 'Our warranty', '<p>Three years.</p>', defaultTitle: 'Εγγύηση 3 ετών')]));
+    is_same('[PS3] the product\'s in the page\'s language comes first', [$byKey($sections)['14']['title'], $byKey($sections)['14']['body']], ['Our warranty', '<p>Three years.</p>']);
+
+    $greekOnly = page_section(16, '', '', defaultTitle: 'Εγγύηση', defaultBody: '<p>Δύο χρόνια.</p>');
+    $sections = PageSections::collect(product([$greekOnly], [product_row(17, 16, '', '', defaultTitle: 'Εγγύηση 3 ετών', defaultBody: '<p>Τρία χρόνια.</p>')]));
+    is_same('[PS3] with nothing in the page\'s language, the product\'s in the default language comes before the page section\'s', [$byKey($sections)['16']['title'], $byKey($sections)['16']['body']], ['Εγγύηση 3 ετών', '<p>Τρία χρόνια.</p>']);
+
+    MultilingualHelper::$fallsBack = false;
+    fresh_request();
+    $sections = PageSections::collect(product([$greekOnly, page_section(18, '', '<p>Only English.</p>', defaultTitle: 'Μόνο')], [product_row(19, 0, '', '', defaultTitle: 'Δική του', defaultBody: '<p>Δικό του.</p>')]));
+    is_same('[PS3] ★ with the Options leaving a missing translation empty, no body of the default language stands: such a section is not shown, while a title still falls back', [keys_of($sections), $byKey($sections)['18']['title'] ?? null], [['description', '18'], 'Μόνο']);
+    MultilingualHelper::$fallsBack = true;
+
+    // [PS4] The content plugins.
     $prepared = static fn (): array => array_column(\Joomla\CMS\HTML\HTMLHelper::$calls, 1);
-
-    // A request of its own: what the earlier arms prepared is forgotten.
-    (new \ReflectionProperty(ContentPrepare::class, 'prepared'))->setValue(null, []);
-    \Joomla\CMS\HTML\HTMLHelper::$calls = [];
+    fresh_request();
     $sections = PageSections::collect(product(
         $general,
         [product_row(7, 13, '', '<p>Write to {emailcloak shop@example.com}.</p>'), product_row(8, 0, 'Video', '<p>{loadmoduleid 5}</p>')],
         ['sections' => [$plugin]],
         "First line\nSecond line {loadmoduleid 5}",
     ));
-    is_same('[PS3] ★ the description and the shown sections\' bodies run the content plugins, each once, in the context com_alfa.item', [
+    is_same('[PS4] ★ the description and the shown sections\' bodies run the content plugins, each once, in the context com_alfa.item', [
         array_unique(array_column(\Joomla\CMS\HTML\HTMLHelper::$calls, 0)),
         array_unique(array_column(\Joomla\CMS\HTML\HTMLHelper::$calls, 2)),
         $prepared(),
@@ -251,10 +273,9 @@ namespace {
         ['com_alfa.item'],
         ["First line<br />\nSecond line {loadmoduleid 5}", '<p>Two days.</p>', '<p>Two years.</p>', '<p>Write to {emailcloak shop@example.com}.</p>', '<p>{loadmoduleid 5}</p>'],
     ]);
-    is_same('[PS3] the description\'s line breaks are drawn before a plugin puts its markup in', $byKey($sections)['description']['body'], "First line<br />\nSecond line <div class=\"module-5\">\n</div>");
-    is_same('[PS3] what the plugins write is what a section shows', [$byKey($sections)['returns']['body'], $byKey($sections)['own-8']['body']], ['<p>Write to <a class="cloaked">shop@example.com</a>.</p>', '<p><div class="module-5">' . "\n" . '</div></p>']);
-    is_same('[PS3] the page section a product\'s section replaces is never prepared', \in_array('<p>Thirty days.</p>', $prepared(), true), false);
-    is_same('[PS3] what a plugin draws in a section is not prepared', array_filter($prepared(), static fn (string $text): bool => str_contains($text, 'data-layout')), []);
+    is_same('[PS4] the description\'s line breaks are drawn before a plugin puts its markup in', $byKey($sections)['description']['body'], "First line<br />\nSecond line <div class=\"module-5\">\n</div>");
+    is_same('[PS4] what the plugins write is what a section shows', [$byKey($sections)['13']['body'], $byKey($sections)['own-8']['body']], ['<p>Write to <a class="cloaked">shop@example.com</a>.</p>', '<p><div class="module-5">' . "\n" . '</div></p>']);
+    is_same('[PS4] the page section a product\'s section replaces is never prepared, nor what a plugin draws', [\in_array('<p>Thirty days.</p>', $prepared(), true), array_filter($prepared(), static fn (string $text): bool => str_contains($text, 'data-layout'))], [false, []]);
 
     $calls = \count(\Joomla\CMS\HTML\HTMLHelper::$calls);
     $again = PageSections::collect(product(
@@ -263,167 +284,185 @@ namespace {
         ['sections' => [$plugin]],
         "First line\nSecond line {loadmoduleid 5}",
     ));
-    is_same('[PS3] ★ collected again in the same request, no text is prepared again, and the sections are the same', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls) - $calls, $again], [0, $sections]);
+    is_same('[PS4] ★ collected again in the same request, no text is prepared again, and the sections are the same', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls) - $calls, $again], [0, $sections]);
 
     $sections = PageSections::collect(product($general, [product_row(9, 11, '', '<p>{nothing}</p>'), product_row(10, 0, 'Empty', '{nothing}')]));
-    is_same('[PS3] a text the plugins empty leaves no section', [isset($byKey($sections)['own-10']), $byKey($sections)['delivery']['body'] ?? null], [false, '<p></p>']);
+    is_same('[PS4] a text the plugins empty leaves no section', [isset($byKey($sections)['own-10']), isset($byKey($sections)['11'])], [false, false]);
 
-    // [PS4] The typed sections.
-    $payment = page_section(21, 'payment-methods', '', '', PageSectionType::PaymentMethods->value);
-    $shipping = page_section(22, 'shipping', 'How we ship', '', PageSectionType::ShipmentMethods->value);
-    $methods = ['payment-methods' => [['layout' => 'methods.item']], 'shipment-methods' => [['layout' => 'methods.item']]];
+    // [PS5] The variables.
+    $block = '<div data-layout="tokens.ashipping"></div>';
+    fresh_request(['{aproduct weight}' => '<span>Weight: 0.6 kg</span>', '{aproduct sku show=value}' => 'JMP-12']);
+    $shipping = page_section(21, 'How we ship', '<p>We pack it with care.</p><p>{aproduct weight}</p><p>{aproduct width}</p><p>Code {aproduct sku show=value}, MPN {aproduct mpn show=value}.</p>');
+    $sections = PageSections::collect(product([$shipping]));
+    is_same('[PS5] ★ a variable with nothing to show prints nothing and the line it leaves empty goes; the words around the others stay', $byKey($sections)['21']['body'] ?? null, '<p>We pack it with care.</p><p><span>Weight: 0.6 kg</span></p><p>Code JMP-12, MPN .</p>');
 
-    $item = product([$general[0], $payment], [], $methods);
+    fresh_request();
+    $sections = PageSections::collect(product([page_section(22, 'Size', '<p>{aproduct width}</p><p>{aproduct height}</p>')]));
+    is_same('[PS5] ★ a section its variables leave empty is not shown, its title neither', keys_of($sections), ['description']);
+
+    fresh_request(['{ashipping}' => $block, '{aproduct weight}' => '<span>Weight: 0.6 kg</span>']);
+    $alone = page_section(23, '', '<p>{ashipping}</p>');
+    $item = product([$alone, page_section(24, '', '<p>{aproduct weight}</p>')]);
     $sections = PageSections::collect($item);
-    is_same('[PS4] ★ a Payment methods section draws the block in its place, framed as in the buy form, without the frame\'s own heading', [keys_of($sections), $byKey($sections)['payment-methods']['body']], [['description', 'delivery', 'payment-methods'], '<div data-layout="item.methods" data-kind="payment" data-heading="0"></div>']);
-    is_same('[PS4] with no title of its own it is headed as the block is', $byKey($sections)['payment-methods']['title'], 'COM_ALFA_ITEM_PAYMENT_METHODS');
-    is_same('[PS4] ★ and the buy form draws no payment block, while the shipment block stays there', [PageSections::holds($item, PageSectionType::PaymentMethods), PageSections::holds($item, PageSectionType::ShipmentMethods)], [true, false]);
+    is_same('[PS5] ★ one variable alone and no title: titled with the variable\'s name, {ashipping} the block\'s heading, {aproduct weight} the detail\'s; {ashipping} alone in its paragraph takes the paragraph\'s place', [
+        [$byKey($sections)['23']['title'] ?? null, $byKey($sections)['23']['body'] ?? null],
+        $byKey($sections)['24']['title'] ?? null,
+    ], [['COM_ALFA_ITEM_SHIPMENT_METHODS', $block], 'COM_ALFA_VARIABLE_DETAIL_WEIGHT']);
+    is_same('[PS5] ★ a section that shows {ashipping} takes the shipping block out of the buy form; the payment block stays there', [PageSections::holds($item, TextTokens::SHIPPING), PageSections::holds($item, TextTokens::PAYMENT)], [true, false]);
 
-    $item = product([$payment, $shipping], [product_row(30, 21, '', '<p>Pay as you like.</p>')], $methods);
-    is_same('[PS4] ★ a product\'s section that replaces the Payment methods section with a body of its own gives the block back to the buy form', [PageSections::holds($item, PageSectionType::PaymentMethods), PageSections::holds($item, PageSectionType::ShipmentMethods)], [false, true]);
-    is_same('[PS4] the Shipment methods section keeps its own title', $byKey(PageSections::collect($item))['shipping']['title'], 'How we ship');
+    $names = product([page_section(25, 'Shipping', '<p>We ship with {ashipping show=label}.</p><p>{ashipping 2}</p>')]);
+    is_same('[PS5] {ashipping show=label} or {ashipping 2} leaves the block in the buy form', PageSections::holds($names, TextTokens::SHIPPING), false);
 
-    $item = product([$payment], [product_row(31, 21, 'Ways to pay', '')], $methods);
-    is_same('[PS4] ★ replaced with an empty body, the Payment methods section still draws the block, under the product\'s title, and the buy form draws none', [
-        PageSections::holds($item, PageSectionType::PaymentMethods),
-        $byKey(PageSections::collect($item))['payment-methods']['title'] ?? null,
-        $byKey(PageSections::collect($item))['payment-methods']['body'] ?? null,
-    ], [true, 'Ways to pay', '<div data-layout="item.methods" data-kind="payment" data-heading="0"></div>']);
+    is_same('[PS5] ★ a product\'s section that replaces it with a body of its own, or hides it, gives the block back to the buy form; one with an empty body keeps it', [
+        PageSections::holds(product([$alone], [product_row(26, 23, '', '<p>Collect it from the shop.</p>')]), TextTokens::SHIPPING),
+        PageSections::holds(product([$alone], [product_row(26, 23, '', '', hidden: true)]), TextTokens::SHIPPING),
+        PageSections::holds(product([$alone], [product_row(26, 23, 'Delivery', '')]), TextTokens::SHIPPING),
+    ], [false, false, true]);
+    is_same('[PS5] with no such section applying to the product, both blocks stay in the buy form', [PageSections::holds(product($general), TextTokens::SHIPPING), PageSections::holds(product($general), TextTokens::PAYMENT)], [false, false]);
 
-    $item = product([$payment], [product_row(32, 21, '', '', hidden: true)], $methods);
-    is_same('[PS4] hidden by the product, the Payment methods section is not there and the block stays in the buy form', [PageSections::holds($item, PageSectionType::PaymentMethods), isset($byKey(PageSections::collect($item))['payment-methods'])], [false, false]);
+    // [PS6] The keys.
+    is_same('[PS6] a key is lower-case letters, digits and hyphens', [PageSectionRecords::key('  Warranty & Returns!  '), PageSectionRecords::key('--a--b--'), PageSectionRecords::key('Ünïcode')], ['warranty-returns', 'a-b', 'n-code']);
+    is_same('[PS6] at most 64 characters, never ending on a hyphen', [\strlen(PageSectionRecords::key(str_repeat('ab-', 40))), \strlen(PageSectionRecords::key(str_repeat('abc-', 20))), str_ends_with(PageSectionRecords::key(str_repeat('abc-', 20)), '-')], [64, 63, false]);
+    is_same('[PS6] the page\'s own keys are reserved', [PageSectionRecords::reserved('description'), PageSectionRecords::reserved('specifications'), PageSectionRecords::reserved('own-12'), PageSectionRecords::reserved('own-story'), PageSectionRecords::reserved('warranty')], [true, true, true, false, false]);
 
-    is_same('[PS4] with no such section applying to the product, both blocks stay in the buy form', [PageSections::holds(product($general, [], $methods), PageSectionType::PaymentMethods), PageSections::holds(product($general, [], $methods), PageSectionType::ShipmentMethods)], [false, false]);
-    is_same('[PS4] a methods section on a product that shows no method of its kind is not there', keys_of(PageSections::collect(product([$payment]))), ['description']);
-
-    $material = page_section(31, 'material', '', '', PageSectionType::Field->value, 41);
-    $fields = ['material' => field(41, 'material', 'Material', true, ['Wool', 'Silk']), 'size' => field(42, 'size', 'Size', false, ['M'])];
-    $sections = PageSections::collect(product([$material], [], [], 'The text.', $fields));
-    is_same('[PS4] ★ a Field section shows the values the product carries for its informational field, titled with the field\'s name', [$byKey($sections)['material']['title'] ?? null, $byKey($sections)['material']['body'] ?? null], ['Material', '<div data-layout="item.section_field" data-values="Wool, Silk"></div>']);
-    is_same('[PS4] a product that carries no value for the field shows no such section', isset($byKey(PageSections::collect(product([$material], [], [], 'The text.', ['material' => field(41, 'material', 'Material', true, [])])))['material']), false);
-    is_same('[PS4] a field that is not informational is no section', isset($byKey(PageSections::collect(product([page_section(32, 'size', '', '', PageSectionType::Field->value, 42)], [], [], 'The text.', $fields)))['size']), false);
-
-    // [PS5] The keys.
-    is_same('[PS5] a key is lower-case letters, digits and hyphens', [PageSectionRecords::key('  Warranty & Returns!  '), PageSectionRecords::key('--a--b--'), PageSectionRecords::key('Ünïcode')], ['warranty-returns', 'a-b', 'n-code']);
-    is_same('[PS5] at most 64 characters, never ending on a hyphen', [\strlen(PageSectionRecords::key(str_repeat('ab-', 40))), \strlen(PageSectionRecords::key(str_repeat('abc-', 20))), str_ends_with(PageSectionRecords::key(str_repeat('abc-', 20)), '-')], [64, 63, false]);
-    is_same('[PS5] the page\'s own keys are reserved', [PageSectionRecords::reserved('description'), PageSectionRecords::reserved('specifications'), PageSectionRecords::reserved('own-12'), PageSectionRecords::reserved('own-story'), PageSectionRecords::reserved('warranty')], [true, true, true, false, false]);
-
-    // [PS6] The short description.
+    // [PS7] The short description.
     $prepare = strpos($view, '$this->item->short_desc = ContentPrepare::text(');
     $meta = strpos($view, 'AlfaHelper::metaDescription(text: (string) ($this->item->short_desc');
     $document = strpos($view, '$this->_prepareDocument();');
-    // _prepareDocument() takes the meta description from the short description; display() calls it, then prepares.
-    is_same('[PS6] ★ the product view prepares the short description with the same helper, after the meta description was taken from it as written', [$prepare !== false, $meta !== false, $document !== false && $document < $prepare], [true, true, true]);
+    is_same('[PS7] ★ the product view prepares the short description with the same helper, after the meta description was taken from it as written', [$prepare !== false, $meta !== false, $document !== false && $document < $prepare], [true, true, true]);
 
-    \Joomla\CMS\HTML\HTMLHelper::$calls = [];
+    fresh_request();
     $short = ContentPrepare::text('<p>Ships today. {loadmoduleid 5}</p>');
     ContentPrepare::text('<p>Ships today. {loadmoduleid 5}</p>');
-    is_same('[PS6] a short description is prepared once in a request, in the context com_alfa.item', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls), \Joomla\CMS\HTML\HTMLHelper::$calls[0][2] ?? null, $short], [1, 'com_alfa.item', '<p>Ships today. <div class="module-5">' . "\n" . '</div></p>']);
-    is_same('[PS6] an empty one is left as it is, with no call', [ContentPrepare::text('  '), \count(\Joomla\CMS\HTML\HTMLHelper::$calls)], ['  ', 1]);
+    is_same('[PS7] a short description is prepared once in a request, in the context com_alfa.item', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls), \Joomla\CMS\HTML\HTMLHelper::$calls[0][2] ?? null, $short], [1, 'com_alfa.item', '<p>Ships today. <div class="module-5">' . "\n" . '</div></p>']);
 
-    // [PS7] The placement.
-    is_same('[PS7] ★ the placements: the sections under the product first, the default, then the six places of an informational field', [
+    // [PS8] The placement.
+    is_same('[PS8] ★ the placements: the sections under the product first, the default, then the six places of an informational field, each a slot', [
         array_map(static fn (PageSectionPlacement $placement): string => $placement->value, PageSectionPlacement::cases()),
-        PageSectionPlacement::of('')->value,
-        PageSectionPlacement::of(null)->value,
-    ], [['sections', 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications'], 'sections', 'sections']);
-    is_same('[PS7] each place is a product page slot; the sections under the product are none; a value that names no place is none (a save refuses it)', [
         array_map(static fn (PageSectionPlacement $placement): ?string => $placement->surface()?->value, PageSectionPlacement::cases()),
+        PageSectionPlacement::of('')->value,
         PageSectionPlacement::tryOf('sideways'),
-        PageSectionPlacement::of('sideways')->value,
-    ], [[null, 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications'], null, 'sections']);
+    ], [
+        ['sections', 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications'],
+        [null, 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications'],
+        'sections',
+        null,
+    ]);
 
+    fresh_request();
     $places = [
-        page_section(41, 'by-title', 'By the title', '<p>At the title.</p>', placement: 'title'),
-        page_section(42, 'by-price', 'By the price', '<p>At the price.</p>', placement: 'price'),
-        page_section(43, 'by-short', 'By the short text', '<p>At the short text.</p>', placement: 'short-description'),
-        page_section(44, 'in-text', 'In the text', '<p>In the description.</p>', placement: 'full-description'),
-        page_section(45, 'by-cart', 'By the cart', '<p>At add to cart.</p>', placement: 'near-add-to-cart'),
-        page_section(46, 'in-box', 'In the box', '<p>In the buy box.</p>', placement: 'specifications'),
-        page_section(47, 'under', 'Under it', '<p>Under the product.</p>'),
+        page_section(41, 'By the title', '<p>At the title.</p>', placement: 'title'),
+        page_section(42, 'By the price', '<p>At the price.</p>', placement: 'price'),
+        page_section(43, 'By the short text', '<p>At the short text.</p>', placement: 'short-description'),
+        page_section(44, 'In the text', '<p>In the description.</p>', placement: 'full-description'),
+        page_section(45, 'By the cart', '<p>At add to cart.</p>', placement: 'near-add-to-cart'),
+        page_section(46, 'In the box', '<p>In the buy box.</p>', placement: 'specifications'),
+        page_section(47, 'Under it', '<p>Under the product.</p>'),
     ];
     $item = product($places, [], ['price' => [['layout' => 'price.note']]]);
-    is_same('[PS7] ★ a section placed elsewhere is not among the sections under the product; the default one is', keys_of(PageSections::collect($item)), ['description', 'under']);
-
-    $placed = PageSections::placed($item);
-    is_same('[PS7] ★ each placed section is in its place\'s slot, with its title and its content, and in no other', array_map(
+    is_same('[PS8] ★ a section placed elsewhere is not among the sections under the product; the default one is', keys_of(PageSections::collect($item)), ['description', '47']);
+    is_same('[PS8] ★ each placed section is in its place\'s slot, with its title and its content, and in no other', array_map(
         static fn (array $sections): array => array_map(static fn (array $section): array => [$section['key'], $section['title'], $section['body']], $sections),
-        $placed,
+        PageSections::placed($item),
     ), [
-        'title' => [['by-title', 'By the title', '<p>At the title.</p>']],
-        'price' => [['by-price', 'By the price', '<p>At the price.</p>']],
-        'short-description' => [['by-short', 'By the short text', '<p>At the short text.</p>']],
-        'full-description' => [['in-text', 'In the text', '<p>In the description.</p>']],
-        'near-add-to-cart' => [['by-cart', 'By the cart', '<p>At add to cart.</p>']],
-        'specifications' => [['in-box', 'In the box', '<p>In the buy box.</p>']],
+        'title' => [['41', 'By the title', '<p>At the title.</p>']],
+        'price' => [['42', 'By the price', '<p>At the price.</p>']],
+        'short-description' => [['43', 'By the short text', '<p>At the short text.</p>']],
+        'full-description' => [['44', 'In the text', '<p>In the description.</p>']],
+        'near-add-to-cart' => [['45', 'By the cart', '<p>At add to cart.</p>']],
+        'specifications' => [['46', 'In the box', '<p>In the buy box.</p>']],
     ]);
 
     PageSections::contribute($item);
-    is_same('[PS7] ★ the product view\'s step draws each as a block in its slot, after what the slot held', [
+    is_same('[PS8] ★ the product view\'s step draws each as a block in its slot, after what the slot held', [
         $item->surfaces instanceof SurfaceMap,
         array_column($item->surfaces[ItemSurface::Price->value] ?? [], 'layout'),
         ($item->surfaces[ItemSurface::Price->value][1]['layoutData']['section']['key'] ?? null),
-        ($item->surfaces[ItemSurface::Price->value][1]['layoutData']['slot'] ?? null),
         array_column($item->surfaces[ItemSurface::Title->value] ?? [], 'layout'),
-    ], [true, ['price.note', 'item.section_block'], 'by-price', 'price', ['item.section_block']]);
-    is_same('[PS7] a section placed in the description is drawn inside the description section, after the product\'s text', $byKey(PageSections::collect($item))['description']['body'], 'The text.<div data-slot="full-description"></div>');
+    ], [true, ['price.note', 'item.section_block'], '42', ['item.section_block']]);
+    is_same('[PS8] a section placed in the description is drawn inside the description section, after the product\'s text', $byKey(PageSections::collect($item))['description']['body'], 'The text.<div data-slot="full-description"></div>');
 
-    $two = product([page_section(51, 'first', 'First', '<p>One.</p>', placement: 'price'), page_section(52, 'second', 'Second', '<p>Two.</p>', placement: 'price')]);
-    is_same('[PS7] the sections placed at one place keep the list\'s order there', array_column(PageSections::placed($two)['price'] ?? [], 'key'), ['first', 'second']);
+    $two = product([page_section(51, 'First', '<p>One.</p>', placement: 'price'), page_section(52, 'Second', '<p>Two.</p>', placement: 'price')]);
+    is_same('[PS8] the sections placed at one place keep the list\'s order there', array_column(PageSections::placed($two)['price'] ?? [], 'key'), ['51', '52']);
 
     $item = product($places, [product_row(61, 42, 'Our price note', '<p>Ours.</p>'), product_row(62, 41, '', '', hidden: true), product_row(63, 0, 'Story', '<p>Made here.</p>')]);
     $placed = PageSections::placed($item);
-    is_same('[PS7] ★ a product\'s section that replaces a placed section is drawn at its place in its stead; hidden, it is drawn nowhere; one of its own stays under the product', [
+    is_same('[PS8] ★ a product\'s section that replaces a placed section is drawn at its place in its stead; hidden, it is drawn nowhere; one of its own stays under the product', [
         [$placed['price'][0]['key'] ?? null, $placed['price'][0]['title'] ?? null, $placed['price'][0]['body'] ?? null, $placed['price'][0]['source'] ?? null],
         isset($placed['title']),
         keys_of(PageSections::collect($item)),
-    ], [['by-price', 'Our price note', '<p>Ours.</p>', 'product'], false, ['description', 'under', 'own-63']]);
+    ], [['42', 'Our price note', '<p>Ours.</p>', 'product'], false, ['description', '47', 'own-63']]);
 
-    $payment = page_section(71, 'pay', '', '', PageSectionType::PaymentMethods->value, placement: 'price');
-    $item = product([$payment], [], $methods);
+    $paymentBlock = '<div data-layout="tokens.apayment"></div>';
+    fresh_request(['{apayment}' => $paymentBlock]);
+    $item = product([page_section(71, '', '<p>{apayment}</p>', placement: 'price')]);
     $placed = PageSections::placed($item);
-    is_same('[PS7] ★ a Payment methods section placed under the price draws the methods\' block there, headed as the block, and the buy form draws none', [
+    is_same('[PS8] ★ {apayment} placed under the price draws the block there, titled as the block, and the buy form draws none', [
         $placed['price'][0]['body'] ?? null,
         $placed['price'][0]['title'] ?? null,
-        PageSections::holds($item, PageSectionType::PaymentMethods),
+        PageSections::holds($item, TextTokens::PAYMENT),
         keys_of(PageSections::collect($item)),
-    ], ['<div data-layout="item.methods" data-kind="payment" data-heading="0"></div>', 'COM_ALFA_ITEM_PAYMENT_METHODS', true, ['description']]);
-    is_same('[PS7] a placed section with nothing inside adds no block', PageSections::placed(product([$payment])), []);
+    ], [$paymentBlock, 'COM_ALFA_ITEM_PAYMENT_METHODS', true, ['description']]);
+    fresh_request();
+    is_same('[PS8] a placed section whose variables show nothing adds no block', PageSections::placed(product([page_section(72, '', '<p>{apayment}</p>', placement: 'price')])), []);
 
     $contribute = strpos($view, 'PageSections::contribute($this->item);');
-    $shipping = strpos($view, 'foreach ($this->item->shipment_methods as');
+    $shippingMethods = strpos($view, 'foreach ($this->item->shipment_methods as');
     $display = strpos($view, 'parent::display($tpl);');
-    is_same('[PS7] ★ the product view adds the blocks once the payment and shipment methods are collected, before the page is drawn', [$contribute !== false, $shipping !== false && $shipping < $contribute, $display !== false && $contribute < $display], [true, true, true]);
+    is_same('[PS8] ★ the product view adds the blocks once the payment and shipment methods are collected, before the page is drawn', [$contribute !== false, $shippingMethods !== false && $shippingMethods < $contribute, $display !== false && $contribute < $display], [true, true, true]);
 
-    // [PS8] The dates and the access level.
+    // [PS9] The dates and the access level.
     $now = '2026-12-01 10:00:00';
     $dated = [
-        page_section(81, 'always', 'Always', '<p>A.</p>'),
-        page_section(82, 'later', 'Later', '<p>B.</p>', up: '2026-12-01 10:10:00'),
-        page_section(83, 'ended', 'Ended', '<p>C.</p>', down: '2026-12-01 09:00:00'),
-        page_section(84, 'now', 'Now', '<p>D.</p>', up: '2026-12-01 09:00:00', down: '2026-12-01 10:20:00'),
-        page_section(85, 'members', 'Members', '<p>E.</p>', access: 2),
-        page_section(86, 'elsewhere', 'Elsewhere', '<p>F.</p>', categories: [99]),
+        page_section(81, 'Always', '<p>A.</p>'),
+        page_section(82, 'Later', '<p>B.</p>', up: '2026-12-01 10:10:00'),
+        page_section(83, 'Ended', '<p>C.</p>', down: '2026-12-01 09:00:00'),
+        page_section(84, 'Now', '<p>D.</p>', up: '2026-12-01 09:00:00', down: '2026-12-01 10:20:00'),
+        page_section(85, 'Members', '<p>E.</p>', access: 2),
+        page_section(86, 'Elsewhere', '<p>F.</p>', categories: [30]),
     ];
-    $shown = static fn (array $levels, string $at, array $categories = [7]): array => array_column(PageSectionRecords::shownOf(sections: $dated, categoryIds: $categories, levels: $levels, now: $at), 'key');
+    $shown = static fn (array $levels, string $at, array $categories = [7]): array => array_column(PageSectionRecords::shownOf(sections: $dated, categoryIds: $categories, levels: $levels, now: $at), 'id');
 
-    is_same('[PS8] ★ within its dates a section is shown; before its start or after its end it is not', $shown([1, 5], $now), ['always', 'now']);
-    is_same('[PS8] its start and its end are moments it is shown at', [$shown([1, 5], '2026-12-01 10:10:00'), $shown([1, 5], '2026-12-01 10:20:00')], [['always', 'later', 'now'], ['always', 'later', 'now']]);
-    is_same('[PS8] ★ the same read asked after a section\'s end leaves it out, and after a start shows it: nothing of the moment is kept in the read', [$shown([1, 5], '2026-12-01 10:20:01'), $shown([1, 5], '2026-12-01 10:09:59')], [['always', 'later'], ['always', 'now']]);
-    is_same('[PS8] ★ a visitor whose levels include the section\'s is shown it; one whose levels do not, from the same read, is not', [$shown([1, 2], $now), $shown([1, 5], $now)], [['always', 'now', 'members'], ['always', 'now']]);
-    is_same('[PS8] a section limited to a category is shown on the products of that category only, within its dates as the others', [$shown([1, 5], $now, [7]), $shown([1, 5], $now, [99])], [['always', 'now'], ['always', 'now', 'elsewhere']]);
+    is_same('[PS9] ★ within its dates a section is shown; before its start or after its end it is not', $shown([1, 5], $now), [81, 84]);
+    is_same('[PS9] its start and its end are moments it is shown at', [$shown([1, 5], '2026-12-01 10:10:00'), $shown([1, 5], '2026-12-01 10:20:00')], [[81, 82, 84], [81, 82, 84]]);
+    is_same('[PS9] ★ the same read asked after a section\'s end leaves it out, and after a start shows it', [$shown([1, 5], '2026-12-01 10:20:01'), $shown([1, 5], '2026-12-01 10:09:59')], [[81, 82], [81, 84]]);
+    is_same('[PS9] ★ a visitor whose levels include the section\'s is shown it; one whose levels do not, from the same read, is not', [$shown([1, 2], $now), $shown([1, 5], $now)], [[81, 84, 85], [81, 84]]);
+    is_same('[PS9] a section limited to a category is shown on the products of that category only', [$shown([1, 5], $now, [7]), $shown([1, 5], $now, [30])], [[81, 84], [81, 84, 86]]);
 
     $next = static fn (array $sections, array $levels, string $at): ?string => PageSectionRecords::nextChangeOf(sections: $sections, categoryIds: [7], levels: $levels, now: $at);
-    is_same('[PS8] ★ the next moment a section the visitor can be shown begins or ends: the earliest start after now or end at or after now', [
+    is_same('[PS9] ★ the next moment a section the visitor can be shown begins or ends: the earliest start after now or end at or after now', [
         $next($dated, [1, 5], $now),
         $next($dated, [1, 5], '2026-12-01 10:10:00'),
         $next($dated, [1, 5], '2026-12-01 10:20:01'),
     ], ['2026-12-01 10:10:00', '2026-12-01 10:20:00', null]);
-    is_same('[PS8] a section the visitor may not see, or of other categories, names no moment for the visitor\'s page', [
-        $next([page_section(91, 'members-later', 'M', '<p>M.</p>', access: 2, up: '2026-12-01 10:05:00')], [1, 5], $now),
-        $next([page_section(91, 'members-later', 'M', '<p>M.</p>', access: 2, up: '2026-12-01 10:05:00')], [1, 2], $now),
-        $next([page_section(92, 'other-later', 'O', '<p>O.</p>', up: '2026-12-01 10:05:00', categories: [99])], [1, 5], $now),
+    is_same('[PS9] a section the visitor may not see, or of other categories, names no moment for the visitor\'s page', [
+        $next([page_section(91, 'M', '<p>M.</p>', access: 2, up: '2026-12-01 10:05:00')], [1, 5], $now),
+        $next([page_section(91, 'M', '<p>M.</p>', access: 2, up: '2026-12-01 10:05:00')], [1, 2], $now),
+        $next([page_section(92, 'O', '<p>O.</p>', up: '2026-12-01 10:05:00', categories: [30])], [1, 5], $now),
     ], [null, '2026-12-01 10:05:00', null]);
+
+    // [PS10] The reach.
+    $reaches = static fn (array $section, array $categories): bool => PageSectionRecords::reaches(section: $section, categoryIds: $categories);
+    $clothes = page_section(101, 'Sizes', '<p>S.</p>', categories: [3]);
+    $clothesOnly = page_section(102, 'Sizes', '<p>S.</p>', categories: [3], withSubcategories: false);
+    is_same('[PS10] ★ Clothes with the subcategories reaches a jumper only in Clothes > Knitwear, and Clothes > Knitwear > Chunky; without them only the products of Clothes itself', [
+        $reaches($clothes, [7]), $reaches($clothes, [8]), $reaches($clothes, [3]), $reaches($clothes, [30]),
+        $reaches($clothesOnly, [7]), $reaches($clothesOnly, [3]),
+    ], [true, true, true, false, false, true]);
+    $exceptGifts = page_section(103, 'Delivery', '<p>D.</p>', excluded: [20]);
+    is_same('[PS10] ★ a section of no category reaches every product; Except Gift cards keeps out a product of Gift cards and of Gift cards > Digital, whatever its other categories', [
+        $reaches($exceptGifts, [30]), $reaches($exceptGifts, [20]), $reaches($exceptGifts, [21]), $reaches($exceptGifts, [30, 21]),
+        $reaches(page_section(104, 'All', '<p>A.</p>'), [21]),
+    ], [true, false, false, false, true]);
+    is_same('[PS10] the except wins over the categories, with or without the subcategories, and a tree that loops ends where it loops', [
+        $reaches(page_section(105, 'X', '<p>X.</p>', categories: [3], excluded: [7]), [8]),
+        $reaches(page_section(106, 'X', '<p>X.</p>', categories: [3], withSubcategories: false, excluded: [20]), [3, 21]),
+        $reaches(page_section(107, 'X', '<p>X.</p>', categories: [41]), [40]),
+    ], [false, false, true]);
+    is_same('[PS10] the categories a section meets: its own, those above them, and with the subcategories those below them', [
+        PageSectionRecords::lineage(categoryIds: [7], withSubcategories: false),
+        PageSectionRecords::lineage(categoryIds: [7], withSubcategories: true),
+    ], [[7, 3], [7, 3, 8]]);
 
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 
@@ -445,7 +484,7 @@ namespace Alfa\Component\Alfa\Site\Helper {
         }
     }
 
-    /** Draws a mark naming the layout, and what decides a block or a field section's body. */
+    /** Draws a mark naming the layout, and what decides a block's body. */
     final class Layout
     {
         public static function render(string $layout, mixed $data = null): string
@@ -462,20 +501,16 @@ namespace Alfa\Component\Alfa\Site\Helper {
                 return '<div data-layout="item.methods" data-kind="' . $data['kind'] . '" data-heading="' . (int) $data['heading'] . '"></div>';
             }
 
-            if ($layout === 'item.section_field') {
-                return '<div data-layout="item.section_field" data-values="' . implode(', ', array_map(static fn (object $value): string => $value->display_name, $data['values'] ?? [])) . '"></div>';
-            }
-
             return '<div data-layout="' . $layout . '"></div>';
         }
     }
 
     final class ItemFieldsHelper
     {
-        public static function find(object $item, int|string $key): ?object
+        public static function find(object $item, int $id): ?object
         {
             foreach ((array) ($item->fields ?? []) as $field) {
-                if (\is_int($key) ? (int) $field->id === $key : (string) ($field->field_name ?? '') === $key) {
+                if ((int) $field->id === $id) {
                     return $field;
                 }
             }
@@ -492,11 +527,21 @@ namespace Joomla\CMS\HTML {
         /** @var list<array{0: string, 1: string, 2: string}> The key, the text and the context of every call. */
         public static array $calls = [];
 
+        /** @var array<string, string> What each variable draws, by the token as typed; one not given draws nothing. */
+        public static array $drawn = [];
+
         public static function _(string $key, mixed ...$arguments): string
         {
             $text = (string) ($arguments[0] ?? '');
             self::$calls[] = [$key, $text, (string) ($arguments[2] ?? '')];
 
+            // Alfa sync's onContentPrepare: the variables drawn as the arm says, by the engine's own replace.
+            $text = \Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens::replace(
+                text: $text,
+                names: \Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens::NAMES,
+                draw: static fn (\Alfa\Component\Alfa\Administrator\Service\Catalog\TextToken $token): string => self::$drawn[$token->typed] ?? '',
+                isBlock: static fn (\Alfa\Component\Alfa\Administrator\Service\Catalog\TextToken $token): bool => \in_array($token->name, ['apayment', 'ashipping'], true) && $token->show() === '',
+            );
             $text = str_replace('{loadmoduleid 5}', '<div class="module-5">' . "\n" . '</div>', $text);
             $text = str_replace('{nothing}', '', $text);
 
@@ -511,6 +556,19 @@ namespace Joomla\CMS\Language {
         public static function _(string $key): string
         {
             return $key;
+        }
+    }
+}
+
+namespace Alfa\Component\Alfa\Administrator\Helper {
+    /** Whether a content text missing in the page's language shows the default language's (the shop's Options). */
+    final class MultilingualHelper
+    {
+        public static bool $fallsBack = true;
+
+        public static function contentTextFallsBack(): bool
+        {
+            return self::$fallsBack;
         }
     }
 }

@@ -325,7 +325,7 @@ try {
     }
 
     // The variant field of the run's category, named in every language, and its two values.
-    $field = (object) ['field_name' => strtolower($run . '_size'), 'type' => 'choice', 'informational' => 0, 'required' => 0,
+    $field = (object) ['type' => 'choice', 'informational' => 0, 'required' => 0,
         'show_on_listing' => 0, 'params' => '{}', 'state' => 1, 'ordering' => 0];
     $db->insertObject('#__alfa_item_fields', $field, 'id');
     $fid = (int) $field->id;
@@ -610,7 +610,7 @@ try {
 
     // [CP8]
     $visibility = $route . '/fields/' . $fid . '/visibility';
-    $rule = ['action' => 'show', 'match' => 'all', 'rules' => [['operand' => strtolower($run . '_size') . '.value', 'operator' => '=', 'value' => [$values[0]]]]];
+    $rule = ['action' => 'show', 'match' => 'all', 'rules' => [['operand' => $fid . '.value', 'operator' => '=', 'value' => [$values[0]]]]];
     $none = $ask('GET', $visibility);
     $saved = $ask('PUT', $visibility, ['rule' => $rule]);
     $again = $ask('GET', $visibility);

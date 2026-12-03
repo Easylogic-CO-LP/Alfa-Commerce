@@ -7,9 +7,8 @@
      *
      * The product page. What an override of this file (html/com_alfa/item/default.php) can read:
      *
-     *   $this->item->fields          the product's fields, each an ItemField; an override finds one by its number
-     *                                (ItemFieldsHelper::find($this->item, 3)), which never changes, never by its key,
-     *                                which the shop may change:
+     *   $this->item->fields          the product's fields, each an ItemField, by number; an override finds one by its
+     *                                number (ItemFieldsHelper::find($this->item, 3)), which never changes:
      *                                  ->label        the field's name in the page's language
      *                                  ->value        the pool values the item carries for it (objects with
      *                                                 display_name), [] when none
@@ -56,7 +55,7 @@
     use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
     use Alfa\Component\Alfa\Site\Helper\Surface;
     use Alfa\Component\Alfa\Site\Helper\PageSections;
-    use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
+    use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 
     // Whether the shop sells online: in catalogue-only mode the item says so, and the page draws no buy form and
     // asks for none of its scripts. An override reads the same property.
@@ -140,13 +139,13 @@
         <?php // Payment methods, then shipping methods: two framed blocks (the layout item.methods), each drawn while at
               // least one of its methods is set to show on the product, one method per row (the part its plugin draws,
               // else its image and name). Each method's own switch is the one switch; the menu item (else the Options)
-              // may show neither block here. A page section of that type that applies to the product draws the block
-              // in its place instead. ?>
-        <?php if ($this->methodsShown && !PageSections::holds($this->item, PageSectionType::PaymentMethods)): ?>
+              // may show neither block here. A page section the product shows whose text holds the whole block,
+              // {apayment} or {ashipping}, draws it in its place instead. ?>
+        <?php if ($this->methodsShown && !PageSections::holds($this->item, TextTokens::PAYMENT)): ?>
         <?php echo Layout::render('item.methods', ['item' => $this->item, 'kind' => 'payment', 'heading' => true]); ?>
         <?php endif; ?>
 
-        <?php if ($this->methodsShown && !PageSections::holds($this->item, PageSectionType::ShipmentMethods)): ?>
+        <?php if ($this->methodsShown && !PageSections::holds($this->item, TextTokens::SHIPPING)): ?>
         <?php echo Layout::render('item.methods', ['item' => $this->item, 'kind' => 'shipment', 'heading' => true]); ?>
         <?php endif; ?>
 

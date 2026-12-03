@@ -13,7 +13,8 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionType;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTexts;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -23,8 +24,8 @@ use Joomla\Database\DatabaseInterface;
 /**
  * The shop's page sections, for a product's section to say which one it replaces: the XML's own options first (the
  * choice of none, a section of its own), then each page section in the order the product page shows them, as its
- * title and its key, the title in the administrator's language (a section without one is named by its field or its
- * block). A section that is not published says so. A trashed section is offered only when the row names it already.
+ * title and its key, the title in the administrator's language (a section without one is named by its one variable,
+ * Shipping methods for {ashipping}, else by its key). A section that is not published says so. A trashed section is offered only when the row names it already.
  *
  *   <field name="page_section_id" type="pagesections" filter="integer" ...>
  *       <option value="0">...</option>
@@ -99,7 +100,7 @@ class PagesectionsField extends ListField
 
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.section_key', 'a.type', 'a.field_id', 'a.state']))
+            ->select($db->quoteName(['a.id', 'a.section_key', 'a.state']))
             ->from($db->quoteName(PageSectionRecords::TABLE, 'a'))
             ->order($db->quoteName('a.ordering') . ' ASC, ' . $db->quoteName('a.id') . ' ASC');
 
@@ -113,18 +114,19 @@ class PagesectionsField extends ListField
         );
 
         $rows = $db->setQuery($query)->loadObjectList() ?: [];
-        $fields = $rows === [] ? [] : InformationalfieldField::fields();
+        $untitled = array_map(
+            static fn (object $row): int => (int) $row->id,
+            array_filter($rows, static fn (object $row): bool => trim((string) ($row->title ?? '')) === ''),
+        );
+        $texts = SectionTexts::of(db: $db, table: PageSectionRecords::TABLE, langPk: PageSectionRecords::LANG_PK, ids: $untitled);
         $out = [];
 
         foreach ($rows as $row) {
-            $type = PageSectionType::tryOf((string) $row->type) ?? PageSectionType::Text;
+            // A section without a title is named by its one variable (Shipping methods), else by its key.
             $title = trim((string) ($row->title ?? ''));
-
-            if ($title === '') {
-                $title = $type === PageSectionType::Field
-                    ? (string) ($fields[(int) $row->field_id]['name'] ?? '')
-                    : Text::_($type->text());
-            }
+            $body = (string) ($texts[(int) $row->id]['default_body'] ?? '');
+            $title = $title !== '' ? $title : ($body !== '' ? SectionVariables::untitled(db: $db, body: $body) : '');
+            $title = $title !== '' ? $title : (string) $row->section_key;
 
             $out[] = [
                 'id' => (int) $row->id,

@@ -1,26 +1,30 @@
 <?php
 
 /**
- * A FIELD'S KEY AND A SECTION'S KEY ARE FREE LABELS: THE SHOP CHANGES THEM AT ANY TIME, NOTHING NAMES A RECORD BY ONE.
+ * AN ITEM FIELD HAS NO KEY AND A SECTION'S KEY IS A FREE LABEL: NOTHING NAMES A RECORD BY A KEY.
  *
- * A text names a field by its number ({afield 3}), a link and a template name a page section by its number
- * (#section-12) and a field's template file by its number (item/field/3.php). So the key of a field (field_name) and of
- * a section (section_key) is a label: the forms offer it on a saved record as on a new one, a save that sends another
- * key keeps it, and nothing searches or rewrites a text or a file when it changes. A key stays unique: one another
- * record holds is given -2, -3. Every arm saves through the models, as the edit screens and the REST API do.
+ * A text names a field by its number ({afield 3}), a visibility rule by its number (3.value), the REST API by its id
+ * ({"field": 3, "code": "silver"}), a template by its number (item/field/3.php, ItemFieldsHelper::find($item, 3)); a
+ * link names a page section by its number (#section-12). So an item field carries no key at all, and a section's key
+ * (section_key) is a label: the form offers it on a saved section as on a new one, a save that sends another key keeps
+ * it, and nothing searches or rewrites a text or a file when it changes. A section's key stays unique: one another
+ * section holds is given -2, -3. Every save goes through the models, as the edit screens and the REST API do.
  *
- *   [KF1] ★ a new item field takes the key typed for it, else one made from its name; its form offers the key.
- *   [KF2] ★ once saved, the field's form still offers the key, the type stays read only, and the key's description
- *         says in plain words that it is a label and the field is named by its number, with an example.
- *   [KF3] ★ a save of the saved field that sends another key saves it; one that sends no key at all keeps the stored
- *         key; one that sends an empty key makes it from the name; another field's key is given -2.
+ *   [KF1] ★ an item field has no key: its table has no field_name column, its form offers none, its list neither
+ *         sorts nor searches by one.
+ *   [KF2] ★ a new field is saved with its name alone, and named by its number; a save that still sends a key (an
+ *         older REST client) is saved, the key ignored.
+ *   [KF3] ★ the update: a checkout field's visibility rule that names a field by its key (kf_type.value) names it by
+ *         its number; the checkout's invoice_differs and the key of no field stay; a second run changes nothing; an
+ *         item field's rule, by number already, stays as it is. The step writes its line to the maintenance log, as the
+ *         update does; the rows it changed are rolled back with the fixtures.
  *   [KF4] ★ a page section: its form offers the key once saved; a save that sends another key saves it; one that sends
  *         none keeps the stored key, whatever the title becomes; another section's key is given -2 and the save says so.
- *   [KF5] the descriptions are drawn in words, and the refusals of a changed key are gone from the language.
+ *   [KF5] the section's key is described in words; the words of an item field's key are gone from the language.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
- * Fixtures: one category, the item fields and the page sections this run saves; all written inside the fixture
+ * Fixtures: one category, the item fields, the checkout fields and the page sections this run writes; all inside the fixture
  * transaction and rolled back. The language tables of the page sections are made before it opens (a table made inside
  * it would commit it). Nothing survives the run and no shop stock is read or moved.
  *
@@ -123,7 +127,7 @@ function check(string $what, $got, $want): void
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
 }
 
-echo "A field's key and a section's key are free labels\n", str_repeat('=', 70), "\n";
+echo "An item field has no key, a section's key is a free label\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
 $census = static function () use ($oracle, $p): array {
@@ -193,59 +197,95 @@ try {
         'filterable' => 0,
         'searchable' => 0,
         'name_' . $default => 'Key free ' . $run,
-        'field_name' => '',
         'categories' => [$category],
         'values' => [],
         'deleted_value_ids' => '',
     ];
 
-    // [KF1] A new field's key.
-    $typed = $save('Itemfield', 'itemfield', $field(['field_name' => 'kf-typed-' . $run]));
-    $made = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key Free Made ' . $run]));
-    check('[KF1] fixture: both fields were saved', [$typed['saved'], $typed['error'], $made['saved'], $made['error']], [true, '', true, '']);
-    check(
-        '[KF1] ★ a new field takes the key typed for it, else one made from its name',
-        [$stored('#__alfa_item_fields', 'field_name', $typed['id']), $stored('#__alfa_item_fields', 'field_name', $made['id'])],
-        ['kf-typed-' . $run, 'key-free-made-' . $run],
-    );
-
+    // [KF1] No key anywhere.
+    $columns = array_map('strval', $db->setQuery(
+        'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+        . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE() AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($p . 'alfa_item_fields'),
+    )->loadColumn() ?: []);
     $newForm = $formOf('Itemfield', 'itemfield', 0);
-    check('[KF1] ★ the form of a new field offers its key', $newForm === null ? null : [(string) $newForm->getFieldAttribute('field_name', 'readonly', ''), (string) $newForm->getFieldAttribute('type', 'readonly', '')], ['', '']);
-
-    // [KF2] The saved field's form.
-    $savedForm = $formOf('Itemfield', 'itemfield', $typed['id']);
+    $list = $factory->createModel('Itemfields', 'Administrator', ['ignore_request' => true]);
     check(
-        '[KF2] ★ once saved, the form still offers the key; the type stays read only',
-        $savedForm === null ? null : [(string) $savedForm->getFieldAttribute('field_name', 'readonly', ''), (string) $savedForm->getFieldAttribute('type', 'readonly', '')],
-        ['', 'true'],
+        '[KF1] ★ the table has no field_name, the form offers no key, the list neither sorts nor searches by one',
+        [
+            \in_array('field_name', $columns, true),
+            $newForm === null ? null : $newForm->getField('field_name'),
+            \in_array('a.field_name', (array) (new \ReflectionProperty($list, 'filter_fields'))->getValue($list), true),
+        ],
+        [false, false, false],
     );
 
-    $description = Text::_('COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME');
+    // [KF2] A field saved with its name alone, and one sent with a key.
+    $plain = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key free plain ' . $run]));
+    $keyed = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key free sent ' . $run, 'field_name' => 'kf-sent-' . $run]));
     check(
-        '[KF2] ★ its description says the key is a label and the field is named by its number, with an example',
-        [str_contains($description, '{afield 3}'), str_contains($description, 'label'), str_contains($description, 'set once')],
-        [true, true, false],
+        '[KF2] ★ a new field is saved with its name alone; one sent with a key is saved too, the key ignored',
+        [
+            $plain['saved'], $plain['error'], $plain['id'] > 0,
+            $keyed['saved'], $keyed['error'], $keyed['id'] > 0,
+            MultilingualHelper::getTranslatedValue(id: $plain['id'], tableName: '#__alfa_item_fields', primaryColumnName: 'id_item_field', field: 'name', langTag: $default),
+        ],
+        [true, '', true, true, '', true, 'Key free plain ' . $run],
     );
 
-    // [KF3] Saves of the saved field.
-    $changed = $save('Itemfield', 'itemfield', $field(['id' => $typed['id'], 'field_name' => 'kf-other-' . $run, 'name_' . $default => 'Renamed ' . $run]));
+    // [KF3] The update's rewrite of the visibility rules, on rows of this run.
+    $insertCheckout = static function (string $key, array $rule = []) use ($db): int {
+        $db->setQuery(
+            'INSERT INTO ' . $db->quoteName('#__alfa_form_fields') . ' (' . implode(', ', $db->quoteName(['type', 'params', 'field_name', 'created_by', 'state'])) . ')'
+            . ' VALUES (' . $db->quote('text') . ', ' . $db->quote((string) json_encode($rule === [] ? [] : ['showon' => json_encode($rule)])) . ', ' . $db->quote($key) . ', 0, 0)',
+        )->execute();
+
+        return (int) $db->insertid();
+    };
+    $leaf = static fn (string $operand, string $value): array => ['operand' => $operand, 'operator' => '=', 'value' => $value];
+    $typeId = $insertCheckout('kf_type_' . $run);
+    $companyId = $insertCheckout('kf_company_' . $run, ['match' => 'all', 'action' => 'show', 'rules' => [
+        $leaf('kf_type_' . $run . '.value', 'business'),
+        ['match' => 'any', 'rules' => [$leaf('invoice_differs.value', '1'), $leaf('kf_gone_' . $run . '.value', 'x')]],
+    ]]);
+    $itemRule = ['match' => 'all', 'action' => 'show', 'rules' => [$leaf($plain['id'] . '.value', '1')]];
+    $gated = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key free gated ' . $run, 'showon' => (string) json_encode($itemRule)]));
+    $operands = static function (string $table, int $id) use ($stored): array {
+        $params = json_decode($stored($table, 'params', $id), true);
+        $rule = json_decode((string) ($params['showon'] ?? ''), true);
+        $out = [];
+
+        if (!\is_array($rule)) {
+            return $out;
+        }
+
+        array_walk_recursive($rule, static function ($value, $key) use (&$out): void {
+            if ($key === 'operand') {
+                $out[] = $value;
+            }
+        });
+
+        return $out;
+    };
+
+    if (!class_exists('com_alfaInstallerScript', false)) {
+        require_once JPATH_ADMINISTRATOR . '/components/com_alfa/script.php';
+    }
+
+    $script = new \com_alfaInstallerScript();
+    $rewrite = new \ReflectionMethod($script, 'showonRulesByNumber');
+    $unmoved = $rewrite->invoke($script);
+    $first = [$operands('#__alfa_form_fields', $companyId), $operands('#__alfa_item_fields', $gated['id'])];
+    $again = $rewrite->invoke($script);
+    check('[KF3] fixture: the item field with a rule was saved', [$gated['saved'], $gated['error']], [true, '']);
     check(
-        '[KF3] ★ a save that sends another key saves it, with the rest of the save',
-        [$changed['saved'], $changed['error'], $stored('#__alfa_item_fields', 'field_name', $typed['id']), MultilingualHelper::getTranslatedValue(id: $typed['id'], tableName: '#__alfa_item_fields', primaryColumnName: 'id_item_field', field: 'name', langTag: $default)],
-        [true, '', 'kf-other-' . $run, 'Renamed ' . $run],
+        '[KF3] ★ the checkout rule names the field by its number; invoice_differs and the key of no field stay; the item field\'s rule stays',
+        [$unmoved, $first],
+        [[], [[$typeId . '.value', 'invoice_differs.value', 'kf_gone_' . $run . '.value'], [$plain['id'] . '.value']]],
     );
-
-    $withoutKey = $field(['id' => $typed['id'], 'name_' . $default => 'Kept by none ' . $run]);
-    unset($withoutKey['field_name']);
-    $none = $save('Itemfield', 'itemfield', $withoutKey);
-    check('[KF3] ★ a save that sends no key at all keeps the stored one', [$none['saved'], $stored('#__alfa_item_fields', 'field_name', $typed['id'])], [true, 'kf-other-' . $run]);
-
-    $emptied = $save('Itemfield', 'itemfield', $field(['id' => $typed['id'], 'field_name' => '', 'name_' . $default => 'From Name ' . $run]));
-    $taken = $save('Itemfield', 'itemfield', $field(['id' => $made['id'], 'field_name' => 'from-name-' . $run]));
     check(
-        '[KF3] ★ an empty key is made from the name; another field\'s key is given -2',
-        [$emptied['saved'], $stored('#__alfa_item_fields', 'field_name', $typed['id']), $taken['saved'], $stored('#__alfa_item_fields', 'field_name', $made['id'])],
-        [true, 'from-name-' . $run, true, 'from-name-' . $run . '-2'],
+        '[KF3] ★ a second run changes nothing',
+        [$again, [$operands('#__alfa_form_fields', $companyId), $operands('#__alfa_item_fields', $gated['id'])]],
+        [[], $first],
     );
 
     // [KF4] A page section.
@@ -284,15 +324,20 @@ try {
     // [KF5] The descriptions in words.
     $sectionDescription = Text::_('COM_ALFA_FORM_DESC_PAGESECTION_KEY');
     check(
-        '[KF5] both descriptions are drawn in words, the section\'s names the link by number; the refusals of a changed key are gone',
+        '[KF5] the section\'s key is described in words, naming the link by number; the words of an item field\'s key are gone',
         [
-            $description !== 'COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME',
             $sectionDescription !== 'COM_ALFA_FORM_DESC_PAGESECTION_KEY',
             str_contains($sectionDescription, '#section-12'),
+            Text::_('COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME'),
+            Text::_('COM_ALFA_ITEMFIELDS_FIELD_NAME'),
+            Text::_('COM_ALFA_ITEMFIELD_NAME_REQUIRED'),
             Text::_('COM_ALFA_ITEMFIELD_KEY_KEPT'),
             Text::_('COM_ALFA_PAGESECTION_KEY_KEPT'),
         ],
-        [true, true, true, 'COM_ALFA_ITEMFIELD_KEY_KEPT', 'COM_ALFA_PAGESECTION_KEY_KEPT'],
+        [
+            true, true, 'COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME', 'COM_ALFA_ITEMFIELDS_FIELD_NAME', 'COM_ALFA_ITEMFIELD_NAME_REQUIRED',
+            'COM_ALFA_ITEMFIELD_KEY_KEPT', 'COM_ALFA_PAGESECTION_KEY_KEPT',
+        ],
     );
 } finally {
     $fx->rollback();

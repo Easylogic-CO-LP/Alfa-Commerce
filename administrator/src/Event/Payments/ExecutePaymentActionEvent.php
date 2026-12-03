@@ -9,8 +9,8 @@
  * Execute Payment Action Event
  *
  * Carries both the INPUT (action, payment, order, data) and the
- * OUTPUT (layout, message, refresh, redirect), same pattern as
- * LayoutEvent in the frontend. No separate result object needed.
+ * OUTPUT (layout, message, refresh, redirect), so no separate result
+ * object is needed.
  *
  * Input (set by controller, read by plugin):
  *   $event->getAction()   -> 'mark_paid', 'view_details', etc.
@@ -182,17 +182,14 @@ class ExecutePaymentActionEvent extends AbstractImmutableEvent
         return $this->arguments['redirect'] ?? null;
     }
 
-    // Layout (same pattern as LayoutEvent)
+    // The popup's layout
 
     /**
      * Set the layout filename (without .php).
      *
-     * Matches LayoutEvent::setLayout()
-     *
      * The controller will render this layout via PluginLayoutHelper.
      *
      * @param string $layout e.g. 'action_view_details'
-     *
      *
      * @since  1.0.0
      */
@@ -202,7 +199,7 @@ class ExecutePaymentActionEvent extends AbstractImmutableEvent
     }
 
     /**
-     * Matches LayoutEvent::getLayout()
+     * The layout filename the popup renders (without .php); empty when none is set.
      *
      * @since  1.0.0
      */
@@ -214,9 +211,7 @@ class ExecutePaymentActionEvent extends AbstractImmutableEvent
     /**
      * Set the data passed to the layout's $displayData.
      *
-     * Matches LayoutEvent::setLayoutData()
-     *
-     *
+     * @param array $data The layout's $displayData.
      *
      * @since  1.0.0
      */
@@ -226,7 +221,7 @@ class ExecutePaymentActionEvent extends AbstractImmutableEvent
     }
 
     /**
-     * Matches LayoutEvent::getLayoutData()
+     * The data the layout receives as its $displayData; empty when none is set.
      *
      * @since  1.0.0
      */

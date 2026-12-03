@@ -32,7 +32,7 @@ final class ShowonSummary
      * (the field is always shown).
      *
      * @param string|array $rule The stored rule (JSON string or decoded array).
-     * @param object[] $fields The item's fields (carry ->field_name, ->display_name, ->values).
+     * @param object[] $fields The item's fields (carry ->id, ->display_name, ->values).
      *
      *
      * @since  2.0.0
@@ -43,10 +43,10 @@ final class ShowonSummary
         $valueLabels = [];
 
         foreach ($fields as $field) {
-            $name = (string) ($field->field_name ?? '');
+            $id = (int) ($field->id ?? 0);
 
-            if ($name !== '') {
-                $operandLabels[$name . '.value'] = (string) ($field->display_name ?? $name);
+            if ($id > 0) {
+                $operandLabels[$id . '.value'] = (string) ($field->display_name ?? ('#' . $id));
             }
 
             foreach ($field->values ?? [] as $value) {
@@ -60,12 +60,12 @@ final class ShowonSummary
     /**
      * Per-field summary lines for a list of field DEFINITIONS, keyed by field id:
      * the global ShowOn rule each one carries in its params, rendered for the admin
-     * list. Operand labels come from the fields themselves (machine name -> display
+     * list. Operand labels come from the fields themselves (number -> display
      * name); only fields that actually carry a rule are returned. Form-field values
      * are raw (no value pool), so the default empty $valueLabels prints them as-is;
      * a caller with a value pool (e.g. item fields) passes the id -> label map.
      *
-     * @param object[] $fields Field rows (carry ->id, ->field_name, ->name, ->params).
+     * @param object[] $fields Field rows (carry ->id, ->name, ->params).
      * @param array $valueLabels value id => label (empty for raw/free values).
      *
      * @return array<int, string> field id => summary line.
@@ -77,10 +77,10 @@ final class ShowonSummary
         $operandLabels = [];
 
         foreach ($fields as $field) {
-            $name = (string) ($field->field_name ?? '');
+            $id = (int) ($field->id ?? 0);
 
-            if ($name !== '') {
-                $operandLabels[$name . '.value'] = (string) ($field->name ?? $name);
+            if ($id > 0) {
+                $operandLabels[$id . '.value'] = trim((string) ($field->name ?? '')) ?: '#' . $id;
             }
         }
 
@@ -198,7 +198,8 @@ final class ShowonSummary
         }
 
         $operator = (string) ($rule['operator'] ?? '=');
-        $name = $operandLabels[$operand] ?? $operand;
+        $field = explode('.', $operand, 2)[0];
+        $name = $operandLabels[$operand] ?? (ctype_digit($field) ? '#' . $field : $operand);
         $op = isset(ShowonOperators::LABELS[$operator]) ? Text::_(ShowonOperators::LABELS[$operator]) : $operator;
 
         if (\in_array($operator, ShowonOperators::NO_VALUE_OPS, true)) {

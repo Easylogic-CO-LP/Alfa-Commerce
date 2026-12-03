@@ -505,12 +505,12 @@ final class OutboundConsumers
      * consumer's delivery job runs now, waiting, attention when given up, finished when taken, discarded or of a plugin
      * that takes none.
      *
-     * @param DatabaseDriver $db The connection.
+     * @param DatabaseInterface $db The connection.
      * @param string $alias The deliveries table's alias in the query.
      *
      * @since  2.3.0
      */
-    public static function workSql(DatabaseDriver $db, string $alias): string
+    public static function workSql(DatabaseInterface $db, string $alias): string
     {
         $state = $db->quoteName($alias . '.state');
         $running = 'EXISTS (SELECT 1 FROM ' . $db->quoteName(Tasks::TABLE, 'j') . ' WHERE ' . $db->quoteName('j.type') . ' = ' . $db->quote(Tasks::TYPE_JOB)

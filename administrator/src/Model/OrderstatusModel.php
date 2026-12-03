@@ -718,8 +718,8 @@ class OrderstatusModel extends AlfaAdminModel
 
         // Rule 2: the customer cancel role belongs to a cancellation status only. A flag the save leaves out keeps
         // its stored value.
-        $customerCancel = (int) ($data['is_customer_cancel'] ?? $prev?->is_customer_cancel ?? 0) === 1;
-        $cancelled = (int) ($data['is_cancelled'] ?? $prev?->is_cancelled ?? 0) === 1;
+        $customerCancel = (int) ($data['is_customer_cancel'] ?? $prev->is_customer_cancel ?? 0) === 1;
+        $cancelled = (int) ($data['is_cancelled'] ?? $prev->is_cancelled ?? 0) === 1;
 
         if ($customerCancel && !$cancelled) {
             Factory::getApplication()->enqueueMessage(

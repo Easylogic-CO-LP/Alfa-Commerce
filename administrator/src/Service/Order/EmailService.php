@@ -2772,7 +2772,7 @@ class EmailService
 
             $out[] = (object) [
                 'method' => (string) ($row->payment_method ?? ''),
-                'amount' => ($isRefund && $amount !== '' ? '−' : '') . $amount,
+                'amount' => ($isRefund && $amount !== '' ? "\u{2212}" : '') . $amount,
                 'status' => self::statusLabel(status: (string) ($row->transaction_status ?? '')),
             ];
         }

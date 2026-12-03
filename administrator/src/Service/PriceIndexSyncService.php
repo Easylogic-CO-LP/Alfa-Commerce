@@ -394,7 +394,7 @@ class PriceIndexSyncService
     /**
      * The contexts each visitor reads, by the visitor's pricing key, for this process.
      *
-     * @var array<string, array{context: int, customer: int}|null>
+     * @var array<string, array{context: int, customer: int, ready: bool}|null>
      * @since  2.3.0
      */
     private static array $resolved = [];

@@ -30,7 +30,12 @@
  *   [TT8] ★ a block variable alone in its paragraph takes the paragraph's place; one in a sentence does not.
  *   [TT9] ★ the save's warning: an old name ({alfafield 3}), a misspelt one ({afeild 3}) and a variable that cannot be
  *         read are named, each once, with the reason; Joomla's own tokens ({field 3}, {loadmodule x}) and the shop's
- *         own words in braces ({S M}) are not; the name meant is offered.
+ *         own words in braces ({S M}) are not; the name meant is offered, and the line the shop reads names the token
+ *         as typed and the one meant ({afeild 3}: did you mean {afield 3}?).
+ *   [TT10] ★ one variable alone: {ashipping} alone in its paragraph, spaces around it, is a text of one variable (a
+ *         section of it needs no title); words around it, a second variable, or one not recognised are not. ★ The
+ *         block: {ashipping} holds the shipping block, {ashipping show=label} and {ashipping 2} do not, nor does
+ *         {apayment} the shipping one.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/text-tokens-suite.php
  *
@@ -71,6 +76,8 @@ $container->alias('session', 'session.cli')
 $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
 $app->createExtensionNamespaceMap();
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 
 $pass = 0;
 $fail = 0;
@@ -212,6 +219,38 @@ $check('[TT9] ★ old names, misspelt names and unreadable variables are named o
         ['typed' => '{aitem}', 'reason' => TextTokens::NAMES_NOTHING],
     ]);
 $check('[TT9] the name meant is offered', [TextTokens::meant('alfafield'), TextTokens::meant('afeild'), TextTokens::meant('alfacategory'), TextTokens::meant('banner')], ['afield', 'afield', 'acategory', '']);
+$told = TextTokens::notices('<p>{afeild 3 show=value} {alfafield 3} {afield 3 shw=x} {afield 3}</p>');
+$check('[TT9] ★ the line the shop reads names the token as typed and the one meant, one line each',
+    [
+        \count($told),
+        str_contains($told[0] ?? '', '{afeild 3 show=value}') && str_contains($told[0] ?? '', '{afield 3 show=value}'),
+        str_contains($told[1] ?? '', '{alfafield 3}') && str_contains($told[1] ?? '', '{afield}'),
+        str_contains($told[2] ?? '', '{afield 3 shw=x}'),
+    ],
+    [3, true, true, true]);
+
+echo "\none variable alone\n";
+$single = static function (string $text): ?array {
+    $token = TextTokens::single($text);
+
+    return $token === null ? null : [$token->name, $token->id];
+};
+$check('[TT10] ★ a text of one variable alone, spaces and an empty paragraph around it, names it',
+    [$single('<p>{ashipping}</p>'), $single("<p>&nbsp;{afield 3}\u{00A0}</p>\n<p></p>"), $single('{aproduct weight}')],
+    [['ashipping', 0], ['afield', 3], ['aproduct', 0]]);
+$check('[TT10] ★ words around it, a second variable, one not recognised or none: not a text of one variable',
+    [$single('<p>Ships with {ashipping}</p>'), $single('<p>{afield 3}</p><p>{afield 4}</p>'), $single('<p>{afeild 3}</p>'), $single('<p>{afield 3 show=both}</p>'), $single('<p>Words</p>')],
+    [null, null, null, null, null]);
+$check('[TT10] ★ {ashipping} holds the shipping block; show=label, a method\'s number or {apayment} do not',
+    [
+        TextTokens::holdsBlock('<p>We ship:</p><p>{ashipping}</p>', TextTokens::SHIPPING),
+        TextTokens::holdsBlock('<p>{ashipping show=label}</p>', TextTokens::SHIPPING),
+        TextTokens::holdsBlock('<p>{ashipping 2}</p>', TextTokens::SHIPPING),
+        TextTokens::holdsBlock('<p>{apayment}</p>', TextTokens::SHIPPING),
+        TextTokens::holdsBlock('<p>{apayment}</p>', TextTokens::PAYMENT),
+        TextTokens::holdsBlock('<p>{afield 3}</p>', TextTokens::FIELD),
+    ],
+    [true, false, false, false, true, false]);
 
 echo "\ntext tokens: {$pass} passed, {$fail} failed\n";
 

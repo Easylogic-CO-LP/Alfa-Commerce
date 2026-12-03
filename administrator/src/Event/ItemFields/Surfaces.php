@@ -113,11 +113,11 @@ final class Surfaces
      * Append one contributor's surfaces onto the page slot map, in insertion
      * order, carrying an optional showon attribute string for the descriptor.
      * An item-field contributor passes its field, so each descriptor carries
-     * fieldId, fieldName and fieldType and a template can pick or skip it
+     * fieldId and fieldType and a template can pick or skip it
      * ({@see \Alfa\Component\Alfa\Site\Helper\Surface::render()}) and a template
      * override of one field or one field type can take over its rendering (the
      * layout item.field); any other contributor (payment, shipment, feature
-     * plugin) leaves all three null.
+     * plugin) leaves both null.
      *
      * @param array $target The page slot map, by reference (slot => list of descriptors).
      * @param object $event The contributor's event.
@@ -134,7 +134,6 @@ final class Surfaces
         foreach (self::collect($event, $ownerGroup, $ownerName) as $slot => $descriptor) {
             $descriptor['showon'] = $showon;
             $descriptor['fieldId'] = $field !== null ? (int) $field->id : null;
-            $descriptor['fieldName'] = $field !== null ? (string) ($field->field_name ?? '') : null;
             $descriptor['fieldType'] = $field !== null ? (string) ($field->type ?? '') : null;
             $target[$slot][] = $descriptor;
         }
@@ -160,9 +159,10 @@ final class Surfaces
     /**
      * Build the showon DOM-attribute string for a field: conditional visibility,
      * the same contract as the checkout form. Carried in the descriptor so the
-     * surface keeps its field's show/hide behaviour wherever it renders.
+     * surface keeps its field's show/hide behaviour wherever it renders. The name is
+     * the field's number, the prefix of its address in a rule (12.value).
      *
-     * @param object $field The field definition (field_name, type, params_decoded).
+     * @param object $field The field definition (id, type, params_decoded).
      *
      * @return string The data-showon-* attribute string (always at least name/type).
      *
@@ -175,7 +175,7 @@ final class Surfaces
         $rule = is_array($rule) ? json_encode($rule) : (string) $rule;
         $effect = (string) ($params['showon_effect'] ?? 'hide');
 
-        $attr = ' data-showon-name="' . htmlspecialchars((string) ($field->field_name ?? ''), ENT_QUOTES, 'UTF-8') . '"';
+        $attr = ' data-showon-name="' . (int) ($field->id ?? 0) . '"';
         $attr .= ' data-showon-type="' . htmlspecialchars((string) ($field->type ?? ''), ENT_QUOTES, 'UTF-8') . '"';
 
         if ($rule !== '' && $rule !== '[]' && $rule !== '{}' && $rule !== 'null') {

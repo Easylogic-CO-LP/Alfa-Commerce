@@ -103,6 +103,23 @@
       }
     },
     {
+      "name": "com_alfa.section-variables",
+      "type": "style",
+      "uri": "com_alfa/admin/section-variables.min.css"
+    },
+    {
+      "name": "com_alfa.section-variables",
+      "type": "script",
+      "uri": "com_alfa/admin/section-variables.min.js",
+      "dependencies": [
+        "core",
+        "editors"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.email-positions",
       "type": "style",
       "uri": "com_alfa/admin/email-positions.min.css"
@@ -637,7 +654,7 @@
     {
       "name": "com_alfa.orders",
       "type": "style",
-      "uri": "com_alfa/site/orders.css",
+      "uri": "com_alfa/site/orders.min.css",
       "dependencies": [
         "com_alfa.general"
       ]

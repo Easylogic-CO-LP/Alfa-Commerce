@@ -363,19 +363,20 @@ final class ItemFieldValueService
     }
 
     /**
-     * An item field named by its id or its field_name; null for none.
+     * An item field named by its id: the id when the field exists, null for none.
      *
-     * @param int|string $field The field's id, or its field_name.
+     * @param int $field The field's id.
      *
      * @since  2.3.0
      */
-    public static function fieldId(int|string $field): ?int
+    public static function fieldId(int $field): ?int
     {
+        if ($field <= 0) {
+            return null;
+        }
+
         $db = self::db();
-        $where = \is_int($field) || ctype_digit($field)
-            ? $db->quoteName('id') . ' = ' . (int) $field
-            : $db->quoteName('field_name') . ' = ' . $db->quote($field);
-        $id = $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $where)->loadResult();
+        $id = $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . $field)->loadResult();
 
         return $id === null ? null : (int) $id;
     }
@@ -398,12 +399,12 @@ final class ItemFieldValueService
     }
 
     /**
-     * Values as an answer names them, whatever their field: the field (id and field_name), the code and the texts of
-     * every content language (name, alias), by value id.
+     * Values as an answer names them, whatever their field: the field's id, the code and the texts of every content
+     * language (name, alias), by value id.
      *
      * @param list<int> $valueIds The values.
      *
-     * @return array<int, array{field_id: int, field_name: string, code: ?string, translations: array<string, array{name: string, alias: string}>}>
+     * @return array<int, array{field_id: int, code: ?string, translations: array<string, array{name: string, alias: string}>}>
      *
      * @since  2.3.0
      */
@@ -417,8 +418,8 @@ final class ItemFieldValueService
 
         $db = self::db();
         $rows = $db->setQuery(
-            'SELECT v.id, v.item_field_id, v.code, f.field_name FROM ' . $db->quoteName('#__alfa_item_field_values', 'v') . ' INNER JOIN '
-            . $db->quoteName('#__alfa_item_fields', 'f') . ' ON f.id = v.item_field_id WHERE v.id IN (' . implode(',', $valueIds) . ')',
+            'SELECT v.id, v.item_field_id, v.code FROM ' . $db->quoteName('#__alfa_item_field_values', 'v')
+            . ' WHERE v.id IN (' . implode(',', $valueIds) . ')',
         )->loadAssocList('id') ?: [];
         $texts = MultilingualHelper::getMultilingualDataForIds(ids: $valueIds, primaryColumnName: 'id_item_field_value', tableName: '#__alfa_item_field_values');
         $out = [];
@@ -432,8 +433,8 @@ final class ItemFieldValueService
                 $translations[$key] = ['name' => (string) ($text['name'] ?? ''), 'alias' => (string) ($text['alias'] ?? '')];
             }
 
-            $out[(int) $id] = ['field_id' => (int) $row['item_field_id'], 'field_name' => (string) $row['field_name'],
-                'code' => $row['code'] === null ? null : (string) $row['code'], 'translations' => $translations];
+            $out[(int) $id] = ['field_id' => (int) $row['item_field_id'], 'code' => $row['code'] === null ? null : (string) $row['code'],
+                'translations' => $translations];
         }
 
         return $out;

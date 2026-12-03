@@ -48,7 +48,6 @@ class ItemfieldsModel extends AlfaListModel
                 'state', 'a.state',
                 'type', 'a.type',
                 'informational', 'a.informational',
-                'field_name', 'a.field_name',
                 // Translatable: resolved via the lang-table COALESCE alias.
                 'name',
             ];
@@ -197,7 +196,7 @@ class ItemfieldsModel extends AlfaListModel
             $query->where('a.informational = ' . (int) $informational);
         }
 
-        // Filter by search in name / machine key.
+        // Filter by search in the name.
         $search = $this->getState('filter.search');
 
         if (!empty($search)) {
@@ -206,8 +205,7 @@ class ItemfieldsModel extends AlfaListModel
             } else {
                 $search = $db->quote('%' . $db->escape($search, true) . '%');
                 // HAVING: `name` is the COALESCE alias from the lang join.
-                $query->having('( ' . $db->quoteName('name') . ' LIKE ' . $search
-                    . ' OR a.field_name LIKE ' . $search . ' )');
+                $query->having($db->quoteName('name') . ' LIKE ' . $search);
             }
         }
 

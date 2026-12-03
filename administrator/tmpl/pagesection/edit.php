@@ -74,18 +74,27 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="col-lg-9">
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_PAGESECTION_FS_CONTENT'); ?></legend>
-                <?php echo $this->form->renderField('type'); ?>
-                <?php echo $this->form->renderField('field_id'); ?>
-                <?php echo $this->form->renderField('body'); ?>
+                <?php // Where the page shows it first, then its text with the Variables panel beside the editor. ?>
+                <?php echo $this->form->renderField('placement'); ?>
+                <div class="row">
+                    <div class="col-xl-8">
+                        <?php echo $this->form->renderField('body'); ?>
+                    </div>
+                    <div class="col-xl-4">
+                        <?php echo $this->form->getInput('variables'); ?>
+                    </div>
+                </div>
             </fieldset>
         </div>
         <div class="col-lg-3">
-            <?php // Beside the content, as a module's position, status and access are: where the page shows it, whether
-                  // it is published, who sees it and which products show it. ?>
-            <?php echo $this->form->renderField('placement'); ?>
+            <?php // Beside the content, as a module's status and access are: whether it is published, who sees it and
+                  // which products show it, with how many that is. ?>
             <?php echo $this->form->renderField('state'); ?>
             <?php echo $this->form->renderField('access'); ?>
             <?php echo $this->form->renderField('categories'); ?>
+            <?php echo $this->form->renderField('with_subcategories'); ?>
+            <?php echo $this->form->renderField('excluded_categories'); ?>
+            <?php echo $this->form->renderField('reach'); ?>
         </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>

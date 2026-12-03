@@ -29,7 +29,8 @@
         <!-- What the storefront shows where a text the shop writes as content (a description, a meta description, a
              product page section's body, a product's own label) has no translation in the page's language
              (MultilingualHelper::CONTENT_TEXTS, read where the texts are read). Names and titles always show the
-             default language's. The administrator and the REST API are not affected. -->
+             default language's. An empty box in the administrator shows faintly what this choice shows; the
+             REST API and the administrator's lists always read the default language's. -->
         <fieldset name="general_languages" label="COM_ALFA_CONFIG_FIELDSET_LANGUAGES">
             <field
                     name="missing_text_translation"

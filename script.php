@@ -183,7 +183,10 @@ class com_alfaInstallerScript extends InstallerScript
      * Columns no code reads: written only as empty or never at all. The installation drops each one a table
      * still has ({@see self::dropLeftoverColumns()}). The orders' invoice_number was never written either: the order
      * number is the order's id (EmailService::orderNumber()). The discounts' tag_list_show and tag_item_show are carried
-     * into their positions first ({@see self::discountTagPlaces()}).
+     * into their positions first ({@see self::discountTagPlaces()}). The page sections' type and field_id: a section is
+     * a text with variables, {ashipping} or {afield 3}, and no longer of a type. The item fields' field_name: a field is
+     * named by its id everywhere, and the visibility rules that named one by it are given its number first
+     * ({@see self::showonRulesByNumber()}).
      *
      * @var array<string, string[]>
      * @since 2.2.1
@@ -194,6 +197,8 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_order_cart_rule' => ['id_order_invoice'],
         '#__alfa_order_shipments' => ['id_order_invoice'],
         '#__alfa_discounts' => ['tag_list_show', 'tag_item_show'],
+        '#__alfa_page_sections' => ['type', 'field_id'],
+        '#__alfa_item_fields' => ['field_name'],
     ];
 
     /**
@@ -237,6 +242,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_item_sections',
         '#__alfa_page_sections',
         '#__alfa_page_section_categories',
+        '#__alfa_page_section_excluded_categories',
         '#__alfa_places_tree',
     ];
 
@@ -357,10 +363,11 @@ class com_alfaInstallerScript extends InstallerScript
             'id_dispute' => ["int(11) DEFAULT NULL COMMENT 'Chargeback or reversal: the dispute that booked this row; written once, by the ledger'", 'id_reversed_payment'],
         ],
         '#__alfa_page_sections' => [
-            'placement' => ["varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content'", 'field_id'],
+            'placement' => ["varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content'", 'section_key'],
             'publish_up' => ["datetime DEFAULT NULL COMMENT 'UTC: the section is shown from this moment; NULL = no start'", 'state'],
             'publish_down' => ["datetime DEFAULT NULL COMMENT 'UTC: the section is shown until this moment and not after it; NULL = no end'", 'publish_up'],
             'access' => ["int(11) UNSIGNED NOT NULL DEFAULT 1 COMMENT 'The Joomla viewing access level (#__viewlevels) a visitor needs to be shown the section; 1 = Public'", 'publish_down'],
+            'with_subcategories' => ["tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only'", 'access'],
         ],
         '#__alfa_item_sections' => [
             'page_section_id' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own'", 'item_id'],
@@ -1083,225 +1090,6 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * Carry over, once, what a build of this version kept before the page sections became records. The general
-     * sections of the Options (product_sections) become page sections in the order of their numbers, each with its key,
-     * its title and body per language and its categories, and leave the Options. An informational field placed in a
-     * section of its own (the placement section, no longer offered) gets a field page section and is set to Not shown
-     * automatically, so its page looks as before; a field the customer chooses placed there goes back to the default.
-     * A product's own section that named a general section by its key names that page section by its id, its number
-     * becomes its order, and the two old columns go; one that replaced it with an empty body hid it there, so its switch
-     * Hide this section on this product is set. A section that is there already is not made twice, so the step
-     * runs again harmlessly, and a shop with none of it is left alone. No release carried that shape. A failure is
-     * logged and said, never a failed installation: what is left is done by the next one.
-     *
-     * @return  void
-     * @since   2.3.0
-     */
-    private function convertPageSections(): void
-    {
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $records = \Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords::class;
-        $options = \Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions::class;
-        $itemSections = $db->replacePrefix('#__alfa_item_sections');
-
-        try {
-            $stored = $options::stored(db: $db);
-            $general = array_values(array_filter((array) ($stored['product_sections'] ?? []), 'is_array'));
-            $fields = $db->setQuery(
-                'SELECT ' . implode(', ', $db->quoteName(['id', 'field_name', 'informational']))
-                . ' FROM ' . $db->quoteName('#__alfa_item_fields')
-                . ' WHERE ' . $db->quoteName('placement') . ' = ' . $db->quote('section'),
-            )->loadAssocList() ?: [];
-            $columns = array_map('strval', $db->setQuery(
-                'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
-                . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
-                . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($itemSections),
-            )->loadColumn() ?: []);
-            $oldRows = \in_array('section_key', $columns, true);
-
-            if (!\array_key_exists('product_sections', $stored) && $fields === [] && !$oldRows) {
-                return;
-            }
-
-            \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::ensureLangSchema(tableName: $records::TABLE, primaryColumnName: $records::LANG_PK, fields: $records::TEXTS);
-            $ordering = (int) $db->setQuery('SELECT MAX(' . $db->quoteName('ordering') . ') FROM ' . $db->quoteName($records::TABLE))->loadResult();
-            $made = 0;
-
-            // The general sections, by their numbers; rows of one number keep their order in the list.
-            usort($general, static fn (array $a, array $b): int => (int) ($a['ordering'] ?? 0) <=> (int) ($b['ordering'] ?? 0));
-
-            foreach ($general as $row) {
-                $key = $records::key((string) ($row['key'] ?? ''));
-                $key = $records::reserved($key) ? $key . '-section' : $key;
-
-                if ($key === '' || $this->pageSectionId(db: $db, where: $db->quoteName('section_key') . ' = ' . $db->quote($key)) > 0) {
-                    continue;
-                }
-
-                $this->addPageSection(db: $db, key: $key, type: 'text', fieldId: 0, ordering: ++$ordering, texts: $row, categories: (array) ($row['categories'] ?? []));
-                $made++;
-            }
-
-            // The fields placed in a section of their own.
-            foreach ($fields as $field) {
-                $fieldId = (int) $field['id'];
-                $informational = (int) $field['informational'] === 1;
-
-                if ($informational && $this->pageSectionId(db: $db, where: $db->quoteName('type') . ' = ' . $db->quote('field') . ' AND ' . $db->quoteName('field_id') . ' = ' . $fieldId) === 0) {
-                    $key = $records::freeKey(db: $db, key: $records::key((string) $field['field_name']) ?: 'field-' . $fieldId, id: 0);
-                    $this->addPageSection(db: $db, key: $key, type: 'field', fieldId: $fieldId, ordering: ++$ordering, texts: [], categories: []);
-                    $made++;
-                }
-
-                $db->setQuery(
-                    'UPDATE ' . $db->quoteName('#__alfa_item_fields')
-                    . ' SET ' . $db->quoteName('placement') . ' = ' . $db->quote($informational ? 'manual' : 'specifications')
-                    . ' WHERE ' . $db->quoteName('id') . ' = ' . $fieldId,
-                )->execute();
-            }
-
-            // The products' own sections: the general section by its key becomes the page section by its id.
-            if ($oldRows) {
-                $db->setQuery(
-                    'UPDATE ' . $db->quoteName('#__alfa_item_sections') . ' AS ' . $db->quoteName('s')
-                    . ' LEFT JOIN ' . $db->quoteName($records::TABLE) . ' AS ' . $db->quoteName('p')
-                    . ' ON ' . $db->quoteName('p.section_key') . ' = ' . $db->quoteName('s.section_key') . ' AND ' . $db->quoteName('s.section_key') . ' <> ' . $db->quote('')
-                    . ' SET ' . $db->quoteName('s.page_section_id') . ' = COALESCE(' . $db->quoteName('p.id') . ', 0),'
-                    . ' ' . $db->quoteName('s.ordering') . ' = ' . $db->quoteName('s.position'),
-                )->execute();
-
-                // An empty body hid the general section it replaced: the switch says so now, as an empty body shows it.
-                $sectionsClass = \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections::class;
-                $replacing = array_map('intval', $db->setQuery(
-                    'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_item_sections')
-                    . ' WHERE ' . $db->quoteName('page_section_id') . ' > 0',
-                )->loadColumn() ?: []);
-                $texts = $replacing === [] ? [] : \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getMultilingualDataForIds(
-                    ids:               $replacing,
-                    primaryColumnName: $sectionsClass::LANG_PK,
-                    tableName:         $sectionsClass::TABLE,
-                );
-                $hide = array_values(array_filter(
-                    $replacing,
-                    static fn (int $id): bool => !$sectionsClass::hasContent(array_map('strval', array_column($texts[$id] ?? [], 'body'))),
-                ));
-
-                if ($hide !== []) {
-                    $db->setQuery(
-                        'UPDATE ' . $db->quoteName('#__alfa_item_sections') . ' SET ' . $db->quoteName('hidden') . ' = 1'
-                        . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(', ', $hide) . ')',
-                    )->execute();
-                }
-
-                $keys = array_map('strval', array_column($db->setQuery('SHOW KEYS FROM ' . $db->quoteName('#__alfa_item_sections'))->loadAssocList() ?: [], 'Key_name'));
-
-                if (\in_array('idx_item_position', $keys, true)) {
-                    $db->setQuery('ALTER TABLE ' . $db->quoteName('#__alfa_item_sections') . ' DROP KEY ' . $db->quoteName('idx_item_position'))->execute();
-                }
-
-                $db->setQuery(
-                    'ALTER TABLE ' . $db->quoteName('#__alfa_item_sections')
-                    . ' DROP COLUMN ' . $db->quoteName('section_key') . ', DROP COLUMN ' . $db->quoteName('position'),
-                )->execute();
-            }
-
-            if (\array_key_exists('product_sections', $stored)) {
-                unset($stored['product_sections']);
-                $options::write(params: $stored, db: $db);
-            }
-
-            self::maintenanceLog(
-                line: sprintf(
-                    'Update to %s: the page sections of a build before they became records were carried over: %d page sections made, %d fields placed in a section of their own%s.',
-                    self::SCHEMA_VERSION,
-                    $made,
-                    \count($fields),
-                    $oldRows ? ', the products\' own sections named by id' : '',
-                ),
-                priority: \Joomla\CMS\Log\Log::INFO,
-            );
-        } catch (\Throwable $e) {
-            $message = $this->installerText(
-                key:      'COM_ALFA_INSTALL_PAGE_SECTIONS_FAILED',
-                fallback: 'Alfa Commerce %1$s could not carry over the sections of an earlier build into Product data > Sections: %2$s Install the package again; what is left is carried over then.',
-                values:   [$this->packageVersion, $e->getMessage()],
-            );
-            Factory::getApplication()->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
-        }
-    }
-
-    /**
-     * The id of the first page section a condition finds, or 0.
-     *
-     * @param   \Joomla\Database\DatabaseInterface  $db     The database.
-     * @param   string                               $where  The condition, quoted.
-     *
-     * @return  int
-     * @since   2.3.0
-     */
-    private function pageSectionId(\Joomla\Database\DatabaseInterface $db, string $where): int
-    {
-        return (int) $db->setQuery(
-            'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_page_sections') . ' WHERE ' . $where . ' ORDER BY ' . $db->quoteName('id'),
-            0,
-            1,
-        )->loadResult();
-    }
-
-    /**
-     * Make one published page section with its texts per language and its categories.
-     *
-     * @param   \Joomla\Database\DatabaseInterface  $db          The database.
-     * @param   string                               $key         Its key, free.
-     * @param   string                               $type        Its type.
-     * @param   int                                  $fieldId     The field a field section shows, else 0.
-     * @param   int                                  $ordering    Its place in the list.
-     * @param   array                                $texts       title and body, each as {language: text}.
-     * @param   array                                $categories  The categories it applies to.
-     *
-     * @return  void
-     * @since   2.3.0
-     */
-    private function addPageSection(\Joomla\Database\DatabaseInterface $db, string $key, string $type, int $fieldId, int $ordering, array $texts, array $categories): void
-    {
-        $helper = \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::class;
-        $records = \Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords::class;
-
-        $db->setQuery(
-            'INSERT INTO ' . $db->quoteName($records::TABLE)
-            . ' (' . implode(', ', $db->quoteName(['section_key', 'type', 'field_id', 'state', 'modified', 'ordering'])) . ')'
-            . ' VALUES (' . implode(', ', [$db->quote($key), $db->quote($type), $fieldId, 1, $db->quote(Factory::getDate()->toSql()), $ordering]) . ')',
-        )->execute();
-        $id = (int) $db->insertid();
-        $flat = [];
-
-        foreach ($records::TEXTS as $column) {
-            $map = $texts[$column] ?? [];
-            $map = \is_string($map) ? (json_decode($map, true) ?: []) : (array) $map;
-
-            foreach ($map as $language => $text) {
-                $tag = $helper::normaliseTag((string) $language);
-
-                if ($tag !== '' && \is_scalar($text)) {
-                    $flat[$helper::buildLangFieldKey($column, $tag)] = (string) $text;
-                }
-            }
-        }
-
-        if ($flat !== []) {
-            $helper::saveMultilingualData(currentId: $id, primaryColumnName: $records::LANG_PK, tableName: $records::TABLE, data: $flat, aliasFields: []);
-        }
-
-        foreach (array_unique(array_filter(array_map('intval', $categories))) as $category) {
-            $db->setQuery(
-                'INSERT INTO ' . $db->quoteName($records::CATEGORIES)
-                . ' (' . implode(', ', $db->quoteName(['page_section_id', 'category_id'])) . ') VALUES (' . $id . ', ' . $category . ')',
-            )->execute();
-        }
-    }
-
-    /**
      * Create the tables this release adds ({@see self::NEW_TABLES}), each only where the site lacks it.
      *
      * The table's presence is read first, from the database's catalogue, so a fresh install (the install SQL
@@ -1493,6 +1281,173 @@ class com_alfaInstallerScript extends InstallerScript
 
             return false;
         }
+    }
+
+    /**
+     * The visibility rules name a field by its number (7.value) where they named it by its key (colour.value): a checkout
+     * field's name may change and an item field's key is dropped ({@see self::LEFTOVER_COLUMNS}), and a rule by number
+     * keeps working through both. The rules are those of the checkout fields
+     * (#__alfa_form_fields) and of the item fields, the products' and the variants' own among them
+     * (#__alfa_item_fields, #__alfa_item_field_overrides, #__alfa_item_combination_field_params), each in its params'
+     * showon. Every operand that names a field of its family by key is given that field's number
+     * ({@see self::operandsByNumber()}); a row is written back only when one changed. An operand that is a number
+     * already, or names no field of the family (a field deleted since, or a surface of the checkout such as
+     * invoice_differs), stays as it is, so a second run changes nothing. A family whose fields carry no key any more
+     * has its rules by number already. A table that refuses is named in a warning and the maintenance log, keeps its
+     * rules as they are and the shop works; the next installation carries them, so the keys of that family stay till
+     * then. It never fails the installation.
+     *
+     * @return  string[] The fields' tables whose rules still name keys: their keys stay this time.
+     * @since   2.3.0
+     */
+    private function showonRulesByNumber(): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $families = [
+            '#__alfa_form_fields' => ['#__alfa_form_fields' => ['id']],
+            '#__alfa_item_fields' => [
+                '#__alfa_item_fields' => ['id'],
+                '#__alfa_item_field_overrides' => ['item_id', 'field_id'],
+                '#__alfa_item_combination_field_params' => ['scope', 'scope_id', 'field_id'],
+            ],
+        ];
+        $columnsOf = static fn (string $table): array => array_map('strval', $db->setQuery(
+            'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+            . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+            . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($db->replacePrefix($table)),
+        )->loadColumn() ?: []);
+        $unmoved = [];
+
+        foreach ($families as $fieldsTable => $ruleTables) {
+            try {
+                if (!\in_array('field_name', $columnsOf($fieldsTable), true)) {
+                    continue;
+                }
+
+                // A key that is a number names no field by key: such an operand is read as the number it is.
+                $ids = [];
+
+                $fieldsQuery = $db->getQuery(true)
+                    ->select($db->quoteName(['id', 'field_name']))
+                    ->from($db->quoteName($fieldsTable));
+
+                foreach ($db->setQuery($fieldsQuery)->loadObjectList() ?: [] as $field) {
+                    $key = (string) $field->field_name;
+
+                    if ($key !== '' && !ctype_digit($key)) {
+                        $ids[$key] ??= (int) $field->id;
+                    }
+                }
+
+                if ($ids === []) {
+                    continue;
+                }
+
+                $rewritten = 0;
+
+                foreach ($ruleTables as $table => $primary) {
+                    $columns = $columnsOf($table);
+
+                    if (!\in_array('params', $columns, true) || array_diff($primary, $columns) !== []) {
+                        continue;
+                    }
+
+                    $rulesQuery = $db->getQuery(true)
+                        ->select($db->quoteName([...$primary, 'params']))
+                        ->from($db->quoteName($table))
+                        ->where($db->quoteName('params') . ' LIKE ' . $db->quote('%showon%'));
+                    $rows = $db->setQuery($rulesQuery)->loadAssocList() ?: [];
+
+                    foreach ($rows as $row) {
+                        $params = json_decode((string) $row['params'], true);
+
+                        if (!\is_array($params) || empty($params['showon'])) {
+                            continue;
+                        }
+
+                        $stored = $params['showon'];
+                        $rule = \is_string($stored) ? json_decode($stored, true) : $stored;
+
+                        if (!\is_array($rule)) {
+                            continue;
+                        }
+
+                        $byNumber = self::operandsByNumber(node: $rule, ids: $ids);
+
+                        if ($byNumber === $rule) {
+                            continue;
+                        }
+
+                        $params['showon'] = \is_string($stored) ? json_encode($byNumber, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : $byNumber;
+                        $where = array_map(static fn (string $column): string => $db->quoteName($column) . ' = ' . $db->quote((string) $row[$column]), $primary);
+                        $db->setQuery(
+                            'UPDATE ' . $db->quoteName($table)
+                            . ' SET ' . $db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))
+                            . ' WHERE ' . implode(' AND ', $where),
+                        )->execute();
+                        $rewritten++;
+                    }
+                }
+
+                if ($rewritten > 0) {
+                    self::maintenanceLog(
+                        line: sprintf('Update to %s: %d visibility rules of %s name their fields by number.', self::SCHEMA_VERSION, $rewritten, $db->replacePrefix($fieldsTable)),
+                        priority: \Joomla\CMS\Log\Log::INFO,
+                    );
+                }
+            } catch (\Throwable $e) {
+                $message = $this->installerText(
+                    key:      'COM_ALFA_INSTALL_SHOWON_BY_NUMBER_FAILED',
+                    fallback: 'Alfa Commerce %1$s could not make the visibility rules of %2$s name their fields by number: %3$s. The rules and the fields\' keys stay as they are; the next installation carries them.',
+                    values:   [$this->packageVersion, $db->replacePrefix($fieldsTable), $e->getMessage()],
+                );
+                Factory::getApplication()->enqueueMessage($message, 'warning');
+                self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
+                $unmoved[] = $fieldsTable;
+            }
+        }
+
+        return $unmoved;
+    }
+
+    /**
+     * A visibility rule whose operands name their fields by number: colour.value becomes 7.value when the field keyed
+     * colour is 7, in every group at any depth. An operand that is a number already, or whose key names no field, is
+     * left as it is. For example, {"rules": [{"operand": "colour.value"}, {"match": "any", "rules": [{"operand":
+     * "size.value"}, {"operand": "invoice_differs.value"}]}]} with colour 7 and size 9 gives 7.value, 9.value and
+     * invoice_differs.value.
+     *
+     * @param   array               $node  The rule, or a group of it.
+     * @param   array<string, int>  $ids   The family's fields: key => number.
+     *
+     * @return  array The rule with its operands by number.
+     * @since   2.3.0
+     */
+    private static function operandsByNumber(array $node, array $ids): array
+    {
+        if (!\is_array($node['rules'] ?? null)) {
+            return $node;
+        }
+
+        foreach ($node['rules'] as $index => $child) {
+            if (!\is_array($child)) {
+                continue;
+            }
+
+            if (isset($child['rules'])) {
+                $node['rules'][$index] = self::operandsByNumber(node: $child, ids: $ids);
+
+                continue;
+            }
+
+            [$field, $facet] = explode('.', (string) ($child['operand'] ?? ''), 2) + [1 => 'value'];
+
+            if (!ctype_digit($field) && isset($ids[$field])) {
+                $node['rules'][$index]['operand'] = $ids[$field] . '.' . $facet;
+            }
+        }
+
+        return $node;
     }
 
     /**
@@ -2266,16 +2221,21 @@ class com_alfaInstallerScript extends InstallerScript
             return true;
         }
 
-        // 0. The columns no code reads are gone, the tables and columns this release adds are there, then the Alfa tables
-        //    are at this package's schema: say so among them.
-        $this->dropLeftoverColumns(keep: $this->discountTagPlaces() ? [] : ['#__alfa_discounts']);
+        // 0. The visibility rules name their fields by number, the columns no code reads are gone, the tables and columns
+        //    this release adds are there, then the Alfa tables are at this package's schema: say so among them.
+        $keep = $this->showonRulesByNumber();
+
+        if (!$this->discountTagPlaces()) {
+            $keep[] = '#__alfa_discounts';
+        }
+
+        $this->dropLeftoverColumns(keep: $keep);
         $this->recreateItemLabels();
         $this->createMissingTables();
         $this->addMissingColumns();
         $this->keyDiscountUnits();
         $this->addMissingKeys();
         $this->keyPlaceColumns();
-        $this->convertPageSections();
         $this->exactPriceValues();
         $this->wideMetaValues();
         $this->migratePriceIndex(type: $type);
@@ -2595,7 +2555,13 @@ class com_alfaInstallerScript extends InstallerScript
 
         foreach ($filled['duplicates'] as $sku => $units)
         {
-            $named[] = htmlspecialchars((string) $sku, ENT_QUOTES, 'UTF-8') . ' (' . implode(', ', $units) . ')';
+            // Each unit's label is kept as a text's parameter (the product's name in every content language), said
+            // here in the language of the one updating.
+            $labels = array_map(
+                static fn (mixed $unit): string => htmlspecialchars(\Alfa\Component\Alfa\Administrator\Helper\NotificationText::readParameter($unit), ENT_QUOTES, 'UTF-8'),
+                $units,
+            );
+            $named[] = htmlspecialchars((string) $sku, ENT_QUOTES, 'UTF-8') . ' (' . implode(', ', $labels) . ')';
         }
 
         $app->enqueueMessage($this->installerText(

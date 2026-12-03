@@ -90,6 +90,17 @@
             <option value="">COM_ALFA_FILTER_SELECT_DISCOUNT_REACH</option>
         </field>
 
+        <!-- The published products a page section's categories reach (PageSectionRecords::reachSql()): the section form's
+             Shown on count links here, so its count and this list are the same set. -->
+        <field name="page_section"
+               type="pagesections"
+               label="COM_ALFA_FILTER_PAGE_SECTION"
+               layout="joomla.form.field.list-fancy-select"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_SELECT_PAGE_SECTION</option>
+        </field>
+
         <!-- The products limited to shipping methods (ItemShipments::productSql): those whose own list, or a
              variant's, names one of the chosen methods; with the second filter, those limited to the chosen methods
              alone, those whose list holds no published method, or those whose list holds no published method besides

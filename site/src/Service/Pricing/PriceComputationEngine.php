@@ -1127,7 +1127,7 @@ class PriceComputationEngine
     private static function stepLabel(AppliedDiscount $discount): string
     {
         return $discount->percent > 0
-            ? $discount->name . ' (−' . $discount->percent . '%)'
+            ? $discount->name . " (\u{2212}" . $discount->percent . '%)'
             : $discount->name;
     }
 

@@ -328,7 +328,7 @@ final class FilterSections
         $tag = $tag !== '' ? $tag : Factory::getApplication()->getLanguage()->getTag();
 
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['f.id', 'f.field_name']))
+            ->select($db->quoteName('f.id'))
             ->from($db->quoteName('#__alfa_item_fields', 'f'))
             ->where($db->quoteName('f.filterable') . ' = 1')
             ->where($db->quoteName('f.state') . ' = 1')
@@ -336,9 +336,9 @@ final class FilterSections
             ->order($db->quoteName('f.id') . ' ASC');
 
         // The translated name lives in a per-language aux table: this language's, else the
-        // default language's, as every translatable read. It is the better label, but a
-        // language installed after the fields were created may not have one yet, so the
-        // internal field_name is the last fallback rather than the failure.
+        // default language's, as every translatable read. A language installed after the
+        // fields were created may not have one yet, so the field's number (#3) is the last
+        // fallback rather than the failure.
         try {
             $tables = $db->getTableList();
             $names = [];
@@ -368,7 +368,7 @@ final class FilterSections
 
         if (empty($rows)) {
             $query->clear('join')->clear('select')
-                ->select($db->quoteName(['f.id', 'f.field_name']));
+                ->select($db->quoteName('f.id'));
 
             try {
                 $rows = $db->setQuery($query)->loadObjectList() ?: [];
@@ -381,7 +381,7 @@ final class FilterSections
 
         foreach ($rows as $row) {
             $label = trim((string) ($row->translated ?? ''));
-            $fields[(int) $row->id] = $label !== '' ? $label : (string) $row->field_name;
+            $fields[(int) $row->id] = $label !== '' ? $label : '#' . (int) $row->id;
         }
 
         return $fields;

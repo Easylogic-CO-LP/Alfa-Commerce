@@ -143,7 +143,7 @@ class ItemViewEvent extends LayoutEvent
     /**
      * A page section of its own, under the two columns, after the shop's: the layout data carries the section's title
      * under 'title' (and optionally its key under 'key'), the layout draws the body. Passive. A field is shown as a
-     * section by the shop's own Field page section, never by its placement.
+     * section by a page section of the shop's own, {afield 3}, never by its placement.
      *
      * @since  2.3.0
      */

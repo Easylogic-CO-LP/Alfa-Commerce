@@ -301,7 +301,7 @@ try {
     }
 
     // The variant field, its two values and the product's two combinations of them, as the price index suites write them.
-    $field = (object) ['field_name' => strtolower($run . '_size'), 'type' => 'choice', 'informational' => 0, 'required' => 0,
+    $field = (object) ['type' => 'choice', 'informational' => 0, 'required' => 0,
         'show_on_listing' => 0, 'params' => '{}', 'state' => 1, 'ordering' => 0];
     $db->insertObject('#__alfa_item_fields', $field, 'id');
     $owned['field'] = (int) $field->id;
