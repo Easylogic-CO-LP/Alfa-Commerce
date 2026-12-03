@@ -109,7 +109,7 @@ class DocumentModel extends ItemModel
 
         // The address snapshots are stored as JSON; hand them back as objects
         // rather than making every client re-decode a string.
-        foreach (['buyer_address', 'ship_from', 'ship_to', 'seller_extra'] as $key) {
+        foreach (['buyer_address', 'seller_address', 'ship_from', 'ship_to', 'seller_extra'] as $key) {
             if (isset($document->$key) && \is_string($document->$key) && $document->$key !== '') {
                 $decoded = json_decode($document->$key, true);
 

@@ -39,8 +39,9 @@
  *          again 404; fields that are not an object refused at /fields
  *   [OP7]  ★ gap 28, Issue Document: refused at its pointer, nothing issued (a type that is not one, no lines, a field
  *          the type does not take, a line that is not an id, a quantity of 0, a credit without what it corrects); a
- *          retail receipt issued in the run's series, meta.document; a credit receipt of it sent to the customer's credit
- *          account, paid in (meta.credit_pay_in paid_in), the balance up by the note
+ *          retail receipt issued in the run's series, meta.document, read with the seller's address as an object, as
+ *          the other address snapshots; a credit receipt of it sent to the customer's credit account, paid in
+ *          (meta.credit_pay_in paid_in), the balance up by the note
  *   [OP8]  ★ gap 29, Void & Replace: the preview with a buyer edit (available, a fingerprint); refused: no reason
  *          (422 /reason), a fingerprint that is not the preview's (409); replaced: the receipt voided, the replacement
  *          names it and carries the buyer edit; the read: the replacement's id_replaces the receipt, the receipt's null
@@ -398,7 +399,7 @@ try {
     $series = static function (string $docType, string $code, int $default) use ($db, &$owned, $run): int {
         $row = (object) ['doc_type' => $docType, 'code' => $code, 'title' => 'order parity suite ' . $run, 'prefix' => $code . '-', 'padding' => 4,
             'next_number' => 1, 'year_scoped' => 0, 'current_year' => null, 'is_default' => $default, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'),
-            'created_by' => 0, 'modified_by' => 0];
+            'created_by' => 0, 'modified_by' => 0, 'seller_address' => $run . ' seller street 1'];
         $db->insertObject('#__alfa_document_series', $row, 'id');
         $owned['series'][] = (int) $row->id;
 
@@ -673,6 +674,11 @@ try {
     $o4Line = $lines($o4)[0] ?? 0;
     $o4Receipt = $ask('POST', "v1/alfa/orders/{$o4}/documents", ['doc_type' => $receiptType, 'id_series' => $receipts, 'lines' => [(string) $o4Line => 1]]);
     $o4Document = (int) ($meta($o4Receipt, 'document')['id'] ?? 0);
+    // The seller's address the receipt froze from its series is read as an object, as the buyer's address is.
+    $readReceipt = $ask('GET', "v1/alfa/documents/{$o4Document}");
+    $k->check('[OP7] the receipt read over REST states the seller\'s address as an object, as its other address snapshots', [
+        (int) $readReceipt['status'], $attributes($readReceipt)['seller_address'] ?? null,
+    ], [200, ['text' => $run . ' seller street 1']]);
     // A credit names the order's lines too, those the corrected document charged.
     $credited = $ask('POST', "v1/alfa/orders/{$o4}/documents", [
         'doc_type' => $creditType, 'id_series' => $credits, 'id_corrects' => $o4Document, 'lines' => [(string) $o4Line => 1], 'credit_destination' => 'credit_account',
