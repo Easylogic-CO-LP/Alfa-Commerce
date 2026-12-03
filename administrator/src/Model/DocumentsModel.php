@@ -102,7 +102,7 @@ class DocumentsModel extends AlfaListModel
     /**
      * Build the list query: documents + series code.
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  2.0.0
      */

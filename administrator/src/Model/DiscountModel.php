@@ -649,6 +649,6 @@ class DiscountModel extends AlfaAdminModel
             $table->publish_down = null;
         }
 
-        return parent::prepareTable($table);
+        parent::prepareTable($table);
     }
 }

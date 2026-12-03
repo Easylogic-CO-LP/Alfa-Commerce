@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller\Traits;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
@@ -255,13 +256,13 @@ trait HasInlineEditTrait
      */
     protected function sendInlineJson(bool $success, string $message, ?array $data = null): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         $response = [
             'success' => $success,
             'message' => $message,
             'data' => $data,
-            'messages' => $app->getMessageQueue(true),
+            'messages' => WebApp::of($app)->getMessageQueue(true),
         ];
 
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);

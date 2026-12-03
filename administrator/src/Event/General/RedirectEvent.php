@@ -119,7 +119,7 @@ abstract class RedirectEvent extends GeneralEvent
      *
      * @param int $code The HTTP status code to use for the redirect
      *
-     * @return void
+     * @return int The code, stored as the event's argument.
      *
      * @since  1.0.0
      */

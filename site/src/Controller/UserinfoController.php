@@ -13,9 +13,12 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FormErrors;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Site\Model\UserinfoModel;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -60,6 +63,8 @@ class UserinfoController extends BaseController
      */
     public function save()
     {
+        $app = WebApp::of($this->app);
+
         $this->checkToken();
 
         $user = $this->requireUser();
@@ -73,7 +78,7 @@ class UserinfoController extends BaseController
         // Server-side validation (the client class is a convenience, not a
         // gate): required/format/showon rules are enforced here just as
         // registration and checkout do, so a crafted POST cannot bypass them.
-        $model = $this->getModel('Userinfo', 'Site');
+        $model = Models::of($this->getModel('Userinfo', 'Site'), UserinfoModel::class);
         $form = $model->getForm($jform, false);
         $validData = $form ? $model->validate($form, $jform) : false;
 
@@ -81,17 +86,17 @@ class UserinfoController extends BaseController
             $split = FormErrors::partition((array) $model->getErrors());
 
             foreach ($split['messages'] as $message) {
-                $this->app->enqueueMessage($message, 'error');
+                $app->enqueueMessage($message, 'error');
             }
 
             if ($split['failures'] !== []) {
                 AlfaLog::register();
                 Log::add('Saving customer details failed: ' . FormErrors::detail($split['failures']), Log::ERROR, 'com_alfa.admin');
 
-                $this->app->enqueueMessage(Text::_('COM_ALFA_USERINFO_SAVE_FAILED'), 'error');
+                $app->enqueueMessage(Text::_('COM_ALFA_USERINFO_SAVE_FAILED'), 'error');
             }
 
-            $this->app->setUserState('com_alfa.userinfo.data', $jform);
+            $app->setUserState('com_alfa.userinfo.data', $jform);
             $this->setRedirect(Route::_('index.php?option=com_alfa&view=userinfo' . ($sourceId ? '&id=' . $sourceId : ''), false));
 
             return;
@@ -101,7 +106,7 @@ class UserinfoController extends BaseController
 
         if (!empty($values)) {
             UserInfoHelper::insertData(userId: (int) $user->id, data: $values, existingId: $sourceId ?: null);
-            $this->app->enqueueMessage(Text::_('COM_ALFA_USERINFO_SAVED'), 'message');
+            $app->enqueueMessage(Text::_('COM_ALFA_USERINFO_SAVED'), 'message');
         }
 
         $this->setRedirect(Route::_('index.php?option=com_alfa&view=userinfo', false));

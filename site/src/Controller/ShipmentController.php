@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Site\Controller;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\ShipmentResponseEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\ShipmentWebhookEvent;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -61,7 +62,7 @@ class ShipmentController extends BaseController
      */
     public function response()
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
 
         // WHICH PLUGIN, from the URL, never from the order. The return URL a
         // carrier was handed carries &method=<element>, exactly as the webhook

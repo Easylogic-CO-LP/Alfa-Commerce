@@ -75,7 +75,7 @@ final class ChartHelper
         }
 
         try {
-            $document = Factory::getApplication()->getDocument();
+            $document = WebApp::of(Factory::getApplication())->getDocument();
 
             if (!$document instanceof HtmlDocument) {
                 return false;
@@ -114,7 +114,7 @@ final class ChartHelper
     public static function attachStyles(): void
     {
         try {
-            $document = Factory::getApplication()->getDocument();
+            $document = WebApp::of(Factory::getApplication())->getDocument();
 
             if ($document instanceof HtmlDocument) {
                 $document->getWebAssetManager()->useStyle('com_alfa.charts');

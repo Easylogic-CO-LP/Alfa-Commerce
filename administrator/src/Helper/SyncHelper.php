@@ -582,7 +582,7 @@ final class SyncHelper
         return [
             '#__alfa_item_field_values' => [
                 'pk' => 'id_item_field_value',
-                'fields' => ['name', ...(MultilingualAliasConfig::FIELDS['#__alfa_item_field_values'] ?? [])],
+                'fields' => ['name', ...MultilingualAliasConfig::FIELDS['#__alfa_item_field_values']],
             ],
             '#__alfa_item_combinations' => [
                 'pk' => 'id_item_combination',

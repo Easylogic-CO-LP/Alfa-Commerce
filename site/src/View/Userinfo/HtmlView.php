@@ -11,11 +11,16 @@ namespace Alfa\Component\Alfa\Site\View\Userinfo;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Model\UserinfoModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Router\Route;
+use Joomla\Registry\Registry;
 
 /**
  * User-info view: list + add/edit form for the current customer's rows.
@@ -40,11 +45,18 @@ class HtmlView extends BaseHtmlView
     protected $editId = 0;
 
     /**
+     * The page's options: the menu item's, then the component's.
+     *
+     * @since  2.3.0
+     */
+    public ?Registry $params = null;
+
+    /**
      * @inheritDoc
      */
     public function display($tpl = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $user = $app->getIdentity();
 
         if (!$user || $user->guest) {
@@ -54,7 +66,7 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // Alternative main layout: explicit menu/request layout wins, otherwise the
         // menu-merged params (menu item, then global config) decide.
@@ -62,10 +74,10 @@ class HtmlView extends BaseHtmlView
             $this->setLayout($layout);
         }
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), UserinfoModel::class);
         $this->rows = $model->getRows();
         $this->form = $model->getForm();
-        $this->editId = RequestScalar::int($app->input, 'id', 0);
+        $this->editId = RequestScalar::int($app->getInput(), 'id', 0);
 
         $this->setDocumentTitle(Text::_('COM_ALFA_USERINFO_PAGE_TITLE'));
 

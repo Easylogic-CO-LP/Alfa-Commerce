@@ -131,15 +131,15 @@ class AlfaHelper
             if ($item->parent_id == $parentId) {
                 $item->depth = $depth; // Assign the current depth level
 
+                // An item without the path field (or no field named) carries its parent's path, and so do its
+                // children; if parentPath is empty, no leading separator is added.
+                $currentPath = $parentPath;
+
                 if ($pathField && property_exists($item, $pathField)) {
-                    // If parentPath is empty, avoid adding a leading separator
                     $currentPath = $parentPath ? $parentPath . $pathSeparator . $item->{$pathField} : $item->{$pathField};
-                    // Add the current path to the flattened item
-                    $item->path = $currentPath;
-                } else {
-                    // Handle cases where the property does not exist or $pathField is invalid
-                    $item->path = $parentPath; // or set some default value
                 }
+
+                $item->path = $currentPath;
 
                 $hierarchyData[] = $item; // Add the item to the array
                 // Recursively add next items to the array
@@ -291,7 +291,7 @@ class AlfaHelper
     public static function setAssocsToDb($mainFieldId, $data, $table, $mainField, $dataField, $assignZeroIdIfDataEmpty = false)
     {
         if (intval($mainFieldId) <= 0 || empty($table) || empty($mainFieldId) || empty($dataField)) {
-            return false;
+            return;
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -314,15 +314,13 @@ class AlfaHelper
             $data = [0];
         }
 
-        if (is_array($data)) {
-            foreach ($data as $curr) {
-                $query = $db->getQuery(true);
-                $query->insert($db->quoteName($table))
-                    ->set($db->quoteName($mainField) . ' = ' . $mainFieldId)
-                    ->set($db->quoteName($dataField) . ' = ' . intval($curr));
-                $db->setQuery($query);
-                $db->execute();
-            }
+        foreach ($data as $curr) {
+            $query = $db->getQuery(true);
+            $query->insert($db->quoteName($table))
+                ->set($db->quoteName($mainField) . ' = ' . $mainFieldId)
+                ->set($db->quoteName($dataField) . ' = ' . intval($curr));
+            $db->setQuery($query);
+            $db->execute();
         }
     }
 

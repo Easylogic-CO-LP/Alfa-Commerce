@@ -13,7 +13,9 @@ namespace Alfa\Component\Alfa\Administrator\View\Orders;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\OrdersModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -54,6 +56,29 @@ class HtmlView extends BaseHtmlView
     public ?array $reconciliationStatus = null;
 
     /**
+     * The order statuses, by id, for the list's status column.
+     *
+     * @var array<int, object>
+     *
+     * @since  2.3.0
+     */
+    public array $orderStatuses = [];
+
+    /**
+     * The name of the product the list is filtered by; null when no product filter is on.
+     *
+     * @since  2.3.0
+     */
+    public ?string $filteredItemName = null;
+
+    /**
+     * The label of the waiting option when the filters can match no order; null when they can.
+     *
+     * @since  2.3.0
+     */
+    public ?string $unsatisfiableWaiting = null;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -63,7 +88,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), OrdersModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -95,7 +120,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar()
     {
         $user = $this->getCurrentUser();
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $canCreate = AlfaHelper::can(section: 'orders', action: 'create', user: $user);
         $canEdit = AlfaHelper::can(section: 'orders', action: 'edit', user: $user);

@@ -9,6 +9,9 @@
 
 namespace Alfa\Module\AlfaCatalog\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Site\Model\CategoriesModel;
+use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
 use Joomla\CMS\Factory;
 
@@ -142,8 +145,9 @@ final class Subjects
         }
 
         $category = $type === self::CATEGORY;
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel($category ? 'Categories' : 'Manufacturers', 'Site', ['ignore_request' => true]);
+        $model = $category
+            ? Models::create(CategoriesModel::class, ['ignore_request' => true])
+            : Models::create(ManufacturersModel::class, ['ignore_request' => true]);
 
         $model->setState($category ? 'filter.categories' : 'filter.manufacturers', $ids);
         $model->setState('list.ordering', 'name');

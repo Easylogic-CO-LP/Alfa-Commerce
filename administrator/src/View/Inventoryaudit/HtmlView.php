@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\View\Inventoryaudit;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\InventoryauditModel;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Joomla\CMS\Access\Exception\NotAllowed;
@@ -137,7 +139,7 @@ class HtmlView extends BaseHtmlView
         }
 
         $app = Factory::getApplication();
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), InventoryauditModel::class);
         $this->status = $model->getStatus();
         $section = $app->getInput()->getCmd('section', '');
         $this->section = \in_array($section, StockAuditStore::sections(), true) ? $section : '';
@@ -301,7 +303,7 @@ class HtmlView extends BaseHtmlView
         ToolbarHelper::title(title: Text::_('COM_ALFA_TITLE_INVENTORY_AUDIT'), icon: 'generic');
 
         // The audit is reached from the stock movements list, and the way back leads there.
-        $this->getDocument()->getToolbar()->linkButton('back')
+        $this->htmlDocument()->getToolbar()->linkButton('back')
             ->text('COM_ALFA_INVENTORYMOVEMENTS_TITLE')
             ->url(Route::_(url: 'index.php?option=com_alfa&view=inventorymovements'))
             ->icon('icon-arrow-left');

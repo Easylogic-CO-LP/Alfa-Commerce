@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
 use RuntimeException;
@@ -156,9 +157,11 @@ class PriceContext
     public static function fromSession(): self
     {
         $app = Factory::getApplication();
-        $session = $app->getSession();
-        $currencyId = (int) $session->get('alfa.currency_id', 0);
-        $placeId = (int) $session->get('alfa.location_id', 0);
+
+        // The visitor's choices are in the session of a web request; a run without one prices with the shop's defaults.
+        $session = $app instanceof CMSWebApplicationInterface ? $app->getSession() : null;
+        $currencyId = (int) $session?->get('alfa.currency_id', 0);
+        $placeId = (int) $session?->get('alfa.location_id', 0);
 
         // A currency or place of the visitor's own prices this response for that visitor alone, at addresses every
         // visitor shares.
@@ -350,7 +353,7 @@ class PriceContext
      */
     public function withCustomer(User $customer): self
     {
-        $customerId = (int) ($customer->id ?? 0);
+        $customerId = (int) $customer->id;
 
         return new self(
             currencyId: $this->currencyId,

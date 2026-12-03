@@ -12,8 +12,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Carts;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\CartsModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRetention;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Factory;
@@ -111,7 +113,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), CartsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -119,7 +121,7 @@ class HtmlView extends BaseHtmlView
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
         $this->summary = $model->getSummary();
-        $this->abandonedAfterHours = $model::ABANDONED_AFTER_HOURS;
+        $this->abandonedAfterHours = CartsModel::ABANDONED_AFTER_HOURS;
         $this->abandonedCutoff = $model->getAbandonedCutoff();
 
         // THE ONE MOMENT A CART'S CUSTOMER IS CHOSEN. The picker is core
@@ -177,7 +179,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function addToolbar()
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_CARTS_TITLE'), 'cart');
 

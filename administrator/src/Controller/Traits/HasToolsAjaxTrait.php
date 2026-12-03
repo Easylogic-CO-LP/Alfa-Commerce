@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller\Traits;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Session\Session;
@@ -65,13 +66,15 @@ trait HasToolsAjaxTrait
      */
     private function ajaxRespond(array $data = [], bool $success = true, string $message = ''): void
     {
-        $this->app->setHeader('Content-Type', 'application/json', true);
-        $this->app->sendHeaders();
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('Content-Type', 'application/json', true);
+        $app->sendHeaders();
 
         echo $success
             ? new JsonResponse($data, $message !== '' ? $message : null)
             : new JsonResponse(null, $message, true);
 
-        $this->app->close();
+        $app->close();
     }
 }

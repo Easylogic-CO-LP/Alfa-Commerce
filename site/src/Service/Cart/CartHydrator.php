@@ -11,12 +11,14 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\Service\Pricing\ChargeableQuantity;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExplicitPriceInstruction;
@@ -547,7 +549,7 @@ final class CartHydrator
      */
     private function catalogue(array $itemIds, array $quantities, bool $stockVisibility): array
     {
-        $itemsModel = $this->mvc->createModel(name: 'Items', prefix: 'Site', config: ['ignore_request' => true]);
+        $itemsModel = Models::create(class: ItemsModel::class, config: ['ignore_request' => true], factory: $this->mvc);
         $itemsModel->setState(property: 'plugin.layouts', value: false);
         $itemsModel->setState(property: 'filter.id', value: $itemIds);
         $itemsModel->setState(property: 'list.limit', value: 0);

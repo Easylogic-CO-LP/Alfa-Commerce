@@ -13,12 +13,15 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\CMS\Session\Session;
 use Throwable;
 
@@ -116,7 +119,9 @@ class CartruleGroupsField extends FormField
      */
     protected function getInput(): string
     {
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $app = WebApp::of(Factory::getApplication());
+
+        $wa = $app->getDocument()->getWebAssetManager();
         $wa->usePreset('choicesjs')
             ->useScript('webcomponent.field-fancy-select')
             ->useStyle('com_alfa.admin')
@@ -453,12 +458,10 @@ class CartruleGroupsField extends FormField
     private function firstPage(string $type): array
     {
         try {
-            $model = Factory::getApplication()
-                ->bootComponent('com_alfa')
-                ->getMVCFactory()
-                ->createModel($type, 'Administrator', ['ignore_request' => true]);
+            // The list of the group's records; a type with no list model has nothing to offer.
+            $model = Models::factory()->createModel($type, 'Administrator', ['ignore_request' => true]);
 
-            if (!$model) {
+            if (!$model instanceof ListModel) {
                 return [];
             }
 

@@ -45,14 +45,6 @@ class Router extends RouterView
     private $db;
 
     /**
-     * Cache for complete category paths
-     *
-     * @var array
-     * @since  1.0.0
-     */
-    private static $categoryPathCache = [];
-
-    /**
      * Cache for item aliases
      *
      * @var array
@@ -273,7 +265,7 @@ class Router extends RouterView
         // Pass the target language when building a language-switch URL (&lang) so
         // the whole breadcrumb is resolved in that language; CategoryHelper owns
         // the per-language resolution + caching.
-        if (!empty($id) && $id !== 0 && $id !== '0') {
+        if (!empty($id)) {
             $pathData = array_reverse(
                 CategoryHelper::getCategoryPath($id, $query['lang'] ?? null),
             );

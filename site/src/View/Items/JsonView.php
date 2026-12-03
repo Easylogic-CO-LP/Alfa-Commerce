@@ -11,6 +11,9 @@ namespace Alfa\Component\Alfa\Site\View\Items;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\View\JsonView as BaseJsonView;
 use Joomla\CMS\Response\JsonResponse;
@@ -85,9 +88,9 @@ class JsonView extends BaseJsonView
         header('Content-Type: application/json; charset=utf-8');
 
         $app = Factory::getApplication();
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
-        $itemsModel = $this->getModel();
+        $itemsModel = Models::of($this->getModel(), ItemsModel::class);
 
         // Get data from model
         $this->items = $itemsModel->getItems();
@@ -107,7 +110,7 @@ class JsonView extends BaseJsonView
         // from 1, and no-store when the handle belongs to this response alone.
         $attribution = $itemsModel->getResultAttribution();
         $hasHandle = $attribution !== null && $attribution->hasHandle();
-        $offset = (int) ($this->pagination->limitstart ?? 0);
+        $offset = $this->pagination->limitstart;
 
         if ($hasHandle && \is_array($this->items)) {
             foreach (array_values($this->items) as $index => $item) {

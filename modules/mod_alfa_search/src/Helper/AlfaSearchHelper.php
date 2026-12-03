@@ -203,7 +203,7 @@ class AlfaSearchHelper
             // boundary, which is exactly where entity-specific rendering belongs.
             $rowsFor = static fn (SearchEntity $entity): array => array_map(
                 static fn (CatalogSearchHit $hit): object => $hit->row,
-                $results->section($entity)?->hits ?? [],
+                $results->section($entity)->hits ?? [],
             );
 
             $suggestionTexts = array_map(

@@ -44,7 +44,7 @@ class CategoryModel extends BaseItemModel
     {
         $app = Factory::getApplication();
 
-        $id = RequestScalar::int($app->input, 'id', 0);
+        $id = RequestScalar::int($app->getInput(), 'id', 0);
         $this->setState('category.id', $id);
 
         parent::populateState();

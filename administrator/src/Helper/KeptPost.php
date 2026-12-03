@@ -44,7 +44,7 @@ final class KeptPost
      */
     public static function forRecord(string $stateKey, int $recordId): array
     {
-        $post = Factory::getApplication()->getUserState($stateKey, []);
+        $post = WebApp::of(Factory::getApplication())->getUserState($stateKey, []);
         $post = \is_array($post) ? $post : (array) $post;
 
         return $post !== [] && (int) ($post['id'] ?? 0) === $recordId ? $post : [];

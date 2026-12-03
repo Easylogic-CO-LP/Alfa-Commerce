@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
@@ -210,7 +211,7 @@ final class CartTakeover
     private static function token(int $cartId): string
     {
         try {
-            $added = (string) ((new CartRepository())->loadCart($cartId)?->added ?? '');
+            $added = (string) ((new CartRepository())->loadCart($cartId)->added ?? '');
         } catch (Throwable) {
             return '';
         }
@@ -234,7 +235,7 @@ final class CartTakeover
             return;
         }
 
-        $session = Factory::getApplication()->getSession();
+        $session = WebApp::of(Factory::getApplication())->getSession();
         $tokens = array_map('strval', (array) $session->get(self::CONFIRMED, []));
         $tokens[] = $token;
 
@@ -257,7 +258,7 @@ final class CartTakeover
             return false;
         }
 
-        $tokens = (array) Factory::getApplication()->getSession()->get(self::CONFIRMED, []);
+        $tokens = (array) WebApp::of(Factory::getApplication())->getSession()->get(self::CONFIRMED, []);
 
         return \in_array($token, array_map('strval', $tokens), true);
     }
@@ -375,7 +376,7 @@ final class CartTakeover
 
             // Whose cart, as it stood: the id alone says nothing once the cart
             // has been placed or purged.
-            $facts['customer'] ??= (int) ((new CartRepository())->loadCart($cartId)?->id_customer ?? 0);
+            $facts['customer'] ??= (int) ((new CartRepository())->loadCart($cartId)->id_customer ?? 0);
 
             $message = [
                 'action' => $operation,

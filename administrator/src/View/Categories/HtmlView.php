@@ -15,8 +15,10 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\CategoriesModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Joomla\CMS\Factory;
@@ -70,7 +72,7 @@ class HtmlView extends BaseHtmlView
         // Assigned, not declared: the trait owns the property (see the Order view).
         $this->alfaEntity = 'category';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), CategoriesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -162,7 +164,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'categories', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'categories', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'categories', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_CATEGORIES'), 'generic');
 

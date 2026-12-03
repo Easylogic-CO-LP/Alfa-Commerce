@@ -2,8 +2,10 @@
 
 namespace Alfa\Module\AlfaFilters\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Module\AlfaFilters\Site\Section\FilterSections;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -23,7 +25,10 @@ class AlfaFiltersHelper
      */
     private const PRICE_SECTIONS = ['price', 'on_sale', 'discount', 'discount_amount', 'discount_percent'];
 
-    private static $itemsModel = null;
+    /**
+     * The storefront Items model the filters read the listing's state from, made on first use.
+     */
+    private static ?ItemsModel $itemsModel = null;
     private static array $paramsCache = [];
 
     /**
@@ -341,22 +346,11 @@ class AlfaFiltersHelper
     /**
      * Get the shared com_alfa Items model instance, instantiating and caching it on first call.
      *
-     * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel The Items model.
+     * @return ItemsModel The Items model.
      */
-    private static function getItemsModel()
+    private static function getItemsModel(): ItemsModel
     {
-        if (self::$itemsModel === null) {
-            $component = Factory::getApplication()->bootComponent('com_alfa');
-            $mvcFactory = $component->getMVCFactory();
-
-            self::$itemsModel = $mvcFactory->createModel(
-                'Items',
-                'Site',
-                ['ignore_request' => false],
-            );
-        }
-
-        return self::$itemsModel;
+        return self::$itemsModel ??= Models::create(ItemsModel::class, ['ignore_request' => false]);
     }
 
     /**

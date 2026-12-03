@@ -15,12 +15,15 @@ use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Exception;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -87,6 +90,129 @@ class HtmlView extends BaseHtmlView
     public array $documentModals = [];
 
     /**
+     * The shipment the shipment popup edits; null when it adds one.
+     *
+     * @since  2.3.0
+     */
+    public ?object $shipment = null;
+
+    /**
+     * The payment the payment popup edits; null when it adds one.
+     *
+     * @since  2.3.0
+     */
+    public ?object $payment = null;
+
+    /**
+     * The document the replacement or the correction popup starts from; 0 when the correction names none.
+     *
+     * @since  2.3.0
+     */
+    public int $sourceDocumentId = 0;
+
+    /**
+     * The reason the operator last gave for the replacement, kept for the popup's redisplay.
+     *
+     * @since  2.3.0
+     */
+    public string $replacementReason = '';
+
+    /**
+     * The proposed Void & Replace of the source document (VoidAndReplace::propose()).
+     *
+     * @since  2.3.0
+     */
+    public ?object $replacement = null;
+
+    /**
+     * Whether the replacement is a credit note's, made out to the buyer of the document it corrects and never edited.
+     *
+     * @since  2.3.0
+     */
+    public bool $replacementCredit = false;
+
+    /**
+     * Whether the replacement popup lets the operator edit the buyer.
+     *
+     * @since  2.3.0
+     */
+    public bool $buyerEditable = false;
+
+    /**
+     * The buyer fields of the issue form, bound to the replacement's own buyer.
+     *
+     * @since  2.3.0
+     */
+    public ?Form $buyerForm = null;
+
+    /**
+     * The proposed incremental correction (IncrementalCorrection::propose()).
+     *
+     * @since  2.3.0
+     */
+    public ?object $proposal = null;
+
+    /**
+     * Every correction strategy for the source document, available or not, with its reason; empty without a source.
+     *
+     * @var array<string, object>
+     *
+     * @since  2.3.0
+     */
+    public array $strategies = [];
+
+    /**
+     * The order line the line popup edits; null when it adds one.
+     *
+     * @since  2.3.0
+     */
+    public ?object $orderItem = null;
+
+    /**
+     * The product the line popup configures, with its item field surfaces; null when there is none.
+     *
+     * @since  2.3.0
+     */
+    public ?object $configItem = null;
+
+    /**
+     * The product a new line is configured for before it exists; 0 when none is picked.
+     *
+     * @since  2.3.0
+     */
+    public int $newItemId = 0;
+
+    /**
+     * The column definitions of the Documents panel's table; false when the form could not be read.
+     *
+     * @since  2.3.0
+     */
+    public Form|false|null $documentListForm = null;
+
+    /**
+     * The History tab's entries, newest first, at most OrderModel::HISTORY_SHOWN.
+     *
+     * @var object[]
+     *
+     * @since  2.3.0
+     */
+    public array $activityLog = [];
+
+    /**
+     * How many entries the order's history holds, so the tab says when it shows fewer.
+     *
+     * @since  2.3.0
+     */
+    public int $activityTotal = 0;
+
+    /**
+     * The order under the name the admin contract reads a record by (HasAdminEvents).
+     *
+     * @since  2.3.0
+     */
+    public ?object $item = null;
+
+    /**
      * Every layout of this view is a facet of the order EDIT screen (the popup layouts
      * included), so the contract sees one screen identity throughout.
      *
@@ -120,11 +246,11 @@ class HtmlView extends BaseHtmlView
         // pilots inherit it from a base class and may redeclare freely).
         $this->alfaEntity = 'order';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), OrderModel::class);
 
         $this->state = $model->getState();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->getInput();
 
         if ($this->_layout == 'edit_shipment' || $this->_layout == 'edit_shipment_return') {
@@ -639,7 +765,7 @@ class HtmlView extends BaseHtmlView
 
         $paymentId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($paymentId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_PAYMENT_NEW')
@@ -675,7 +801,7 @@ class HtmlView extends BaseHtmlView
 
         $shipmentId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($shipmentId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_SHIPMENT_NEW')
@@ -724,7 +850,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_REPLACEMENT_MODAL_TITLE'), 'generic');
 
@@ -768,7 +894,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_CORRECTION_MODAL_TITLE'), 'generic');
 
@@ -792,7 +918,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTS_MODAL_TITLE'), 'generic');
 
@@ -820,7 +946,7 @@ class HtmlView extends BaseHtmlView
 
         $itemId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($itemId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_ORDER_ITEM_NEW')
@@ -863,7 +989,7 @@ class HtmlView extends BaseHtmlView
      */
     private function keptModalDraft(string $modalKey): array
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (RequestScalar::int($app->getInput(), 'kept') !== 1) {
             $app->setUserState($modalKey, null);

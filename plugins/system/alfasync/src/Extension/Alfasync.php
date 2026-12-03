@@ -72,6 +72,8 @@ use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
 use Exception;
 use Joomla\Application\WebApplicationInterface;
 use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Event\Content\ContentPrepareEvent;
@@ -339,12 +341,18 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         try {
             $app = Factory::getApplication();
 
-            if ($app->getInput()->getCmd('format', 'html') !== 'html' || !$app->getDocument() instanceof HtmlDocument) {
+            if (!$app instanceof CMSWebApplicationInterface || $app->getInput()->getCmd('format', 'html') !== 'html') {
+                return;
+            }
+
+            $document = $app->getDocument();
+
+            if (!$document instanceof HtmlDocument) {
                 return;
             }
 
             if ($app->isClient('site')) {
-                $this->kickFromStorefront($app->getDocument());
+                $this->kickFromStorefront($document);
 
                 return;
             }
@@ -359,10 +367,10 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 return;
             }
 
-            $this->kickFromAdministrator($app->getDocument());
+            $this->kickFromAdministrator($document);
 
             if ($app->getInput()->getCmd('option', '') !== 'com_alfa' && PluginHelper::isEnabled('system', 'guidedtours')) {
-                TourHelper::attachGrammar($app->getDocument());
+                TourHelper::attachGrammar($document);
             }
         } catch (Throwable) {
             // Tour polish and the kicks never cost a page.
@@ -481,6 +489,12 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     {
         try {
             $app = $this->getApplication();
+
+            // Joomla's page cache keeps the pages of web requests alone.
+            if (!$app instanceof CMSWebApplicationInterface) {
+                return false;
+            }
+
             $input = $app->getInput();
 
             // The cart view, the customer's own orders (My orders and an order's page) and an order's document: answers
@@ -648,7 +662,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     public function onAfterRoute(): void
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         // Maintenance (Clear everything): a request of an Alfa module or Alfa plugin through
         // com_ajax is answered 503 (the module's own page is left out in onAfterModuleList), and
@@ -665,7 +679,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             return;
         }
 
-        if (!$app->isClient('site')) {
+        if (!$app instanceof SiteApplication) {
             return;
         }
 
@@ -1157,8 +1171,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 ? $event->getItem()
                 : ($event->getArgument('subject') ?? $event->getArgument('1') ?? null);
         } else {
-            $context = (string) (is_array($event) ? ($event[0] ?? '') : '');
-            $item = is_array($event) ? ($event[1] ?? null) : null;
+            $context = (string) ($event[0] ?? '');
+            $item = $event[1] ?? null;
         }
 
         if ($context === 'com_languages.language') {
@@ -1759,7 +1773,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         }
 
         foreach ($event->getItems() as $item) {
-            $link = (string) ($item->link ?? '');
+            $link = (string) $item->link;
             $isToolsMenuItem = str_contains($link, 'option=com_alfa') && (str_contains($link, 'view=tools') || str_contains($link, 'view=tasks'));
 
             if ($isToolsMenuItem) {
@@ -1820,7 +1834,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      */
     private function getDatabase()
     {
-        if (isset($this->db) && $this->db !== null) {
+        if (isset($this->db)) {
             return $this->db;
         }
 

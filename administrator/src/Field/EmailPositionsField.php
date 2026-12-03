@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasFailClosedOptionsTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper as AdminAlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Exception;
@@ -324,6 +325,8 @@ class EmailPositionsField extends EditorField
      */
     private function emitDefaults(string $layoutId, array $languages): void
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $defaults = [];
 
         foreach ($languages as $langCode => $language) {
@@ -334,7 +337,7 @@ class EmailPositionsField extends EditorField
             );
         }
 
-        Factory::getApplication()->getDocument()
+        $app->getDocument()
             ->addScriptOptions('alfaEmailDefaults', [$this->id => $defaults]);
 
         Text::script('COM_ALFA_ORDEREMAIL_RESTORE_DEFAULTS_CONFIRM');
@@ -501,7 +504,7 @@ class EmailPositionsField extends EditorField
         $html .= '<div class="aec-slot-head"><span class="aec-tag">' . $label . '</span></div>';
         // buttons = false: hide the xtd-editor button row (Article/Image/...),
         // keep just the editor's own toolbar.
-        $html .= $editor->display($name, $value, '100%', 200, 60, 8, false, $id);
+        $html .= $editor->display($name, $value, '100%', '200', 60, 8, false, $id);
         $html .= '</section>';
 
         return $html;
@@ -1098,7 +1101,9 @@ class EmailPositionsField extends EditorField
      */
     private function ensureAssetsLoaded(): void
     {
-        Factory::getApplication()->getDocument()->getWebAssetManager()
+        $app = WebApp::of(Factory::getApplication());
+
+        $app->getDocument()->getWebAssetManager()
             ->useStyle('com_alfa.email-positions')
             ->useScript('com_alfa.email-positions');
     }

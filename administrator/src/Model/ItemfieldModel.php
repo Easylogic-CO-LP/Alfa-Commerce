@@ -68,7 +68,8 @@ class ItemfieldModel extends AlfaAdminModel
     protected $formName = 'itemfield';
 
     /**
-     * @var object|null Item data cache
+     * @var object|false|null The record getItem() read for the form, kept for its data; false when it could not be
+     *                        read, null until it is read.
      *
      * @since  2.0.0
      */
@@ -140,6 +141,12 @@ class ItemfieldModel extends AlfaAdminModel
             }
 
             $data = $this->item;
+
+            // A record that could not be read fills nothing.
+            if (!\is_object($data)) {
+                return [];
+            }
+
             $data->itemfieldsparams = $data->params;
 
             // VISIBILITY: showon rule / effect / depends_on preset live inside
@@ -198,9 +205,9 @@ class ItemfieldModel extends AlfaAdminModel
         $db->setQuery(
             $db->getQuery(true)
                 ->select('*')
-                ->from($db->qn('#__alfa_item_field_values'))
-                ->where($db->qn('item_field_id') . ' = ' . $fieldId)
-                ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
+                ->from($db->quoteName('#__alfa_item_field_values'))
+                ->where($db->quoteName('item_field_id') . ' = ' . $fieldId)
+                ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC'),
         );
         $rows = $db->loadObjectList() ?: [];
 
@@ -583,9 +590,9 @@ class ItemfieldModel extends AlfaAdminModel
 
         // Collect the fields' value ids first: their dependents go with them.
         $query = $db->getQuery(true)
-            ->select($db->qn('id'))
-            ->from($db->qn('#__alfa_item_field_values'))
-            ->whereIn($db->qn('item_field_id'), $pks);
+            ->select($db->quoteName('id'))
+            ->from($db->quoteName('#__alfa_item_field_values'))
+            ->whereIn($db->quoteName('item_field_id'), $pks);
         $db->setQuery($query);
         $valueIds = array_map('intval', $db->loadColumn());
 
@@ -679,8 +686,8 @@ class ItemfieldModel extends AlfaAdminModel
             ) {
                 $db->setQuery(
                     $db->getQuery(true)
-                        ->delete($db->qn($tableName))
-                        ->whereIn($db->qn($column), $pks),
+                        ->delete($db->quoteName($tableName))
+                        ->whereIn($db->quoteName($column), $pks),
                 )->execute();
             }
 

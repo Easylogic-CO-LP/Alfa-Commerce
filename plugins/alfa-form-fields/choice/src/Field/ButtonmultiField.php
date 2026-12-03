@@ -2,6 +2,7 @@
 
 namespace Alfa\Plugin\AlfaFormFields\Choice\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Plugin\AlfaFormFields\Choice\Field\Traits\HasGroupCaptionTrait;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\CheckboxesField;
@@ -20,7 +21,9 @@ class ButtonmultiField extends CheckboxesField
 
     public function getLayoutPaths(): array
     {
-        $template = Factory::getApplication()->getTemplate();
+        $app = WebApp::of(Factory::getApplication());
+
+        $template = $app->getTemplate();
 
         return array_merge(
             [

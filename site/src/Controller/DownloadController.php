@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
 use Joomla\CMS\Factory;
@@ -57,7 +58,7 @@ class DownloadController extends BaseController
      */
     public function serve()
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
         $input = $app->getInput();
 
         $token = (string) RequestScalar::read($input, 'token', '', 'alnum');
@@ -281,7 +282,9 @@ class DownloadController extends BaseController
      */
     protected function deny(string $message): void
     {
-        $this->app->enqueueMessage($message, 'warning');
-        $this->app->redirect(Uri::root());
+        $app = WebApp::of($this->app);
+
+        $app->enqueueMessage($message, 'warning');
+        $app->redirect(Uri::root());
     }
 }

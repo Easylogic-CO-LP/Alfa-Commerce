@@ -19,9 +19,12 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
@@ -220,8 +223,7 @@ class ItemController extends FormController
         }
 
         // Set the model
-        /** @var \Joomla\Component\Content\Administrator\Model\ArticleModel $model */
-        $model = $this->getModel('Item', 'Administrator', []);
+        $model = Models::of($this->getModel('Item', 'Administrator', []), ItemModel::class);
 
         return parent::batch($model);
     }
@@ -312,44 +314,41 @@ class ItemController extends FormController
                 return;
             }
 
-            if ($field === 'stock') {
-                $this->assertStockInlineEditable(itemId: $id);
+            // The stock, the last of INLINE_FIELDS.
+            $this->assertStockInlineEditable(itemId: $id);
 
-                $availability = new InventoryAvailabilityService();
-                $locations = $availability->locationBreakdown(itemId: $id);
+            $availability = new InventoryAvailabilityService();
+            $locations = $availability->locationBreakdown(itemId: $id);
 
-                if ($locations === []) {
-                    throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NO_LOCATION'));
-                }
-
-                $layouts = ['component' => 'com_alfa', 'client' => 1];
-
-                // Each input carries its rendered figure as its baseline, so the save
-                // below only acts on the figures the operator actually changed.
-                $inner = LayoutHelper::render(
-                    'inline.locations',
-                    [
-                        'locations' => $locations,
-                        'single' => \count($locations) <= 1,
-                        'hint' => Text::sprintf(
-                            'COM_ALFA_INLINE_STOCK_HINT',
-                            InventoryAvailabilityService::formatQuantity(
-                                value: $availability->availability(itemId: $id)['salable'],
-                            ),
-                        ),
-                    ],
-                    null,
-                    $layouts,
-                );
-
-                $this->sendInlineJson(true, '', [
-                    'html' => LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts),
-                ]);
-
-                return;
+            if ($locations === []) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NO_LOCATION'));
             }
 
-            throw new RuntimeException(Text::_('COM_ALFA_INLINE_UNSUPPORTED_FIELD'));
+            $layouts = ['component' => 'com_alfa', 'client' => 1];
+
+            // Each input carries its rendered figure as its baseline, so the save
+            // below only acts on the figures the operator actually changed.
+            $inner = LayoutHelper::render(
+                'inline.locations',
+                [
+                    'locations' => $locations,
+                    'single' => \count($locations) <= 1,
+                    'hint' => Text::sprintf(
+                        'COM_ALFA_INLINE_STOCK_HINT',
+                        InventoryAvailabilityService::formatQuantity(
+                            value: $availability->availability(itemId: $id)['salable'],
+                        ),
+                    ),
+                ],
+                null,
+                $layouts,
+            );
+
+            $this->sendInlineJson(true, '', [
+                'html' => LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts),
+            ]);
+
+            return;
         } catch (Throwable $e) {
             $this->sendInlineJson(false, ErrorText::of($e));
         }
@@ -396,7 +395,7 @@ class ItemController extends FormController
                         field:         $field,
                         values:        \is_array($values) ? $values : [],
                         aliasFields:   MultilingualAliasConfig::FIELDS[self::INLINE_TABLE],
-                        aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE] ?? [],
+                        aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE],
                     );
                 } finally {
                     ProjectionManager::rebuildChanged(change: $change);
@@ -471,184 +470,181 @@ class ItemController extends FormController
                 return;
             }
 
-            if ($field === 'stock') {
-                $posted = $payload['values'] ?? null;
-                $baselines = $payload['baselines'] ?? null;
+            // The stock, the last of INLINE_FIELDS.
+            $posted = $payload['values'] ?? null;
+            $baselines = $payload['baselines'] ?? null;
 
-                if (!\is_array($posted) || $posted === []) {
+            if (!\is_array($posted) || $posted === []) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
+            }
+
+            // Re-derived server-side: the cell's marker only decides whether a
+            // pencil appears, it never decides whether a write is allowed.
+            $this->assertStockInlineEditable(itemId: $id);
+
+            $availability = new InventoryAvailabilityService();
+            $offered = [];
+
+            // Offered location id => its title, for the refusal texts.
+            foreach ($availability->locationBreakdown(itemId: $id) as $row) {
+                $offered[(int) $row['location_id']] = (string) $row['title'];
+            }
+
+            // THE WHOLE PAYLOAD IS CHECKED BEFORE ANYTHING MOVES. Every posted
+            // figure must come with the figure the editor rendered for it: a
+            // figure equal to its baseline is one the operator left alone, and
+            // leaving it alone must not undo a movement that happened while the
+            // editor was open. "Equal" is decided at display precision, the
+            // precision the baseline was rendered at.
+            $targets = [];
+
+            foreach ($posted as $rawLocation => $rawValue) {
+                $locationId = (int) $rawLocation;
+
+                // A location the editor never offered is not a location this
+                // request may write to, whatever the client posted.
+                if ($locationId <= 0 || !isset($offered[$locationId])) {
+                    throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE'));
+                }
+
+                $raw = \is_scalar($rawValue) ? trim((string) $rawValue) : '';
+                $baseline = \is_array($baselines) && \array_key_exists($rawLocation, $baselines)
+                    && \is_scalar($baselines[$rawLocation])
+                    ? trim((string) $baselines[$rawLocation])
+                    : '';
+
+                if ($raw === '' || !is_numeric($raw) || $baseline === '' || !is_numeric($baseline)) {
                     throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
                 }
 
-                // Re-derived server-side: the cell's marker only decides whether a
-                // pencil appears, it never decides whether a write is allowed.
-                $this->assertStockInlineEditable(itemId: $id);
-
-                $availability = new InventoryAvailabilityService();
-                $offered = [];
-
-                // Offered location id => its title, for the refusal texts.
-                foreach ($availability->locationBreakdown(itemId: $id) as $row) {
-                    $offered[(int) $row['location_id']] = (string) $row['title'];
+                if (
+                    InventoryAvailabilityService::formatQuantity(value: (float) $raw)
+                    === InventoryAvailabilityService::formatQuantity(value: (float) $baseline)
+                ) {
+                    continue;
                 }
 
-                // THE WHOLE PAYLOAD IS CHECKED BEFORE ANYTHING MOVES. Every posted
-                // figure must come with the figure the editor rendered for it: a
-                // figure equal to its baseline is one the operator left alone, and
-                // leaving it alone must not undo a movement that happened while the
-                // editor was open. "Equal" is decided at display precision, the
-                // precision the baseline was rendered at.
-                $targets = [];
+                $targets[$locationId] = (float) $raw;
+            }
 
-                foreach ($posted as $rawLocation => $rawValue) {
-                    $locationId = (int) $rawLocation;
+            $applied = 0;
 
-                    // A location the editor never offered is not a location this
-                    // request may write to, whatever the client posted.
-                    if ($locationId <= 0 || !isset($offered[$locationId])) {
-                        throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE'));
-                    }
+            // EVERY REFUSAL THAT CAN BE KNOWN IS FOUND BEFORE THE FIRST WRITE: a
+            // figure that would add stock at a disabled location, one below the
+            // floor, one that would lower a location's stock below what open
+            // orders have reserved there (or lower it at all while it is already
+            // below them), or a product whose figures have no stock records
+            // behind them (or which is held until they are repaired) refuses the
+            // whole correction, and nothing moves. ONE CORRECTION, ALL OR NOTHING:
+            // a changed figure is an absolute target the kernel converges the
+            // locked record to, one command per location, so the ledger keeps
+            // saying WHERE; a refusal the checks could not foresee (a location
+            // disabled, stock moved or reserved in between) rolls back every
+            // location already converged.
+            $refusals = [];
 
-                    $raw = \is_scalar($rawValue) ? trim((string) $rawValue) : '';
-                    $baseline = \is_array($baselines) && \array_key_exists($rawLocation, $baselines)
-                        && \is_scalar($baselines[$rawLocation])
-                        ? trim((string) $baselines[$rawLocation])
-                        : '';
+            if ($targets !== []) {
+                $correction = InventoryCommands::adjust()
+                    ->source(type: 'catalog_edit', id: $id)
+                    ->by(context: new InventoryContext(
+                        userId: (int) $this->app->getIdentity()->id,
+                        note:   Text::_('COM_ALFA_INLINE_STOCK_NOTE'),
+                    ));
 
-                    if ($raw === '' || !is_numeric($raw) || $baseline === '' || !is_numeric($baseline)) {
-                        throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
-                    }
-
-                    if (
-                        InventoryAvailabilityService::formatQuantity(value: (float) $raw)
-                        === InventoryAvailabilityService::formatQuantity(value: (float) $baseline)
-                    ) {
-                        continue;
-                    }
-
-                    $targets[$locationId] = (float) $raw;
+                foreach ($targets as $locationId => $target) {
+                    $correction->set(itemId: $id, combinationId: null, locationId: $locationId, quantity: $target);
                 }
 
-                $applied = 0;
+                $outcome = $correction->apply();
+                $applied = $outcome->operations();
+                $refusals = $outcome->problems === [] ? [] : $this->inlineTargetRefusals(problems: $outcome->problemsAsStated(), titles: $offered);
+                $e = $outcome->failure;
 
-                // EVERY REFUSAL THAT CAN BE KNOWN IS FOUND BEFORE THE FIRST WRITE: a
-                // figure that would add stock at a disabled location, one below the
-                // floor, one that would lower a location's stock below what open
-                // orders have reserved there (or lower it at all while it is already
-                // below them), or a product whose figures have no stock records
-                // behind them (or which is held until they are repaired) refuses the
-                // whole correction, and nothing moves. ONE CORRECTION, ALL OR NOTHING:
-                // a changed figure is an absolute target the kernel converges the
-                // locked record to, one command per location, so the ledger keeps
-                // saying WHERE; a refusal the checks could not foresee (a location
-                // disabled, stock moved or reserved in between) rolls back every
-                // location already converged.
-                $refusals = [];
+                if ($outcome->unapplied || $e !== null) {
+                    $locationId = (int) (array_keys($targets)[(int) $outcome->failedLine] ?? 0);
 
-                if ($targets !== []) {
-                    $correction = InventoryCommands::adjust()
-                        ->source(type: 'catalog_edit', id: $id)
-                        ->by(context: new InventoryContext(
-                            userId: (int) $this->app->getIdentity()->id,
-                            note:   Text::_('COM_ALFA_INLINE_STOCK_NOTE'),
-                        ));
+                    // Null means the kernel found no stock unit to converge: the
+                    // product was archived, grew variants or stopped tracking since
+                    // the gate ran. Read after the rollback, the product's state is
+                    // the one the kernel judged, so an archived product is refused
+                    // with the reason the dry run gives it.
+                    $message = ($e !== null ? ErrorText::of($e) : null) ?? (CombinationState::isCurrent(state: $this->loadItemColumn(itemId: $id, column: 'state'))
+                        ? Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE')
+                        : Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED'));
 
-                    foreach ($targets as $locationId => $target) {
-                        $correction->set(itemId: $id, combinationId: null, locationId: $locationId, quantity: $target);
-                    }
-
-                    $outcome = $correction->apply();
-                    $applied = $outcome->operations();
-                    $refusals = $outcome->problems === [] ? [] : $this->inlineTargetRefusals(problems: $outcome->problemsAsStated(), titles: $offered);
-                    $e = $outcome->failure;
-
-                    if ($outcome->unapplied || $e !== null) {
-                        $locationId = (int) (array_keys($targets)[(int) $outcome->failedLine] ?? 0);
-
-                        // Null means the kernel found no stock unit to converge: the
-                        // product was archived, grew variants or stopped tracking since
-                        // the gate ran. Read after the rollback, the product's state is
-                        // the one the kernel judged, so an archived product is refused
-                        // with the reason the dry run gives it.
-                        $message = ($e !== null ? ErrorText::of($e) : null) ?? (CombinationState::isCurrent(state: $this->loadItemColumn(itemId: $id, column: 'state'))
-                            ? Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE')
-                            : Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED'));
-
-                        // The detail goes to the component log; the merchant gets the
-                        // reason in the back office's words where one exists.
-                        Log::add(
-                            entry: sprintf(
-                                'Inline stock correction refused for item %d at location %d, nothing applied: %s',
-                                $id,
-                                $locationId,
-                                $message,
-                            ),
-                            priority: Log::WARNING,
-                            category: 'com_alfa.inventory',
-                        );
-
-                        $refusals[] = match (true) {
-                            $e === null => $message,
-                            // Stock reserved at a location while the correction waited for
-                            // its lock: the figures read under that lock, in the dry run's words.
-                            $e instanceof InventoryReservedFloorException => $e->operatorMessage(),
-                            // Stock figures with no stock records behind them: nothing may
-                            // move until the figures are repaired on the audit page.
-                            $e instanceof InventoryIntegrityException => self::ledgerMissingMessage(exception: $e),
-                            // The product was archived, or stopped tracking stock, while
-                            // waiting for its lock: an archived one with the dry run's reason.
-                            $e instanceof InventoryUnitException => $e->reason === InventoryUnitException::ITEM_ARCHIVED
-                                ? Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED')
-                                : Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE'),
-                            default => ErrorText::of($e),
-                        };
-                    }
-                }
-
-                $refusals = array_values(array_unique($refusals));
-
-                // Read back the column the list's Stock cell shows (the stock
-                // projection the inventory service keeps with the stock records), so
-                // the cell agrees with the refreshed Available cell beside it. Never
-                // echo the input, which a concurrent movement may already have shifted.
-                $fresh = InventoryAvailabilityService::formatQuantity(
-                    value: (float) ($this->loadItemColumn(itemId: $id, column: 'stock') ?? 0.0),
-                );
-
-                // Available is DERIVED from the figure just written, so it goes
-                // stale the moment stock moves. Ship the re-rendered cell with
-                // every outcome, including a refusal, where the row must fall
-                // back to what the product's figures say now, as the list does.
-                $refresh = ['availability' => ItemListCells::availability(itemId: $id)];
-
-                if ($refusals !== []) {
-                    $this->sendInlineJson(
-                        false,
-                        Text::sprintf('COM_ALFA_INLINE_STOCK_REFUSED', implode('; ', $refusals)),
-                        ['display' => $fresh, 'refresh' => $refresh],
+                    // The detail goes to the component log; the merchant gets the
+                    // reason in the back office's words where one exists.
+                    Log::add(
+                        entry: sprintf(
+                            'Inline stock correction refused for item %d at location %d, nothing applied: %s',
+                            $id,
+                            $locationId,
+                            $message,
+                        ),
+                        priority: Log::WARNING,
+                        category: 'com_alfa.inventory',
                     );
 
-                    return;
+                    $refusals[] = match (true) {
+                        $e === null => $message,
+                        // Stock reserved at a location while the correction waited for
+                        // its lock: the figures read under that lock, in the dry run's words.
+                        $e instanceof InventoryReservedFloorException => $e->operatorMessage(),
+                        // Stock figures with no stock records behind them: nothing may
+                        // move until the figures are repaired on the audit page.
+                        $e instanceof InventoryIntegrityException => self::ledgerMissingMessage(exception: $e),
+                        // The product was archived, or stopped tracking stock, while
+                        // waiting for its lock: an archived one with the dry run's reason.
+                        $e instanceof InventoryUnitException => $e->reason === InventoryUnitException::ITEM_ARCHIVED
+                            ? Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED')
+                            : Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE'),
+                        default => ErrorText::of($e),
+                    };
                 }
+            }
 
-                if ($applied === 0) {
-                    $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_STOCK_UNCHANGED'), [
-                        'display' => $fresh,
-                        'refresh' => $refresh,
-                    ]);
+            $refusals = array_values(array_unique($refusals));
 
-                    return;
-                }
+            // Read back the column the list's Stock cell shows (the stock
+            // projection the inventory service keeps with the stock records), so
+            // the cell agrees with the refreshed Available cell beside it. Never
+            // echo the input, which a concurrent movement may already have shifted.
+            $fresh = InventoryAvailabilityService::formatQuantity(
+                value: (float) ($this->loadItemColumn(itemId: $id, column: 'stock') ?? 0.0),
+            );
 
+            // Available is DERIVED from the figure just written, so it goes
+            // stale the moment stock moves. Ship the re-rendered cell with
+            // every outcome, including a refusal, where the row must fall
+            // back to what the product's figures say now, as the list does.
+            $refresh = ['availability' => ItemListCells::availability(itemId: $id)];
+
+            if ($refusals !== []) {
                 $this->sendInlineJson(
-                    true,
-                    Text::sprintf('COM_ALFA_INLINE_STOCK_SAVED', $fresh),
+                    false,
+                    Text::sprintf('COM_ALFA_INLINE_STOCK_REFUSED', implode('; ', $refusals)),
                     ['display' => $fresh, 'refresh' => $refresh],
                 );
 
                 return;
             }
 
-            throw new RuntimeException(Text::_('COM_ALFA_INLINE_UNSUPPORTED_FIELD'));
+            if ($applied === 0) {
+                $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_STOCK_UNCHANGED'), [
+                    'display' => $fresh,
+                    'refresh' => $refresh,
+                ]);
+
+                return;
+            }
+
+            $this->sendInlineJson(
+                true,
+                Text::sprintf('COM_ALFA_INLINE_STOCK_SAVED', $fresh),
+                ['display' => $fresh, 'refresh' => $refresh],
+            );
+
+            return;
         } catch (Throwable $e) {
             $this->sendInlineJson(false, ErrorText::of($e));
         }
@@ -985,7 +981,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1040,7 +1036,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1078,7 +1074,7 @@ class ItemController extends FormController
      */
     public function relatedVariant(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         try {
             if (!Session::checkToken('get')) {
@@ -1102,7 +1098,7 @@ class ItemController extends FormController
 
             echo new JsonResponse(['html' => $row->getInput('variant')]);
         } catch (Throwable $e) {
-            $app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (int) $e->getCode() : 500, true);
+            $app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (string) $e->getCode() : '500', true);
             echo new JsonResponse($e);
         }
 
@@ -1122,7 +1118,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1202,11 +1198,11 @@ class ItemController extends FormController
      */
     public function studioAsset(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         // Admin only. A script READ, but gated exactly like the studio it powers.
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            $app->setHeader('status', 403, true)->sendHeaders();
+            $app->setHeader('status', '403', true)->sendHeaders();
             echo '/* forbidden */';
             $app->close();
         }
@@ -1219,7 +1215,7 @@ class ItemController extends FormController
             : false;
 
         if ($path === false || strpos($path, realpath($base) . DIRECTORY_SEPARATOR) !== 0 || !is_file($path)) {
-            $app->setHeader('status', 404, true)->sendHeaders();
+            $app->setHeader('status', '404', true)->sendHeaders();
             echo '/* not found */';
             $app->close();
         }
@@ -1311,7 +1307,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1363,7 +1359,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1410,7 +1406,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -1503,7 +1499,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $itemId = RequestScalar::int($this->input, 'id');
 
         // The screen's own permission: a product not saved yet is being created, a saved one edited.
@@ -1562,7 +1558,7 @@ class ItemController extends FormController
     {
         $this->checkToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $itemId = RequestScalar::int($this->input, 'id');
         $back = 'index.php?option=com_alfa&view=item&layout=prices&id=' . $itemId;
 

@@ -12,7 +12,9 @@ namespace Alfa\Component\Alfa\Administrator\View\Usergroups;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\UsergroupsModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -49,7 +51,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), UsergroupsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -76,7 +78,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function addToolbar()
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_USERGROUPS'), 'generic');
 

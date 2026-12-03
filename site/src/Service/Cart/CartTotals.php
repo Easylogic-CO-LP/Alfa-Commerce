@@ -209,11 +209,11 @@ final class CartTotals
         $charge = $quote->available ? $quote->charge : null;
 
         return $this->shipmentCosts = [
-            'tax_incl' => $charge?->taxIncl ?? Money::zero($currency),
-            'tax_excl' => $charge?->taxExcl ?? Money::zero($currency),
-            'tax_rate' => $charge?->taxRate ?? 0.0,
+            'tax_incl' => $charge->taxIncl ?? Money::zero($currency),
+            'tax_excl' => $charge->taxExcl ?? Money::zero($currency),
+            'tax_rate' => $charge->taxRate ?? 0.0,
             'basis' => $charge?->basis,
-            'chain' => $charge?->chain ?? [],
+            'chain' => $charge->chain ?? [],
             'mode' => $charge->mode ?? ShippingTaxMode::Fixed,
             'parts' => $charge->parts ?? [],
         ];

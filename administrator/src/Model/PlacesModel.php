@@ -75,7 +75,7 @@ class PlacesModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws Exception
+     * @throws \Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'tree', $direction = 'ASC')
@@ -107,7 +107,7 @@ class PlacesModel extends AlfaListModel
      * places' language tables), their currency and their editors. The text the list keeps of what the countries and
      * regions list gave a place (source_record) is not read.
      *
-     * @return DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */

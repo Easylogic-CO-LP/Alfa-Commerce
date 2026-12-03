@@ -43,7 +43,7 @@ class ManufacturerModel extends BaseItemModel
     {
         $app = Factory::getApplication();
 
-        $id = RequestScalar::int($app->input, 'id', 0);
+        $id = RequestScalar::int($app->getInput(), 'id', 0);
         $this->setState('manufacturer.id', $id);
 
         parent::populateState();

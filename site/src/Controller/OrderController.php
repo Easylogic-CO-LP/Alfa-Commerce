@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfLibraryMissingException;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
@@ -113,7 +114,7 @@ class OrderController extends BaseController
      */
     public function document(): void
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
 
         PageCache::excludeResponse();
         $app->allowCache(false);

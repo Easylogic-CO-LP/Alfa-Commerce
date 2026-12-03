@@ -12,8 +12,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Documenttypes;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\DocumenttypesModel;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
@@ -58,7 +60,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), DocumenttypesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -85,7 +87,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar()
     {
         $user = $this->getCurrentUser();
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTTYPES_TITLE'), 'generic');
 

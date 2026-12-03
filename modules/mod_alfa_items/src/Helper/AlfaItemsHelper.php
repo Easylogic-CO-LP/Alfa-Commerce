@@ -10,6 +10,7 @@
 namespace Alfa\Module\AlfaItems\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
@@ -568,9 +569,7 @@ final class AlfaItemsHelper
      */
     private static function createModel(): ItemsModel
     {
-        /** @var ItemsModel $model */
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Items', 'Site', ['ignore_request' => true]);
+        $model = Models::create(ItemsModel::class, ['ignore_request' => true]);
 
         // Under ignore_request populateState() never runs: the state is exactly
         // what is set below, and this read only marks it as populated.

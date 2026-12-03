@@ -14,7 +14,9 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\DiscountsModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Language\Text;
@@ -63,7 +65,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), DiscountsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -96,7 +98,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'discounts', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'discounts', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'discounts', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_DISCOUNTS'), 'generic');
 

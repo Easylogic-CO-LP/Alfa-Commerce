@@ -232,10 +232,10 @@ class PriceDataLoader
 
         return array_map('intval', $this->db->setQuery(
             $this->db->getQuery(true)
-                ->select($this->db->qn('id'))
-                ->from($this->db->qn('#__alfa_items'))
-                ->whereIn($this->db->qn('id'), $stored)
-                ->where($this->db->qn('discount_rules') . ' = 0'),
+                ->select($this->db->quoteName('id'))
+                ->from($this->db->quoteName('#__alfa_items'))
+                ->whereIn($this->db->quoteName('id'), $stored)
+                ->where($this->db->quoteName('discount_rules') . ' = 0'),
         )->loadColumn() ?: []);
     }
 
@@ -278,9 +278,9 @@ class PriceDataLoader
 
             foreach ($this->db->setQuery(
                 $this->db->getQuery(true)
-                    ->select($this->db->qn(['id', 'discount_rules']))
-                    ->from($this->db->qn('#__alfa_item_combinations'))
-                    ->whereIn($this->db->qn('id'), $chunk),
+                    ->select($this->db->quoteName(['id', 'discount_rules']))
+                    ->from($this->db->quoteName('#__alfa_item_combinations'))
+                    ->whereIn($this->db->quoteName('id'), $chunk),
             )->loadObjectList() ?: [] as $row) {
                 self::$combinationSwitches[(int) $row->id] = $row->discount_rules === null ? null : (int) $row->discount_rules;
             }
@@ -323,10 +323,10 @@ class PriceDataLoader
             $rows = $this->db->setQuery(
                 $this->db->getQuery(true)
                     ->select('*')
-                    ->from($this->db->qn('#__alfa_items_prices'))
-                    ->whereIn($this->db->qn('item_id'), $chunk)
-                    ->where($this->db->qn('state') . ' = 1')
-                    ->order($this->db->qn('id') . ' ASC'),
+                    ->from($this->db->quoteName('#__alfa_items_prices'))
+                    ->whereIn($this->db->quoteName('item_id'), $chunk)
+                    ->where($this->db->quoteName('state') . ' = 1')
+                    ->order($this->db->quoteName('id') . ' ASC'),
             )->loadObjectList() ?: [];
 
             foreach ($chunk as $id) {
@@ -603,11 +603,11 @@ class PriceDataLoader
 
         $db = $this->db;
         $query = $db->getQuery(true)
-            ->select($db->qn(['value_id', 'operation', 'amount', 'apply_on']))
-            ->from($db->qn('#__alfa_item_option_values'))
-            ->where($db->qn('item_id') . ' = ' . $itemId)
-            ->whereIn($db->qn('value_id'), $valueIds)
-            ->where($db->qn('operation') . ' IS NOT NULL');
+            ->select($db->quoteName(['value_id', 'operation', 'amount', 'apply_on']))
+            ->from($db->quoteName('#__alfa_item_option_values'))
+            ->where($db->quoteName('item_id') . ' = ' . $itemId)
+            ->whereIn($db->quoteName('value_id'), $valueIds)
+            ->where($db->quoteName('operation') . ' IS NOT NULL');
 
         $db->setQuery($query);
 

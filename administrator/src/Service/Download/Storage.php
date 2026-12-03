@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Download;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Exception;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -176,7 +177,7 @@ class Storage
             return false;
         }
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         // ASCII fallback + RFC 5987 UTF-8 name, quotes/CR/LF stripped so the
         // stored filename can never break out of the header.

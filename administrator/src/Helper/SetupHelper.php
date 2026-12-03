@@ -885,7 +885,7 @@ final class SetupHelper
 
             // Per-user tour outcomes, the 5.2 autostart state: profile keys
             // `guidedtour.id.<id>` holding {"state":"completed|skipped|delayed",...}.
-            $userId = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            $userId = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
             $seen = [];
 
             if ($userId > 0) {
@@ -936,7 +936,7 @@ final class SetupHelper
     public static function cardState(): string
     {
         try {
-            $userId = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            $userId = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
 
             if ($userId <= 0) {
                 return 'open';
@@ -969,7 +969,7 @@ final class SetupHelper
     public static function setCardState(string $state): void
     {
         try {
-            $userId = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            $userId = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
 
             if ($userId <= 0) {
                 return;

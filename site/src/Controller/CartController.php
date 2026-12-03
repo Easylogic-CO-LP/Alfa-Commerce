@@ -15,14 +15,19 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FormErrors;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Site\Helper\CartShows;
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Model\CartModel;
+use Alfa\Component\Alfa\Site\Model\ItemModel;
 use Alfa\Component\Alfa\Site\Service\Cart\CartMessaging;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
@@ -154,9 +159,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
     public function recalculate()
     {
-        $errorOccurred = false;
-
-        $input = $this->app->input;
+        $input = $this->app->getInput();
 
         $failMessage = Text::_('COM_ALFA_CART_RECALCULATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_RECALCULATE_SUCCESS');
@@ -170,13 +173,27 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         // TODO: cache the item here or in the model, accounting for the varying quantity.
         // Load the full item data.
-        $model = $this->getModel('Item');
+        $model = Models::of($this->getModel('Item'), ItemModel::class);
 
         // Set state in the model
         $model->setState('quantity', $quantity);
         // Data-only price/stock render: skip the field display surfaces.
         $model->setState('plugin.layouts', false);
-        $item = $model->getItem($itemId);
+        try {
+            $item = $model->getItem($itemId);
+        } catch (Exception $e) {
+            // A product that is gone or hidden (404) is answered in the JSON the page reads, not with an error page;
+            // anything else is written down too.
+            if ($e->getCode() !== 404) {
+                AlfaLog::register();
+                Log::add('Price recalculation failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+            }
+
+            echo new JsonResponse(null, $failMessage, true);
+            $this->app->close();
+
+            return;
+        }
 
         // Calculate price
 
@@ -205,9 +222,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             'stock_info_layout' => $stockAvailabilityLayout,
         ];
 
-        $response = new JsonResponse($responseData, $errorOccurred ? $failMessage : $successMessage, $errorOccurred);
-
-        echo $response;
+        echo new JsonResponse($responseData, $successMessage);
         $this->app->close();
     }
 
@@ -271,7 +286,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             $this->app->enqueueMessage($failMessage, 'error');
         }
 
-        $lineId = $result?->lineId ?? 0;
+        $lineId = $result->lineId ?? 0;
         $line = $result?->line;
         $limit = $result?->stockLimit;
         $notice = $limit !== null ? CartMessaging::stockSentence(limit: $limit) : '';
@@ -285,8 +300,8 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         $responseData = [
             'line_id' => $line !== null ? $lineId : 0,
-            'total_items' => $result?->itemCount ?? 0,
-            'total_quantity' => $result?->quantity ?? 0,
+            'total_items' => $result->itemCount ?? 0,
+            'total_quantity' => $result->quantity ?? 0,
         ];
 
         if ($limit !== null) {
@@ -306,7 +321,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             $responseData['added'] = Layout::render('cart.added', [
                 'line' => $line,
                 'edited' => $line !== null && $editLineId > 0 && $lineId === $editLineId,
-                'quantity' => $result?->quantity ?? 0,
+                'quantity' => $result->quantity ?? 0,
                 'grandTotal' => $result?->grandTotal,
                 'priceSettings' => PriceSettings::minimal(),
                 'notice' => $notice,
@@ -390,7 +405,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     private function addedCardOptions(): array
     {
-        $params = $this->app->getParams('com_alfa');
+        $params = PageParams::of($this->app);
 
         $placement = (string) $params->get('cart_added_pos', 'top-right');
         $effect = (string) $params->get('cart_added_effect', 'slide');
@@ -483,7 +498,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         self::verifyTokenAndRespondJson('post', $failMessage);
 
-        $input = $this->app->input;
+        $input = $this->input;
 
         $quantity = RequestScalar::int($input, 'quantity', 1);
         $itemId = RequestScalar::int($input, 'item_id', 0);
@@ -521,7 +536,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     public function updateQuantity()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_ITEM_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_ITEM_UPDATE_SUCCESS');
@@ -776,18 +791,15 @@ class CartController extends FormController implements UserFactoryAwareInterface
         $isValid = $this->checkToken();//'post',false  this functions uses the Session:checkToken inside
 
         $app = $this->app;
-        $model = $this->getModel('cart');
+        $model = Models::of($this->getModel('cart'), CartModel::class);
         $data = $this->input->post->get('cartform', [], 'array');
-        $validateSessionCookie = true;
-        if ($validateSessionCookie) {
-            if ($app->getSession()->getState() !== 'active') {
-                $this->app->enqueueMessage(Text::_('JLIB_ENVIRONMENT_SESSION_INVALID'), 'warning');
+        if (!$app->getSession()->isActive()) {
+            $this->app->enqueueMessage(Text::_('JLIB_ENVIRONMENT_SESSION_INVALID'), 'warning');
 
-                // Redirect back to the cart form.
-                $this->setRedirect(Route::_('index.php?option=com_alfa&view=cart', false));
+            // Redirect back to the cart form.
+            $this->setRedirect(Route::_('index.php?option=com_alfa&view=cart', false));
 
-                return false;
-            }
+            return false;
         }
 
         $form = $model->getForm();
@@ -927,13 +939,12 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
             return false;
         }
-        return true;
     }
 
     // Updates the cart's shipment id, re-renders the items layout, and returns it as an answer.
     public function updateShipment()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_SHIPMENT_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_SHIPMENT_UPDATE_SUCCESS');
@@ -968,7 +979,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     public function updatePayment()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_PAYMENT_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_PAYMENT_UPDATE_SUCCESS');
@@ -1078,7 +1089,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     private function deliveryPlace(): ?int
     {
-        return $this->getModel('cart')->getDeliveryPlaceId();
+        return Models::of($this->getModel('cart'), CartModel::class)->getDeliveryPlaceId();
     }
 
     /**
@@ -1129,7 +1140,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     private function messagesFragment(): string
     {
-        return Layout::render('cart.messages', ['messages' => $this->app->getMessageQueue(true)]);
+        return Layout::render('cart.messages', ['messages' => WebApp::of($this->app)->getMessageQueue(true)]);
     }
 
     /**
@@ -1215,7 +1226,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
         } else {
             // Honours the cart_items slot variant + template overrides, matching the full-page render.
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_items_layout', ''), view: 'cart', slot: 'cart_items'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_items_layout', ''), view: 'cart', slot: 'cart_items'),
                 displayData: $snapshot,
             );
         }
@@ -1248,7 +1259,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         if (!$isEmpty) {
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_select_payment_layout', ''), view: 'cart', slot: 'select_payment'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_select_payment_layout', ''), view: 'cart', slot: 'select_payment'),
                 displayData: $snapshot,
             );
         }
@@ -1281,7 +1292,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         if (!$isEmpty) {
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_select_shipment_layout', ''), view: 'cart', slot: 'select_shipment'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_select_shipment_layout', ''), view: 'cart', slot: 'select_shipment'),
                 displayData: $snapshot,
             );
         }

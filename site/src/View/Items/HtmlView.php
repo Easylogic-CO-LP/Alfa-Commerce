@@ -14,7 +14,9 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\Search\ResultSetRenderEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Search\ResultAttribution;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
@@ -22,14 +24,18 @@ use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ResultAttributes;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\Service\Facet\NarrowingFilters;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
+use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
@@ -50,7 +56,13 @@ class HtmlView extends BaseHtmlView
      */
     protected string $pageClass = 'items-list-page';
 
-    protected $app;
+    /**
+     * The site application serving the page, set by the constructor.
+     *
+     * @since  1.0.0
+     */
+    protected CMSApplication $app;
+
     protected $items;
     protected $categories;
     protected $pagination;
@@ -127,6 +139,43 @@ class HtmlView extends BaseHtmlView
      */
     protected bool $searchPartial = false;
 
+    /**
+     * The product the card template draws: the one card a reload asks for, or each related card in turn.
+     *
+     * @since  2.3.0
+     */
+    public ?object $item = null;
+
+    /**
+     * The listing's filter form, for the search tools; null when the model has none.
+     *
+     * @since  2.3.0
+     */
+    public ?Form $filterForm = null;
+
+    /**
+     * The filters the listing applies, without the facet selections a ShowOn rule hides.
+     *
+     * @since  2.3.0
+     */
+    public array $activeFilters = [];
+
+    /**
+     * The manufacturers the listing's products have, by id, for the manufacturer filter.
+     *
+     * @since  2.3.0
+     */
+    public array $availableManufacturers = [];
+
+    /**
+     * The shop's price display settings, resolved once for every price the page draws (PriceSettings::get()).
+     *
+     * @var array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    public array $priceSettings = [];
+
     /** @var string Resolved default card sub-template (the "item" slot) for rows without their own */
     protected $cardTpl = 'item';
 
@@ -172,7 +221,7 @@ class HtmlView extends BaseHtmlView
     public function __construct($config = [])
     {
         parent::__construct($config);
-        $this->app = Factory::getApplication();
+        $this->app = WebApp::of(Factory::getApplication());
     }
 
     /**
@@ -193,7 +242,7 @@ class HtmlView extends BaseHtmlView
         if (RequestScalar::read($input, 'layout', null, 'cmd') === 'item') {
             // The model reads the buyer's sel[]/opt[]/conf[] selection itself
             // (VariantHelper::requestSelection); the view stays thin.
-            $itemsModel = $this->getModel();
+            $itemsModel = Models::of($this->getModel(), ItemsModel::class);
             $related = RequestScalar::cmd($input, 'context', '') === self::CONTEXT_RELATED;
 
             // A related product's card keeps its context in the URL it is drawn with again.
@@ -201,11 +250,13 @@ class HtmlView extends BaseHtmlView
                 $itemsModel->setState('card.context', self::CONTEXT_RELATED);
             }
 
-            $this->item = $itemsModel->getItem(RequestScalar::int($input, 'id', 0));
+            $item = $itemsModel->getItem(RequestScalar::int($input, 'id', 0));
 
-            if (!$this->item) {
+            if (!$item) {
                 throw new Exception(\Joomla\CMS\Language\Text::_('COM_ALFA_ERROR_ITEM_NOT_FOUND'), 404);
             }
+
+            $this->item = $item;
 
             // Same card chain as the listing, on the SAME single query: the model
             // joined the routed category's layouts (the reload URL carries
@@ -214,7 +265,7 @@ class HtmlView extends BaseHtmlView
             // (option change). A related product's card on a product page
             // (context=related) takes the Options, as it was drawn (cardsFor()); a
             // listing's card the menu item's, then the Options.
-            $this->prepareCards(params: $related ? ComponentHelper::getParams('com_alfa') : $this->app->getParams('com_alfa'));
+            $this->prepareCards(params: $related ? ComponentHelper::getParams('com_alfa') : PageParams::of($this->app));
 
             // THE CARD KEEPS ITS PLACE IN THE RESULT SET: the swap sends the position the card
             // it replaces carried, and the card renders it back through the same call. Only a whole
@@ -228,14 +279,14 @@ class HtmlView extends BaseHtmlView
                 $this->announceResultSet(kind: ResultSetRenderEvent::KIND_CARD);
             }
 
-            parent::display($this->cardTplFor($this->item));
+            parent::display($this->cardTplFor($item));
 
             return;
         }
 
-        $this->params = $this->app->getParams('com_alfa');
+        $this->params = PageParams::of($this->app);
 
-        $itemsModel = $this->getModel();
+        $itemsModel = Models::of($this->getModel(), ItemsModel::class);
 
         // "Always respect the menu items": when the request's filter state is
         // owned by ANOTHER items menu (a preset landing whose exact presets the
@@ -977,7 +1028,7 @@ class HtmlView extends BaseHtmlView
         // IDENTICAL href; whichever is added last silently overwrites the other.
         // A custom tag renders independently, so canonical and self-alternate
         // coexist (the correct SEO pair).
-        $this->getDocument()->addCustomTag('<link href="' . htmlspecialchars($canonical) . '" rel="canonical">');
+        $this->htmlDocument()->addCustomTag('<link href="' . htmlspecialchars($canonical) . '" rel="canonical">');
     }
 
     /**
@@ -1032,7 +1083,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function isFilteredPage(): bool
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemsModel::class);
 
         // Has active filters?
         if (!empty($model->getActiveFilters())) {

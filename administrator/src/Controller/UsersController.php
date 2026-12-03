@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -57,7 +58,7 @@ class UsersController extends AdminController
     {
         $this->checkToken('get');
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $audience = RequestScalar::cmd($this->input, 'audience', AccountSearch::ALL);
 
         if (!AccountSearch::permitted(audience: $audience, user: $app->getIdentity())) {

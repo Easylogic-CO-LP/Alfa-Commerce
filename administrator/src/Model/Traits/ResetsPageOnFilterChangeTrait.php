@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Model\Traits;
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 
 /**
@@ -46,6 +47,13 @@ trait ResetsPageOnFilterChangeTrait
     protected function requestChangesFilters(): bool
     {
         $app = Factory::getApplication();
+
+        // The filters a list held are kept in the user state of a web request; a run without one (a scheduled task's
+        // order email reads the form fields list) holds none.
+        if (!$app instanceof CMSWebApplicationInterface) {
+            return false;
+        }
+
         $requested = $app->getInput()->get('filter', null, 'array');
         $held = $app->getUserState($this->context . '.filter');
 
@@ -65,7 +73,12 @@ trait ResetsPageOnFilterChangeTrait
     protected function startOnFirstPage(): void
     {
         $this->setState('list.start', 0);
-        Factory::getApplication()->setUserState($this->context . '.limitstart', 0);
+
+        $app = Factory::getApplication();
+
+        if ($app instanceof CMSWebApplicationInterface) {
+            $app->setUserState($this->context . '.limitstart', 0);
+        }
     }
 
     /**

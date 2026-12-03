@@ -10,6 +10,7 @@
 namespace Alfa\Module\AlfaCatalog\Site\Provider;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -258,9 +259,7 @@ final class ProductsProvider implements ProviderInterface
      */
     private static function model(): ItemsModel
     {
-        /** @var ItemsModel $model */
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Items', 'Site', ['ignore_request' => true]);
+        $model = Models::create(ItemsModel::class, ['ignore_request' => true]);
 
         // Under ignore_request populateState() never runs: the state is exactly what the caller sets, and this
         // read only marks it as populated.

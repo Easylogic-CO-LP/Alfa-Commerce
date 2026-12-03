@@ -15,7 +15,10 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
@@ -75,6 +78,67 @@ class HtmlView extends FormView
      * @since  2.3.0
      */
     public array $stockCells = [];
+
+    /**
+     * The Fields & combinations popup's fields: those of the saved categories, with their pools, and this product's assignments.
+     *
+     * @var object[]
+     *
+     * @since  2.3.0
+     */
+    public array $itemFieldsData = [];
+
+    /**
+     * The product's variant combinations, in their order.
+     *
+     * @var object[]
+     *
+     * @since  2.3.0
+     */
+    public array $itemCombinations = [];
+
+    /**
+     * The fields a combination may override, read from forms/item.xml (name => descriptor).
+     *
+     * @var array<string, object>
+     *
+     * @since  2.3.0
+     */
+    public array $combinationOverrideFields = [];
+
+    /**
+     * The product's downloadable files for the Downloads tab, in display order; none for a new product.
+     *
+     * @var object[]
+     *
+     * @since  2.3.0
+     */
+    public array $itemDownloads = [];
+
+    /**
+     * The content languages a combination's translatable overrides are entered in: tag, key and title.
+     *
+     * @var list<object>
+     *
+     * @since  2.3.0
+     */
+    public array $contentLanguages = [];
+
+    /**
+     * The one combination the Studio popup edits; null on any other layout.
+     *
+     * @since  2.3.0
+     */
+    public ?object $studioCombination = null;
+
+    /**
+     * The Studio popup's shipping choice for the combination: the choice, the methods it names and the methods it may name.
+     *
+     * @var array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    public array $studioShipments = [];
 
     /**
      * Render the edit form view.
@@ -192,8 +256,7 @@ class HtmlView extends FormView
      */
     private function initializePriceWindow(): void
     {
-        /** @var \Alfa\Component\Alfa\Administrator\Model\ItemModel $model */
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemModel::class);
         $this->state = $model->getState();
 
         $itemId = (int) $this->state->get($model->getName() . '.id');
@@ -201,7 +264,7 @@ class HtmlView extends FormView
         $this->item = (object) ['id' => $this->priceWindow->itemId, 'name' => $this->priceWindow->name];
 
         // A refused save's rows are shown once, for this product only.
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $kept = KeptPost::forRecord(stateKey: PriceWindow::KEPT_POST, recordId: $itemId);
         $app->setUserState(PriceWindow::KEPT_POST, null);
 
@@ -228,8 +291,7 @@ class HtmlView extends FormView
      */
     private function initializeStockWindow(): void
     {
-        /** @var \Alfa\Component\Alfa\Administrator\Model\ItemModel $model */
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemModel::class);
         $this->state = $model->getState();
 
         $itemId = (int) $this->state->get($model->getName() . '.id');
@@ -340,7 +402,7 @@ class HtmlView extends FormView
         $canPreview = !$isNew && (int) ($this->item->state ?? 0) === 1;
         $url = $this->previewUrl();
 
-        $dropdown = $this->getDocument()->getToolbar()->dropdownButton('preview')
+        $dropdown = $this->htmlDocument()->getToolbar()->dropdownButton('preview')
             ->text('JGLOBAL_PREVIEW')
             ->toggleSplit(false)
             ->icon('icon-eye')
@@ -402,7 +464,7 @@ class HtmlView extends FormView
      */
     private function addPriceWindowToolbar(): void
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $window = $this->priceWindow;
 
         // The title is printed as markup: the product's name is text.
@@ -438,7 +500,7 @@ class HtmlView extends FormView
      */
     private function addStockWindowToolbar(): void
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $window = $this->stockWindow;
 
         // The title is printed as markup: the product's name is text.
@@ -475,7 +537,7 @@ class HtmlView extends FormView
      */
     protected function addCombinationToolbar(): void
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_COMBINATION_EDIT'), 'generic');
 

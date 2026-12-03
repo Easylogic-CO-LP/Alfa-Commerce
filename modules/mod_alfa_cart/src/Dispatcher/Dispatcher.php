@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaCart\Site\Dispatcher;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
@@ -86,7 +87,7 @@ class Dispatcher extends AbstractModuleDispatcher
             PageCache::excludeResponse();
         }
 
-        $wa = $this->app->getDocument()->getWebAssetManager();
+        $wa = WebApp::of($this->app)->getDocument()->getWebAssetManager();
         $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
         $wa->getRegistry()->addExtensionRegistryFile('mod_alfa_cart');
         $wa->useStyle('com_alfa.tokens')
@@ -97,7 +98,7 @@ class Dispatcher extends AbstractModuleDispatcher
         // The mini-cart's quantity/remove AJAX is CSRF-protected; publish the token
         // so its script can send it (the module renders on any page, so it can't
         // rely on another extension having registered it).
-        $this->app->getDocument()->addScriptOptions('csrf.token', Session::getFormToken());
+        WebApp::of($this->app)->getDocument()->addScriptOptions('csrf.token', Session::getFormToken());
 
         // for quantity and recalculate css and js funcitonallity
         // $wa->useStyle('com_alfa.item')

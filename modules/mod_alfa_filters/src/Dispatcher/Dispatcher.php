@@ -10,6 +10,7 @@
 
 namespace Alfa\Module\AlfaFilters\Site\Dispatcher;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Module\AlfaFilters\Site\Helper\AlfaFiltersHelper;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
@@ -45,7 +46,7 @@ class Dispatcher extends AbstractModuleDispatcher
     {
         parent::__construct($module, $app, $input);
 
-        $this->wa = $this->app->getDocument()->getWebAssetManager();
+        $this->wa = WebApp::of($this->app)->getDocument()->getWebAssetManager();
     }
 
     // Dispatch

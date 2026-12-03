@@ -146,7 +146,7 @@ class ItemfieldsModel extends AlfaListModel
     /**
      * Build an SQL query to load the list data.
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  2.0.0
      */
@@ -162,7 +162,7 @@ class ItemfieldsModel extends AlfaListModel
             ),
         );
 
-        $query->from($db->qn('#__alfa_item_fields', 'a'));
+        $query->from($db->quoteName('#__alfa_item_fields', 'a'));
 
         // MULTILINGUAL: resolve the field name in the active language from the
         // per-language tables (LEFT JOIN + COALESCE keeps untranslated rows).

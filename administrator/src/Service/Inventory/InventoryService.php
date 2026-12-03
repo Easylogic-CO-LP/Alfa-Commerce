@@ -2803,7 +2803,7 @@ final class InventoryService
                     $totalRestored += $effective - $remaining;
                     $count++;
                 } catch (InventoryUnitException $e) {
-                    throw $this->lineFailure(command: 'restore', line: $line, quantity: (float) ($requested ?? 0.0), failure: $e);
+                    throw $this->lineFailure(command: 'restore', line: $line, quantity: (float) $requested, failure: $e);
                 }
             }
 

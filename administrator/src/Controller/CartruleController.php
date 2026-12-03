@@ -13,9 +13,12 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\CategoriesModel;
+use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
+use Alfa\Component\Alfa\Administrator\Model\ManufacturersModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
-use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\FormController;
 use Throwable;
@@ -64,7 +67,7 @@ class CartruleController extends FormController
      */
     public function conditionValues(): void
     {
-        $app = $this->app ?? Factory::getApplication();
+        $app = $this->app;
         $app->allowCache(false);
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
 
@@ -75,7 +78,7 @@ class CartruleController extends FormController
 
         if (!AlfaHelper::can(section: 'cartrules', action: 'edit', user: $user)
             && !AlfaHelper::can(section: 'cartrules', action: 'create', user: $user)) {
-            $app->setHeader('status', 403, true);
+            $app->setHeader('status', '403', true);
             $app->sendHeaders();
             echo json_encode(['error' => Text::_('JERROR_ALERTNOAUTHOR')]);
             $app->close();
@@ -86,7 +89,7 @@ class CartruleController extends FormController
         $term = (string) RequestScalar::string($input, 'term');
 
         // The condition types are a closed set; anything else is a probe.
-        $models = ['items' => 'items', 'categories' => 'categories', 'manufacturers' => 'manufacturers'];
+        $models = ['items' => ItemsModel::class, 'categories' => CategoriesModel::class, 'manufacturers' => ManufacturersModel::class];
 
         if (!isset($models[$type])) {
             $app->sendHeaders();
@@ -97,7 +100,7 @@ class CartruleController extends FormController
         // The lookup returns names of unpublished records too, so the user must
         // also be allowed to list the section being searched.
         if (!AlfaHelper::can(section: $type, action: 'view', user: $user)) {
-            $app->setHeader('status', 403, true);
+            $app->setHeader('status', '403', true);
             $app->sendHeaders();
             echo json_encode(['error' => Text::_('JERROR_ALERTNOAUTHOR')]);
             $app->close();
@@ -106,44 +109,42 @@ class CartruleController extends FormController
         $options = [];
 
         try {
-            $model = $this->getModel($models[$type], 'Administrator', ['ignore_request' => true]);
+            $model = Models::create($models[$type], ['ignore_request' => true], $this->factory);
 
-            if ($model) {
-                // populateState() must run before the state is forced, or it
-                // fires later inside getItems() and overwrites these.
-                $model->getState('list.ordering');
-                $model->setState('filter.state', '*');
-                $model->setState('filter.search', $term);
-                $model->setState('list.limit', self::LOOKUP_LIMIT);
-                $model->setState('list.start', 0);
+            // populateState() must run before the state is forced, or it
+            // fires later inside getItems() and overwrites these.
+            $model->getState('list.ordering');
+            $model->setState('filter.state', '*');
+            $model->setState('filter.search', $term);
+            $model->setState('list.limit', self::LOOKUP_LIMIT);
+            $model->setState('list.start', 0);
 
-                // A new choice of category follows the picker rule: none archived or trashed, none inside an
-                // archived or trashed category.
-                $tree = $type === 'categories' ? CategoryPickerPolicy::tree() : [];
+            // A new choice of category follows the picker rule: none archived or trashed, none inside an
+            // archived or trashed category.
+            $tree = $type === 'categories' ? CategoryPickerPolicy::tree() : [];
 
-                foreach ($model->getItems() ?: [] as $row) {
-                    $text = (string) ($row->name ?? $row->title ?? $row->id ?? '');
+            foreach ($model->getItems() ?: [] as $row) {
+                $text = (string) ($row->name ?? $row->title ?? $row->id ?? '');
 
-                    if ($type === 'categories') {
-                        $reason = CategoryPickerPolicy::reason(id: (int) ($row->id ?? 0), tree: $tree);
+                if ($type === 'categories') {
+                    $reason = CategoryPickerPolicy::reason(id: (int) ($row->id ?? 0), tree: $tree);
 
-                        if (!CategoryPickerPolicy::offered($reason)) {
-                            continue;
-                        }
-
-                        $text = CategoryPickerPolicy::label(text: $text, reason: $reason);
+                    if (!CategoryPickerPolicy::offered($reason)) {
+                        continue;
                     }
 
-                    $options[] = [
-                        'value' => (string) ($row->id ?? ''),
-                        'text' => $text,
-                    ];
+                    $text = CategoryPickerPolicy::label(text: $text, reason: $reason);
                 }
+
+                $options[] = [
+                    'value' => (string) ($row->id ?? ''),
+                    'text' => $text,
+                ];
             }
         } catch (Throwable $e) {
             // A lookup that fails must not break the form; an empty list just
             // means "nothing to offer", and the merchant can still type.
-            $app->setHeader('status', 500, true);
+            $app->setHeader('status', '500', true);
             $app->sendHeaders();
             echo json_encode([]);
             $app->close();

@@ -277,8 +277,9 @@ final class JoomlaPluginLayer
         $plugin = $app->bootPlugin($id->element, $id->group);
 
         if ($plugin instanceof CMSPlugin) {
-            // Answers whether the plugin's language is owed: it asks for it when built, and it had no name then.
-            $identity = function (string $element, string $folder, ?string $params): bool {
+            // Answers whether the plugin's language is owed: it asks for it when built, and it had no name then. Run in
+            // the plugin's own scope, which keeps its name, group and language switch protected.
+            $owesLanguage = Closure::bind(function (string $element, string $folder, ?string $params): bool {
                 $named = false;
 
                 if ((string) $this->_name === '') {
@@ -296,9 +297,9 @@ final class JoomlaPluginLayer
                 }
 
                 return $named && $this->autoloadLanguage;
-            };
+            }, $plugin, CMSPlugin::class);
 
-            if (Closure::bind($identity, $plugin, CMSPlugin::class)($id->element, $id->group, $params)) {
+            if ($owesLanguage($id->element, $id->group, $params)) {
                 $plugin->loadLanguage();
             }
         }
@@ -322,10 +323,9 @@ final class JoomlaPluginLayer
             return null;
         }
 
-        $read = function (): array {
+        [$group, $element] = Closure::bind(function (): array {
             return [(string) $this->_type, (string) $this->_name];
-        };
-        [$group, $element] = Closure::bind($read, $plugin, CMSPlugin::class)();
+        }, $plugin, CMSPlugin::class)();
 
         return $group === '' || $element === '' ? null : [$group, $element];
     }

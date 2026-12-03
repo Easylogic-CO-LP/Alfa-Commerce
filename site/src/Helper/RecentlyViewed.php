@@ -9,6 +9,7 @@
 
 namespace Alfa\Component\Alfa\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 
 defined('_JEXEC') or die;
@@ -55,7 +56,7 @@ final class RecentlyViewed
         $ids = array_values(array_diff(self::ids(), [$itemId]));
         array_unshift($ids, $itemId);
 
-        Factory::getApplication()->getSession()->set(self::SESSION_KEY, \array_slice($ids, 0, self::MAX));
+        WebApp::of(Factory::getApplication())->getSession()->set(self::SESSION_KEY, \array_slice($ids, 0, self::MAX));
     }
 
     /**
@@ -67,7 +68,7 @@ final class RecentlyViewed
      */
     public static function ids(): array
     {
-        $ids = Factory::getApplication()->getSession()->get(self::SESSION_KEY, []);
+        $ids = WebApp::of(Factory::getApplication())->getSession()->get(self::SESSION_KEY, []);
 
         return array_values(array_filter(array_map('intval', (array) $ids)));
     }

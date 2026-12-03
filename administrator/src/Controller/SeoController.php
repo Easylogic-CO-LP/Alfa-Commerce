@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper as FrontendAlfaHelper;
 use Exception;
 use Joomla\CMS\Application\CMSApplicationInterface;
@@ -68,13 +69,14 @@ class SeoController extends BaseController
         // Check for request forgeries
         $this->checkToken();
 
-        if (!$this->mayPreview(itemType: RequestScalar::cmd(Factory::getApplication()->getInput(), 'itemType'))) {
+        $app = Factory::getApplication();
+
+        if (!$this->mayPreview(itemType: RequestScalar::cmd($app->getInput(), 'itemType'))) {
             echo new JsonResponse(null, Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), true);
-            Factory::getApplication()->close();
+            $app->close();
         }
 
         try {
-            $app = Factory::getApplication();
             $input = $app->getInput();
 
             // Get form data with proper UTF-8 handling
@@ -170,7 +172,7 @@ class SeoController extends BaseController
      */
     public function getResultObject($itemId = 0, $title = '', $metaTitle = '', $metaDesc = '', $alias = '', $defaultAlias = '', $content = '', $additionalContent = null, $focusKeyword = '', $itemType = 'category', $robots = '', $fieldJsSelectors = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $config = $app->getConfig();
         $siteName = $config->get('sitename');
         $siteNameOnPageTitle = $app->get('sitename_pagetitles', 0);
@@ -718,7 +720,7 @@ class SeoController extends BaseController
      *
      * @since  1.0.0
      */
-    protected function calculateScore($checks)
+    protected function calculateScore(array $checks): int
     {
         if (empty($checks)) {
             return 0;
@@ -729,7 +731,7 @@ class SeoController extends BaseController
             $totalScore += $check['score'];
         }
 
-        return round($totalScore / count($checks));
+        return (int) round($totalScore / count($checks));
     }
 
     /**
@@ -756,7 +758,7 @@ class SeoController extends BaseController
         $cleanText = FrontendAlfaHelper::cleanContent($html, true, true, true);
 
         // If the text is empty after cleaning, return 0
-        if ($cleanText === '' || $cleanText === null) {
+        if ($cleanText === '') {
             return 0;
         }
 

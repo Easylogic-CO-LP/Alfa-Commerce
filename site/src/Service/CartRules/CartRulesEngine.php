@@ -1230,8 +1230,7 @@ final class CartRulesEngine
      * @param Money|null $shippingConsumed Shipping already discounted by
      *                                     earlier rules of THIS class; null for none.
      *
-     * @return object {incl: Money, excl: Money, freeShipping: bool,
-     *                lineIds: int[], perLine: array<int,Money>}.
+     * @return object{incl: Money, excl: Money, freeShipping: bool, lineIds: int[], perLine: array<int, Money>}
      *
      * @throws LogicException When the context named no currency.
      *

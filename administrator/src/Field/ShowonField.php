@@ -11,7 +11,11 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\ShowonOperators;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\FormfieldsModel;
+use Alfa\Component\Alfa\Administrator\Model\ItemfieldsModel;
 use Alfa\Component\Alfa\Administrator\Service\ValuePool\ValuePoolRegistry;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
@@ -65,7 +69,7 @@ class ShowonField extends FormField
      */
     protected function getInput()
     {
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $wa = WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager();
         // Self-register the component's asset file: a normal page auto-registers it,
         // but a raw AJAX render (the visibility popup, format=json) does not. The
         // extension form resolves media/com_alfa/joomla.asset.json (+ overrides).
@@ -526,14 +530,7 @@ class ShowonField extends FormField
     {
         $source = (string) ($this->element['source'] ?? '') === 'itemfields' ? 'Itemfields' : 'Formfields';
 
-        $model = Factory::getApplication()
-            ->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel($source, 'Administrator', ['ignore_request' => true]);
-
-        if (!$model) {
-            return [];
-        }
+        $model = Models::create($source === 'Itemfields' ? ItemfieldsModel::class : FormfieldsModel::class, ['ignore_request' => true]);
 
         // Force populateState() before our setState(); otherwise it fires later
         // inside getItems() and overwrites them (esp. list.limit). Mirrors ModelField.

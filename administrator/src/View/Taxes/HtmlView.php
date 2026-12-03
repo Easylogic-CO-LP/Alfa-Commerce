@@ -14,7 +14,9 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\TaxesModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -52,7 +54,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), TaxesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -84,7 +86,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'taxes', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'taxes', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'taxes', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_TAXES'), 'generic');
 

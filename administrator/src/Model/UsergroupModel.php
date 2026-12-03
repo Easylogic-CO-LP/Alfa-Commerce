@@ -179,7 +179,7 @@ class UsergroupModel extends AlfaAdminModel
             // .//field catches direct children AND fields inside nested sub-fieldsets.
             // Only the fields a customer group may override are taken; a spacer
             // is kept only in front of a field that is taken.
-            $overridable = self::OVERRIDABLE_FIELDS[$fieldsetName] ?? [];
+            $overridable = self::OVERRIDABLE_FIELDS[$fieldsetName];
             $spacer = '';
 
             foreach ($sourceFieldset->xpath('.//field') as $field) {

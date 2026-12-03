@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaItems\Site\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Module\AlfaItems\Site\Helper\AlfaItemsHelper;
 use Alfa\Module\AlfaItems\Site\Helper\CardLook;
 use Joomla\CMS\Factory;
@@ -162,7 +163,9 @@ class CardlookField extends FormField
      */
     public static function editor(string $id, string $name, mixed $value, string $level, array $groups): string
     {
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $app = WebApp::of(Factory::getApplication());
+
+        $wa = $app->getDocument()->getWebAssetManager();
 
         // The module manager does not load this module's registry.
         $wa->getRegistry()->addExtensionRegistryFile('mod_alfa_items');

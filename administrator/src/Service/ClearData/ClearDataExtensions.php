@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Tools\ClearDataEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
@@ -27,8 +28,8 @@ use Alfa\Component\Alfa\Administrator\Service\Task\WorkDeclarations;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\User\CurrentUserInterface;
 use Joomla\CMS\User\User;
+use Joomla\Component\Installer\Administrator\Model\ManageModel;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use LogicException;
@@ -962,11 +963,8 @@ final class ClearDataExtensions
     {
         $app = Factory::getApplication();
         $app->getLanguage()->load('com_installer', JPATH_ADMINISTRATOR);
-        $model = $app->bootComponent('com_installer')->getMVCFactory()->createModel('Manage', 'Administrator', ['ignore_request' => true]);
-
-        if ($model instanceof CurrentUserInterface) {
-            $model->setCurrentUser($user);
-        }
+        $model = Models::create(ManageModel::class, ['ignore_request' => true]);
+        $model->setCurrentUser($user);
 
         try {
             $model->remove([(string) (int) $row['extension_id']]);

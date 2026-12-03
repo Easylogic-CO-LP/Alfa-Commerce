@@ -1882,26 +1882,6 @@ final class CustomerCreditLedger
     }
 
     /**
-     * An amount of wallet money, at the wallet currency's own scale.
-     *
-     * The wallet holds the shop default currency and nothing else (see
-     * isForeignCurrency()), so every entry, balance and spend is money in that
-     * currency, rounded through the one monetary rounding primitive, not to a
-     * hard-coded six decimals that belong to no currency and that the caps, the
-     * order screen and the checkout never agreed with.
-     *
-     * @param Money|string|int|float $amount The amount.
-     *
-     * @return float The amount, expressible in the wallet currency.
-     *
-     * @since  2.0.0
-     */
-    private static function toWalletScale(Money|string|int|float $amount): float
-    {
-        return self::walletMoney($amount)->getAmount();
-    }
-
-    /**
      * An amount of wallet money, as Money, in the currency the wallet is
      * denominated in.
      *
@@ -2036,7 +2016,7 @@ final class CustomerCreditLedger
     private static function currentUserId(): int
     {
         try {
-            return (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            return (int) (Factory::getApplication()->getIdentity()->id ?? 0);
         } catch (Throwable) {
             return 0;
         }

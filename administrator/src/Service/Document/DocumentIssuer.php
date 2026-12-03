@@ -1331,7 +1331,7 @@ final class DocumentIssuer
             PostCommit::defer(db: $db, label: 'DocumentIssuer: the Void & Replace committed line', work: static function () use (&$source, &$replacement, $sourceId): void {
                 self::logQuietly(
                     entry:    'DocumentIssuer: Void & Replace committed: ' . self::describe($source, $sourceId)
-                              . ' voided and replaced by ' . self::describe($replacement, (int) ($replacement->id ?? 0)) . '.',
+                              . ' voided and replaced by ' . self::describe($replacement) . '.',
                     priority: Log::INFO,
                     category: 'com_alfa.documents',
                 );
@@ -3304,13 +3304,14 @@ final class DocumentIssuer
      * A document named for a log line: its number and its id, or the id alone.
      *
      * @param object|null $document The row, when it was read.
-     * @param int $id Its id.
+     * @param int|null $id Its id; null for the row's own.
      *
      *
      * @since   2.0.0
      */
-    private static function describe(?object $document, int $id): string
+    private static function describe(?object $document, ?int $id = null): string
     {
+        $id ??= (int) ($document->id ?? 0);
         $number = (string) ($document->number_formatted ?? '');
 
         return $number !== '' ? "document {$number} (#{$id})" : "document #{$id}";
@@ -3933,7 +3934,7 @@ final class DocumentIssuer
     private static function currentUserId(): int
     {
         try {
-            return (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            return (int) (Factory::getApplication()->getIdentity()->id ?? 0);
         } catch (Throwable) {
             return 0;
         }
@@ -3959,20 +3960,6 @@ final class DocumentIssuer
     private static function user(int $userId): User
     {
         return Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($userId);
-    }
-
-    /**
-     * Current identity display name ('System' outside a session).
-     *
-     * @since  2.0.0
-     */
-    private static function currentUserName(): string
-    {
-        try {
-            return (string) (Factory::getApplication()->getIdentity()?->name ?: 'System');
-        } catch (Throwable) {
-            return 'System';
-        }
     }
 
     /**

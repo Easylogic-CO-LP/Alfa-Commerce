@@ -545,7 +545,7 @@ class StoreProtection
     {
         $response = HttpFactory::getHttp(['follow_location' => false])->get($url, [], self::TIMEOUT);
 
-        return ['code' => (int) $response->code, 'body' => (string) $response->body];
+        return ['code' => $response->getStatusCode(), 'body' => (string) $response->getBody()];
     }
 
     /**

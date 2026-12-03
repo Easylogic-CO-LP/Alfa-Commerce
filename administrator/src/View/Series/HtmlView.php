@@ -84,7 +84,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar()
     {
         $isNew = ((int) ($this->item->id ?? 0) === 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(
             Text::_($isNew ? 'COM_ALFA_SERIES_TITLE_NEW' : 'COM_ALFA_SERIES_TITLE_EDIT'),

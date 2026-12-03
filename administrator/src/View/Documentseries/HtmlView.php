@@ -12,8 +12,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Documentseries;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\DocumentseriesModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -56,7 +58,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), DocumentseriesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -83,7 +85,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar()
     {
         $user = $this->getCurrentUser();
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTSERIES_TITLE'), 'generic');
 

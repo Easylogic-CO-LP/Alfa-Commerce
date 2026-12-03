@@ -109,7 +109,7 @@ class OrderItemsField extends ListField
         $options = [];
 
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         // Read configuration from XML attributes
         $orderIdParam = $this->getAttribute('input_id', 'id_order');

@@ -249,8 +249,8 @@ final class PanelToolbar
     public function link(string $text, string $url, string $icon = ''): static
     {
         $button = $this->toolbar->linkButton(strtolower(preg_replace('/[^a-z0-9]+/i', '-', $text)))
-            ->text($text)
             ->url($url);
+        $button->text($text);
 
         if ($icon !== '') {
             $button->icon('icon-' . $icon);

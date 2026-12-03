@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\View;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\View\HtmlPage;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 
 /**
@@ -21,6 +22,8 @@ use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
  */
 class HtmlView extends BaseHtmlView
 {
+    use HtmlPage;
+
     /**
      * @var string The page's class on the wrapper, what the page is (items-list-page, orders, ...), set by the view;
      *             '' for none. A template's own rules name it beside the wrapper's id.

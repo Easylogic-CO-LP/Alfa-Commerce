@@ -14,7 +14,9 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\CurrenciesModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -51,7 +53,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), CurrenciesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -83,7 +85,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'currencies', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'currencies', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'currencies', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_CURRENCIES'), 'generic');
 

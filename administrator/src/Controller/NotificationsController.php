@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageNotice;
 use Alfa\Component\Alfa\Administrator\Service\Setup\InformationNotices;
@@ -53,11 +54,13 @@ class NotificationsController extends BaseController
      */
     public function panel(): void
     {
+        $app = WebApp::of($this->app);
+
         // State-touching async endpoint (runs the cached integrity sync): require the token.
         if (!Session::checkToken('get')) {
-            $this->app->setHeader('status', '403 Forbidden', true);
-            $this->app->sendHeaders();
-            $this->app->close();
+            $app->setHeader('status', '403 Forbidden', true);
+            $app->sendHeaders();
+            $app->close();
         }
 
         $this->assertCanView();
@@ -91,8 +94,8 @@ class NotificationsController extends BaseController
         // version (at most every hour).
         InformationNotices::sync();
 
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
 
         // The page the bell is on, handed by its script, so a record a notification opens goes back there.
         echo NotificationHelper::renderBadge((bool) RequestScalar::int($this->input, 'open'), (string) RequestScalar::read($this->input, 'return', '', 'base64'));
@@ -104,7 +107,7 @@ class NotificationsController extends BaseController
             RunnerTrigger::afterResponse(trigger: 'bell', budgetMs: Runner::TICK_MS, inlineMs: Runner::TICK_MS);
         }
 
-        $this->app->close();
+        $app->close();
     }
 
     /**
@@ -220,11 +223,13 @@ class NotificationsController extends BaseController
      */
     private function respondJson(array $payload): void
     {
-        $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo json_encode($payload);
 
-        $this->app->close();
+        $app->close();
     }
 }

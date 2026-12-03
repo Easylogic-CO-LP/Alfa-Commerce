@@ -54,7 +54,7 @@ final class Dialogs
     public static function load(): void
     {
         try {
-            Factory::getApplication()->getDocument()->getWebAssetManager()->useScript('com_alfa.dialogs');
+            WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()->useScript('com_alfa.dialogs');
         } catch (Throwable) {
             // A document with no assets (a JSON answer) shows no popup.
         }

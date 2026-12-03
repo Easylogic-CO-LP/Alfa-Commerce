@@ -9,6 +9,8 @@
 
 namespace Alfa\Module\AlfaManufacturers\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
 use Joomla\CMS\Factory;
 use Joomla\Registry\Registry;
 
@@ -64,8 +66,7 @@ final class AlfaManufacturersHelper
      */
     public static function entries(Registry $params): array
     {
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Manufacturers', 'Site', ['ignore_request' => true]);
+        $model = Models::create(ManufacturersModel::class, ['ignore_request' => true]);
 
         $chosen = array_values(array_filter(
             array_map('intval', (array) $params->get('manufacturers', [])),

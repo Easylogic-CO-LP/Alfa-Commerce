@@ -546,6 +546,6 @@ class CurrencyModel extends AlfaAdminModel
         $table->modified = Factory::getDate()->toSql();
         $table->modified_by = $user->id;
 
-        return parent::prepareTable($table);
+        parent::prepareTable($table);
     }
 }

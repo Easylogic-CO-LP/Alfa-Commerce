@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Menu;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Layout\FileLayout;
@@ -43,7 +44,7 @@ final class MenuInjector
     public static function onAfterDispatch(Event $event): void
     {
         try {
-            $app = Factory::getApplication();
+            $app = WebApp::of(Factory::getApplication());
 
             if (!$app->isClient('administrator')) {
                 return;
@@ -72,7 +73,7 @@ final class MenuInjector
 
             // Prepend our hidden markup to the component output; the script moves it into
             // #sidebarmenu. Mirrors how the application itself sets the component buffer.
-            $doc->setBuffer($markup . $doc->getBuffer('component'), 'component');
+            $doc->setBuffer($markup . $doc->getBuffer('component'), ['type' => 'component']);
 
             $wa = $doc->getWebAssetManager();
             $wa->registerAndUseStyle('com_alfa.sidebar', 'media/com_alfa/css/admin/sidebar.min.css');

@@ -46,7 +46,7 @@ class OrderProcessViewEvent extends PaymentsLayoutEvent
     /**
      * Get the order/cart subject carried by the event.
      *
-     * @return mixed The order or cart object
+     * @return Order The order.
      *
      * @since  1.0.0
      */

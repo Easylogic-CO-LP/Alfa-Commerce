@@ -206,22 +206,6 @@ class InheritedAudienceField extends FormField
     }
 
     /**
-     * A single-line note.
-     *
-     * @param string $html Text whose dynamic parts are ALREADY escaped by the caller.
-     * @param string $level Bootstrap contextual class suffix.
-     *
-     *
-     * @since  2.0.0
-     */
-    private function note(string $html, string $level): string
-    {
-        // Not escaped here: the caller escapes the interpolated values, and escaping
-        // the assembled string again would render "&amp;" to the merchant.
-        return '<div class="alert alert-' . $level . ' m-0 py-2">' . $html . '</div>';
-    }
-
-    /**
      * @param string $value Raw value.
      *
      *

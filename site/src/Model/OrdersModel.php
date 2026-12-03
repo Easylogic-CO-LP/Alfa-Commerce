@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\Database\ParameterType;
@@ -43,7 +44,7 @@ class OrdersModel extends ListModel
     protected function populateState($ordering = null, $direction = null)
     {
         $app = Factory::getApplication();
-        $params = $app->getParams('com_alfa');
+        $params = PageParams::of($app);
 
         $this->setState('params', $params);
         $this->setState('customer.id', (int) $app->getIdentity()->id);

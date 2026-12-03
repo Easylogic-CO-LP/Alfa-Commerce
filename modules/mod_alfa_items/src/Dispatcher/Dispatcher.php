@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaItems\Site\Dispatcher;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Module\AlfaItems\Site\Helper\AlfaItemsHelper;
@@ -129,7 +130,9 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     private function registerAssets(Registry $params, int $moduleId): void
     {
-        $document = $this->app->getDocument();
+        $app = WebApp::of($this->app);
+
+        $document = $app->getDocument();
         $wa = $document->getWebAssetManager();
 
         $wa->getRegistry()->addExtensionRegistryFile('com_alfa');

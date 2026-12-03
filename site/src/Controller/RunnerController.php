@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerTrigger;
@@ -89,8 +90,10 @@ class RunnerController extends BaseController
      */
     private static function freshSession(): string
     {
+        $app = WebApp::of(Factory::getApplication());
+
         try {
-            $session = Factory::getApplication()->getSession();
+            $session = $app->getSession();
 
             return $session->isActive() && $session->isNew() ? (string) $session->getId() : '';
         } catch (Throwable) {
@@ -133,14 +136,16 @@ class RunnerController extends BaseController
      */
     private function answer(string $status, string $allow = ''): void
     {
-        $this->app->setHeader('status', $status, true);
-        $this->app->setHeader('Cache-Control', 'no-store', true);
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('status', $status, true);
+        $app->setHeader('Cache-Control', 'no-store', true);
 
         if ($allow !== '') {
-            $this->app->setHeader('Allow', $allow, true);
+            $app->setHeader('Allow', $allow, true);
         }
 
-        $this->app->sendHeaders();
-        $this->app->close();
+        $app->sendHeaders();
+        $app->close();
     }
 }

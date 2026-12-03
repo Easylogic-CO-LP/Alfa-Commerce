@@ -180,7 +180,8 @@ final class CatalogSearchPayload
      *
      * @param string[] $fields Requested enrichment names; unknown names are ignored.
      *
-     * @return array<string, callable(CatalogSearchHit): array<string, string|null>>
+     * @return array<string, callable(CatalogSearchHit): array<string, mixed>> Each reader's fragment: picture addresses, money
+     *                                                                       structures or nulls under its keys.
      *
      * @since  2.0.0
      */

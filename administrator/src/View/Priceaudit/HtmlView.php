@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\View\Priceaudit;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\PriceauditModel;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -111,7 +113,7 @@ class HtmlView extends BaseHtmlView
         }
 
         $app = Factory::getApplication();
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), PriceauditModel::class);
         $this->status = $model->getStatus();
         $this->currency = Currency::getDefault();
         $input = $app->getInput();
@@ -158,7 +160,7 @@ class HtmlView extends BaseHtmlView
     {
         ToolbarHelper::title(title: Text::_('COM_ALFA_TITLE_PRICE_AUDIT'), icon: 'generic');
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $toolbar->linkButton('discounts')
             ->text('COM_ALFA_TITLE_DISCOUNTS')
             ->url(Route::_(url: 'index.php?option=com_alfa&view=discounts'))

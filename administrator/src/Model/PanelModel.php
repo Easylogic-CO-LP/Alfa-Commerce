@@ -291,6 +291,9 @@ class PanelModel extends ListModel
     /**
      * The list query: built entirely by the owning plugin against its own table.
      *
+     * @return DatabaseQuery The query the plugin built; the one PanelListQueryEvent::getQuery() hands it.
+     *
+     * @throws \UnexpectedValueException When the database driver builds no DatabaseQuery (every Joomla driver does).
      *
      * @since  2.0.0
      */
@@ -298,6 +301,10 @@ class PanelModel extends ListModel
     {
         $db = $this->getDatabase();
         $query = $db->getQuery(true);
+
+        if (!$query instanceof DatabaseQuery) {
+            throw new \UnexpectedValueException('A panel list is built on a DatabaseQuery; the database driver gave ' . get_debug_type($query) . '.');
+        }
 
         $identity = $this->getIdentity();
 

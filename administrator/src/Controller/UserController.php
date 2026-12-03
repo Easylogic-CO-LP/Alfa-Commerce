@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -61,6 +62,8 @@ class UserController extends FormController
      */
     public function save($key = null, $urlVar = null)
     {
+        $app = WebApp::of($this->app);
+
         if (!\in_array($this->getTask(), ['save2new', 'save2copy'], true)) {
             return $this->saveWithCopyRedirect(key: $key, urlVar: $urlVar);
         }
@@ -70,7 +73,7 @@ class UserController extends FormController
         $recordId = RequestScalar::int($this->input, $urlVar);
         $posted = $this->input->post->get('jform', [], 'array');
         $posted['id'] = $recordId;
-        $this->app->setUserState($this->option . '.edit.' . $this->context . '.data', $posted);
+        $app->setUserState($this->option . '.edit.' . $this->context . '.data', $posted);
         $this->setRedirect(
             Route::_('index.php?option=' . $this->option . '&view=' . $this->view_item . $this->getRedirectToItemAppend($recordId, $urlVar), false),
             Text::_('COM_ALFA_USER_SAVE_NEW_COPY_REFUSED'),
@@ -242,7 +245,7 @@ class UserController extends FormController
     public function saveUserinfo(): void
     {
         $this->checkToken();
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
@@ -344,7 +347,7 @@ class UserController extends FormController
     public function deleteUserinfo(): void
     {
         $this->checkToken();
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (!AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);

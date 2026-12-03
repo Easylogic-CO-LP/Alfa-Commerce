@@ -182,7 +182,7 @@ class Layout
     public static function getLayoutDefaultFilename(): string
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
         $view = RequestScalar::cmd($input, 'view', RequestScalar::cmd($input, 'controller', ''));
 
         $layoutFile = '';

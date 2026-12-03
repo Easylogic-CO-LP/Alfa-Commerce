@@ -64,7 +64,7 @@ class CurrenciesModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws Exception
+     * @throws \Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')
@@ -94,7 +94,7 @@ class CurrenciesModel extends AlfaListModel
     /**
      * Build an SQL query to load the list data.
      *
-     * @return DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */

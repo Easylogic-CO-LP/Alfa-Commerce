@@ -86,11 +86,11 @@ class CategoryModel extends AlfaAdminModel
     public $typeAlias = 'com_alfa.category';
 
     /**
-     * @var null Item data
+     * @var array<int, object|false> The records getItem() read, by id.
      *
      * @since  1.0.0
      */
-    protected $item = null;
+    protected $item = [];
 
     /**
      * Value carrying "top level" through the batch dialog. It cannot be '0':
@@ -104,13 +104,14 @@ class CategoryModel extends AlfaAdminModel
     /**
      * Categories are reparented in place, so the core copy/move branch is
      * disabled; otherwise AdminModel's default ('category_id') would try to
-     * copy/move on an unrelated command name.
+     * copy/move on an unrelated command name. No command name turns it off:
+     * AdminModel::batch() copies or moves only under a name.
      *
-     * @var bool
+     * @var string
      *
      * @since  2.0.0
      */
-    protected $batch_copymove = false;
+    protected $batch_copymove = '';
 
     /**
      * Batch commands offered by the categories list. Deliberately parent only.
@@ -167,7 +168,7 @@ class CategoryModel extends AlfaAdminModel
         );
 
         if (empty($data)) {
-            $data = ($this->item === null ? $this->getItem() : $this->item);
+            $data = $this->getItem();
         }
 
         return $data;
@@ -288,14 +289,6 @@ class CategoryModel extends AlfaAdminModel
             return false;
         }
 
-        // Always. The cached category data, path and tree are now filtered by the
-        // visitor's allowlist, so editing ONLY "allowed users / user groups" (which
-        // changes neither the parent nor newness) must still invalidate them, or a
-        // category stays visible (or stays hidden) for the cache lifetime of a year.
-        // Categories are saved rarely, so clearing unconditionally is far cheaper
-        // than a condition that has to be remembered every time a field is added.
-        $needsCacheClearing = true;
-
         $data['meta_data'] = json_encode(['robots' => $data['robots'] ?? '']);
 
         // Fetch uploads separately so $data (with the lang keys) is not clobbered.
@@ -356,7 +349,7 @@ class CategoryModel extends AlfaAdminModel
             tableName:         '#__alfa_categories',
             data:              $data,
             aliasFields:       MultilingualAliasConfig::FIELDS['#__alfa_categories'],
-            aliasUniqueScope:  MultilingualAliasConfig::SCOPE['#__alfa_categories'] ?? [],
+            aliasUniqueScope:  MultilingualAliasConfig::SCOPE['#__alfa_categories'],
         );
 
         foreach ($aliasClashes['warn'] as $warning) {
@@ -391,18 +384,19 @@ class CategoryModel extends AlfaAdminModel
                 'warning',
             );
 
-            // Update cache clearing flag since we modified parent_id
-            $needsCacheClearing = true;
             $parentId = 0; // Update for cache clearing
         }
 
         AlfaHelper::setAssocsToDb($currentId, $data['allowedUsers'] ?? [], '#__alfa_categories_users', 'category_id', 'user_id');
         AlfaHelper::setAssocsToDb($currentId, $data['allowedUserGroups'] ?? [], '#__alfa_categories_usergroups', 'category_id', 'usergroup_id');
 
-        // Clear cache if needed
-        if ($needsCacheClearing) {
-            $this->clearRelatedCache($currentId, $oldParentId, $parentId);
-        }
+        // Always. The cached category data, path and tree are now filtered by the
+        // visitor's allowlist, so editing ONLY "allowed users / user groups" (which
+        // changes neither the parent nor newness) must still invalidate them, or a
+        // category stays visible (or stays hidden) for the cache lifetime of a year.
+        // Categories are saved rarely, so clearing unconditionally is far cheaper
+        // than a condition that has to be remembered every time a field is added.
+        $this->clearRelatedCache($currentId, $oldParentId, $parentId);
 
         $assignedNow = $this->resyncAssignedItems($currentId);
 

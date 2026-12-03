@@ -11,7 +11,11 @@ namespace Alfa\Component\Alfa\Site\View\Orders;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Model\OrdersModel;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -73,7 +77,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         // The customer's own page at an address every visitor shares: never stored, never indexed.
         PageCache::excludeResponse();
@@ -87,8 +91,8 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        $model = $this->getModel();
-        $this->params = $app->getParams('com_alfa');
+        $model = Models::of($this->getModel(), OrdersModel::class);
+        $this->params = PageParams::of($app);
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
 

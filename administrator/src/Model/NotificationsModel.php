@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\Database\QueryInterface;
@@ -30,7 +31,7 @@ use Joomla\Database\QueryInterface;
  * page and its pagination count only the rows the reader is shown.
  *
  * Programmatic use (the quick panel, NotificationHelper::renderPanel()):
- *   $model = $component->getMVCFactory()->createModel('Notifications', 'Administrator', ['ignore_request' => true]);
+ *   $model = Models::create(NotificationsModel::class, ['ignore_request' => true]);
  *   $model->setState('filter.scope', 'active');
  *   $model->setState('filter.view_pairs', $visiblePairsAsJson);  // null = the reader sees every rule
  *   $model->setState('list.limit', NotificationHelper::PANEL_LIMIT);
@@ -85,7 +86,7 @@ class NotificationsModel extends AlfaListModel
      */
     protected function populateState($ordering = 'a.created', $direction = 'DESC')
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         $this->setState('filter.scope', $app->getUserStateFromRequest($this->context . '.filter.scope', 'filter_scope', 'history', 'cmd'));
         $this->setState('filter.search', $app->getUserStateFromRequest($this->context . '.filter.search', 'filter_search', '', 'string'));

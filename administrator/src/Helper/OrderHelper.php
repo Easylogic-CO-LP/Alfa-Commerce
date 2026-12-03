@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLineMoney;
@@ -328,10 +329,6 @@ class OrderHelper
         // join + the name/sku/gtin/mpn search), then attach customer pricing below.
         $model = self::bootItemsModel();
 
-        if (!$model) {
-            return [];
-        }
-
         $model->setState('filter.state', 1);            // published only
         $model->setState('filter.search', $searchTerm); // name / sku / gtin / mpn
         $model->setState('list.limit', $limit);
@@ -380,16 +377,11 @@ class OrderHelper
      * search of an order or a cart. The caller sets every state it needs. Rows come back with the per-language name
      * resolved by the model: single source of the item query (search, joins, translation) for the order screens.
      *
-     * @return \Joomla\CMS\MVC\Model\ListModel|null
-     *
      * @since  1.0.0
      */
-    private static function bootItemsModel()
+    private static function bootItemsModel(): ItemsModel
     {
-        $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-        $model = $factory->createModel('Items', 'Administrator', ['ignore_request' => true]);
-
-        return $model ?: null;
+        return Models::create(ItemsModel::class, ['ignore_request' => true]);
     }
 
     /**
@@ -415,10 +407,6 @@ class OrderHelper
         // Translated single row via ItemsModel; the `id:` search matches any
         // state (order items may reference unpublished products).
         $model = self::bootItemsModel();
-
-        if (!$model) {
-            return null;
-        }
 
         $model->setState('filter.state', '*');
         $model->setState('filter.search', 'id:' . $productId);

@@ -29,6 +29,11 @@ parameters:
     bootstrapFiles:
         - .github/phpstan-bootstrap.php
 
+    # JDEBUG is the site's Debug System option: Joomla defines it from configuration.php when it boots. The bootstrap
+    # defines it only so the code loads; its 0 is not the value the code runs with.
+    dynamicConstantNames:
+        - JDEBUG
+
     excludePaths:
         - */tmpl/*        # view templates: procedural HTML scripts ($this-bound, extracted vars), presentation, not logic
         - */layouts/*     # JLayout files: same, render $displayData procedurally
@@ -51,9 +56,40 @@ parameters:
         - '#Call to an undefined method Joomla\\CMS\\Form\\FormField::#'
         - '#Call to an undefined method Joomla\\Session\\SessionInterface::#'
 
+        # Joomla's FormField gives these protected properties to its callers through __get(), as Joomla's own code reads
+        # them ($field->fieldname, $field->input); FormField declares no @property-read for them.
+        - '#^Access to protected property Joomla\\CMS\\Form\\FormField::\$(fieldname|type|readonly|input)\.$#'
+
+        # ToolbarButton declares its fluent setters (text, icon, listCheck, ...) @method self; ToolbarButton::__call()
+        # returns $this, the button of the class it was made as (a DropdownButton, a LinkButton), and Joomla's own views
+        # chain that button's own setters after them ($toolbar->dropdownButton()->text()->toggleSplit()).
+        - '#^Call to an undefined method Joomla\\CMS\\Toolbar\\ToolbarButton::(toggleSplit|toggleButtonClass|url|target|message|textHeader)\(\)\.$#'
+
+        # RouteHelper::getArticleRoute() takes an article's id or its id:alias slug (Joomla's own article modules pass
+        # $item->slug, which spares the router a query per link); its docblock says integer.
+        - '#^Parameter \#1 \$id of static method Joomla\\Component\\Content\\Site\\Helper\\RouteHelper::getArticleRoute\(\) expects int, string given\.$#'
+
+        # Uri::setVar() keeps any value and Uri::toString() writes the query with http_build_query(), a list as
+        # name[0]=..&name[1]=..; its docblock says string.
+        - '#^Parameter \#2 \$value of method Joomla\\Uri\\Uri::setVar\(\) expects string, array<int> given\.$#'
+
+        # PHP answers an integer sum, difference or product that overflows with a float (the PHP manual, Integer
+        # overflow); PHPStan types it int. The money code reads that float to refuse a figure minor units cannot hold.
+        -
+            message: '#^Call to function is_int\(\) with int will always evaluate to true\.$#'
+            paths:
+                - site/src/Service/Pricing/Money.php
+                - site/src/Service/Pricing/ExactAmount.php
+                - site/src/Service/Pricing/PriceComputationEngine.php
+
         # A component's layout is rendered with no base path and its component and client options, as Joomla's own
         # code renders one (com_fields' FieldsHelper); LayoutHelper::render() takes that null, its docblock says string.
         - '#Parameter \#3 \$basePath of static method Joomla\\CMS\\Layout\\LayoutHelper::render\(\) expects string, null given#'
+
+        # AdminModel::saveorder() takes the records' new ordering values as a list (it reads $order[$i], and Joomla's
+        # AdminController passes that list); its docblock says integer.
+        - '#^Parameter \#2 \$order \(array\|null\) of method Alfa\\Component\\Alfa\\Administrator\\Model\\\w+Model::saveorder\(\) should be compatible with parameter \$order \(int\) of method Joomla\\CMS\\MVC\\Model\\AdminModel::saveorder\(\)$#'
+        - '#^Parameter \#2 \$order of method Joomla\\CMS\\MVC\\Model\\AdminModel::saveorder\(\) expects int\|null, array\|null given\.$#'
 
     treatPhpDocTypesAsCertain: false
     reportUnmatchedIgnoredErrors: false

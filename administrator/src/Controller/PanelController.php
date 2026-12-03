@@ -70,7 +70,9 @@ class PanelController extends BaseController
         $task = (string) $task;
 
         if ($task !== '' && !\in_array($task, self::NATIVE_TASKS, true)) {
-            return $this->pluginTask($task);
+            $this->pluginTask($task);
+
+            return null;
         }
 
         return parent::execute($task);

@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
@@ -52,6 +53,8 @@ class Dispatcher extends ComponentDispatcher
      */
     public function dispatch()
     {
+        $app = WebApp::of($this->app);
+
         // Refused before any housekeeping below runs for a request that will not be served.
         // parent::dispatch() asks again; the answer is the same.
         $this->checkAccess();
@@ -62,9 +65,9 @@ class Dispatcher extends ComponentDispatcher
             if (!$this->isMaintenanceRequest()) {
                 if (
                     RequestScalar::cmd($this->input, 'format', 'html') === 'html'
-                    && FactoryReset::permitted(user: $this->app->getIdentity())
+                    && FactoryReset::permitted(user: $app->getIdentity())
                 ) {
-                    $this->app->redirect(Route::_('index.php?option=com_alfa&view=cleardata', false));
+                    $app->redirect(Route::_('index.php?option=com_alfa&view=cleardata', false));
 
                     return;
                 }
@@ -82,7 +85,7 @@ class Dispatcher extends ComponentDispatcher
 
         // The words of the administrator's own popup (in place of the browser's confirm() and alert()), on every Alfa
         // administrator page, for any script that asks through it.
-        if ($this->app->isClient('administrator') && RequestScalar::cmd($this->input, 'format', 'html') === 'html') {
+        if ($app->isClient('administrator') && RequestScalar::cmd($this->input, 'format', 'html') === 'html') {
             Dialogs::strings();
         }
 
@@ -104,7 +107,7 @@ class Dispatcher extends ComponentDispatcher
                 // No language string (can't be silenced by a language override): the text is
                 // character-encoded in IntegrityHelper, a signed source (which is checked), and
                 // worded from the counts recorded with the same verdict as the notification.
-                $this->app->enqueueMessage(
+                $app->enqueueMessage(
                     IntegrityHelper::alarmText(summary: IntegrityHelper::recordedSummary()),
                     'error',
                 );
@@ -120,7 +123,7 @@ class Dispatcher extends ComponentDispatcher
         // (or trigger) admin housekeeping.
         try {
             if (
-                $this->app->isClient('administrator')
+                $app->isClient('administrator')
                 && RequestScalar::cmd($this->input, 'format', 'html') === 'html'
             ) {
                 SetupHelper::sync();
@@ -139,7 +142,7 @@ class Dispatcher extends ComponentDispatcher
             $task = strtolower(RequestScalar::cmd($this->input, 'task'));
 
             if (
-                $this->app->isClient('administrator')
+                $app->isClient('administrator')
                 && RequestScalar::cmd($this->input, 'format', 'html') === 'html'
                 && ($task === '' || $task === 'display' || str_ends_with($task, '.display'))
                 && StoreProtection::isOn()
@@ -150,7 +153,7 @@ class Dispatcher extends ComponentDispatcher
                 $warning = $protection->warning($result);
 
                 if ($warning !== null) {
-                    $this->app->enqueueMessage($warning, $result->state === StoreProtection::STATE_EXPOSED ? 'error' : 'warning');
+                    $app->enqueueMessage($warning, $result->state === StoreProtection::STATE_EXPOSED ? 'error' : 'warning');
                 }
             }
         } catch (Throwable) {
@@ -162,11 +165,11 @@ class Dispatcher extends ComponentDispatcher
         // core tours plugin is there to run tours at all.
         try {
             if (
-                $this->app->isClient('administrator')
+                $app->isClient('administrator')
                 && RequestScalar::cmd($this->input, 'format', 'html') === 'html'
                 && AlfaPluginHelper::get()->isAvailable(PluginId::from('system', 'guidedtours'))
             ) {
-                TourHelper::attachGrammar($this->app->getDocument());
+                TourHelper::attachGrammar($app->getDocument());
             }
         } catch (Throwable) {
             // Never let tour polish break the page.

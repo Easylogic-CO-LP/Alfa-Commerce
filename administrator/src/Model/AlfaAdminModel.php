@@ -568,14 +568,28 @@ abstract class AlfaAdminModel extends AdminModel
         $this->alfaPreparedData = null;
 
         $form = parent::loadForm($name, $source, $options, $clear, $xpath);
+        $prepared = $this->takePreparedData();
 
-        if ($this->alfaPreparedData !== null) {
-            $form->bind($this->alfaPreparedData);
-
-            $this->alfaPreparedData = null;
+        if ($prepared !== null) {
+            $form->bind($prepared);
         }
 
         return $form;
+    }
+
+    /**
+     * The data preprocessForm() prepared while parent::loadForm() ran, taken once: read and cleared.
+     *
+     * @return array|null Null when preprocessForm() left the data as it was.
+     *
+     * @since  2.3.0
+     */
+    private function takePreparedData(): ?array
+    {
+        $prepared = $this->alfaPreparedData;
+        $this->alfaPreparedData = null;
+
+        return $prepared;
     }
 
     /**

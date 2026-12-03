@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaFilters\Site\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Module\AlfaFilters\Site\Section\FilterSections;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
@@ -126,7 +127,9 @@ class FilterSectionsField extends FormField
      */
     private function loadAssets(): void
     {
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $app = WebApp::of(Factory::getApplication());
+
+        $wa = $app->getDocument()->getWebAssetManager();
         $wa->getRegistry()->addExtensionRegistryFile('mod_alfa_filters');
         $wa->useStyle('mod_alfa_filters.sections')->useScript('mod_alfa_filters.sections');
 

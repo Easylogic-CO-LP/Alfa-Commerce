@@ -12,7 +12,9 @@ namespace Alfa\Component\Alfa\Site\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\FormErrors;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Site\Model\RegistrationModel;
 use Exception;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
@@ -115,7 +117,7 @@ class RegistrationController extends FormController
         $this->checkToken();
 
         $app = $this->app;
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), RegistrationModel::class);
 
         // Guard: respect com_users allowUserRegistration param.
         if (!$model->registrationAllowed()) {

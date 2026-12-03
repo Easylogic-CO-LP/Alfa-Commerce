@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\RelatedResolveEvent;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
@@ -111,7 +112,6 @@ final class RelatedProducts
             return [];
         }
 
-        $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
         $page = $all ? self::BATCH : max(8, $count * 2);
         $shown = [];
 
@@ -141,8 +141,7 @@ final class RelatedProducts
                 continue;
             }
 
-            /** @var ItemsModel $model */
-            $model = $factory->createModel('Items', 'Site', ['ignore_request' => true]);
+            $model = Models::create(ItemsModel::class, ['ignore_request' => true]);
             // No category of the page's: each card is drawn from its own levels, its default category's and the
             // Options, its link and its reload address under its default category, however the visitor reached the
             // product page (the model reads category_id from the request otherwise), as the items module reads.

@@ -11,7 +11,9 @@ namespace Alfa\Component\Alfa\Site\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Views;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
@@ -20,6 +22,7 @@ use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
@@ -409,7 +412,7 @@ final class ProductCards
         }
 
         $app = Factory::getApplication();
-        $document = $app->getDocument();
+        $document = $app instanceof CMSWebApplicationInterface ? $app->getDocument() : null;
 
         if (!$document instanceof HtmlDocument) {
             return;
@@ -516,13 +519,7 @@ final class ProductCards
         $app->getLanguage()->load('com_alfa', JPATH_SITE);
         $document->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');
 
-        /** @var ItemsView $view */
-        $view = $app->bootComponent('com_alfa')->getMVCFactory()->createView(
-            'Items',
-            'Site',
-            'Html',
-            ['base_path' => JPATH_SITE . '/components/com_alfa', 'option' => 'com_alfa'],
-        );
+        $view = Views::create(ItemsView::class, ['base_path' => JPATH_SITE . '/components/com_alfa', 'option' => 'com_alfa']);
         $view->setDocument($document);
 
         return $view;
@@ -536,8 +533,7 @@ final class ProductCards
      */
     private static function model(): ItemsModel
     {
-        /** @var ItemsModel $model */
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Items', 'Site', ['ignore_request' => true]);
+        $model = Models::create(ItemsModel::class, ['ignore_request' => true]);
         $model->setCategoryContext(categoryId: 0);
 
         return $model;

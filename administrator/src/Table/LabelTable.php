@@ -15,7 +15,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelCorner;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * Label table: one of the shop's labels, a badge a product ticks.
@@ -35,11 +35,11 @@ class LabelTable extends Table
     /**
      * Constructor
      *
-     * @param DatabaseDriver $db A database connector object
+     * @param DatabaseInterface $db A database connector object
      *
      * @since  2.3.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         $this->typeAlias = 'com_alfa.label';
         parent::__construct('#__alfa_labels', 'id', $db);

@@ -10,6 +10,7 @@
 namespace Alfa\Module\AlfaCatalog\Site\Dispatcher;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Module\AlfaCatalog\Site\Helper\AlfaCatalogHelper;
 use Alfa\Module\AlfaCatalog\Site\Provider\Providers;
@@ -139,13 +140,15 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     private function registerAssets(Registry $params, int $moduleId): void
     {
-        $document = $this->app->getDocument();
+        $app = WebApp::of($this->app);
+
+        $document = $app->getDocument();
         $wa = $document->getWebAssetManager();
         $needs = AlfaCatalogHelper::needs($this->groups);
 
         if ($needs['shop']) {
             // Before the module's own stylesheet, which then has the last word on its cards. The strings of what the catalogue draws in a product: prices, stock, add to cart.
-            $this->app->getLanguage()->load('com_alfa', JPATH_SITE);
+            $app->getLanguage()->load('com_alfa', JPATH_SITE);
 
             $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
             $wa->useStyle('com_alfa.general')

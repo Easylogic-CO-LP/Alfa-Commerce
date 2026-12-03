@@ -445,7 +445,6 @@ class PriceCalculator
         // base, minus the sale amount) rather than silently losing it.
         $wasSale = $winningRow !== null
             && isset($winningRow->override_value)
-            && $winningRow->override_value !== null
             && $winningRow->override_value !== '';
 
         $listNet = $net;

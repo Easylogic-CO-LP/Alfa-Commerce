@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaCart\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
@@ -89,8 +90,8 @@ class AlfaCartHelper
 
         self::refuseInCatalogueOnly();
 
-        $app = Factory::getApplication();
-        $input = $app->input;
+        $app = WebApp::of(Factory::getApplication());
+        $input = $app->getInput();
 
         // CSRF: this mutates the cart, so a forged cross-site request must be rejected.
         if (!Session::checkToken('post')) {
@@ -132,7 +133,7 @@ class AlfaCartHelper
         $displayData = [
             'snapshot' => $snapshot,
             'priceSettings' => $priceSettings,
-            'messages' => $app->getMessageQueue(true),
+            'messages' => WebApp::of($app)->getMessageQueue(true),
         ];
 
         $result = self::renderItems($displayData);

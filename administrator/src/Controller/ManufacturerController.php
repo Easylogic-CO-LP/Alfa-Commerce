@@ -132,7 +132,7 @@ class ManufacturerController extends FormController
                 values:        \is_array($values) ? $values : [],
                 // Manufacturers are flat, so their slugs dedupe globally (no ::SCOPE entry).
                 aliasFields:   MultilingualAliasConfig::FIELDS[self::INLINE_TABLE],
-                aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE] ?? [],
+                aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE],
             );
 
             $done = $this->resyncLinkedItems(manufacturerId: $id);

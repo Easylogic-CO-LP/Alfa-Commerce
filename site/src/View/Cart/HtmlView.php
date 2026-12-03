@@ -13,11 +13,16 @@ namespace Alfa\Component\Alfa\Site\View\Cart;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Payments\OrderProcessViewEvent as PaymentsOrderProcessViewEvent;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Model\CartModel;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
 use Alfa\Component\Alfa\Site\Service\Checkout\SessionOrder;
@@ -27,6 +32,8 @@ use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Access\Exception\NotAllowed;
+use Joomla\CMS\Application\CMSApplication;
+use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -54,7 +61,12 @@ class HtmlView extends BaseHtmlView
 
     protected $items;
 
-    protected $app;
+    /**
+     * The site application serving the page, set first thing in display().
+     *
+     * @since  1.0.0
+     */
+    protected CMSApplication $app;
 
     protected $payment_methods;
 
@@ -175,14 +187,13 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $this->app = $app = Factory::getApplication();
+        $this->app = $app = WebApp::of(Factory::getApplication());
         $user = $app->getIdentity();
-        $input = $app->input;
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), CartModel::class);
 
         $this->state = $model->getState();
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // EVERY PAGE OF THIS VIEW IS ONE VISITOR'S OWN: the cart, the checkout details typed, the coupon and the
         // methods chosen, the order of the session, at addresses every visitor shares. None is ever stored in Joomla's
@@ -275,8 +286,13 @@ class HtmlView extends BaseHtmlView
 
             // THE PANELS' CODE, DECLARED WHILE THE PAGE CAN STILL TAKE IT. The
             // AJAX re-renders bring markup only, so every method plugin is
-            // asked here, once, whether or not its method is offered yet.
-            $reading->declareAssets($this->getDocument());
+            // asked here, once, whether or not its method is offered yet. A page with no head (a raw or JSON answer)
+            // has nowhere to declare them.
+            $document = $this->getDocument();
+
+            if ($document instanceof HtmlDocument) {
+                $reading->declareAssets($document);
+            }
         }
 
         if ($this->_layout == 'default_order_process') {
@@ -306,7 +322,7 @@ class HtmlView extends BaseHtmlView
                 if ($verdict !== PayAgain::OPEN) {
                     SessionOrder::clear($app);
                     $app->enqueueMessage(PayAgain::sentence($verdict), 'notice');
-                    $key = $this->getModel()->getCompletedOrderKey(id: $orderId);
+                    $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
                     $app->redirect(Route::_($key === ''
                         ? 'index.php?option=com_alfa&view=cart'
                         : 'index.php?option=com_alfa&view=cart&layout=default_order_completed&id=' . $orderId . '&key=' . rawurlencode($key), false), 303);
@@ -315,8 +331,7 @@ class HtmlView extends BaseHtmlView
                 }
             }
 
-            $ordersModel = Factory::getApplication()->bootComponent('com_alfa')
-                ->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
+            $ordersModel = Models::create(OrderModel::class, ['ignore_request' => true]);
 
             $orderData = $ordersModel->getItem($orderId);
 
@@ -353,7 +368,7 @@ class HtmlView extends BaseHtmlView
             }
 
             if ($paymentEvent->hasRedirect()) {
-                $this->app->redirect(
+                $app->redirect(
                     $paymentEvent->getRedirectUrl(),
                     $paymentEvent->getRedirectCode() ?? 303,
                 );
@@ -365,7 +380,7 @@ class HtmlView extends BaseHtmlView
             $this->gatewayBlock = $paymentType !== '' ? GatewayOfRecord::block(paymentType: $paymentType, event: $paymentEvent) : null;
 
             if ($this->gatewayBlock === null) {
-                $this->app->redirect(
+                $app->redirect(
                     Route::_('index.php?option=com_alfa&view=cart&layout=default_order_completed', false),
                     $paymentEvent->getRedirectCode() ?? 303,
                 );
@@ -428,7 +443,7 @@ class HtmlView extends BaseHtmlView
         }
 
         try {
-            $this->confirmation = $this->getModel()->getCompletedOrder(id: (int) $id, key: (string) $key);
+            $this->confirmation = Models::of($this->getModel(), CartModel::class)->getCompletedOrder(id: (int) $id, key: (string) $key);
         } catch (NotAllowed) {
             // A customer account's order: its customer logs in and comes back to this address. The page's own words,
             // never an exception's.
@@ -536,7 +551,7 @@ class HtmlView extends BaseHtmlView
         // with its mark, so a stale id never re-enters the process page.
         SessionOrder::clear($app);
 
-        $key = $this->getModel()->getCompletedOrderKey(id: $orderId);
+        $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
 
         if ($key === '') {
             $this->displayOrderNotAvailable($tpl);
@@ -570,7 +585,7 @@ class HtmlView extends BaseHtmlView
             $this->loginUrl = Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()));
         }
 
-        $this->app->setHeader('status', 404, true);
+        $this->app->setHeader('status', '404', true);
         $this->getDocument()->setMetaData('robots', 'noindex, nofollow');
         $this->_prepareDocument();
 
@@ -587,13 +602,9 @@ class HtmlView extends BaseHtmlView
      */
     protected function _prepareDocument()
     {
-        $app = Factory::getApplication();
-        $menus = $app->getMenu();
-        $title = null;
-
         // Because the application sets a default page title,
         // We need to get it from the menu manufacturer itself
-        $menu = $menus->getActive();
+        $menu = $this->app->getMenu()->getActive();
 
         if ($menu) {
             $this->params->def('page_heading', $this->params->get('page_title', $menu->title));

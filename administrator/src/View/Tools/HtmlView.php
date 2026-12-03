@@ -91,7 +91,9 @@ class HtmlView extends BaseHtmlView
      * `unreachable` = CDN not reachable (network state, not tamper); `bad_signature`
      * = fetched a reference that isn't signed by us (do not trust).
      *
-     * @var array{status: string}
+     * @var array{status: string, fellBack?: bool, siteVersion?: string, officialVersion?: string, modified?: string[],
+     *            missing?: string[], injected?: string[], reason?: string, checkedAt?: int}
+     *      IntegrityHelper::verifyAgainstOfficial()'s verdict; unreachable until one is read.
      * @since  1.0.0
      */
     public array $official = ['status' => 'unreachable'];
@@ -266,7 +268,7 @@ class HtmlView extends BaseHtmlView
     {
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_TOOLS'), 'generic');
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $toolbar->preferences('com_alfa');
 
         TourHelper::toolbarHelp($toolbar, $this->getName());

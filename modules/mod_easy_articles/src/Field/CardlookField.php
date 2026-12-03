@@ -9,6 +9,7 @@
 
 namespace Easy\Module\EasyArticles\Site\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Easy\Module\EasyArticles\Site\Helper\CardLook;
 use Easy\Module\EasyArticles\Site\Helper\EasyArticlesHelper;
 use Joomla\CMS\Factory;
@@ -179,7 +180,9 @@ class CardlookField extends FormField
      */
     public static function editor(string $id, string $name, mixed $value, string $level, array $groups): string
     {
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $app = WebApp::of(Factory::getApplication());
+
+        $wa = $app->getDocument()->getWebAssetManager();
 
         // The module manager does not load this module's registry.
         $wa->getRegistry()->addExtensionRegistryFile('mod_easy_articles');

@@ -177,7 +177,6 @@ class PriceComputationEngine
         // strikethrough base, -amount, savings percent.
         $isOverride = $baseRow !== null
             && isset($baseRow->override_value)
-            && $baseRow->override_value !== null
             && $baseRow->override_value !== '';
         // Only an explicit price reaches here with no row: the operator's price states the line, and the ordinary
         // pricing it supersedes had no list price.
@@ -191,7 +190,7 @@ class PriceComputationEngine
         // Where that unit comes from, for presentation only: a price row's
         // stored value, a sale's own price, or a unit computed for a variant
         // (a row the calculator marks as computed, or a gross target below).
-        $unitOrigin = !empty($baseRow?->computed) ? UnitOrigin::Computed : ($isOverride ? UnitOrigin::Sale : UnitOrigin::PriceRow);
+        $unitOrigin = !empty($baseRow->computed) ? UnitOrigin::Computed : ($isOverride ? UnitOrigin::Sale : UnitOrigin::PriceRow);
 
         // The exact gross a sale typed as a final price, or a variant's gross
         // target, states for the line; and the exact net a sale on the net states.
@@ -824,7 +823,6 @@ class PriceComputationEngine
                 || ($down !== '' && !str_starts_with($down, '0000')));
         };
         $hasOverride = static fn ($price): int => (int) (isset($price->override_value)
-            && $price->override_value !== null
             && $price->override_value !== '');
 
         // Of two group rows, the nearer group first; a group the distances do not

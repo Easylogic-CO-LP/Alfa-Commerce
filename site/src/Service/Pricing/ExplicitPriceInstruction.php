@@ -206,7 +206,7 @@ final class ExplicitPriceInstruction
             return $text;
         }
 
-        $digits = $m[2] . ($m[3] ?? '');
+        $digits = $m[2] . $m[3];
         $point = \strlen($m[2]) + (int) $m[4];
 
         if ($point <= 0) {

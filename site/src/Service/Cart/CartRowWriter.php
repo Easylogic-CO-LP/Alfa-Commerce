@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartSource;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use stdClass;
@@ -359,8 +360,11 @@ final class CartRowWriter
      */
     private static function currentCurrencyId(CartSubject $subject): int
     {
-        if (!$subject->isOperatorPlacement()) {
-            $sessionCurrency = (int) Factory::getApplication()->getSession()->get('alfa.currency_id', 0);
+        $app = Factory::getApplication();
+
+        // The shopper's currency is in the session of a web request; a run without one opens the cart in the default.
+        if (!$subject->isOperatorPlacement() && $app instanceof CMSWebApplicationInterface) {
+            $sessionCurrency = (int) $app->getSession()->get('alfa.currency_id', 0);
 
             if ($sessionCurrency > 0) {
                 return $sessionCurrency;

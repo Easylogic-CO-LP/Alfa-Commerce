@@ -12,7 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * Document type registry table.
@@ -35,11 +35,11 @@ class DocumenttypeTable extends Table
     /**
      * Bind the table to its database table.
      *
-     * @param DatabaseDriver $db Database connector.
+     * @param DatabaseInterface $db Database connector.
      *
      * @since  2.0.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         parent::__construct('#__alfa_document_types', 'id', $db);
 

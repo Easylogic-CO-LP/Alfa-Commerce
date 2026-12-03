@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Event\Admin\AdminRenderEvent;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AdminToolbarEvent;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminAware;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
+use Joomla\CMS\Document\HtmlDocument;
 use Throwable;
 
 /**
@@ -191,12 +192,14 @@ trait HasAdminEvents
             return;
         }
 
-        try {
-            $toolbar = $this->getDocument()->getToolbar();
-        } catch (Throwable) {
-            // No document with a toolbar (a raw or JSON render): there is nothing to contribute to.
+        $document = $this->getDocument();
+
+        if (!$document instanceof HtmlDocument) {
+            // No page with a toolbar (a raw or JSON render): there is nothing to contribute to.
             return;
         }
+
+        $toolbar = $document->getToolbar();
 
         self::alfaRaise(new AdminToolbarEvent(new AlfaAdminContext(
             entity: $this->alfaEntity,

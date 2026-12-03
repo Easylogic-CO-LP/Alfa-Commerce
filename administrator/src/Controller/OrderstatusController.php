@@ -514,7 +514,7 @@ class OrderstatusController extends FormController
     private function renderSendTestFormHtml(int $statusId, $user, string $recipient = 'customer', string $lang = ''): string
     {
         $orders = $this->loadRecentOrdersForPicker(limit: 25);
-        $userEmail = (string) ($user->email ?? '');
+        $userEmail = (string) $user->email;
 
         // Recipient + language are fixed by the composer context (button +
         // active tab), so they're hidden inputs here, not pickers.

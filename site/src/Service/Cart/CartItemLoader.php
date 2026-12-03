@@ -49,8 +49,8 @@ final class CartItemLoader
         $db = $this->db;
         $query = $db->getQuery(true)
             ->select('a.*')
-            ->from($db->qn('#__alfa_items', 'a'))
-            ->where($db->qn('a.id') . ' = ' . (int) $itemId);
+            ->from($db->quoteName('#__alfa_items', 'a'))
+            ->where($db->quoteName('a.id') . ' = ' . (int) $itemId);
 
         (new CatalogAccessPolicy())->applyToItems($query, 'a');
 
@@ -68,9 +68,9 @@ final class CartItemLoader
             // nothing, which removes the line the shopper was told to remove
             // themselves.
             $now = $db->quote(ActiveDateCondition::now());
-            $query->where($db->qn('a.state') . ' = 1')
-                ->where('(' . $db->qn('a.publish_up') . ' IS NULL OR ' . $db->qn('a.publish_up') . ' <= ' . $now . ')')
-                ->where('(' . $db->qn('a.publish_down') . ' IS NULL OR ' . $db->qn('a.publish_down') . ' >= ' . $now . ')');
+            $query->where($db->quoteName('a.state') . ' = 1')
+                ->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= ' . $now . ')')
+                ->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= ' . $now . ')');
 
             (new StockVisibilityPolicy())->applyToItems($query, 'a');
         }
@@ -99,9 +99,9 @@ final class CartItemLoader
     {
         $db = $this->db;
         $query = $db->getQuery(true)
-            ->select($db->qn('a.id'))
-            ->from($db->qn('#__alfa_items', 'a'))
-            ->where($db->qn('a.id') . ' = ' . (int) $itemId);
+            ->select($db->quoteName('a.id'))
+            ->from($db->quoteName('#__alfa_items', 'a'))
+            ->where($db->quoteName('a.id') . ' = ' . (int) $itemId);
 
         MultilingualHelper::addMultilingualJoinToQuery($query, 'a', 'id', '#__alfa_items', 'id_item', ['name']);
 

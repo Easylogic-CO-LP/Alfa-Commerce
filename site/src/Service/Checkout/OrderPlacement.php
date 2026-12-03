@@ -48,6 +48,7 @@ use Alfa\Component\Alfa\Administrator\Event\Shipments\OrderAfterPlaceEvent as Sh
 use Alfa\Component\Alfa\Administrator\Event\Shipments\OrderBeforePlaceEvent as ShipmentOrderBeforePlaceEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
@@ -56,6 +57,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -86,6 +88,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Exception;
 use InvalidArgumentException;
+use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -101,7 +104,7 @@ use Throwable;
 class OrderPlacement
 {
     protected DatabaseDriver $db;
-    protected $app;
+    protected CMSApplicationInterface $app;
 
     /**
      * @var \Joomla\CMS\User\User THE CUSTOMER: whose order this is. Everything
@@ -305,14 +308,16 @@ class OrderPlacement
         // IS an HTTP POST, so reading the three chosen values here is right;
         // reading them anywhere below is what stopped an order being placed by
         // an administrator, an importer, a scheduled reorder or a test.
+        $input = $this->app->getInput();
+
         return $this->place(new PlacementCommand(
             delivery:         $data,
             billing:          $billing,
-            paymentMethodId:  RequestScalar::int($this->app->input, 'payment_method', 0),
-            shipmentMethodId: RequestScalar::int($this->app->input, 'shipment_method', 0),
-            useCredit:        RequestScalar::int($this->app->input, 'use_credit', 0) === 1,
+            paymentMethodId:  RequestScalar::int($input, 'payment_method', 0),
+            shipmentMethodId: RequestScalar::int($input, 'shipment_method', 0),
+            useCredit:        RequestScalar::int($input, 'use_credit', 0) === 1,
             // The total the cart page showed, when the page sent one (the cart page always does).
-            shownTotal:       RequestScalar::read($this->app->input, 'shown_total', null, 'string'),
+            shownTotal:       RequestScalar::read($input, 'shown_total', null, 'string'),
         ));
     }
 
@@ -1388,7 +1393,7 @@ class OrderPlacement
     {
         return $this->cart->eventContext(
             customerId: (int) $this->user->id,
-            shipmentMethodId: (int) ($this->command?->shipmentMethodId ?? 0),
+            shipmentMethodId: (int) ($this->command->shipmentMethodId ?? 0),
         );
     }
 
@@ -1786,7 +1791,7 @@ class OrderPlacement
     {
         // The command's tag when it named one; otherwise the running
         // application's, which is what a shopper's checkout has always used.
-        $tag = (string) ($this->command?->languageTag ?? '');
+        $tag = (string) ($this->command->languageTag ?? '');
 
         // The running application's language is the SHOPPER's language on a
         // storefront checkout, and the OPERATOR's in a back office: the same
@@ -1889,14 +1894,14 @@ class OrderPlacement
             // of its life. The cart row is the authority, because it is what the
             // price context was built from.
             'id_currency' => $this->cart->currencyId(),
-            'ip_address' => $this->command?->ipAddress ?? IpHelper::getIp(),
+            'ip_address' => $this->command->ipAddress ?? IpHelper::getIp(),
             // THE ACTOR, not the customer: this column records who performed
             // the placement, and it is the one field on this order that does.
             // Identical to id_user on every storefront checkout, because there
             // the two are the same person.
             'created_by' => $this->subject->actorId(),
             // The vocabulary the column documents: storefront | admin | renewal | api.
-            'source' => $this->command?->source ?? PlacementCommand::SOURCE_STOREFRONT,
+            'source' => $this->command->source ?? PlacementCommand::SOURCE_STOREFRONT,
             // The history names the customer, a guest by the name they gave.
             'actor_name' => $customer['customer_name'] !== '' ? $customer['customer_name'] : 'Customer',
             'lines' => $lines,
@@ -1914,7 +1919,7 @@ class OrderPlacement
      */
     private function placedStatusId(): int
     {
-        if (($this->command?->initialStatusId ?? 0) > 0) {
+        if (($this->command->initialStatusId ?? 0) > 0) {
             return (int) $this->command->initialStatusId;
         }
 
@@ -2656,7 +2661,7 @@ class OrderPlacement
         $fieldsToCheck = array_filter(
             $uniqueFields,
             fn ($field) =>
-            isset($data[$field]) && $data[$field] !== '' && $data[$field] !== null,
+            isset($data[$field]) && $data[$field] !== '',
         );
 
         if (empty($fieldsToCheck)) {
@@ -2846,17 +2851,7 @@ class OrderPlacement
     protected function loadOrderModel(int $orderId): ?object
     {
         try {
-            $orderModel = $this->app->bootComponent('com_alfa')
-                ->getMVCFactory()
-                ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-            if (!$orderModel) {
-                Log::add('Failed to load Order model', Log::ERROR, 'com_alfa.orders');
-                $this->warn('COM_ALFA_ORDER_MODEL_LOAD_FAILED', [], null, 'error');
-                return null;
-            }
-
-            return $orderModel->getItem($orderId);
+            return Models::create(OrderModel::class, ['ignore_request' => true])->getItem($orderId);
         } catch (Throwable $e) {
             // \Throwable, not Exception: this runs after the commit and its
             // declared answer is "the order, or nothing". A TypeError out of the
@@ -2865,8 +2860,8 @@ class OrderPlacement
             // caller's guard, which handles "nothing" perfectly well, never got
             // the chance to.
             //
-            // Same key the guard above already uses for this failure, without the
-            // interpolated driver text. The LOG line is a plain string: it is
+            // The shopper reads the key, without the interpolated driver text
+            // (a missing model, a failed read alike). The LOG line is a plain string: it is
             // read by an operator chasing a fault, not translated for a shopper,
             // and a key shaped to interpolate an exception is an invitation to
             // wire it back into something a shopper reads.
@@ -3050,7 +3045,7 @@ class OrderPlacement
      */
     private function applyCustomerCredit(): void
     {
-        if (!($this->command?->useCredit ?? false)) {
+        if (!($this->command->useCredit ?? false)) {
             return;
         }
 

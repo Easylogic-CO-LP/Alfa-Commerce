@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ListLimitsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -44,6 +45,7 @@ use Alfa\Component\Alfa\Administrator\Service\Search\SearchProviderFactory;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchQuery;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ReadOnlyFields;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
@@ -61,6 +63,7 @@ use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
 use Alfa\Component\Alfa\Site\Service\ShowOn\RuleEvaluator;
 use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
 use Closure;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -451,11 +454,7 @@ class ItemsModel extends UrlListModel
      */
     private function includesSubcategories(): bool
     {
-        $app = Factory::getApplication();
-
-        return (bool) (method_exists($app, 'getParams')
-            ? $app->getParams('com_alfa')->get('include_subcategories', 1)
-            : ComponentHelper::getParams('com_alfa')->get('include_subcategories', 1));
+        return (bool) PageParams::of(Factory::getApplication())->get('include_subcategories', 1);
     }
 
     /**
@@ -713,7 +712,7 @@ class ItemsModel extends UrlListModel
         }
 
         $category = $this->getCategoryListOptions();
-        $params = $this->app->getParams('com_alfa');
+        $params = PageParams::of($this->app);
 
         // Digits-only per tier: the form rules guard saves, but the DB can be
         // written directly, and a garbage value casting to int 0 would MEAN
@@ -865,7 +864,7 @@ class ItemsModel extends UrlListModel
 
         $tiers = [
             $this->getCategoryListOptions()['items_limits'] ?? null,
-            $this->app->getParams('com_alfa')->get('items_limits'),
+            PageParams::of($this->app)->get('items_limits'),
         ];
 
         foreach ($tiers as $raw) {
@@ -925,7 +924,7 @@ class ItemsModel extends UrlListModel
      */
     private function getMenuPresets($item = null): array
     {
-        $presets = $item ? $item->getParams()->get('presets') : $this->app->getParams('com_alfa')->get('presets');
+        $presets = $item ? $item->getParams()->get('presets') : PageParams::of($this->app)->get('presets');
 
         if (empty($presets)) {
             return [];
@@ -975,7 +974,14 @@ class ItemsModel extends UrlListModel
             return null;
         }
 
-        $active = $this->app->getMenu()->getActive();
+        // Only the site has menu items to own a listing.
+        $app = $this->app;
+
+        if (!$app instanceof SiteApplication) {
+            return null;
+        }
+
+        $active = $app->getMenu()->getActive();
 
         if (!$active || ($active->query['option'] ?? '') !== 'com_alfa' || ($active->query['view'] ?? '') !== 'items') {
             return null;
@@ -998,7 +1004,7 @@ class ItemsModel extends UrlListModel
         $best = null;
         $bestSize = -1;
 
-        foreach ($this->app->getMenu()->getMenu() as $item) {
+        foreach ($app->getMenu()->getMenu() as $item) {
             if (
                 ($item->query['option'] ?? '') !== 'com_alfa'
                 || ($item->query['view'] ?? '') !== 'items'
@@ -1071,13 +1077,9 @@ class ItemsModel extends UrlListModel
         // field affects only this bar: the module renders its facets from
         // getAvailableItemFieldValues(), never from this form.
         //
-        // getParams() exists only on SiteApplication and this model also runs
-        // headlessly (API catalogue, search service); same fallback the category
-        // filter uses above.
-        $app = \Joomla\CMS\Factory::getApplication();
-        $facetsParams = method_exists($app, 'getParams')
-            ? $app->getParams('com_alfa')
-            : ComponentHelper::getParams('com_alfa');
+        // This model also runs headlessly (API catalogue, search service), where
+        // PageParams answers the component's own options.
+        $facetsParams = PageParams::of(\Joomla\CMS\Factory::getApplication());
 
         if (!$facetsParams->get('show_items_field_facets', 1)) {
             $form->removeField('fields', 'filter');
@@ -1200,10 +1202,7 @@ class ItemsModel extends UrlListModel
      */
     public function getItemsCategories(): array
     {
-        $component = $this->app->bootComponent('com_alfa');
-        $mvcFactory = $component->getMVCFactory();
-
-        $categoriesModel = $mvcFactory->createModel('Categories', 'Site', ['ignore_request' => true]);
+        $categoriesModel = Models::create(CategoriesModel::class, ['ignore_request' => true]);
         $categoriesModel->getState('list.ordering');
         $categoriesModel->setState('filter.search', '');
         $categoriesModel->setState('list.limit', 0);
@@ -1230,10 +1229,7 @@ class ItemsModel extends UrlListModel
             return null;
         }
 
-        $component = $this->app->bootComponent('com_alfa');
-        $mvcFactory = $component->getMVCFactory();
-        $model = $mvcFactory->createModel('Category', 'Site', ['ignore_request' => true]);
-        $category = $model->getItem($this->categoryId);
+        $category = Models::create(CategoryModel::class, ['ignore_request' => true])->getItem($this->categoryId);
 
         if ($category && isset($category->link)) {
             $category->link = $this->buildUrlWithListParams($category->link);
@@ -1776,8 +1772,8 @@ class ItemsModel extends UrlListModel
         // Price range filter
         $priceMin = $sellsOnline ? $this->getState('filter.price_min') : null;
         $priceMax = $sellsOnline ? $this->getState('filter.price_max') : null;
-        $hasMin = is_numeric($priceMin) && $priceMin !== '' && $priceMin !== null;
-        $hasMax = is_numeric($priceMax) && $priceMax !== '' && $priceMax !== null;
+        $hasMin = is_numeric($priceMin);
+        $hasMax = is_numeric($priceMax);
 
         if (($hasMin || $hasMax) && !$priceRead) {
             $query->where('0 = 1');
@@ -2152,8 +2148,8 @@ class ItemsModel extends UrlListModel
             $allManufacturerIds = array_merge($allManufacturerIds, $this->extractIds($item->manufacturer_ids));
         }
 
-        $categoriesMapping = $this->getRecordsByIds($allCategoryIds, '#__alfa_categories', ['name'], mainFields: ['layouts']);
-        $manufacturersMapping = $this->getRecordsByIds($allManufacturerIds, '#__alfa_manufacturers', ['name']);
+        $categoriesMapping = $this->getRecordsByIds(array_map('intval', $allCategoryIds), '#__alfa_categories', ['name'], mainFields: ['layouts']);
+        $manufacturersMapping = $this->getRecordsByIds(array_map('intval', $allManufacturerIds), '#__alfa_manufacturers', ['name']);
 
         // Decode each category's layout overrides once; rows only reference them.
         foreach ($categoriesMapping as &$categoryRecord) {
@@ -2638,7 +2634,7 @@ class ItemsModel extends UrlListModel
      */
     protected function readOnlyDimensions(object $item, array $drawnFieldIds): array
     {
-        $dimensions = array_flip($item->variant?->variantFieldIds ?? []);
+        $dimensions = array_flip($item->variant->variantFieldIds ?? []);
         $drawn = array_flip($drawnFieldIds);
         $readOnly = [];
 
@@ -2683,7 +2679,7 @@ class ItemsModel extends UrlListModel
 
         $uri = new Uri(htmlspecialchars_decode($link, ENT_COMPAT));
         $shown = array_flip($item->listingFieldIds);
-        $dimensions = $item->variant?->variantFieldIds ?? [];
+        $dimensions = $item->variant->variantFieldIds ?? [];
         $picked = false;
 
         foreach ($selection as $fieldId => $valueId) {
@@ -3061,7 +3057,7 @@ class ItemsModel extends UrlListModel
                 // role (variant->sel[]/item, option->opt[]/price). Loud in dev.
                 Surfaces::assertSelectorRole(
                     $event->getSurfaces(),
-                    \in_array((int) $field->id, $item->variant?->variantFieldIds ?? [], true),
+                    \in_array((int) $field->id, $item->variant->variantFieldIds ?? [], true),
                     (int) $field->id,
                     (string) $field->type,
                 );
@@ -4719,10 +4715,7 @@ class ItemsModel extends UrlListModel
      */
     public function createFilterSubModel(array $excludeKeys): self
     {
-        $component = $this->app->bootComponent('com_alfa');
-
-        /** @var self $model */
-        $model = $component->getMVCFactory()->createModel('Items', 'Site', ['ignore_request' => true]);
+        $model = Models::create(self::class, ['ignore_request' => true]);
 
         foreach (self::FACET_STATES as $key) {
             $model->setState($key, $this->getState($key));

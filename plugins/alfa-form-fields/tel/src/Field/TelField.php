@@ -9,6 +9,7 @@
 
 namespace Alfa\Plugin\AlfaFormFields\Tel\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\TextField;
 
@@ -26,7 +27,9 @@ class TelField extends TextField
     // defaults (template html/layouts, JPATH_ROOT/layouts).
     public function getLayoutPaths(): array
     {
-        $template = Factory::getApplication()->getTemplate();
+        $app = WebApp::of(Factory::getApplication());
+
+        $template = $app->getTemplate();
 
         return array_merge(
             [

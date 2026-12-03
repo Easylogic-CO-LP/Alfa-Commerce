@@ -76,7 +76,8 @@ class FormfieldModel extends AlfaAdminModel
     protected $pendingUserInfoDdl = null;
 
     /**
-     * @var null Item data
+     * @var object|false|null The record getItem() read for the form, kept for its data; false when it could not be
+     *                        read, null until it is read.
      *
      * @since  1.0.0
      */
@@ -85,9 +86,10 @@ class FormfieldModel extends AlfaAdminModel
 
     /**
      * Joomla's AdminModel::batch() handles copy/move. We only reassign group_id,
-     * so disable copy/move and register the custom command.
+     * so disable copy/move and register the custom command. No command name turns
+     * it off: AdminModel::batch() copies or moves only under a name.
      */
-    protected $batch_copymove = false;
+    protected $batch_copymove = '';
 
     protected $batch_commands = [
         'group_id' => 'batchGroup',
@@ -285,7 +287,7 @@ class FormfieldModel extends AlfaAdminModel
         // checkout address is not an account, so the same email may appear on
         // many records (a returning guest, a household); the account's
         // address is what Joomla keeps unique, at registration.
-        if ($id > 0 && (int) ($item->is_system ?? 0) === 1) {
+        if ($id > 0 && \is_object($item) && (int) ($item->is_system ?? 0) === 1) {
             $form->setFieldAttribute('field_name', 'readonly', 'true');
             $form->setFieldAttribute('field_name', 'class', 'readonly');
             $form->removeField('unique');
@@ -326,6 +328,12 @@ class FormfieldModel extends AlfaAdminModel
             }
 
             $data = $this->item;
+
+            // A record that could not be read fills nothing.
+            if (!\is_object($data)) {
+                return [];
+            }
+
             $data->formfieldsparams = $data->params;
 
             // SHOWON lives inside the params JSON. Mirror it onto the
@@ -594,7 +602,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @param array &$pks The ids of the fields to delete.
      *
-     * @return void
+     * @return bool True when the fields were deleted, false when the deletion was refused or failed.
      *
      * @since  1.0.0
      */
@@ -628,11 +636,11 @@ class FormfieldModel extends AlfaAdminModel
 
         foreach ($fieldNames as $columnName) {
             $inOrders = (int) $db->setQuery(
-                'SELECT COUNT(*) FROM ' . $db->qn('#__alfa_user_info') . ' AS ui'
-                . ' WHERE TRIM(COALESCE(ui.' . $db->qn($columnName) . ", '')) != ''"
-                . ' AND EXISTS (SELECT 1 FROM ' . $db->qn('#__alfa_orders') . ' AS o'
-                . ' WHERE o.' . $db->qn('id_address_delivery') . ' = ui.' . $db->qn('id')
-                . ' OR o.' . $db->qn('id_address_invoice') . ' = ui.' . $db->qn('id') . ')',
+                'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_user_info') . ' AS ui'
+                . ' WHERE TRIM(COALESCE(ui.' . $db->quoteName($columnName) . ", '')) != ''"
+                . ' AND EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_orders') . ' AS o'
+                . ' WHERE o.' . $db->quoteName('id_address_delivery') . ' = ui.' . $db->quoteName('id')
+                . ' OR o.' . $db->quoteName('id_address_invoice') . ' = ui.' . $db->quoteName('id') . ')',
             )->loadResult();
 
             if ($inOrders > 0) {
@@ -652,8 +660,8 @@ class FormfieldModel extends AlfaAdminModel
         foreach (['#__alfa_form_fields_usergroups', '#__alfa_form_fields_users'] as $pivotTable) {
             $db->setQuery(
                 $db->getQuery(true)
-                    ->delete($db->qn($pivotTable))
-                    ->whereIn($db->qn('field_id'), $pks),
+                    ->delete($db->quoteName($pivotTable))
+                    ->whereIn($db->quoteName('field_id'), $pks),
             )->execute();
         }
 
@@ -875,9 +883,9 @@ class FormfieldModel extends AlfaAdminModel
      *          - If it has, we update the column's name.
      *          - If it hasn't, we don't do anything.
      *
-     * @param $data array the data given by the user.
+     * @param array $data The data given by the user.
      *
-     * @return string|mixed
+     * @return string The column the field's values are kept in (incremented when the name it asks for is taken).
      */
 
     //	TODO: HANDLE DUPLICATES
@@ -957,7 +965,7 @@ class FormfieldModel extends AlfaAdminModel
         $db = $this->getDatabase();
         $query = $db->getQuery(true);
 
-        $query = 'ALTER TABLE ' . $db->qn($this->orderUserInfoTableName) . ' ADD ' . $db->qn($fieldName)
+        $query = 'ALTER TABLE ' . $db->quoteName($this->orderUserInfoTableName) . ' ADD ' . $db->quoteName($fieldName)
             . ' ' . $fieldType . ' NULL';   // Used to be NOT NULL, but I think allowing NULL is better because
         //  it allows the user to submit form data even when some fields are unpublished.
 
@@ -971,8 +979,8 @@ class FormfieldModel extends AlfaAdminModel
         $db = $this->getDatabase();
         $query = $db->getQuery(true);
 
-        $query = 'ALTER TABLE ' . $db->qn($this->orderUserInfoTableName) . ' CHANGE '
-            . $db->qn($previousFieldName) . ' ' . $db->qn($newFieldName) . ' '
+        $query = 'ALTER TABLE ' . $db->quoteName($this->orderUserInfoTableName) . ' CHANGE '
+            . $db->quoteName($previousFieldName) . ' ' . $db->quoteName($newFieldName) . ' '
             . $fieldType . ' NULL';     // Used to be NOT NULL.
 
         $db->setQuery($query);
@@ -1004,9 +1012,9 @@ class FormfieldModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query
-            ->select($db->qn('field_name'))
-            ->from($db->qn('#__alfa_form_fields'))
-            ->whereIn($db->qn('id'), $pks);
+            ->select($db->quoteName('field_name'))
+            ->from($db->quoteName('#__alfa_form_fields'))
+            ->whereIn($db->quoteName('id'), $pks);
         $db->setQuery($query);
 
         return $db->loadColumn();
@@ -1031,12 +1039,12 @@ class FormfieldModel extends AlfaAdminModel
         $db = $this->getDatabase();
         $query = $db->getQuery(true);
 
-        $query = 'ALTER TABLE ' . $db->qn($this->orderUserInfoTableName) . ' ';
-        $query .= 'DROP COLUMN ' . $db->qn($columnNames[0]);
+        $query = 'ALTER TABLE ' . $db->quoteName($this->orderUserInfoTableName) . ' ';
+        $query .= 'DROP COLUMN ' . $db->quoteName($columnNames[0]);
         unset($columnNames[0]);
 
         foreach ($columnNames as $columnName) {
-            $query .= ', DROP COLUMN ' . $db->qn($columnName);
+            $query .= ', DROP COLUMN ' . $db->quoteName($columnName);
         }
         $query .= ';';
 
@@ -1077,9 +1085,9 @@ class FormfieldModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query
-            ->select($db->qn('a.field_name'))
-            ->from($db->qn('#__alfa_form_fields', 'a'))
-            ->where($db->qn('a.state') . '=' . $db->q('1'));  // Published fields.
+            ->select($db->quoteName('a.field_name'))
+            ->from($db->quoteName('#__alfa_form_fields', 'a'))
+            ->where($db->quoteName('a.state') . ' = 1');  // Published fields.
 
         // The name is translatable: it lives ONLY in the per-language tables.
         MultilingualHelper::addMultilingualJoinToQuery(

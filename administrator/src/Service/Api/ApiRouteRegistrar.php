@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Event\Api\ApiRequestEvent;
 use Alfa\Component\Alfa\Administrator\Event\Api\ApiRoutesEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -320,7 +321,7 @@ final class ApiRouteRegistrar
             throw new RuntimeException('The plugin ' . $id . ' could not register the REST API routes: ' . $failure->listener . ': ' . $failure->error->getMessage(), 0, $failure->error);
         }
 
-        $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+        $factory = Models::factory();
         $controllers = [];
         $listing = [];
 
