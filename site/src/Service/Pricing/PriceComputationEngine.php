@@ -302,6 +302,9 @@ class PriceComputationEngine
         // nothing taken before tax they are the line's own figures.
         $basePrice = $subtotalBeforeTax;
         $baseTotalWithTax = $subtotalAfterTax;
+        // The exact gross that struck figure is rounded from, kept beside it: the savings percent is measured on the
+        // line's exact amounts, never on the money rounded from them (PriceResult::getSavingsPercent()).
+        $baseGrossExact = $grossLine;
         $beforeSteps = [];
 
         if ($isOverride) {
@@ -313,6 +316,7 @@ class PriceComputationEngine
                 if ($subtotalBeforeTax->lessThan($listBase)) {
                     $basePrice = $listBase;
                     $baseTotalWithTax = $listGross;
+                    $baseGrossExact = self::grossOfLine(line: $listLine, appliedTaxes: $appliedTaxes);
                     $beforeSteps[] = $listBase->subtract($subtotalBeforeTax);
                     $appliedDiscounts = [new AppliedDiscount(
                         0,
@@ -327,6 +331,7 @@ class PriceComputationEngine
             }
         } elseif (!$grossStated && $beforeTaken !== []) {
             [$basePrice, $baseTotalWithTax] = $this->basePair(line: $listLine, appliedTaxes: $appliedTaxes, splittable: $splittable, currency: $currency);
+            $baseGrossExact = self::grossOfLine(line: $listLine, appliedTaxes: $appliedTaxes);
 
             // Each rule takes the difference of two consecutive running nets,
             // each the split of its exact remainder's gross: the steps add up
@@ -599,6 +604,10 @@ class PriceComputationEngine
             $listUnit,
             $shownNet?->text(),
             $shownGross->text(),
+            // The exact gross before any discount and the exact gross the after-tax rules start from: with the
+            // shown gross above, what the savings percent is measured on.
+            $baseGrossExact->text(),
+            $afterEntry->text(),
             $price,
             $explicitNet,
             $explicitGross,

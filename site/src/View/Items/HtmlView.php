@@ -105,7 +105,8 @@ class HtmlView extends BaseHtmlView
     /**
      * @var bool Whether the page opens on its results: a later page reached by its link, or a
      *           request that submits a filter. The template marks the results region (data-results-reveal); list-form.js
-     *           scrolls it into view and gives it the focus on load.
+     *           brings the top of the list under the sticky header on load (the listing's form right above the region,
+     *           else the region) and gives the region the focus.
      */
     protected bool $revealResults = false;
 

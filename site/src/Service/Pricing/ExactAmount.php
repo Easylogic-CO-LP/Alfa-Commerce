@@ -323,6 +323,32 @@ final class ExactAmount
     }
 
     /**
+     * What this amount is of a whole, as a percentage at two decimals, rounded once, half away from zero, on the exact
+     * digits of both ({@see Money::percentOf()}): 3.141912 of 31.41912 is 10.00, where the same two rounded to cents
+     * first (3.14 of 31.42) read 9.99. Of a whole that is not above zero there is no percentage: 0.0.
+     *
+     * @param self $whole The amount it is measured against.
+     *
+     * @return float The percentage, at two decimals; below zero for an amount below zero.
+     *
+     * @since  2.3.0
+     */
+    public function percentOf(self $whole): float
+    {
+        if (!$whole->isPositive()) {
+            return 0.0;
+        }
+
+        // Both as whole counts of the finer of their two places, so the quotient is of one unit.
+        $places = max($this->places, $whole->places);
+
+        return Money::percentOf(
+            part: ($this->negative ? '-' : '') . $this->digits . str_repeat('0', $places - $this->places),
+            whole: $whole->digits . str_repeat('0', $places - $whole->places),
+        );
+    }
+
+    /**
      * The amount held at a number of places, rounded half away from zero when
      * it has more: how a derived unit is held at its eighth place.
      *

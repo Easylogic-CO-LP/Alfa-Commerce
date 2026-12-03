@@ -85,7 +85,7 @@
     "media/js/site/item/item.js": ["7080e56fe4e334e4fbde0a0b801c08e6ec82ae279b244c4f2d2e273322cf45a2", "0a66978c10d37235ee9a85cc070f74c9d8208080e243fbe0d98c49571015481d"],
     "media/js/site/item/recalculate.js": ["98ba2ab4b6ab54e54beeea63ddd0def724fd58708ee543030910fdbb5d3345e0", "697af812c7321cd80ae9ee23e3c5ee368bfc02c4e71d1770912f7c15ce2c0f05"],
     "media/js/site/item/variant.js": ["785e368a06f632748a330bdbeae5f06f34d8c946d29650412948f8703f714ef2", "3c62c9dd9bfd8eb5ed7c5f31052fee2a4991fc44f38b3d0477925295b18c9a6d"],
-    "media/js/site/list-form.js": ["22b85587df9f6d9074910c0771ca401cab8372f18fda8b014c7ff8361e4919be", "d834b32e64cba2338643c2e9f4c52bcecbdd4b103fb158734626e22357f9ce78"],
+    "media/js/site/list-form.js": ["586f5167a8175d2f4b8b285a74c4e75cdc4c1f4a66487b62ac909818bd6459c8", "b69ae11559dbb461e8c05a2e192cd5d2d96fa4c5a73bd4d21abeac3ada19a497"],
     "media/js/site/runner/runner-kick.js": ["f7ee632b0287b22bcce652adc9e319fc098dbedaa0098e3f283d9c560ccc6db3", "7334e63bdcccb20a90e890e72373491b9654ab228db0b921331f520adc924fa2"],
     "media/js/site/search/enhance.js": ["7e37b4e36b41bacaf7faee36effb40e556075ea5166dc6a6b218ffa216862b46", "fc01eeb18dc4c8e89eddf33948c3c8923ef750915b7710bb24d7d80d1360f627"],
     "media/js/site/showon/rule-evaluator.js": ["d3972ceaed4a27479356df4385c2e12d0488922c4a1509c4f7e1a7e18008f2cc", "aa4f6551438e8723f5a423216503a11237485be04a1f643bd7dd01e8bd22a18e"],
