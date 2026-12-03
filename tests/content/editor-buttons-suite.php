@@ -10,8 +10,9 @@
  * the script's own output is proven by tests/content/editor-window-output.test.mjs (node). Every arm here runs the real
  * path: the button as the editor asks it, and the window's pages rendered by their views from a request.
  *
- *   [EB1] ★ one button on every editor of the administrator, opening the window on its Products tab for that editor
- *         and screen; the tabs Products, Categories and Manufacturers on every screen; the Fields tab only on a
+ *   [EB1] ★ one button on every editor of the administrator, opening the window, as a page in Joomla's dialog (its
+ *         options popupType iframe, read by the editors from the Button's own options), on its Products tab for that
+ *         editor and screen; the tabs Products, Categories and Manufacturers on every screen; the Fields tab only on a
  *         product's, a page section's, a category's, a manufacturer's and an article's screen, opening there on the
  *         product's own fields, each page's product, or the products to choose.
  *   [EB2] the button is left out where the editor's field leaves it out by its name, and for a user without access to
@@ -421,6 +422,7 @@ try {
         $button = $buttonFor($editor);
         $buttons[$screen] = $button === null ? null : [
             $button->getButtonName(), $button->get('action'), $button->get('text'), $step($queryOf((string) $button->get('link'))),
+            $button->getOptions(),
         ];
         $window = new EditorWindow(screen: $request['option'] . '.' . $request['view'], editor: $editor, ownItem: $screen === 'product' ? $own : 0);
         $tabs[$screen] = array_keys($window->tabs(user: $superUser));
@@ -428,16 +430,19 @@ try {
     }
 
     $products = static fn (string $context, int $item = 0): array => ['items', 'modal', $item, 0, $context, $editor];
+    // The dialog's options are the Button's own (getOptions()): Joomla's editors read them only from there, and without
+    // popupType iframe the dialog opens inline, an empty box, instead of the window's page.
+    $dialog = ['popupType' => 'iframe', 'textHeader' => Text::_('COM_ALFA_EDITOR_BUTTON'), 'iconHeader' => 'icon-cube'];
     check(
-        '[EB1] ★ one button, Alfa Commerce, on every editor of the administrator, opening the window on its Products tab for that editor and screen',
+        '[EB1] ★ one button, Alfa Commerce, on every editor of the administrator, opening the window on its Products tab for that editor and screen, as a page in Joomla\'s dialog',
         $buttons,
         [
-            'product' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.item', $own)],
-            'section' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.pagesection')],
-            'article' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_content.article')],
-            'category' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.category')],
-            'manufacturer' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.manufacturer')],
-            'module' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_modules.module')],
+            'product' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.item', $own), $dialog],
+            'section' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.pagesection'), $dialog],
+            'article' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_content.article'), $dialog],
+            'category' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.category'), $dialog],
+            'manufacturer' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.manufacturer'), $dialog],
+            'module' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_modules.module'), $dialog],
         ],
     );
     check(
