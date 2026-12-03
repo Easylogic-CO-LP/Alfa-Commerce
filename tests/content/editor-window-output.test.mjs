@@ -24,6 +24,12 @@
  *   [EW8] ★ the window and the shop agree on a product's parts: each {aitem ... show=...} the window writes, every part
  *         alone and all five, with variant= and link=0, is read by the shop's reader (TextToken::parts()) as the parts
  *         ticked, in the window's order, on the same variant, without the link when it is left out.
+ *   [EW9] manufacturers: cards {amanufacturer 3,5} in the order ticked, Logo and Name unticked logo=0 and name=0,
+ *         nothing with neither; Its products of the first ticked with the Filters part's words (on_sale=1 field5=12),
+ *         count=, order= and link=0, as a category's products write them; a link to the manufacturer's page,
+ *         view=manufacturer&id=3, with no filter, its words, title and new tab as every link's. ★ The link under a
+ *         manufacturer's products, as the shop writes it (TextTokens::manufacturerFilters() and address()), is the
+ *         window's address of all the products filtered by that manufacturer, with the same filters and sort.
  *
  *   node tests/content/editor-window-output.test.mjs        (from the repository, or from the site's com_alfa folder
  *                                                             with the path to the media script as the argument)
@@ -177,6 +183,7 @@ const shopReads = (variables) => JSON.parse(execFileSync(process.env.PHP || 'php
         $out[] = match (true) {
             !$t instanceof TextToken => $t,
             $t->name === TextTokens::ITEM => [$t->id, (int) $t->option('variant', 0), $t->parts(), (string) $t->option('link', '1')],
+            $t->name === TextTokens::MANUFACTURER => TextTokens::address(categoryId: 0, filters: TextTokens::manufacturerFilters(token: $t), ordering: $order !== '' ? TextTokens::ORDERS[$order] : ''),
             default => TextTokens::address(categoryId: $t->id, filters: TextTokens::filters(token: $t), ordering: $order !== '' ? TextTokens::ORDERS[$order] : ''),
         };
     }
@@ -211,5 +218,47 @@ check('[EW8] ★ each part the window writes, alone and together, with variant= 
         ['image', 'name', 'sku', 'price', 'button'].filter((part) => chosen.includes(part)),
         linked ? '1' : '0',
     ]));
+
+// [EW9] Manufacturers.
+check('[EW9] one card; several in the order ticked', [w.manufacturerVariable([3], 'card'), w.manufacturerVariable(['9', '3', '5'], 'card')],
+    ['{amanufacturer 3}', '{amanufacturer 9,3,5}']);
+check('[EW9] Logo or Name unticked: logo=0, name=0; both ticked write neither; neither ticked: nothing', [
+    w.manufacturerVariable([3, 5], 'card', { logo: false, name: true }),
+    w.manufacturerVariable([3], 'card', { logo: true, name: false }),
+    w.manufacturerVariable([3], 'card', { logo: true, name: true }),
+    w.manufacturerVariable([3], 'card', { logo: false, name: false }),
+], ['{amanufacturer 3,5 logo=0}', '{amanufacturer 3 name=0}', '{amanufacturer 3}', '']);
+check('[EW9] Its products take the first ticked; Logo and Name are not theirs', [
+    w.manufacturerVariable([3, 5], 'products', { logo: false, name: false }),
+    w.manufacturerVariable(['3'], 'products'),
+], ['{amanufacturer 3 show=products}', '{amanufacturer 3 show=products}']);
+const makerFilters = [
+    { name: 'price_min', param: 'filter[price_min]', value: '10' },
+    { name: 'price_max', param: 'filter[price_max]', value: '50' },
+    { name: 'on_sale', param: 'filter[on_sale]', value: '1' },
+    { name: 'new', param: 'filter[new]', value: '1' },
+    { name: 'featured', param: 'filter[featured]', value: '1' },
+    { name: 'field5', param: 'filter[fields][5][]', value: '12' },
+    { name: 'field5', param: 'filter[fields][5][]', value: '13' },
+];
+check('[EW9] Its products filtered, with how many, the sort and no link after them, in the variable\'s words',
+    w.manufacturerVariable([3], 'products', { filters: makerFilters, number: 4, order: 'price', link: false }),
+    '{amanufacturer 3 show=products price_min=10 price_max=50 on_sale=1 new=1 featured=1 field5=12,13 count=4 order=price link=0}');
+check('[EW9] the products\' words are a category\'s: the same choices give the same words after the name',
+    w.manufacturerVariable([3], 'products', { filters: [makerFilters[2]], number: 8, order: 'newest' }).replace('{amanufacturer 3', ''),
+    w.categoryVariable([31], 'products', { filters: [makerFilters[2]], number: 8, order: 'newest' }).replace('{acategory 31', ''));
+check('[EW9] nothing ticked: nothing', [w.manufacturerVariable([], 'card'), w.manufacturerVariable([], 'products')], ['', '']);
+check('[EW9] a link to the manufacturer\'s page carries its number and no filter', [w.manufacturerAddress(3), w.manufacturerAddress('7')],
+    ['index.php?option=com_alfa&view=manufacturer&id=3', 'index.php?option=com_alfa&view=manufacturer&id=7']);
+const makerAsked = [
+    [3, makerFilters.filter((filter) => filter.name !== 'price_min'), 'price', 4],
+    [3, [makerFilters[2]], 'oldest', 0],
+    [7, [], '', 0],
+];
+const makerShop = catalog === undefined ? null : shopReads(makerAsked.map(([id, chosen, order, number]) => w.manufacturerVariable([id], 'products', { filters: chosen, number, order })));
+check('[EW9] ★ the link under a manufacturer\'s products, as the shop writes it, is the window\'s address of all the products filtered by it, with the same filters and sort',
+    makerShop, makerAsked.map(([id, chosen, order]) => w.categoryAddress('all', [{ name: 'manufacturer', param: 'filter[manufacturer][]', value: String(id) }, ...chosen], order ? sorts[order] : '')));
+check('[EW9] the link in the text, its words, title and new tab as every link\'s', w.link(w.manufacturerAddress(3), 'Brembo & co', 'Our "brakes"', true),
+    '<a href="index.php?option=com_alfa&amp;view=manufacturer&amp;id=3" title="Our &quot;brakes&quot;" target="_blank" rel="noopener">Brembo &amp; co</a>');
 console.log("\neditor window output: " + pass + ' passed, ' + fail + ' failed');
 process.exit(fail === 0 ? 0 : 1);

@@ -24,7 +24,8 @@ use Joomla\Database\DatabaseInterface;
  * of {acategory 31 show=products} filtered the same way. Read by the site's own products list, as the category's page
  * reads them: the manufacturers of its products, the fields its filters offer with their values (a category offers
  * its own; all the products every field the filters can use), whether a price can be filtered (the shop sells
- * online), and the sorts a shopper chooses from.
+ * online), and the sorts a shopper chooses from. The list of a manufacturer's products offers the same choices of its
+ * products, but the manufacturers ({amanufacturer 3 show=products}, tmpl/manufacturers/modal.php).
  *
  * @since  2.3.0
  */
@@ -44,11 +45,46 @@ final class FilterChoices
         $model = Models::create(SiteItemsModel::class, ['ignore_request' => true]);
         $model->setCategoryContext(categoryId: max(0, $categoryId));
         $manufacturers = [];
-        $fields = [];
 
         foreach ($model->getAvailableManufacturers() as $id => $manufacturer) {
             $manufacturers[] = ['id' => (int) $id, 'name' => trim((string) ($manufacturer['name'] ?? '')) ?: '#' . (int) $id];
         }
+
+        return ['manufacturers' => $manufacturers, 'fields' => self::fieldsOf(model: $model), 'prices' => ShopMode::sellsOnline()];
+    }
+
+    /**
+     * The choices of the list of one manufacturer's products: the shop's products list filtered by the manufacturer,
+     * as its page links to it (filter[manufacturer]=3), every field the filters can use with the values its products
+     * carry, and whether a price can be filtered. No manufacturer is offered: the products are this one's.
+     *
+     * @param int $manufacturerId The manufacturer.
+     *
+     * @return array{manufacturers: list<array{id: int, name: string}>, fields: list<array{id: int, name: string, values: list<array{id: int, name: string}>}>, prices: bool}
+     *
+     * @since  2.3.0
+     */
+    public static function ofManufacturer(int $manufacturerId): array
+    {
+        $model = Models::create(SiteItemsModel::class, ['ignore_request' => true]);
+        $model->setCategoryContext(categoryId: 0);
+        $model->filterAs(filters: ['manufacturer' => (string) max(0, $manufacturerId)]);
+
+        return ['manufacturers' => [], 'fields' => self::fieldsOf(model: $model), 'prices' => ShopMode::sellsOnline()];
+    }
+
+    /**
+     * The fields a products list's filters offer, with their values, as the list reads them.
+     *
+     * @param SiteItemsModel $model The list, its category and filters set.
+     *
+     * @return list<array{id: int, name: string, values: list<array{id: int, name: string}>}>
+     *
+     * @since  2.3.0
+     */
+    private static function fieldsOf(SiteItemsModel $model): array
+    {
+        $fields = [];
 
         foreach ($model->getAvailableItemFieldValues() as $fieldId => $facet) {
             $values = [];
@@ -62,7 +98,7 @@ final class FilterChoices
             }
         }
 
-        return ['manufacturers' => $manufacturers, 'fields' => $fields, 'prices' => ShopMode::sellsOnline()];
+        return $fields;
     }
 
     /**

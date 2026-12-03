@@ -80,10 +80,15 @@ class SectionvariablesField extends FormField
         $editor = $this->formControl . '_' . (string) ($this->element['editor_field'] ?? 'body');
         $pickers = [];
 
-        // The window of the editor's Alfa Commerce button, opened on its Products or its Categories tab.
+        // The window of the editor's Alfa Commerce button, opened on its Products, its Categories or its Manufacturers tab.
         $tabs = (new EditorWindow(screen: EditorWindow::SECTION_SCREEN, editor: $editor))->tabs(user: $user);
+        $openers = [
+            EditorWindow::TAB_PRODUCTS => ['COM_ALFA_PAGESECTION_VARIABLES_PICK_PRODUCT', 'cube'],
+            EditorWindow::TAB_CATEGORIES => ['COM_ALFA_PAGESECTION_VARIABLES_PICK_CATEGORY', 'folder'],
+            EditorWindow::TAB_MANUFACTURERS => ['COM_ALFA_PAGESECTION_VARIABLES_PICK_MANUFACTURER', 'briefcase'],
+        ];
 
-        foreach ([EditorWindow::TAB_PRODUCTS => ['COM_ALFA_PAGESECTION_VARIABLES_PICK_PRODUCT', 'cube'], EditorWindow::TAB_CATEGORIES => ['COM_ALFA_PAGESECTION_VARIABLES_PICK_CATEGORY', 'folder']] as $tab => [$key, $icon]) {
+        foreach ($openers as $tab => [$key, $icon]) {
             if (isset($tabs[$tab])) {
                 $pickers[] = ['text' => Text::_($key), 'icon' => $icon, 'src' => Uri::base(true) . '/' . $tabs[$tab], 'action' => EditorButtons::ACTION];
             }

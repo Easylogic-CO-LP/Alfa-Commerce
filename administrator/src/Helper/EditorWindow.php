@@ -25,6 +25,8 @@ use Joomla\Input\Input;
  *   Categories   the categories and All products: their cards {acategory 31,32}, subcategories, products, path,
  *                or a link to one, the products and the link filtered on a Filters page (categories, layout modal,
  *                filters=31 or filters=all);
+ *   Manufacturers  the manufacturers: their cards {amanufacturer 3,5}, the products of one, filtered on a Filters
+ *                page, or a link to one's page (manufacturers, layout modal, filters=3);
  *   Fields       the shop's fields {afield 3}, offered only where a field variable means something (FIELD_SCREENS):
  *                on a product's own texts that product's fields, in a page section the fields of each page's product
  *                or of one product chosen, elsewhere the products first, to choose whose fields (itemfields, layout
@@ -78,6 +80,9 @@ final class EditorWindow
     /** The Fields tab. */
     public const TAB_FIELDS = 'fields';
 
+    /** The Manufacturers tab. */
+    public const TAB_MANUFACTURERS = 'manufacturers';
+
     /**
      * @param string $screen The screen the editor writes on, as option.view.
      * @param string $editor The editor's id.
@@ -123,8 +128,9 @@ final class EditorWindow
 
     /**
      * The window's tabs a user may open, in their order, each with the address it opens: Products to a user who may
-     * view the products, Categories to one who may view the categories, Fields on a screen that takes them to one who
-     * may view the item fields (and the products too where a product has to be chosen first).
+     * view the products, Categories to one who may view the categories, Manufacturers to one who may view the
+     * manufacturers (the permission of the Manufacturers list), Fields on a screen that takes them to one who may view
+     * the item fields (and the products too where a product has to be chosen first).
      *
      * @param User $user The user.
      *
@@ -143,6 +149,10 @@ final class EditorWindow
 
         if (AlfaHelper::mayOpenScreen(view: 'categories', layout: 'modal', user: $user)) {
             $tabs[self::TAB_CATEGORIES] = $this->categories();
+        }
+
+        if (AlfaHelper::mayOpenScreen(view: 'manufacturers', layout: 'modal', user: $user)) {
+            $tabs[self::TAB_MANUFACTURERS] = $this->manufacturers();
         }
 
         $choosesFirst = !\in_array($this->screen, [self::PRODUCT_SCREEN, self::SECTION_SCREEN], true);
@@ -185,6 +195,29 @@ final class EditorWindow
     public function categoryFilters(int $categoryId): string
     {
         return $this->address(view: 'categories', query: ['filters' => $categoryId > 0 ? (string) $categoryId : 'all']);
+    }
+
+    /**
+     * The Manufacturers tab: their cards, one's products, a link to one's page.
+     *
+     * @since  2.3.0
+     */
+    public function manufacturers(): string
+    {
+        return $this->address(view: 'manufacturers', query: []);
+    }
+
+    /**
+     * The Manufacturers tab's Filters page: the choices a shopper has on the list of a manufacturer's products, for its
+     * products in the text.
+     *
+     * @param int $manufacturerId The manufacturer.
+     *
+     * @since  2.3.0
+     */
+    public function manufacturerFilters(int $manufacturerId): string
+    {
+        return $this->address(view: 'manufacturers', query: ['filters' => (string) max(0, $manufacturerId)]);
     }
 
     /**

@@ -21,12 +21,18 @@
  *                where the shop has a page of all its products. On the Filters page the choices a shopper has on
  *                the category's page are written into the variable (manufacturer=3,7 price_max=50 field5=12,13) or
  *                into the link's address (filter[manufacturer][]=3, as the category's page reads its address).
+ *   Manufacturers  the ticked manufacturers, in the order ticked, shown as Show says: Manufacturer card
+ *                {amanufacturer 3,5}, Logo and Name unticked logo=0 and name=0; Its products
+ *                {amanufacturer 3 show=products}, with How many, the sort and the link after them as a category's, and
+ *                on the Filters page the choices a shopper has on the list of its products (on_sale=1 field5=12); or
+ *                Link, a plain link to the manufacturer's page, which reads no filter. Its products and Link take one
+ *                manufacturer: while one of them is chosen a tick replaces the one before.
  *   Fields       the button chosen on a field's row: {afield 3}, show=value, show=label, item=12 (made by the page).
  *
  * What a page cannot keep itself is kept in the browser's session storage, under "alfa-editor-window:" and the
  * editor's id, while the window is open: the words selected in the editor (written by editor-button.js as the window
- * opens) and the Categories tab's ticks and choices, so a search, another page of the list or the Filters page keeps
- * them. The composing functions are pure, and window.AlfaEditorWindow offers them to the window's own tests.
+ * opens) and the Categories and the Manufacturers tabs' ticks and choices, each tab's apart, so a search, another
+ * page of the list or the Filters page keeps them. The composing functions are pure, and window.AlfaEditorWindow offers them to the window's own tests.
  */
 ((window, document) => {
     'use strict';
@@ -39,6 +45,9 @@
 
     /** The shows of a category drawn as cards, which take Picture and Number of products. */
     const CARDS = ['card', 'children'];
+
+    /** The shows of a manufacturer that take one manufacturer. */
+    const ONE_MANUFACTURER = ['products', 'link'];
 
     /** Text for an HTML attribute or element: & < > " and ' written as entities. */
     const escape = (text) => String(text)
@@ -104,6 +113,15 @@
     };
 
     /**
+     * The words of a products grid after its filters, the same for a category's and a manufacturer's: filters, number
+     * (how many: count=4), order (a sort's word: order=price) and link (false: no link after the products, link=0).
+     */
+    const gridWords = (choices) => filterWords(choices.filters || [])
+        + (Number(choices.number) > 0 ? ' count=' + Number(choices.number) : '')
+        + (choices.order ? ' order=' + choices.order : '')
+        + (choices.link === false ? ' link=0' : '');
+
+    /**
      * The category variable: ids (numbers, or 'all'), the show, and its choices: image and count (booleans) for the
      * cards; filters, number (how many), order (a sort's word) and link (false: no link to the page after the products,
      * link=0) for the products. A show of one category takes the first id. '' with no id.
@@ -121,10 +139,7 @@
         }
 
         if (show === 'products') {
-            variable += filterWords(choices.filters || [])
-                + (Number(choices.number) > 0 ? ' count=' + Number(choices.number) : '')
-                + (choices.order ? ' order=' + choices.order : '')
-                + (choices.link === false ? ' link=0' : '');
+            variable += gridWords(choices);
         }
 
         return variable + '}';
@@ -143,6 +158,31 @@
 
         return address + (ordering ? '&list[fullordering]=' + encodeURIComponent(ordering) : '');
     };
+
+    /**
+     * The manufacturer variable: ids (numbers), the show (card or products), and its choices: logo and name (false:
+     * left out of the cards, logo=0 name=0) for the cards; filters, number, order and link for the products, as a
+     * category's. The products take the first id. '' with no id, and for cards with neither logo nor name.
+     */
+    const manufacturerVariable = (ids, show, choices = {}) => {
+        if (ids.length === 0) {
+            return '';
+        }
+
+        if (show === 'products') {
+            return '{amanufacturer ' + Number(ids[0]) + ' show=products' + gridWords(choices) + '}';
+        }
+
+        if (choices.logo === false && choices.name === false) {
+            return '';
+        }
+
+        return '{amanufacturer ' + ids.map(Number).join(',')
+            + (choices.logo === false ? ' logo=0' : '') + (choices.name === false ? ' name=0' : '') + '}';
+    };
+
+    /** The address of a manufacturer's page. It reads no filter, so it carries none. */
+    const manufacturerAddress = (manufacturerId) => 'index.php?option=com_alfa&view=manufacturer&id=' + Number(manufacturerId);
 
     /** The filters set in a Filters part: each input marked data-ew-filter, a ticked box or a number of 0 or more. */
     const readFilters = (box) => {
@@ -164,7 +204,7 @@
         return filters;
     };
 
-    window.AlfaEditorWindow = Object.freeze({ escape, link, card, parts, filterWords, categoryVariable, categoryAddress, readFilters });
+    window.AlfaEditorWindow = Object.freeze({ escape, link, card, parts, filterWords, categoryVariable, categoryAddress, readFilters, manufacturerVariable, manufacturerAddress });
 
     const root = document.querySelector('[data-ew]');
 
@@ -488,6 +528,166 @@
 
         root.querySelectorAll('[data-ew-untick]').forEach((button) => button.addEventListener('click', () => {
             state.categories = [];
+            sync();
+        }));
+
+        sync();
+    }
+
+    // The Manufacturers tab, and its Filters page. Its ticks and choices are kept apart from the Categories tab's.
+    const makerBoxes = root.querySelectorAll('[data-ew-manufacturer]');
+    const makerFiltersFor = root.getAttribute('data-ew-manufacturer-filters-for');
+
+    if (makerBoxes.length > 0 || makerFiltersFor) {
+        const kept = state.manufacturers && typeof state.manufacturers === 'object' && !Array.isArray(state.manufacturers) ? state.manufacturers : {};
+        const option = (name) => root.querySelector('[data-ew-option="' + name + '"]');
+        const number = root.querySelector('[data-ew-number]');
+        const order = root.querySelector('[data-ew-order]');
+        const ticked = root.querySelector('[data-ew-ticked]');
+        const filtersGo = root.querySelector('[data-ew-filters-go]');
+        const filtersBox = root.querySelector('[data-ew-filters]');
+        const makerShows = root.querySelectorAll('[data-ew-show]');
+
+        state.manufacturers = kept;
+        kept.ticked = Array.isArray(kept.ticked) ? kept.ticked : [];
+        kept.show = ['card', ...ONE_MANUFACTURER].includes(kept.show) ? kept.show : 'card';
+
+        // The Filters page is one manufacturer's products: its tick keeps the address of the page.
+        if (makerFiltersFor) {
+            const known = kept.ticked.find((entry) => String(entry.id) === makerFiltersFor);
+
+            kept.ticked = [{ id: makerFiltersFor, name: root.getAttribute('data-ew-manufacturer-filters-name') || '', filters: known ? known.filters : '' }];
+            kept.show = 'products';
+        }
+
+        const sync = () => {
+            if (ONE_MANUFACTURER.includes(kept.show) && kept.ticked.length > 1) {
+                kept.ticked = kept.ticked.slice(0, 1);
+            }
+
+            save();
+
+            const ids = kept.ticked.map((entry) => String(entry.id));
+            const first = kept.ticked[0];
+
+            makerBoxes.forEach((box) => {
+                box.checked = ids.includes(box.value);
+            });
+            makerShows.forEach((radio) => {
+                radio.checked = radio.value === kept.show;
+            });
+            ['logo', 'name'].forEach((name) => {
+                const box = option(name);
+
+                if (box) {
+                    box.checked = kept[name] !== false;
+                    box.disabled = kept.show !== 'card';
+                }
+            });
+
+            if (option('link')) {
+                option('link').checked = kept.link !== false;
+                option('link').disabled = kept.show !== 'products';
+            }
+            root.querySelectorAll('[data-ew-for-show]').forEach((part) => {
+                part.hidden = !part.getAttribute('data-ew-for-show').split(' ').includes(kept.show);
+            });
+
+            if (number) {
+                number.value = kept.number || '';
+            }
+
+            if (order) {
+                order.value = kept.order || '';
+            }
+
+            if (ticked) {
+                ticked.textContent = kept.ticked.map((entry) => entry.name).join(', ');
+                ticked.closest('[data-ew-ticked-line]').hidden = kept.ticked.length === 0;
+            }
+
+            if (filtersGo) {
+                filtersGo.hidden = !first || kept.show !== 'products' || !first.filters;
+                filtersGo.href = first && first.filters ? first.filters : '#';
+            }
+
+            if (kept.show === 'link' && first) {
+                openLink('manufacturer:' + first.id, first.name, text('LINK_TO', first.name));
+            } else {
+                showPanel(null, '');
+            }
+
+            render();
+        };
+
+        compose = () => {
+            const ids = kept.ticked.map((entry) => entry.id);
+
+            if (ids.length === 0) {
+                return ['', 'TICK_MANUFACTURER'];
+            }
+
+            if (kept.show === 'link') {
+                return linkOf(manufacturerAddress(ids[0]));
+            }
+
+            return [manufacturerVariable(ids, kept.show, {
+                logo: kept.logo !== false,
+                name: kept.name !== false,
+                filters: readFilters(filtersBox),
+                number: kept.number,
+                order: kept.order,
+                link: kept.link !== false,
+            }), kept.show === 'card' ? 'MANUFACTURER_PARTS_NONE' : 'TICK_MANUFACTURER'];
+        };
+
+        makerBoxes.forEach((box) => box.addEventListener('change', () => {
+            const entry = { id: box.value, name: box.getAttribute('data-ew-name') || '', filters: box.getAttribute('data-ew-filters-address') || '' };
+            const others = kept.ticked.filter((each) => String(each.id) !== box.value);
+
+            if (!box.checked) {
+                kept.ticked = others;
+            } else if (ONE_MANUFACTURER.includes(kept.show)) {
+                kept.ticked = [entry];
+            } else {
+                kept.ticked = others.concat([entry]);
+            }
+
+            sync();
+        }));
+        makerShows.forEach((radio) => radio.addEventListener('change', () => {
+            kept.show = radio.value;
+            sync();
+        }));
+        ['logo', 'name', 'link'].forEach((name) => {
+            const box = option(name);
+
+            if (box) {
+                box.addEventListener('change', () => {
+                    kept[name] = box.checked;
+                    save();
+                });
+            }
+        });
+
+        if (number) {
+            number.addEventListener('input', () => {
+                const value = Math.floor(Number(number.value));
+
+                kept.number = Number.isFinite(value) && value > 0 ? Math.min(value, Number(number.max) || value) : '';
+                save();
+            });
+        }
+
+        if (order) {
+            order.addEventListener('change', () => {
+                kept.order = order.value;
+                save();
+            });
+        }
+
+        root.querySelectorAll('[data-ew-untick]').forEach((button) => button.addEventListener('click', () => {
+            kept.ticked = [];
             sync();
         }));
 

@@ -2,8 +2,9 @@
  * Alfa Commerce: the shop's variables in a text, laid out.
  *
  * The categories a text shows as cards ({acategory 31,32} and {acategory 30 show=children}: ul.category-cards), a
- * category's path ({acategory 31 show=path}: nav.category-trail, and span.category-path above a card's name), and a
- * product's parts ({aitem 12 show=image,name,price,button}: div.product-parts). Layout, spacing and a light border
+ * category's path ({acategory 31 show=path}: nav.category-trail, and span.category-path above a card's name), a
+ * product's parts ({aitem 12 show=image,name,price,button}: div.product-parts), and the manufacturers a text shows as
+ * cards ({amanufacturer 3,5}: ul.manufacturer-cards). Layout, spacing and a light border
  * only: the colours and the fonts are the template's, read through. Every rule is under :where(), so a template's own
  * rule wins without !important, and a template replaces the whole file by Joomla's media override: its own
  * css/com_alfa/site/variables.min.css (and variables.css, read with Debug System on), in media/templates/site/<template>/
@@ -92,6 +93,56 @@
 :where(.category-count) {
     font-weight: normal;
     opacity: 0.7;
+}
+
+/* THE MANUFACTURERS AS CARDS: a grid of as many columns as fit, each card at least 10rem wide, one column on a phone;
+   each card a link holding the logo, held to one height so logos of any shape line up, then the name. */
+:where(ul.manufacturer-cards) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
+    gap: 1rem;
+    margin: 1rem 0;
+    padding: 0;
+    list-style: none;
+}
+
+:where(.manufacturer-card) {
+    display: flex;
+    margin: 0;
+}
+
+:where(.manufacturer-card-link) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--alfa-hairline, #e2e2e2);
+    border-radius: var(--alfa-radius, 0);
+    text-align: center;
+    text-decoration: none;
+    color: inherit;
+}
+
+:where(.manufacturer-card-link:hover .manufacturer-name, .manufacturer-card-link:focus-visible .manufacturer-name) {
+    text-decoration: underline;
+}
+
+:where(.manufacturer-logo) {
+    display: block;
+}
+
+:where(.manufacturer-logo img) {
+    display: block;
+    max-width: 100%;
+    height: 4rem;
+    object-fit: contain;
+}
+
+:where(.manufacturer-name) {
+    font-weight: 600;
 }
 
 /* A PRODUCT'S PARTS: the link's parts side by side, wrapping, with the button after them (or before, when written
