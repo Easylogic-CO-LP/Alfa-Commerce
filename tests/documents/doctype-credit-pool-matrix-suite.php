@@ -7,11 +7,12 @@
  * type to declare the `none` quantity pool. That one accepted combination is
  * the one that switches every money guard off, because the two axes are read by
  * different halves of the product: the issue screen renders the "Corrects"
- * picker and the wallet destination off the FAMILY, while the id_corrects
- * requirement, the cumulative credit cap, the wallet clawback on void, the
- * credited-units figure on the orders list and the refund picker all key on the
- * POOL. A `credit/none` type therefore rendered the full credit UI with no
- * ceiling on what could be credited. The owner made the pairing a hard
+ * picker and the wallet destination off the FAMILY, while the cumulative credit
+ * cap, the wallet clawback on void, the credited-units figure on the orders list
+ * and the refund picker all key on the POOL. The id_corrects requirement keyed
+ * on the POOL too; it now asks the FAMILY, through the one statement of that
+ * rule, DocumentHelper::requiresOriginal(). A `credit/none` type therefore
+ * rendered the full credit UI with no ceiling on what could be credited. The owner made the pairing a hard
  * invariant: FAMILY_CREDIT => POOL_CREDIT, with no family-based aliases and no
  * duplicate family-keyed guards to preserve the old combination.
  *
@@ -41,15 +42,20 @@
  * cumulative cap, the quantity guard, a real credit note, and the remaining
  * quantity before and after it.
  *
- * NOTHING HERE TOUCHES THE SHOP. The document types, the two series, the order
- * and the documents are all this suite's own, the order lands in a status that
- * notifies nobody and issues nothing by itself, and every row is removed on
- * every exit path — including a fatal, through register_shutdown_function.
+ * NOTHING HERE TOUCHES THE SHOP. The document types, the two series, the order,
+ * the product the order names and the documents are all this suite's own, the
+ * order lands in a status that notifies nobody and issues nothing by itself, and
+ * every row is removed on every exit path, including a fatal, through
+ * register_shutdown_function. The product is a copy of a shop product made by
+ * the harness (OwnProduct) that manages no stock; the shop's product is only
+ * read.
  *
- * [C8*]/[C9*] drive DocumentIssuer::issue() directly — the one service the
- * order screen, auto-issue and the RMA workflow all call — so they sit BELOW
- * the controller's permission gate and this suite never has to run as a Super
- * User.
+ * [C8*]/[C9*] drive DocumentIssuer::issue() directly, the one service the
+ * order screen, auto-issue and the RMA workflow all call. issue() asks the one
+ * who issues for the Sales Documents: Create permission; this suite's subject is
+ * the credit corridor, not who may issue, so it names the shop's own policy as
+ * the issuer (SystemActor), as the automatic issue on a status change does, and
+ * never has to run as a Super User.
  *
  * Run from the site root as the site user.
  *
@@ -77,6 +83,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
+use Alfa\Component\Alfa\Administrator\Service\Document\SystemActor;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Joomla\CMS\Factory;
@@ -90,6 +97,7 @@ use Joomla\Session\SessionInterface;
 // session table, which no census counts. It is removed when the run ends.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -108,7 +116,10 @@ define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
+// The request runs as the guest identity. Every issue below names the shop's
+// own policy as the issuer, which asks no staff permission.
 $app->loadIdentity(new User(0));
+$issuer = new SystemActor(policy: 'credit pool matrix suite fixture');
 
 // JPATH_COMPONENT is the SITE path, so the admin forms are not on the form path
 // unless they are put there.
@@ -293,6 +304,15 @@ $teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCo
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
     }
+
+    // The run's product, once the order that named it is gone.
+    $sweep(static function () use ($db): void {
+        $left = OwnProduct::cleanup(db: $db);
+
+        if ($left !== []) {
+            throw new RuntimeException('the run\'s product left rows behind: ' . json_encode($left));
+        }
+    });
 
     foreach ($created['userinfo'] as $addressId) {
         $sweep(static function () use ($db, $p, $addressId): void {
@@ -537,13 +557,17 @@ try {
         1,
     )->loadResult();
 
-    $sellable = (int) $db->setQuery(
+    // The order names a product of the run's own: a copy of the shop's first
+    // published, priced product that manages no stock. The shop's product is
+    // only read.
+    $shopItem = (int) $db->setQuery(
         "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
            AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id AND pr.usergroup_id = 0)
          ORDER BY i.id ASC",
         0,
         1,
     )->loadResult();
+    $sellable = $shopItem > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItem, tag: 'cpm' . $run) : 0;
 
     $orderId = 0;
     $orderItemId = 0;
@@ -591,7 +615,7 @@ try {
         )->loadResult();
     }
 
-    $check('[C-fixture] a quiet status, a sellable item, an order and its line exist',
+    $check('[C-fixture] a quiet status, a sellable item of the run\'s own, an order and its line exist',
         [$plain > 0, $sellable > 0, $orderId > 0, $orderItemId > 0], [true, true, true, true]);
 
     // Two series of this suite's own, inserted directly. is_default is NEVER 1:
@@ -779,8 +803,10 @@ try {
     // leave the check above green. So the source itself is asserted, read through
     // the harness so a moved or emptied file is red rather than silent:
     // positively, every corridor reader still names creditTypes(); negatively,
-    // FAMILY_CREDIT appears in DocumentHelper only as its own declaration and in
-    // isFiscal(), and in no corridor reader at all. The negative arm covers every
+    // FAMILY_CREDIT appears in DocumentHelper only as its own declaration, in
+    // isFiscal() and in requiresOriginal(), the one statement of the rule that a
+    // credit names the document it corrects, which the issuer asks, and in no
+    // corridor reader at all. The negative arm covers every
     // one of them, not only the issuer: a family-keyed guard ADDED BESIDE
     // creditTypes() — in the wallet destination, the credited-units figure or the
     // refund picker — leaves the positive arm green, and it is money territory.
@@ -816,12 +842,36 @@ try {
         $namesCreditTypes[$file] = substr_count($sourceOf($file), 'creditTypes()') >= $atLeast;
     }
 
-    $check('[C11-nofamilysource] the corridor keys on creditTypes(), and no family twin was added',
+    // Where in DocumentHelper the family is named: its declaration and the two
+    // methods that may name it, each counted from its signature to the next
+    // function, so a use moved elsewhere in the file is seen.
+    $helperCode = $sourceOf('src/Helper/DocumentHelper.php');
+    $familyInMethod = static function (string $method) use ($helperCode): int {
+        $start = strpos($helperCode, 'function ' . $method . '(');
+
+        if ($start === false) {
+            return -1;
+        }
+
+        $end = strpos($helperCode, 'function ', $start + 1);
+
+        return substr_count($end === false ? substr($helperCode, $start) : substr($helperCode, $start, $end - $start), 'FAMILY_CREDIT');
+    };
+    // The issuer's id_corrects requirement asks the rule's one statement.
+    $issuerCode = $sourceOf('src/Service/Document/DocumentIssuer.php');
+
+    $check('[C11-nofamilysource] the corridor keys on creditTypes(), and no family twin was added: DocumentHelper names the family only in its declaration, isFiscal() and requiresOriginal(), which the issuer asks for the id_corrects requirement',
         [
             'reads_credittypes' => $namesCreditTypes,
+            'helper_family_at'  => [
+                'declaration'      => substr_count($helperCode, 'const FAMILY_CREDIT'),
+                'isFiscal'         => $familyInMethod('isFiscal'),
+                'requiresOriginal' => $familyInMethod('requiresOriginal'),
+            ],
+            'issuer_asks_rule'  => substr_count($issuerCode, 'DocumentHelper::requiresOriginal('),
             'family_credit_in'  => [
-                'src/Helper/DocumentHelper.php'                  => substr_count($sourceOf('src/Helper/DocumentHelper.php'), 'FAMILY_CREDIT'),
-                'src/Service/Document/DocumentIssuer.php'        => substr_count($sourceOf('src/Service/Document/DocumentIssuer.php'), 'FAMILY_CREDIT'),
+                'src/Helper/DocumentHelper.php'                  => substr_count($helperCode, 'FAMILY_CREDIT'),
+                'src/Service/Document/DocumentIssuer.php'        => substr_count($issuerCode, 'FAMILY_CREDIT'),
                 'src/Service/Document/DocumentDraft.php'         => substr_count($sourceOf('src/Service/Document/DocumentDraft.php'), 'FAMILY_CREDIT'),
                 'src/Service/Document/IncrementalCorrection.php' => substr_count($sourceOf('src/Service/Document/IncrementalCorrection.php'), 'FAMILY_CREDIT'),
                 'src/Controller/OrderController.php'             => substr_count($sourceOf('src/Controller/OrderController.php'), 'FAMILY_CREDIT'),
@@ -832,8 +882,10 @@ try {
         ],
         [
             'reads_credittypes' => array_map(static fn (int $n): bool => true, $corridorReaders),
+            'helper_family_at'  => ['declaration' => 1, 'isFiscal' => 1, 'requiresOriginal' => 1],
+            'issuer_asks_rule'  => 1,
             'family_credit_in'  => [
-                'src/Helper/DocumentHelper.php'                  => 2,
+                'src/Helper/DocumentHelper.php'                  => 3,
                 'src/Service/Document/DocumentIssuer.php'        => 0,
                 'src/Service/Document/DocumentDraft.php'         => 0,
                 'src/Service/Document/IncrementalCorrection.php' => 0,
@@ -876,7 +928,7 @@ try {
                 'buyer_name' => 'Credit Pool Buyer ' . $run,
                 'created_by' => 0,
                 'lines'      => [$itemLine(2.0)],
-            ]);
+            ], actor: $issuer);
             $created['documents'][] = (int) $invoice->id;
         } catch (\Throwable $e) {
             $invoiceError = $e->getMessage();
@@ -919,9 +971,9 @@ try {
      *
      * @return array{0: string, 1: bool}
      */
-    $issueRefusal = static function (array $draft, string $contains) use (&$created): array {
+    $issueRefusal = static function (array $draft, string $contains) use (&$created, $issuer): array {
         try {
-            $document = DocumentIssuer::issue($draft);
+            $document = DocumentIssuer::issue($draft, actor: $issuer);
 
             if ((int) ($document->id ?? 0) > 0) {
                 $created['documents'][] = (int) $document->id;
@@ -995,7 +1047,7 @@ try {
 
     if ($orderId > 0 && $orderItemId > 0) {
         try {
-            $credit = DocumentIssuer::issue($creditDraft([$itemLine(2.0)], $invoiceId));
+            $credit = DocumentIssuer::issue($creditDraft([$itemLine(2.0)], $invoiceId), actor: $issuer);
             $created['documents'][] = (int) $credit->id;
         } catch (\Throwable $e) {
             $creditError = $e->getMessage();

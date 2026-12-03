@@ -298,6 +298,17 @@ function voidReplaceSuitePaymentsLine(\Joomla\CMS\Log\LogEntry $entry): void
 }
 
 /**
+ * Every line written to the orders log, for section RD: the payments ledger
+ * writes the detail of a refusal there and tells staff a plain sentence. A
+ * function name, not a closure, because Log::addLogger() serialises its
+ * options.
+ */
+function voidReplaceSuiteOrdersLine(\Joomla\CMS\Log\LogEntry $entry): void
+{
+    $GLOBALS['voidReplaceSuiteOrdersLines'][] = (string) $entry->message;
+}
+
+/**
  * The payments log made unwritable on demand, for [RD12] (2026-10-05, unit
  * REFUND-DOC-UPDATE fix pass): it throws what FormattedtextLogger throws on a
  * file it cannot write, as [R37] does for the documents log. A function name,
@@ -2428,7 +2439,7 @@ try {
     $proposalQ = IncrementalCorrection::propose($orderQ, (int) $sourceQ->id, $super);
     $pageQ = $renderCorrection($orderQ, (int) $sourceQ->id);
     $insufficient = Text::_('COM_ALFA_CORRECTION_REASON_BUYER_INSUFFICIENT');
-    $strategyRow = preg_match('/<tr\b[^>]*data-alfa-strategy="incremental"[^>]*>.*?<\/tr>/s', $pageQ, $rowQ) === 1 ? $rowQ[0] : '';
+    $strategyRow = preg_match('/<tr\b[^>]*data-strategy="incremental"[^>]*>.*?<\/tr>/s', $pageQ, $rowQ) === 1 ? $rowQ[0] : '';
 
     $check('[R29q] ★ an additional invoice of a type that requires a buyer tax ID, on an order whose buyer has none, is UNAVAILABLE with the reason — in the proposal, at the top of the modal and on the Incremental strategy row — and the modal offers no Issue button',
         [
@@ -2540,7 +2551,7 @@ try {
     $pageK16 = $renderModal($orderK16, (int) $sourceK16->id);
     $sourceLine = preg_match('/<strong>[^<]*<\/strong>(.*?)<\/p>/s', $pageK16['html'], $m) === 1 ? $m[1] : '';
     $footer = preg_match('/<tfoot>(.*?)<\/tfoot>/s', $pageK16['html'], $m) === 1 ? $m[1] : '';
-    preg_match_all('/<td class="text-end">\s*([0-9.,-]+)\s*<\/td>/', preg_match('/<tbody>(.*?)<\/tbody>/s', $pageK16['html'], $m) === 1 ? $m[1] : '', $cells);
+    preg_match_all('/<td class="text-end"[^>]*>\s*([0-9.,-]+)\s*<\/td>/', preg_match('/<tbody>(.*?)<\/tbody>/s', $pageK16['html'], $m) === 1 ? $m[1] : '', $cells);
     preg_match_all('/<th class="text-end">\s*([0-9.,-]+)/', $footer, $totals);
 
     $check('[R29i] ★ the replacement modal prints the preview at the PREVIEW\'s frozen scale and the document being voided at ITS OWN — never at a hard-coded two decimals',
@@ -3683,6 +3694,13 @@ try {
         $orderI7 = (int) $madeI7->orderId;
         $state['orders'][] = FixtureIds::id('alfa_orders', $orderI7);
         [$lineI7L, $lineI7M, $lineI7N] = array_map('intval', $madeI7->lineIds);
+        $noCharges = ['shipping' => [], 'fees' => []];
+        $invoiceI7A = $issuePicked($orderI7, [$lineI7L => ['selected' => 1, 'quantity' => 2]], $noCharges);
+        $invoiceI7B = $issuePicked($orderI7, [$lineI7M => ['selected' => 1, 'quantity' => 2]], $noCharges);
+        $invoiceI7C = $issuePicked($orderI7, [$lineI7N => ['selected' => 1, 'quantity' => 1]], $noCharges);
+        // A sales draft claims its share of every order discount on the
+        // order, so D is added once the three invoices are issued, as a
+        // coupon added after them would be: that keeps D off every invoice.
         $ruleI7 = (object) [
             'id_order' => $orderI7, 'id_cart_rule' => 0, 'name' => 'VR-I7-' . $run, 'code' => 'VR-I7-' . $run,
             'value_tax_excl' => 2.00, 'value_tax' => 0.00, 'value_tax_incl' => 2.00,
@@ -3690,10 +3708,6 @@ try {
         ];
         $db->insertObject('#__alfa_order_cart_rule', $ruleI7, 'id_order_cart_rule');
         $ruleI7Id = (int) $ruleI7->id_order_cart_rule;
-        $noCharges = ['shipping' => [], 'fees' => [], 'rules' => []];
-        $invoiceI7A = $issuePicked($orderI7, [$lineI7L => ['selected' => 1, 'quantity' => 2]], $noCharges);
-        $invoiceI7B = $issuePicked($orderI7, [$lineI7M => ['selected' => 1, 'quantity' => 2]], $noCharges);
-        $invoiceI7C = $issuePicked($orderI7, [$lineI7N => ['selected' => 1, 'quantity' => 1]], $noCharges);
 
         $creditI7 = static function (object $invoice, array $lines) use ($orderI7, $creditAlias, $creditSeries, &$state): object {
             $note = DocumentIssuer::issue(DocumentIssuer::frozenBuyer(DocumentHelper::getById((int) $invoice->id)) + [
@@ -3778,7 +3792,7 @@ try {
         // it still accounts for R, and what to do instead; never "No credit can
         // be issued on this order", which is false while G stands.
         $strategyRowOf = static function (string $html, string $strategy): string {
-            return preg_match('/<tr\b[^>]*data-alfa-strategy="' . $strategy . '"[^>]*>.*?<\/tr>/s', $html, $row) === 1 ? $row[0] : '';
+            return preg_match('/<tr\b[^>]*data-strategy="' . $strategy . '"[^>]*>.*?<\/tr>/s', $html, $row) === 1 ? $row[0] : '';
         };
         $unavailableRow = static fn (string $row): array => [
             'says_why'  => str_contains($row, Text::_('COM_ALFA_CORRECTION_REASON_CREDIT_UNAVAILABLE')),
@@ -4207,6 +4221,8 @@ try {
         $order5b = (int) $made5b->orderId;
         $state['orders'][] = FixtureIds::id('alfa_orders', $order5b);
         $line5b = (int) $made5b->lineIds[0];
+        $invoice5b = $issuePicked($order5b, [$line5b => ['selected' => 1, 'quantity' => 2]], ['shipping' => [], 'fees' => []]);
+        // Added once INV-A is issued, so INV-A carries none of D.
         $rule5b = (object) [
             'id_order' => $order5b, 'id_cart_rule' => 0, 'name' => 'VR-I7B-' . $run, 'code' => 'VR-I7B-' . $run,
             'value_tax_excl' => 2.00, 'value_tax' => 0.00, 'value_tax_incl' => 2.00,
@@ -4214,7 +4230,6 @@ try {
         ];
         $db->insertObject('#__alfa_order_cart_rule', $rule5b, 'id_order_cart_rule');
         $rule5bId = (int) $rule5b->id_order_cart_rule;
-        $invoice5b = $issuePicked($order5b, [$line5b => ['selected' => 1, 'quantity' => 2]], ['shipping' => [], 'fees' => [], 'rules' => []]);
         $credit5b = static function (array $lines) use ($order5b, $invoice5b, $creditAlias, $creditSeries, &$state): object {
             $note = DocumentIssuer::issue(DocumentIssuer::frozenBuyer(DocumentHelper::getById((int) $invoice5b->id)) + [
                 'doc_type' => $creditAlias, 'id_order' => $order5b, 'id_series' => $creditSeries,
@@ -4282,11 +4297,12 @@ try {
     }
 
     // Shared by (9) and (10): FX-I7's pieces on an order of their own. An
-    // order of the given lines (no tax) and an order discount of 2,00 that no
-    // invoice carries; a fixture credit note of given lines against one of
-    // its invoices; one discount line on that rule; one goods unit; a line
-    // cut on the order; the order's unrecorded notes; a refusal read as its
-    // key and values.
+    // order of the given lines (no tax); an order discount that no invoice
+    // carries, added once the order's invoices are issued, because a sales
+    // draft claims its share of every order discount already on the order; a
+    // fixture credit note of given lines against one of its invoices; one
+    // discount line on that rule; one goods unit; a line cut on the order;
+    // the order's unrecorded notes; a refusal read as its key and values.
     $orderOfI7 = static function (string $label, array $lines) use ($db, $itemId, $quietStatus, $run, &$state): array {
         $address = (object) ['id_user' => 0, 'name' => "Void Replace {$label} {$run}", 'email' => "voidreplace.{$label}.{$run}@example.test"];
         $db->insertObject('#__alfa_user_info', $address, 'id');
@@ -4306,14 +4322,18 @@ try {
         ]);
         $orderId = (int) $made->orderId;
         $state['orders'][] = FixtureIds::id('alfa_orders', $orderId);
+
+        return [$orderId, array_map('intval', $made->lineIds)];
+    };
+    $ruleOfI7 = static function (int $orderId, string $label, float $value = 2.00) use ($db, $run): int {
         $rule = (object) [
             'id_order' => $orderId, 'id_cart_rule' => 0, 'name' => 'VR-' . strtoupper($label) . '-' . $run, 'code' => 'VR-' . strtoupper($label) . '-' . $run,
-            'value_tax_excl' => 2.00, 'value_tax' => 0.00, 'value_tax_incl' => 2.00,
+            'value_tax_excl' => $value, 'value_tax' => 0.00, 'value_tax_incl' => $value,
             'discount_class' => 'order', 'free_shipping' => 0, 'deleted' => 0,
         ];
         $db->insertObject('#__alfa_order_cart_rule', $rule, 'id_order_cart_rule');
 
-        return [$orderId, array_map('intval', $made->lineIds), (int) $rule->id_order_cart_rule];
+        return (int) $rule->id_order_cart_rule;
     };
     $noteOfI7 = static function (int $orderId, object $invoice, array $lines) use ($creditAlias, $creditSeries, &$state): object {
         $note = DocumentIssuer::issue(DocumentIssuer::frozenBuyer(DocumentHelper::getById((int) $invoice->id)) + [
@@ -4375,10 +4395,11 @@ try {
     // note that blocks the act, joined in id order; the note being replaced
     // is exempt, and no other note is.
     try {
-        [$order9, [$line9L, $line9M], $rule9] = $orderOfI7('i7c', [['l', 3, 10.00], ['m', 2, 5.00]]);
-        $noCharges9 = ['shipping' => [], 'fees' => [], 'rules' => []];
+        [$order9, [$line9L, $line9M]] = $orderOfI7('i7c', [['l', 3, 10.00], ['m', 2, 5.00]]);
+        $noCharges9 = ['shipping' => [], 'fees' => []];
         $invoice9A = $issuePicked($order9, [$line9L => ['selected' => 1, 'quantity' => 3]], $noCharges9);
         $invoice9B = $issuePicked($order9, [$line9M => ['selected' => 1, 'quantity' => 2]], $noCharges9);
+        $rule9 = $ruleOfI7($order9, 'i7c');
         $grant9 = $noteOfI7($order9, $invoice9A, [$discountOfI7($rule9, 1.00)]);
         $reversal9a = $noteOfI7($order9, $invoice9A, [$unitOfI7($line9L, 'Void replace i7c L', 10.00), $discountOfI7($rule9, -0.50)]);
         $reversal9b = $noteOfI7($order9, $invoice9A, [$unitOfI7($line9L, 'Void replace i7c L', 10.00), $discountOfI7($rule9, -0.01)]);
@@ -4443,20 +4464,16 @@ try {
         // run's own row) still accounts for R: the screen, where G2 is issued,
         // and the builder, where it is released, both refuse its Replace in
         // that sentence, naming R alone, never G2 itself.
-        [$order9f, [$line9fL], $rule9f] = $orderOfI7('i7f', [['l', 2, 10.00]]);
-        $rule9f2 = (object) [
-            'id_order' => $order9f, 'id_cart_rule' => 0, 'name' => 'VR-I7F2-' . $run, 'code' => 'VR-I7F2-' . $run,
-            'value_tax_excl' => 1.00, 'value_tax' => 0.00, 'value_tax_incl' => 1.00,
-            'discount_class' => 'order', 'free_shipping' => 0, 'deleted' => 0,
-        ];
-        $db->insertObject('#__alfa_order_cart_rule', $rule9f2, 'id_order_cart_rule');
+        [$order9f, [$line9fL]] = $orderOfI7('i7f', [['l', 2, 10.00]]);
         $invoice9f = $issuePicked($order9f, [$line9fL => ['selected' => 1, 'quantity' => 2]], $noCharges9);
-        $grant9f = $noteOfI7($order9f, $invoice9f, [$discountOfI7($rule9f, 1.00), $discountOfI7((int) $rule9f2->id_order_cart_rule, 0.10)]);
+        $rule9f = $ruleOfI7($order9f, 'i7f');
+        $rule9f2 = $ruleOfI7($order9f, 'i7f2', 1.00);
+        $grant9f = $noteOfI7($order9f, $invoice9f, [$discountOfI7($rule9f, 1.00), $discountOfI7($rule9f2, 0.10)]);
         $reversal9f = $noteOfI7($order9f, $invoice9f, [$unitOfI7($line9fL, 'Void replace i7f L', 10.00), $discountOfI7($rule9f, -0.50)]);
         $cutToOneI7($line9fL, 10.00);
         $db->setQuery(
             "UPDATE `{$p}alfa_document_items` SET id_source = NULL WHERE id_document = " . (int) $grant9f->id
-            . " AND line_type = 'adjustment' AND id_source = " . (int) $rule9f2->id_order_cart_rule
+            . " AND line_type = 'adjustment' AND id_source = " . $rule9f2
         )->execute();
         $grantAct9f = static fn (): object => DocumentIssuer::previewReplacement(
             (int) $grant9f->id,
@@ -4598,10 +4615,11 @@ try {
         echo "  skip [CA-i7] (10) this PHP cannot fork (pcntl), so the concurrent Void cannot be run\n";
     } else {
         try {
-            [$order10, [$line10L, $line10M], $rule10] = $orderOfI7('i7d', [['l', 2, 10.00], ['m', 2, 5.00]]);
-            $noCharges10 = ['shipping' => [], 'fees' => [], 'rules' => []];
+            [$order10, [$line10L, $line10M]] = $orderOfI7('i7d', [['l', 2, 10.00], ['m', 2, 5.00]]);
+            $noCharges10 = ['shipping' => [], 'fees' => []];
             $invoice10A = $issuePicked($order10, [$line10L => ['selected' => 1, 'quantity' => 2]], $noCharges10);
             $invoice10B = $issuePicked($order10, [$line10M => ['selected' => 1, 'quantity' => 2]], $noCharges10);
+            $rule10 = $ruleOfI7($order10, 'i7d');
             $grant10 = $noteOfI7($order10, $invoice10A, [$discountOfI7($rule10, 1.00)]);
             $reversal10 = $noteOfI7($order10, $invoice10A, [$unitOfI7($line10L, 'Void replace i7d L', 10.00), $discountOfI7($rule10, -0.50)]);
             $cutToOneI7($line10L, 10.00);
@@ -6269,6 +6287,8 @@ try {
         public $document;
         /** Column definitions for the panel's table, as the real view supplies. */
         public $documentListForm;
+        /** The modals the panel draws for each document, which the real view declares for the panel to fill. */
+        public array $documentModals = [];
 
         public function __construct(private $app)
         {
@@ -6296,6 +6316,7 @@ try {
         $panelModel = $factory->createModel('Order', 'Administrator', ['ignore_request' => true]);
         $panelView->order = $panelModel->getItem($orderId);
         $panelView->documentListForm = $panelModel->getDocumentListForm();
+        $panelView->documentModals = [];
 
         // renderModal() renders a selector once per request.
         $loaded = (array) $modalOnce->getValue();
@@ -6370,7 +6391,7 @@ try {
         $offer['novalidate'],
     ];
     $clickWanted = static fn (int $orderId, int $documentId): array => [
-        1, 'submit', 'alfa-order-credit-form', 'once', true, 'order.payInCreditNote', $orderId, $documentId, 1,
+        1, 'submit', 'order-credit-form', 'once', true, 'order.payInCreditNote', $orderId, $documentId, 1,
         true,
     ];
 
@@ -6706,6 +6727,10 @@ try {
     };
     $payInTask = $methodOfW('payInCreditNote');
     $atW13 = static fn (string $needle): int => ($pos = strpos($payInTask, $needle)) === false ? -1 : $pos;
+    // The task reads the note through the order screen's service, which
+    // refuses a note that does not wait with a RefusedException, and pays it
+    // in through that service's one pay-in, the one the REST API runs too.
+    $issueServiceCode = \SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/OrderDocumentIssue.php');
     // Re-authored 2026-10-02 (unit WALLET-WORDS, W7): the account is named as every sentence staff read names it.
     // Re-authored (copy-clean 2026-10-12, owner ruling): '...has been voided; its money cannot be paid...'.
     $voidedSentence = sprintf('credit note %s has been voided; its money cannot be paid into the customer\'s credit account.', $w4['number']);
@@ -6725,11 +6750,17 @@ try {
             'task'        => [
                 $payInTask !== '',
                 $atW13('$this->checkToken();') >= 0 && $atW13('$this->checkToken();') < $atW13('$this->assertCanIssueDocument();'),
-                $atW13('$this->assertCanIssueDocument();') >= 0 && $atW13('$this->assertCanIssueDocument();') < $atW13('DocumentHelper::getById('),
-                $atW13('DocumentHelper::getById(') >= 0 && $atW13('DocumentHelper::getById(') < $atW13('ActionRegistry::refuseUnsafeRequest('),
+                $atW13('$this->assertCanIssueDocument();') >= 0 && $atW13('$this->assertCanIssueDocument();') < $atW13('OrderDocumentIssue::waitingCreditNote('),
+                $atW13('OrderDocumentIssue::waitingCreditNote(') >= 0 && $atW13('OrderDocumentIssue::waitingCreditNote(') < $atW13('ActionRegistry::refuseUnsafeRequest('),
                 $atW13('ActionRegistry::refuseUnsafeRequest(') >= 0 && $atW13('ActionRegistry::refuseUnsafeRequest(') < $atW13('$this->creditToAccount('),
-                substr_count($payInTask, '$this->creditToAccount('), substr_count($payInTask, 'applyCreditNote('), substr_count($payInTask, 'try {'),
-                substr_count($controllerCode, 'CustomerCreditLedger::applyCreditNote('),
+                substr_count($payInTask, '$this->creditToAccount('), substr_count($payInTask, 'applyCreditNote('),
+                // The task's one try opens after both gates and catches the service's refusal alone.
+                [substr_count($payInTask, 'try {'), $atW13('try {') > $atW13('$this->assertCanIssueDocument();'), substr_count($payInTask, 'catch (RefusedException $e)')],
+                [
+                    substr_count($controllerCode, 'CustomerCreditLedger::applyCreditNote('),
+                    substr_count($controllerCode, 'OrderDocumentIssue::payIn('),
+                    substr_count($issueServiceCode, 'CustomerCreditLedger::applyCreditNote('),
+                ],
             ],
         ],
         [
@@ -6743,7 +6774,7 @@ try {
             'nothing'     => [[], 310, 0, [], 0, [], 0, 0],
             'then paid'   => [['', [], [], [$creditedLine('3,10', '3,10')], []], [310], 0, 310, 1],
             'strings'     => [$notWaitingSentence, 0],
-            'task'        => [true, true, true, true, true, 1, 0, 0, 1],
+            'task'        => [true, true, true, true, true, 1, 0, [1, true, 1], [0, 1, 1]],
         ]);
 
     // ── [W14] a source with no destination asks nothing of the account ──────
@@ -7179,6 +7210,22 @@ try {
         \array_slice($GLOBALS['voidReplaceSuitePaymentsLines'], $mark),
         static fn (array $line): bool => $line[0] === \Joomla\CMS\Log\Log::CRITICAL,
     ));
+    // The ledger tells staff a plain sentence for a refusal and writes its
+    // detail, which names the caller, the document and the figures, to the
+    // orders log. The arms read both.
+    \Joomla\CMS\Log\Log::addLogger(
+        ['logger' => 'callback', 'callback' => 'voidReplaceSuiteOrdersLine'],
+        \Joomla\CMS\Log\Log::ALL,
+        ['com_alfa.orders'],
+    );
+    $GLOBALS['voidReplaceSuiteOrdersLines'] = [];
+    $ordersMarkRD = static fn (): int => \count($GLOBALS['voidReplaceSuiteOrdersLines']);
+    /** How many times the orders log took one refusal's detail since a mark. */
+    $loggedRD = static fn (int $mark, string $detail): int => \count(array_keys(
+        \array_slice($GLOBALS['voidReplaceSuiteOrdersLines'], $mark),
+        '[PaymentLedger] ' . $detail,
+        true,
+    ));
 
     $rdA = $fixtureW('rda', null);
     $rdB = $fixtureW('rdb', null);
@@ -7251,6 +7298,20 @@ try {
         $documentId,
         $orderId,
     );
+    /** What staff read for a refusal whose reason is in the orders log: the general sentence, naming the order. */
+    $notSavedRD = static fn (int $orderId): string => sprintf(
+        'The payment record of order %d was not saved. The reason is in the orders log.',
+        $orderId,
+    );
+    /** What staff read for a refund past its credit note: what the note has left, the note and the order. */
+    $pastNoteRD = static fn (int $orderId, float $amount, string $number, float $left): string => sprintf(
+        'The refund of %s was not recorded: on order %d, credit note %s has %s left to refund, '
+        . 'counting what went back to the customer\'s credit account and through the gateway, refunds still pending included.',
+        $moneyW($orderId, $amount),
+        $orderId,
+        $number,
+        $moneyW($orderId, $left),
+    );
 
     // ── [RD1] an edit cannot put a voided note on a refund row ──────────────
     // A Replace voids the first order's note and issues its replacement. A
@@ -7300,41 +7361,48 @@ try {
     // The first order's refund edited to name the second order's note, and a
     // refund of the second order that names its own note moved to the first
     // order: each would leave a refund of one order naming another order's
-    // note. Both are refused, naming the document and the order, and nothing
-    // is written.
+    // note. Both are refused, and nothing is written. A caller's mistake,
+    // staff read the general sentence naming the order; the orders log names
+    // the document and the order.
     $r2 = $refundRD($rdB['order'], 0.50, PaymentLedger::STATUS_COMPLETED, $rdB['note']);
     $stateRD2 = static fn (): array => [
         $rowRD($r1), $rowRD($r2), $paymentRowsW($rdA['order']), $paymentRowsW($rdB['order']), $settledAgainstW($rdB['note']),
     ];
     $beforeRD2 = $stateRD2();
+    $markEditRD2 = $ordersMarkRD();
     $editRD2 = $ledgerRD(static fn () => PaymentLedger::update($r1, ['id_order' => $rdA['order'], 'id_document' => $rdB['note']]));
+    $loggedEditRD2 = $loggedRD($markEditRD2, $notOfOrderRD($rdB['note'], $rdA['order']));
+    $markMoveRD2 = $ordersMarkRD();
     $moveRD2 = $ledgerRD(static fn () => PaymentLedger::update($r2, ['id_order' => $rdA['order']]));
+    $loggedMoveRD2 = $loggedRD($markMoveRD2, $notOfOrderRD($rdB['note'], $rdA['order']));
     $afterRD2 = $stateRD2();
 
-    $check('[RD2] ★ an edit of a refund row cannot leave it naming another order\'s note: a refund edited to name another order\'s note, and a refund moved to another order with its note, are refused naming the document and the order, and nothing is written',
+    $check('[RD2] ★ an edit of a refund row cannot leave it naming another order\'s note: a refund edited to name another order\'s note, and a refund moved to another order with its note, are refused, staff reading the sentence that names the order and the orders log naming the document and the order, and nothing is written',
         [
             'non_vacuous' => $beforeRD2,
-            'other note'  => [$editRD2['result'], $editRD2['thrown'], $editRD2['told']],
-            'moved'       => [$moveRD2['result'], $moveRD2['thrown'], $moveRD2['told']],
+            'other note'  => [$editRD2['result'], $editRD2['thrown'], $editRD2['told'], $loggedEditRD2],
+            'moved'       => [$moveRD2['result'], $moveRD2['thrown'], $moveRD2['told'], $loggedMoveRD2],
             'nothing'     => $afterRD2 === $beforeRD2,
         ],
         [
             'non_vacuous' => [
                 [PaymentLedger::STATUS_COMPLETED, $replacementA, 100, $rdA['order']], [PaymentLedger::STATUS_COMPLETED, $rdB['note'], 50, $rdB['order']], 2, 2, 50,
             ],
-            'other note'  => [false, '', [['error', $escRD($notOfOrderRD($rdB['note'], $rdA['order']))]]],
-            'moved'       => [false, '', [['error', $escRD($notOfOrderRD($rdB['note'], $rdA['order']))]]],
+            'other note'  => [false, '', [['error', $escRD($notSavedRD($rdA['order']))]], 1],
+            'moved'       => [false, '', [['error', $escRD($notSavedRD($rdA['order']))]], 1],
             'nothing'     => true,
         ]);
 
     // ── [RD3] an edit cannot raise a refund above its note's own ceiling ───
     // The first order's refund names the replacement (3,10) with 1,00. Raised
-    // to 3,20 it would pay the note more than it is worth: refused in the
-    // create's sentence, whose "already returned" leaves the row itself out,
-    // and nothing is written. Raised to exactly 3,10 it is recorded: the row
-    // is never counted against itself.
+    // to 3,20 it would pay the note more than it is worth: refused, staff
+    // reading the note's own sentence, whose figure left (3,10) leaves the row
+    // itself out, and the orders log taking the create's detail, whose
+    // "already returned" leaves it out too; nothing is written. Raised to
+    // exactly 3,10 it is recorded: the row is never counted against itself.
     $stateRD3 = static fn (): array => [$rowRD($r1), $settledAgainstW($replacementA)];
     $beforeRD3 = $stateRD3();
+    $markRD3 = $ordersMarkRD();
     $raiseRD3 = $ledgerRD(static fn () => PaymentLedger::update($r1, ['id_order' => $rdA['order'], 'amount' => 3.20]));
     $afterRD3 = $stateRD3();
     $ceilingRD3 = $ledgerRD(static fn () => PaymentLedger::update($r1, ['id_order' => $rdA['order'], 'amount' => 3.10]));
@@ -7349,16 +7417,16 @@ try {
         $moneyW($rdA['order'], 3.10),
     );
 
-    $check('[RD3] ★ an edit of a refund row cannot raise it above its note\'s own ceiling: raised past the note it is refused in the create\'s sentence, which leaves the row itself out of what the note was already paid, and nothing is written; raised exactly to the ceiling it is recorded',
+    $check('[RD3] ★ an edit of a refund row cannot raise it above its note\'s own ceiling: raised past the note it is refused, staff reading the note\'s own sentence and the orders log the create\'s detail, each leaving the row itself out of what the note was already paid, and nothing is written; raised exactly to the ceiling it is recorded',
         [
             'non_vacuous'    => [$beforeRD3, $totalW($replacementA)],
-            'raised'         => [$raiseRD3['result'], $raiseRD3['thrown'], $raiseRD3['told']],
+            'raised'         => [$raiseRD3['result'], $raiseRD3['thrown'], $raiseRD3['told'], $loggedRD($markRD3, $ceilingSentenceRD3)],
             'nothing'        => $afterRD3 === $beforeRD3,
             'to the ceiling' => [$ceilingRD3['result'], $ceilingRD3['thrown'], $ceilingRD3['told'], $stateRD3()],
         ],
         [
             'non_vacuous'    => [[[PaymentLedger::STATUS_COMPLETED, $replacementA, 100, $rdA['order']], 100], 310],
-            'raised'         => [false, '', [['error', $escRD($ceilingSentenceRD3)]]],
+            'raised'         => [false, '', [['error', $escRD($pastNoteRD($rdA['order'], 3.20, $numberW($replacementA), 3.10))]], 1],
             'nothing'        => true,
             'to the ceiling' => [true, '', [], [[PaymentLedger::STATUS_COMPLETED, $replacementA, 310, $rdA['order']], 310]],
         ]);
@@ -7536,19 +7604,33 @@ try {
     // that names the first order's voided note: create() refuses the row in
     // its sentence, nothing is written, and refundPayment() answers
     // unreconciled with its own CRITICAL line, as before. It leaves no notice.
-    // And create()'s two other refusals keep their words: a refund of the
+    // And create()'s two other refusals keep their words in the orders log,
+    // staff reading the general sentence and the note's own: a refund of the
     // third order naming the second order's note, and one past the ceiling of
     // the note issued in [RD4] (0,80 of its 3,10 settled there).
     $stateCreateRD6 = static fn (): array => [$paymentRowsW($rdC['order']), $settledAgainstW($inPlaceC)];
     $beforeCreateRD6 = $stateCreateRD6();
+    $markOtherNoteRD6 = $ordersMarkRD();
     $otherNoteRD6 = $ledgerRD(static fn () => PaymentLedger::create([
         'id_order' => $rdC['order'], 'payment_type' => PaymentLedger::TYPE_REFUND, 'transaction_status' => PaymentLedger::STATUS_COMPLETED,
         'amount' => 0.10, 'id_document' => $rdB['note'], 'id_payment_method' => 0, 'payment_method' => 'Void replace suite section RD refund',
     ]));
+    $loggedOtherNoteRD6 = $loggedRD($markOtherNoteRD6, sprintf('create(): refund names document #%d, which is not a document of order #%d', $rdB['note'], $rdC['order']));
+    $markPastCeilingRD6 = $ordersMarkRD();
     $pastCeilingRD6 = $ledgerRD(static fn () => PaymentLedger::create([
         'id_order' => $rdC['order'], 'payment_type' => PaymentLedger::TYPE_REFUND, 'transaction_status' => PaymentLedger::STATUS_COMPLETED,
         'amount' => 2.40, 'id_document' => $inPlaceC, 'id_payment_method' => 0, 'payment_method' => 'Void replace suite section RD refund',
     ]));
+    // RE-AUTHORED 2026-10-05 (unit REFUND-DOC-UPDATE fix pass, F1): the
+    // ceiling counts refunds still pending, and its sentence says so.
+    $loggedPastCeilingRD6 = $loggedRD($markPastCeilingRD6, sprintf(
+        // Re-authored (copy-clean 2026-10-12, owner ruling): '...would pay credit note #N twice: X of Y already returned...'.
+        'create(): refund of %.2f would pay credit note #%d twice: %s of %s already returned to the customer\'s credit account and through the gateway, refunds still pending included',
+        2.40,
+        $inPlaceC,
+        $moneyW($rdC['order'], 0.80),
+        $moneyW($rdC['order'], 3.10),
+    ));
     $afterCreateRD6 = $stateCreateRD6();
     $paymentA = (int) $oracle->setQuery(
         "SELECT id FROM `{$p}alfa_order_payments` WHERE id_order = {$rdA['order']} AND payment_type = 'payment' ORDER BY id LIMIT 1"
@@ -7569,10 +7651,10 @@ try {
     ));
     $criticalRD6 = $criticalSinceRD($markRD6);
 
-    $check('[RD6] the create path is unchanged: a provider refund recorded with gateway_moved against a voided note is refused by create() in its sentence, nothing is written, and refundPayment() answers unreconciled with its CRITICAL line; it leaves no notice; create()\'s refusals of another order\'s note and of a refund past the note\'s ceiling keep their words',
+    $check('[RD6] the create path is unchanged: a provider refund recorded with gateway_moved against a voided note is refused by create() in its sentence, nothing is written, and refundPayment() answers unreconciled with its CRITICAL line; it leaves no notice; create()\'s refusals of another order\'s note and of a refund past the note\'s ceiling keep their words in the orders log, and staff read the general sentence and the note\'s own',
         [
-            'other note'  => [$otherNoteRD6['result'], $otherNoteRD6['thrown'], $otherNoteRD6['told']],
-            'ceiling'     => [$pastCeilingRD6['result'], $pastCeilingRD6['thrown'], $pastCeilingRD6['told']],
+            'other note'  => [$otherNoteRD6['result'], $otherNoteRD6['thrown'], $otherNoteRD6['told'], $loggedOtherNoteRD6],
+            'ceiling'     => [$pastCeilingRD6['result'], $pastCeilingRD6['thrown'], $pastCeilingRD6['told'], $loggedPastCeilingRD6],
             'created'     => [$beforeCreateRD6, $afterCreateRD6 === $beforeCreateRD6],
             'non_vacuous' => [$status($rdA['note']), $rowRD($paymentA)],
             'answer'      => [
@@ -7586,17 +7668,8 @@ try {
             'no notice'   => \count($noticeRD($paymentA)),
         ],
         [
-            'other note'  => [false, '', [['error', $escRD(sprintf('create(): refund names document #%d, which is not a document of order #%d', $rdB['note'], $rdC['order']))]]],
-            // RE-AUTHORED 2026-10-05 (unit REFUND-DOC-UPDATE fix pass, F1): the
-            // ceiling counts refunds still pending, and its sentence says so.
-            'ceiling'     => [false, '', [['error', $escRD(sprintf(
-                // Re-authored (copy-clean 2026-10-12, owner ruling): '...would pay credit note #N twice: X of Y already returned...'.
-                'create(): refund of %.2f would pay credit note #%d twice: %s of %s already returned to the customer\'s credit account and through the gateway, refunds still pending included',
-                2.40,
-                $inPlaceC,
-                $moneyW($rdC['order'], 0.80),
-                $moneyW($rdC['order'], 3.10),
-            ))]]],
+            'other note'  => [false, '', [['error', $escRD($notSavedRD($rdC['order']))]], 1],
+            'ceiling'     => [false, '', [['error', $escRD($pastNoteRD($rdC['order'], 2.40, $numberW($inPlaceC), 2.30))]], 1],
             'created'     => [[8, 80], true],
             'non_vacuous' => [DocumentHelper::STATUS_VOIDED, [PaymentLedger::STATUS_COMPLETED, 0, 5580, $rdA['order']]],
             'answer'      => [
@@ -7714,10 +7787,12 @@ try {
     $d1 = $refundRD($rdD['order'], 3.10, PaymentLedger::STATUS_PENDING, $rdD['note']);
     $stateRD10 = static fn (): array => [$paymentRowsW($rdD['order']), $noteRowsW($rdD['note']), $balanceW($rdD['user'])];
     $beforeRD10 = $stateRD10();
+    $markRD10 = $ordersMarkRD();
     $secondRD10 = $ledgerRD(static fn () => PaymentLedger::create([
         'id_order' => $rdD['order'], 'payment_type' => PaymentLedger::TYPE_REFUND, 'transaction_status' => PaymentLedger::STATUS_PENDING,
         'amount' => 0.01, 'id_document' => $rdD['note'], 'id_payment_method' => 0, 'payment_method' => 'Void replace suite section RD refund',
     ]));
+    $loggedRD10 = $loggedRD($markRD10, $ceilingSentenceRD('create()', 0.01, $rdD['note'], $moneyW($rdD['order'], 3.10), $moneyW($rdD['order'], 3.10)));
 
     if (\is_int($secondRD10['result']) && $secondRD10['result'] > 0) {
         $state['refunds'][] = FixtureIds::id('alfa_order_payments', $secondRD10['result']);
@@ -7745,14 +7820,17 @@ try {
 
     $check('[RD10] ★ a refund still pending holds its note: a second refund of the note is refused at create, and a pay-in of the same note to the customer\'s credit account is refused, before any money moves, and nothing is written; what the note has been paid (its settled refunds) is still nothing; a cancelled refund holds nothing',
         [
-            'second refund' => [$secondRD10['result'], $secondRD10['thrown'], $secondRD10['told']],
+            'second refund' => [
+                $secondRD10['result'], $secondRD10['thrown'], $secondRD10['told'], $loggedRD10,
+            ],
             'pay-in'        => $payInRD10,
             'nothing'       => [$beforeRD10, $afterRD10 === $beforeRD10],
             'readers'       => $readersRD10,
             'cancelled'     => [$cancelRD10['result'], $cancelRD10['told'], $heldRD10($rdD['note'])],
         ],
         [
-            'second refund' => [false, '', [['error', $escRD($ceilingSentenceRD('create()', 0.01, $rdD['note'], $moneyW($rdD['order'], 3.10), $moneyW($rdD['order'], 3.10)))]]],
+            // Staff read the note's own sentence; the create's detail is in the orders log.
+            'second refund' => [false, '', [['error', $escRD($pastNoteRD($rdD['order'], 0.01, $rdD['number'], 0.00))]], 1],
             'pay-in'        => sprintf(
                 // Re-authored (copy-clean 2026-10-12, owner ruling): '...refunds recorded against it; paying in X more...'.
                 'credit note %s has already been paid %s of %s through the customer\'s credit account and refunds recorded against it; paying in %s more would pay it twice.',
@@ -7782,7 +7860,9 @@ try {
     $reviveRD11 = $ledgerRD(static fn () => PaymentLedger::update($e2, ['id_order' => $rdE['order'], 'transaction_status' => PaymentLedger::STATUS_PENDING]));
     $stateRD11 = static fn (): array => [$rowRD($e1), $rowRD($e2), $settledAgainstW($rdE['note'])];
     $beforeRD11 = $stateRD11();
+    $markOperatorRD11 = $ordersMarkRD();
     $operatorRD11 = $ledgerRD(static fn () => PaymentLedger::update($e2, ['id_order' => $rdE['order'], 'transaction_status' => PaymentLedger::STATUS_REFUNDED]));
+    $loggedOperatorRD11 = $loggedRD($markOperatorRD11, $ceilingSentenceRD('update()', 3.10, $rdE['note'], $moneyW($rdE['order'], 3.10), $moneyW($rdE['order'], 3.10)));
     $afterRD11 = $stateRD11();
     $markRD11 = $linesRD();
     $providerRD11 = $ledgerRD(static fn () => PaymentLedger::updateIfStatus(
@@ -7812,10 +7892,10 @@ try {
         'url'          => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
     ]];
 
-    $check('[RD11] ★ a settle weighs the note\'s own ceiling with the refund\'s own amount: an operator\'s settle that would pay the note past its total is refused and writes nothing; the provider\'s settle of it is written as it is, with one CRITICAL line in the ledger\'s words and one notice in plain words; a provider\'s settle that stamps another order\'s note is written and its notice says so in plain words',
+    $check('[RD11] ★ a settle weighs the note\'s own ceiling with the refund\'s own amount: an operator\'s settle that would pay the note past its total is refused, staff reading the note\'s own sentence and the orders log the ledger\'s detail, and writes nothing; the provider\'s settle of it is written as it is, with one CRITICAL line in the ledger\'s words and one notice in plain words; a provider\'s settle that stamps another order\'s note is written and its notice says so in plain words',
         [
             'non_vacuous' => [$reviveRD11['result'], $reviveRD11['told'], $beforeRD11],
-            'operator'    => [$operatorRD11['result'], $operatorRD11['thrown'], $operatorRD11['told']],
+            'operator'    => [$operatorRD11['result'], $operatorRD11['thrown'], $operatorRD11['told'], $loggedOperatorRD11],
             'nothing'     => $afterRD11 === $beforeRD11,
             'provider'    => [$providerRD11['result'], $providerRD11['thrown'], $errorsToldRD($providerRD11['told']), $rowRD($e2), $settledAgainstW($rdE['note'])],
             'critical'    => $criticalRD11,
@@ -7826,7 +7906,7 @@ try {
             'non_vacuous' => [true, [], [
                 [PaymentLedger::STATUS_PENDING, $rdE['note'], 310, $rdE['order']], [PaymentLedger::STATUS_PENDING, $rdE['note'], 310, $rdE['order']], 0,
             ]],
-            'operator'    => [false, '', [['error', $escRD($ceilingE)]]],
+            'operator'    => [false, '', [['error', $escRD($pastNoteRD($rdE['order'], 3.10, $rdE['number'], 0.00))]], 1],
             'nothing'     => true,
             'provider'    => [PaymentLedger::WRITE_OK, '', [], [PaymentLedger::STATUS_REFUNDED, $rdE['note'], 310, $rdE['order']], 310],
             'critical'    => [$critical($e2, $rdE['order'], $ceilingE)],

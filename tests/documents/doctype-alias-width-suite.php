@@ -32,15 +32,18 @@
  * alone stays green through a coordinated mistake in either direction, and an
  * absolute width alone cannot see the tree and the database drifting apart.
  *
- * NOTHING HERE TOUCHES THE SHOP. The document type, the series, the order and
- * the document are all this suite's own, the order lands in a status that
- * notifies nobody and issues nothing by itself, and every row is removed on
- * every exit path — including a fatal, through register_shutdown_function.
+ * NOTHING HERE TOUCHES THE SHOP. The document type, the series, the order,
+ * the product the order names and the document are all this suite's own, the
+ * order lands in a status that notifies nobody and issues nothing by itself, and
+ * every row is removed on every exit path, including a fatal, through
+ * register_shutdown_function. The product is a copy of a shop product made by
+ * the harness (OwnProduct) that manages no stock; the shop's product is only
+ * read.
  *
- * [V4-issue] drives DocumentIssuer::issue() directly — the one service the
- * order screen and auto-issue both call — so it sits BELOW the controller's
- * permission gate. Moved onto OrderController::issueDocument() it would have
- * to run as a Super User.
+ * [V4-issue] drives DocumentIssuer::issue() directly, the one service the
+ * order screen and auto-issue both call. issue() asks the one who issues for
+ * the Sales Documents: Create permission, so the suite issues as the Super User
+ * it saves the series as.
  *
  * Run from the site root as the site user.
  *
@@ -83,6 +86,7 @@ use Joomla\Session\SessionInterface;
 // session table, which no census counts. It is removed when the run ends.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -270,6 +274,15 @@ $teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCo
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
     }
+
+    // The run's product, once the order that named it is gone.
+    $sweep(static function () use ($db): void {
+        $left = OwnProduct::cleanup(db: $db);
+
+        if ($left !== []) {
+            throw new RuntimeException('the run\'s product left rows behind: ' . json_encode($left));
+        }
+    });
 
     foreach ($created['userinfo'] as $addressId) {
         $sweep(static function () use ($db, $p, $addressId): void {
@@ -673,15 +686,19 @@ try {
 
     $check('fixture: a quiet order status exists to place into', $plain > 0, true);
 
-    $sellable = (int) $db->setQuery(
+    // The order names a product of the run's own: a copy of the shop's first
+    // published, priced product that manages no stock. The shop's product is
+    // only read.
+    $shopItem = (int) $db->setQuery(
         "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
            AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id AND pr.usergroup_id = 0)
          ORDER BY i.id ASC",
         0,
         1,
     )->loadResult();
+    $sellable = $shopItem > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItem, tag: 'aw' . $run) : 0;
 
-    $check('fixture: a sellable item exists to put on the order', $sellable > 0, true);
+    $check('fixture: a sellable item of the run\'s own exists to put on the order', $sellable > 0, true);
 
     $orderId = 0;
     $orderItemId = 0;

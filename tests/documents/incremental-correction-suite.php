@@ -623,9 +623,11 @@ try {
                 $codeOf(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/IncrementalCorrection.php'),
                 'DocumentDraft::lines(',
             ),
+            // The charge drift it proposes from is measured against the charge pools by
+            // OrderChargeLines::chargeDrift(), which reads OrderChargeLines::remaining().
             'asks_pools'     => str_contains(
                 $codeOf(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/IncrementalCorrection.php'),
-                'OrderChargeLines::remaining(',
+                'OrderChargeLines::chargeDrift(',
             ),
             'credit_pools'   => str_contains(
                 $codeOf(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/IncrementalCorrection.php'),
@@ -747,19 +749,23 @@ try {
     // ══ [I9] ONE CALCULATOR, TWO ENTRANCES ═════════════════════════════════
     $controller = $codeOf(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/OrderController.php');
     $proposer   = $codeOf(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/IncrementalCorrection.php');
+    // The manual entrance: the order screen's Issue task hands the form's post to OrderDocumentIssue::issue(),
+    // the service the REST API's document issue runs too, which assembles the sales draft and issues it.
+    $manual     = $codeOf(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/OrderDocumentIssue.php');
 
     $check('[I9] manual and proposed correction converge: both assemble through DocumentDraft and issue through DocumentIssuer, and the proposer owns no arithmetic',
         [
-            'manual_assembles'   => str_contains($controller, 'DocumentDraft::lines('),
+            'manual_entrance'    => str_contains($controller, 'OrderDocumentIssue::issue('),
+            'manual_assembles'   => str_contains($manual, 'DocumentDraft::lines('),
             'proposed_assembles' => str_contains($proposer, 'DocumentDraft::lines('),
             'proposed_previews'  => str_contains($proposer, 'DocumentIssuer::preview('),
-            'one_issuer'         => str_contains($controller, 'DocumentIssuer::issue('),
+            'one_issuer'         => str_contains($manual, 'DocumentIssuer::issue('),
             // The proposer must not build a line or a total itself.
             'no_own_builder'     => !str_contains($proposer, 'OrderItemLines::build'),
             'no_own_money'       => !preg_match('/Money::of\(|->add\(|->subtract\(/', $proposer),
         ],
         [
-            'manual_assembles' => true, 'proposed_assembles' => true, 'proposed_previews' => true,
+            'manual_entrance' => true, 'manual_assembles' => true, 'proposed_assembles' => true, 'proposed_previews' => true,
             'one_issuer' => true, 'no_own_builder' => true, 'no_own_money' => true,
         ]);
 
@@ -1053,7 +1059,7 @@ try {
 
         // The button is drawn before its modal, and the modal needs the admin
         // template this CLI run does not load: the button decides the answer.
-        if (str_contains($html, 'data-alfa-recon-correct=')) {
+        if (str_contains($html, 'data-recon-correct=')) {
             return 'offered';
         }
 
@@ -1550,7 +1556,7 @@ try {
             'invoice'      => $bySource($committedLines((int) $invoiceK1->id)),
             'available'    => $smallDiscount->available,
             'lines'        => $proposed($smallDiscount),
-            'net_is_order' => [$documentsNet($orderK1), $minor(OrderTotalHelper::getOrderTotal($orderK1))],
+            'net_is_order' => [$documentsNet($orderK1), $minor(OrderTotalHelper::getOrderTotal($orderK1)->getAmount())],
             'then'         => IncrementalCorrection::propose($orderK1, (int) $invoiceK1->id, $super)->reason,
         ] + $settled($orderK1, ['shipping', 'discounts']),
         [
@@ -1582,7 +1588,7 @@ try {
         [
             'lines'        => $proposed($partDiscount),
             'total'        => $minor($partDiscount->preview->totals->incl ?? 0),
-            'net_is_order' => [$documentsNet($orderK3), $minor(OrderTotalHelper::getOrderTotal($orderK3))],
+            'net_is_order' => [$documentsNet($orderK3), $minor(OrderTotalHelper::getOrderTotal($orderK3)->getAmount())],
             'then'         => IncrementalCorrection::propose($orderK3, (int) $invoiceK3->id, $super)->reason,
         ] + $settled($orderK3, ['shipping', 'discounts']),
         [
@@ -1610,7 +1616,7 @@ try {
         [
             'lines'        => $proposed($stacked),
             'total'        => $minor($stacked->preview->totals->incl ?? 0),
-            'net_is_order' => [$documentsNet($orderK4), $minor(OrderTotalHelper::getOrderTotal($orderK4))],
+            'net_is_order' => [$documentsNet($orderK4), $minor(OrderTotalHelper::getOrderTotal($orderK4)->getAmount())],
             'then'         => IncrementalCorrection::propose($orderK4, (int) $invoiceK4->id, $super)->reason,
         ],
         [
@@ -1661,7 +1667,7 @@ try {
             'available'    => $equalDiscount->available,
             'reason'       => $equalDiscount->reason,
             'lines'        => $proposed($equalDiscount),
-            'net_is_order' => [$documentsNet($orderK2), $minor(OrderTotalHelper::getOrderTotal($orderK2))],
+            'net_is_order' => [$documentsNet($orderK2), $minor(OrderTotalHelper::getOrderTotal($orderK2)->getAmount())],
             'then'         => IncrementalCorrection::propose($orderK2, (int) $invoiceK2->id, $super)->reason,
         ] + $settled($orderK2, ['shipping', 'discounts']),
         [
@@ -2173,7 +2179,7 @@ try {
 
         return ['state' => $facts->coverage->sales->pools->discounts->state, 'needs' => $facts->needs_reconciliation];
     };
-    $netIsOrder = static fn (int $orderId): array => [$documentsNet($orderId), $minor(OrderTotalHelper::getOrderTotal($orderId))];
+    $netIsOrder = static fn (int $orderId): array => [$documentsNet($orderId), $minor(OrderTotalHelper::getOrderTotal($orderId)->getAmount())];
     $issueCorrection = static function (int $orderId, int $sourceId, object $proposal) use ($super, &$state): ?object {
         $result = IncrementalCorrection::issue($orderId, $sourceId, $proposal->fingerprint, $super);
 
@@ -2683,7 +2689,9 @@ try {
     // derived server side on every request.
     $controllerCode = $codeOf(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/OrderController.php');
     preg_match('/function issueCorrection\(\).*?\n    }\n/s', $controllerCode, $issueBody);
-    preg_match_all('/\$input->get\w+\(\s*\'([a-z_]+)\'/', $issueBody[0] ?? '', $posted);
+    // A single request value is read through RequestScalar (RequestScalar::int($input, 'id_order')), or
+    // straight off the input.
+    preg_match_all('/(?:\$input->get\w*\(|RequestScalar::\w+\(\s*\$input\s*,)\s*\'([a-z_]+)\'/', $issueBody[0] ?? '', $posted);
 
     $check('[I56] the correction confirmation reads id_order, id_source and the fingerprint — and no buyer field',
         ['posted' => $posted[1] ?? [], 'buyer' => str_contains($issueBody[0] ?? '', 'buyer')],
