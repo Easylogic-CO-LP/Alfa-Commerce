@@ -46,8 +46,13 @@ $box = static function (string $id, string $word, string $param, string $value, 
         </fieldset>
     <?php endif; ?>
 
-    <fieldset class="col-12 col-md-6">
-        <legend class="h6"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS'); ?></legend>
+    <fieldset class="col-12 col-md-6" aria-labelledby="ew-filter-products-label">
+        <div class="mb-2">
+            <span class="ew-label h6 mb-0" id="ew-filter-products-label"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS'); ?></span>
+            <?php if ($choices['prices']) : ?>
+                <?php echo LayoutHelper::render('editorwindow.help', ['more' => Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS_DESC'), 'about' => Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS')], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+            <?php endif; ?>
+        </div>
         <?php if ($choices['prices']) : ?>
             <div class="row g-2 mb-2">
                 <div class="col-6">
@@ -65,9 +70,7 @@ $box = static function (string $id, string $word, string $param, string $value, 
         <?php endif; ?>
         <?php echo $box('ew-filter-new', 'new', 'filter[new]', '1', Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_NEW')); ?>
         <?php echo $box('ew-filter-featured', 'featured', 'filter[featured]', '1', Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_FEATURED')); ?>
-        <?php if ($choices['prices']) : ?>
-            <?php echo LayoutHelper::render('editorwindow.help', ['more' => Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS_DESC'), 'about' => Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_PRODUCTS')], null, ['component' => 'com_alfa', 'client' => 1]); ?>
-        <?php else : ?>
+        <?php if (!$choices['prices']) : ?>
             <div class="form-text"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_FILTER_NO_PRICES'); ?></div>
         <?php endif; ?>
     </fieldset>

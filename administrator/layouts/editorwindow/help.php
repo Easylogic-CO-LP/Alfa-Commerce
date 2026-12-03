@@ -10,7 +10,8 @@
 /**
  * An option's help in the Alfa Commerce editor window: its one short line, if any, and behind a small "?" the longer
  * worked example with the variable's words, opened in place by the browser's own details element (no script, no
- * dialog). For example How many: the "?" opens "Left empty, 8. Up to 48: for example 4 gives count=4." under the box.
+ * dialog). It is drawn inline, right after the option's label: How many ? opens "Left empty, 8. Up to 48: for example
+ * 4 gives count=4." on the line below the label (editor-window.css).
  * Screen readers hear "More about How many" for the "?". Overridable as html/layouts/com_alfa/editorwindow/help.php.
  *
  * @var array{line?: string, more: string, about: string} $displayData
