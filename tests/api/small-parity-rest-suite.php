@@ -333,6 +333,8 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
 register_shutdown_function($teardown);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
+// A key's value as the answer carries it: null when it is there as null, 'absent' when the answer leaves it out.
+$keyed = static fn (array $values, string $key): mixed => \array_key_exists($key, $values) ? $values[$key] : 'absent';
 $errors = static fn (array $answer): array => array_map(
     static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''),
     (array) ($answer['json']['errors'] ?? []),
@@ -618,7 +620,7 @@ try {
             $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $addable, 'quantity' => 2]);
             check('[SP10] ★ gap 24: Preview of an add answers the columns the save would write and the figures the line would show; nothing written', [
                 $refusal($addPreview), (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), (int) ($attributes($addPreview)['columns']['id_item'] ?? 0),
-                $attributes($addPreview)['line_id'] ?? 'absent', ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
+                $keyed($attributes($addPreview), 'line_id'), ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
             ], [null, 2, $addable, null, true, true]);
         } else {
             echo "  note [SP10] no published product without combinations is priced for the run's order; the add's Preview is judged by its refusals\n";
@@ -769,9 +771,9 @@ try {
     $lastingNotice = $notice(0);
     // The run's two, by id: both are made in the same second, so the bell's order (severity, then the newest) is not
     // what is judged here.
-    $mine = static function (array $answer) use ($dismissibleNotice, $lastingNotice): array {
+    $mine = static function (array $answer) use ($dismissibleNotice, $lastingNotice, $keyed): array {
         $rows = array_map(
-            static fn (array $row): array => [(int) $row['id'], (string) ($row['attributes']['title'] ?? ''), $row['attributes']['dismissible'] ?? null, $row['attributes']['read'] ?? 'absent'],
+            static fn (array $row): array => [(int) $row['id'], (string) ($row['attributes']['title'] ?? ''), $row['attributes']['dismissible'] ?? null, $keyed((array) ($row['attributes'] ?? []), 'read')],
             array_values(array_filter((array) ($answer['json']['data'] ?? []), static fn (array $row): bool => \in_array((int) ($row['id'] ?? 0), [$dismissibleNotice, $lastingNotice], true))),
         );
         sort($rows);
