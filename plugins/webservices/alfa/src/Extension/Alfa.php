@@ -299,6 +299,11 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/tools/plan', 'tools.plan', [], $defaults),
             new Route(['POST'], 'v1/alfa/tools/chunk', 'tools.chunk', [], $defaults),
 
+            // The price check (Super User): where it stands, a section's findings, and Check again.
+            new Route(['GET'], 'v1/alfa/priceaudit', 'priceaudit.displayItem', [], $defaults),
+            new Route(['GET'], 'v1/alfa/priceaudit/findings', 'priceaudit.findings', [], $defaults),
+            new Route(['POST'], 'v1/alfa/priceaudit/recheck', 'priceaudit.recheck', [], $defaults),
+
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
             // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.

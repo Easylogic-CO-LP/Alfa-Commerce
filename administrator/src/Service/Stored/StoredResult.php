@@ -411,6 +411,25 @@ abstract class StoredResult
     }
 
     /**
+     * Check again now, as a result's Check again button: a run due now, or the one already waiting or running joined
+     * and made due now (a run joined after it began checks once more from the start when it ends, owe()).
+     *
+     * @return Enqueued The run, and whether it was joined.
+     *
+     * @throws InvalidArgumentException When the plugin that owns the job is not installed and enabled, or does not
+     *                                  declare the job.
+     *
+     * @since  2.3.0
+     */
+    public static function checkNow(): Enqueued
+    {
+        $queued = static::owe();
+        TaskStaff::dueNow(id: $queued->id);
+
+        return $queued;
+    }
+
+    /**
      * The background work of the job's owner: core's, or the plugin's as Joomla booted it.
      *
      * @throws InvalidArgumentException When the owner is not an installed and enabled alfa plugin.

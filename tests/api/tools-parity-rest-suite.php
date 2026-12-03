@@ -40,6 +40,10 @@
  *          (the hourly prune's own rules) planned and stepped to its end, a fresh key each request, a key used again
  *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task), deleted before any tick;
  *          every route asks Use Maintenance Tools on the API routes page
+ *   [TP6]  ★ the price check: where it stands (its state, its sections when a result is kept); a section's findings a
+ *          page at a time with meta.total, a section the check does not have 400; Check again 202 with the run due now
+ *          (Location its task, meta.message the page's sentence), the run deleted before any tick, one already waiting
+ *          joined and kept; every route asks Super User on the API routes page
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -79,7 +83,10 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ThumbnailsRecreateJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
@@ -587,6 +594,50 @@ try {
         'POST v1/alfa/tools/chunk' => $tools,
         'POST v1/alfa/tools/plan' => $tools,
         'POST v1/alfa/tools/run' => $tools,
+    ]);
+
+    // [TP6] The price check, as its page reads it; its run asked for waits (every tick is paused) and is deleted with
+    // the run's tasks, one already waiting or running joined and kept.
+    $standing = $ask('GET', 'v1/alfa/priceaudit');
+    $standingState = (string) ($attributes($standing)['state'] ?? '');
+    $sectionsShown = \is_array($attributes($standing)['sections'] ?? null) ? array_keys($attributes($standing)['sections']) : [];
+    $findings = $ask('GET', 'v1/alfa/priceaudit/findings?filter[section]=' . PriceAudit::SECTION_UNPRICED . '&page[limit]=5');
+    $findingIds = array_map(static fn (array $one): string => (string) ($one['id'] ?? ''), (array) ($findings['json']['data'] ?? []));
+    check('[TP6] ★ the price check as its page reads it; a section\'s findings a page at a time; a section it does not have 400', [
+        (int) $standing['status'], \in_array($standingState, [PriceAuditStore::STATE_NEVER, PriceAuditStore::STATE_RUNNING, PriceAuditStore::STATE_COMPLETE, PriceAuditStore::STATE_STALE, PriceAuditStore::STATE_FAILED], true),
+        array_diff($sectionsShown, PriceAudit::SECTIONS), (int) $findings['status'], \is_int($findings['json']['meta']['total'] ?? null), \count($findingIds) <= 5,
+        array_values(array_filter($findingIds, static fn (string $id): bool => !str_starts_with($id, PriceAudit::SECTION_UNPRICED . ':'))),
+        (int) $ask('GET', 'v1/alfa/priceaudit/findings?filter[section]=prices')['status'], (int) $ask('GET', 'v1/alfa/priceaudit/findings')['status'],
+    ], [200, true, [], 200, true, true, [], 400, 400]);
+
+    $activeCheck = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE handler = " . $db->quote(PriceAuditJob::NAME)
+        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
+    $rechecked = $ask('POST', 'v1/alfa/priceaudit/recheck');
+    $checkJob = (int) ($attributes($rechecked)['job']['id'] ?? 0);
+
+    if ($activeCheck === 0 && $checkJob > 0) {
+        $owned['tasks'][] = $checkJob;
+    }
+
+    check('[TP6] ★ Check again: 202 with the run due now, Location its task, the page\'s sentence (one already waiting joined)', [
+        (int) $rechecked['status'], ApiCall::errorTitle($rechecked), $checkJob > 0, (string) ($attributes($rechecked)['state'] ?? ''),
+        str_ends_with((string) ($rechecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $checkJob), (string) ($rechecked['json']['meta']['message'] ?? '') !== '',
+        $activeCheck === 0 || $checkJob === $activeCheck,
+    ], [202, '', true, PriceAuditStore::STATE_RUNNING, true, true, true]);
+
+    $listedCheck = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/priceaudit')) {
+            $listedCheck[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedCheck);
+    check('[TP6] ★ the API routes page lists every price check route with Super User', $listedCheck, [
+        'GET v1/alfa/priceaudit' => ['core.admin'],
+        'GET v1/alfa/priceaudit/findings' => ['core.admin'],
+        'POST v1/alfa/priceaudit/recheck' => ['core.admin'],
     ]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
