@@ -15,7 +15,9 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
+use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Router\Route;
+use UnexpectedValueException;
 
 /**
  * Alfa master display controller.
@@ -122,6 +124,11 @@ class DisplayController extends BaseController
     private function recordList(string $view): string
     {
         $controller = $this->factory->createController(name: $view, prefix: 'Administrator', config: [], app: $this->app, input: $this->input);
+
+        // A record screen is a FormController's, which keeps the list it belongs to in its protected view_list.
+        if (!$controller instanceof FormController) {
+            throw new UnexpectedValueException('The record screen ' . $view . ' has no form controller; ' . get_debug_type($controller) . ' came.');
+        }
 
         return (fn (): string => (string) $this->view_list)->call($controller);
     }

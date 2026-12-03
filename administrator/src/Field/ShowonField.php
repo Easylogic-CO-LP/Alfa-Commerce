@@ -11,8 +11,11 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\ShowonOperators;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\FormfieldsModel;
+use Alfa\Component\Alfa\Administrator\Model\ItemfieldsModel;
 use Alfa\Component\Alfa\Administrator\Service\ValuePool\ValuePoolRegistry;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
@@ -527,14 +530,7 @@ class ShowonField extends FormField
     {
         $source = (string) ($this->element['source'] ?? '') === 'itemfields' ? 'Itemfields' : 'Formfields';
 
-        $model = Factory::getApplication()
-            ->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel($source, 'Administrator', ['ignore_request' => true]);
-
-        if (!$model) {
-            return [];
-        }
+        $model = Models::create($source === 'Itemfields' ? ItemfieldsModel::class : FormfieldsModel::class, ['ignore_request' => true]);
 
         // Force populateState() before our setState(); otherwise it fires later
         // inside getItems() and overwrites them (esp. list.limit). Mirrors ModelField.

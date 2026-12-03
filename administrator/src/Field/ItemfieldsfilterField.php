@@ -12,6 +12,9 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
+use Alfa\Component\Alfa\Site\Model\ItemsModel as SiteItemsModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -94,16 +97,7 @@ class ItemfieldsfilterField extends FormField
      */
     protected function siteInput()
     {
-        $app = Factory::getApplication();
-
-        $model = $app->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Items', 'Site', ['ignore_request' => false]);
-
-        if (!$model) {
-            return '';
-        }
-
+        $model = Models::create(SiteItemsModel::class, ['ignore_request' => false]);
         $facets = $model->getAvailableItemFieldValues();
 
         if (empty($facets)) {
@@ -184,14 +178,7 @@ class ItemfieldsfilterField extends FormField
      */
     protected function adminInput()
     {
-        $model = Factory::getApplication()->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Items', 'Administrator', ['ignore_request' => false]);
-
-        if (!$model) {
-            return '';
-        }
-
+        $model = Models::create(ItemsModel::class, ['ignore_request' => false]);
         $facets = $model->getAvailableItemFieldValues();
 
         if (!$facets) {
@@ -250,8 +237,6 @@ class ItemfieldsfilterField extends FormField
                 . '</div>';
         }
 
-        return $html
-            ? '<div class="item-field-filters">' . implode('', $html) . '</div>'
-            : '';
+        return '<div class="item-field-filters">' . implode('', $html) . '</div>';
     }
 }

@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FormErrors;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
@@ -25,6 +26,8 @@ use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Model\CartModel;
+use Alfa\Component\Alfa\Site\Model\ItemModel;
 use Alfa\Component\Alfa\Site\Service\Cart\CartMessaging;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
@@ -170,7 +173,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         // TODO: cache the item here or in the model, accounting for the varying quantity.
         // Load the full item data.
-        $model = $this->getModel('Item');
+        $model = Models::of($this->getModel('Item'), ItemModel::class);
 
         // Set state in the model
         $model->setState('quantity', $quantity);
@@ -788,7 +791,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
         $isValid = $this->checkToken();//'post',false  this functions uses the Session:checkToken inside
 
         $app = $this->app;
-        $model = $this->getModel('cart');
+        $model = Models::of($this->getModel('cart'), CartModel::class);
         $data = $this->input->post->get('cartform', [], 'array');
         if (!$app->getSession()->isActive()) {
             $this->app->enqueueMessage(Text::_('JLIB_ENVIRONMENT_SESSION_INVALID'), 'warning');
@@ -1086,7 +1089,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     private function deliveryPlace(): ?int
     {
-        return $this->getModel('cart')->getDeliveryPlaceId();
+        return Models::of($this->getModel('cart'), CartModel::class)->getDeliveryPlaceId();
     }
 
     /**

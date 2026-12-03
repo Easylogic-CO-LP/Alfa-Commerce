@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
@@ -144,7 +145,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemfieldsModel::class);
 
         // The modal an editor's Product field button opens: the informational fields, to put one in a text, as the
         // text's screen and the product it names decide (tmpl/itemfields/modal.php).
@@ -204,8 +205,7 @@ class HtmlView extends BaseHtmlView
         $this->modalItem = \in_array($this->modalMode, [self::MODAL_OWN, self::MODAL_PRODUCT], true) ? $itemId : 0;
 
         if ($this->modalItem > 0) {
-            /** @var ItemfieldsModel $model */
-            $model = $this->getModel();
+            $model = Models::of($this->getModel(), ItemfieldsModel::class);
             $this->modalItemName = ItemModel::nameForStaff(itemId: $this->modalItem);
             $this->modalValues = $model->productValues(
                 itemId: $this->modalItem,
@@ -268,7 +268,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'itemfields', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'itemfields', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'itemfields', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_ITEMFIELDS'), 'generic');
 

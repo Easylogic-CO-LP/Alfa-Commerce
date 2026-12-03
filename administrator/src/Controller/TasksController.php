@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Administrator\Service\Task\TickResult;
+use Alfa\Component\Alfa\Administrator\View\Tools\HtmlView as ToolsHtmlView;
 use DomainException;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
@@ -31,6 +32,7 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
 use Throwable;
+use UnexpectedValueException;
 
 /**
  * The staff actions of the Background screen: Resend, Run again and Mark resolved on a failed or held single, Retry
@@ -311,7 +313,13 @@ class TasksController extends BaseController
         $this->input->set('view', 'tools');
         $this->input->set('layout', 'default');
         // The view display() then renders is this one: it carries the key for this answer only.
-        $this->getView('tools', $app->getDocument()->getType(), '', ['base_path' => $this->basePath, 'layout' => 'default'])->newCronKey = $key;
+        $view = $this->getView('tools', $app->getDocument()->getType(), '', ['base_path' => $this->basePath, 'layout' => 'default']);
+
+        if (!$view instanceof ToolsHtmlView) {
+            throw new UnexpectedValueException('The Tools page is drawn by ' . get_debug_type($view) . ', which shows no key.');
+        }
+
+        $view->newCronKey = $key;
         $this->display();
     }
 

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
@@ -543,7 +544,7 @@ final class ItemFieldValueService
      */
     private function write(DatabaseDriver $db, int $valueId, array $fields): int
     {
-        $table = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createTable('Itemfieldvalue', 'Administrator');
+        $table = Models::factory()->createTable('Itemfieldvalue', 'Administrator');
 
         if ($valueId > 0 && !$table->load($valueId)) {
             throw new RuntimeException(Text::sprintf('COM_ALFA_ITEMFIELD_VALUE_NOT_FOUND', (string) $valueId));
