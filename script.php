@@ -2297,6 +2297,13 @@ class com_alfaInstallerScript extends InstallerScript
             $this->raiseThumbnailBox();
         }
 
+        // The checkout's Address, City and Postcode, as a new shop has them, for a shop that has none of its own: once,
+        // on the update from below 2.3.0, before the language sync names them in every content language.
+        if ($type === 'update' && $this->versionBefore !== null && version_compare($this->versionBefore, '2.3.0', '<'))
+        {
+            $this->addAddressFields();
+        }
+
         // Every SKU in use, once, in the registry the item saves and the REST API read: filled on every update (what
         // is registered already stays), the SKUs held by more than one unit named.
         if ($type === 'update')
@@ -2523,6 +2530,91 @@ class com_alfaInstallerScript extends InstallerScript
             fallback: 'Alfa Commerce %1$s: the thumbnail size stored in Options > Media was %2$d x %3$d, below the default of 500 x 500, and is now %4$d x %5$d. New images get thumbnails of the new size; Tools, Media, Create missing thumbnails makes the smaller thumbnails already made again at it.',
             values:   [$this->packageVersion, $raised['before'][0], $raised['before'][1], $raised['after'][0], $raised['after'][1]],
         ));
+    }
+
+    /**
+     * On the update from a version below 2.3.0, the checkout's Address, City and Postcode a new shop has are added to a
+     * shop that has no field or column of their name ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\AddressFieldsUpdate}):
+     * a shop that began on 2.2.0 asked for no delivery address. They are published, so its checkout asks for them from
+     * now on; one message names what was added and where staff unpublish it. Nothing added, nothing said. A failure is
+     * said, never a failed update.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function addAddressFields(): void
+    {
+        $app = Factory::getApplication();
+
+        try
+        {
+            $result = \Alfa\Component\Alfa\Administrator\Service\Setup\AddressFieldsUpdate::addMissing(
+                db: Factory::getContainer()->get('DatabaseDriver'),
+            );
+        }
+        catch (\Throwable $e)
+        {
+            $result = ['added' => [], 'failed' => array_fill_keys(array_keys(\Alfa\Component\Alfa\Administrator\Service\Setup\AddressFieldsUpdate::FIELDS), $e->getMessage())];
+        }
+
+        // The fields are named as the shop's administrator reads them: Alfa's words in the language of the installer.
+        $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+        $names = static function (array $roles): array
+        {
+            $english = ['address' => 'Address', 'city' => 'City', 'postcode' => 'Postcode'];
+            $named = [];
+
+            foreach ($roles as $role)
+            {
+                $key = 'COM_ALFA_SYSTEM_FIELD_' . strtoupper($role);
+                $text = Text::_($key);
+                $named[] = $text === $key ? ($english[$role] ?? $role) : $text;
+            }
+
+            return $named;
+        };
+        $list = function (array $names): string
+        {
+            $last = array_pop($names);
+
+            return $names === [] ? (string) $last : $this->installerText(
+                key:      'COM_ALFA_INSTALL_LIST_AND',
+                fallback: '%1$s and %2$s',
+                values:   [implode(', ', $names), (string) $last],
+            );
+        };
+
+        if ($result['added'] !== [])
+        {
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_ADDRESS_FIELDS_ADDED',
+                fallback: 'Checkout now asks for %2$s: your shop had no field for them, so Alfa Commerce %1$s added them as a new shop has them. If you do not need them, unpublish them in Configuration > Form Fields.',
+                values:   [$this->packageVersion, $list($names($result['added']))],
+            ));
+            self::maintenanceLog(
+                line:     sprintf('Update to %s: the checkout fields %s were added as a new shop has them (the shop had no field or column of their name).', self::SCHEMA_VERSION, implode(', ', $result['added'])),
+                priority: \Joomla\CMS\Log\Log::INFO,
+            );
+        }
+
+        // One warning a reason, naming the fields it stopped.
+        $byReason = [];
+
+        foreach ($result['failed'] as $role => $reason)
+        {
+            $byReason[$reason][] = $role;
+        }
+
+        foreach ($byReason as $reason => $roles)
+        {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_ADDRESS_FIELDS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not add the checkout fields a new shop has and your shop lacks, %2$s: %3$s If the checkout needs them, add them in Configuration > Form Fields.',
+                values:   [$this->packageVersion, $list($names($roles)), (string) $reason],
+            );
+            $app->enqueueMessage($message, 'warning');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
+        }
     }
 
     /**
