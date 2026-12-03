@@ -41,6 +41,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -208,10 +209,14 @@ $attempt = static function (callable $arm) {
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-$itemId = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId = 0;
 $quietStatus = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_orders_statuses`
       WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -281,8 +286,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
         foreach ($payKeys ?: [] as $payKey) {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.refund.beyond.' . (int) $payKey . '.%'))->execute());
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.unbooked.' . (int) $payKey . '.%'))->execute());
-            // [RC9]'s refused variant records a chargeback outside an isolated arm (round 4).
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.chargeback.' . (int) $payKey))->execute());
         }
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
 
@@ -290,6 +293,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
         }
     }
+
+    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
+    $guarded(static fn () => OwnProduct::cleanup(db: $db));
 
     $torn = !$failed;
 };
@@ -307,6 +313,9 @@ $census = static function () use ($db, $p, $tables): array {
     return $counts;
 };
 $before = $census();
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'sgm' . bin2hex(random_bytes(4))) : 0;
 
 $makeOrder = static function (string $tag, float $price, ?Currency $currency = null) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [
@@ -446,10 +455,14 @@ final class P262GuardProbeController extends \Alfa\Component\Alfa\Api\Controller
         return $this;
     }
 
-    /** The API's order model, as the API application resolves it (this suite runs in the CLI). */
+    /**
+     * The order model asked with no prefix is the API's, as the API application resolves it (this suite runs in the
+     * CLI, whose own prefix is the site's). A model asked by its prefix is that one: the order verbs run on the
+     * administrator's order model, the one the order screen runs.
+     */
     public function getModel($name = '', $prefix = '', $config = [])
     {
-        return strtolower((string) $name) === 'order'
+        return strtolower((string) $name) === 'order' && $prefix === ''
             ? $this->factory->createModel('Order', 'Api', ['ignore_request' => true])
             : parent::getModel($name, $prefix, $config);
     }
@@ -769,6 +782,7 @@ foreach ($after as $t => $count) {
 }
 
 $check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 
 echo "\nstaff-guard-matrix: {$pass} passed, {$fail} failed\n";
 

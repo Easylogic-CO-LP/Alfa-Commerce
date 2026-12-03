@@ -64,6 +64,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -197,7 +198,7 @@ final class P251eStubGateway extends PaymentsPlugin
     public function onGetActions($event): void
     {
         $event->add('refund', 'Refund')->mutating()->startsRefund();
-        $event->add('refund_partial', 'Partial refund')->modal('action_refund_partial', 'Partial refund', 'sm')->startsRefund();
+        $event->add('refund_partial', 'Partial refund')->startsRefund();
     }
 
     public function onExecuteAction($event): void
@@ -260,10 +261,14 @@ $overReserved = static fn (Money $requested, int $orderId, Money $left, Money $r
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-$itemId = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId = 0;
 $quietStatus = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_orders_statuses`
       WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -345,6 +350,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInf
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
 
+    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
+    $guarded(static fn () => OwnProduct::cleanup(db: $db));
+
     if ($addresses !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
     }
@@ -391,6 +399,9 @@ $member = (object) [
 $db->insertObject('#__users', $member, 'id');
 $memberMade = (int) ($member->id ?? 0);
 $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, 2)")->execute();
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rres' . bin2hex(random_bytes(4))) : 0;
 
 $makeOrder = static function (string $tag, float $price, int $userId = 0, ?Currency $currency = null) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [
@@ -1674,9 +1685,9 @@ $check(
         str_contains($contract, 'A settled report not booked yet, a pending report with no exact amount, and a malformed entry hold the refund block'),
         str_contains($contract, 'ONE entry per refund at any moment'),
         // p262: the contract as amended (P2-63: the reservation; rule 4 retired; no lock across the provider call).
-        str_contains($contract, 'keeps its reportId from pending to settled and is booked once through refundPayment() with gateway_moved FIRST, and listed no more only after that booking has committed (or both in one database transaction)'),
+        str_contains($contract, 'keeps its reportId from pending to settled and is booked once through refundPayment() with gateway_moved FIRST, sent outside any transaction of the plugin\'s, and listed no more only after that booking has committed'),
         str_contains($contract, 'releases its reservation when it has one (releaseRefund()): nothing is booked'),
-        str_contains($contract, 'A refund REQUEST this site sends is never listed (the former rule 4 is retired since 2.1.0)'),
+        str_contains($contract, 'A refund REQUEST this site sends is never listed: the core holds it as a reservation in the books, made before the provider is asked (reserveRefund())'),
         str_contains($contract, 'No lock (OrderMoneyLock, a transaction, a row lock) is ever held across a call to the provider'),
     ],
     [true, true, true, true, true, true, true],
@@ -1697,6 +1708,7 @@ foreach ($after as $t => $count) {
 }
 
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 
 echo "\nrefund-reservation: {$pass} passed, {$fail} failed\n";
 

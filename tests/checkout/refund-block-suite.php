@@ -54,6 +54,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -168,7 +169,7 @@ final class P251StubGateway extends PaymentsPlugin
     {
         $event->add('view_details', 'Details')->readOnly();
         $refund = $event->add('refund', 'Refund')->mutating();
-        $partial = $event->add('refund_partial', 'Partial refund')->modal('action_refund_partial', 'Partial refund', 'sm');
+        $partial = $event->add('refund_partial', 'Partial refund');
 
         foreach ([$refund, $partial] as $action) {
             if (method_exists($action, 'startsRefund')) {
@@ -230,10 +231,14 @@ $blockedOutcome = \defined(PaymentLedger::class . '::OUTCOME_BLOCKED') ? \consta
 // ── fixtures ───────────────────────────────────────────────────────────────
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-$itemId = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId = 0;
 $quietStatus = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_orders_statuses`
       WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -312,6 +317,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$walletR
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
 
+    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
+    $guarded(static fn () => OwnProduct::cleanup(db: $db));
+
     if ($addresses !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
     }
@@ -369,6 +377,9 @@ $member = (object) [
 $db->insertObject('#__users', $member, 'id');
 $memberMade = (int) ($member->id ?? 0);
 $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, 2)")->execute();
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rbl' . bin2hex(random_bytes(4))) : 0;
 
 $makeOrder = static function (string $tag, int $userId) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [
@@ -672,9 +683,9 @@ $check(
     [[], [], [], ['refund', 'refund_partial']],
 );
 $check(
-    '[RB4] actions that start no refund stay: details, logs, Record chargeback',
-    array_values(array_intersect($offer($standardId), ['view_details', 'view_logs', 'ledger_chargeback'])),
-    ['view_details', 'view_logs', 'ledger_chargeback'],
+    '[RB4] actions that start no refund stay: details, logs, Record a dispute',
+    array_values(array_intersect($offer($standardId), ['view_details', 'view_logs', ActionRegistry::DISPUTE_PREFIX . 'record'])),
+    ['view_details', 'view_logs', ActionRegistry::DISPUTE_PREFIX . 'record'],
 );
 $check(
     '[RB4] the money rules are untouched: what the order and each payment may still refund reads the same with or without the report',
@@ -887,6 +898,7 @@ foreach ($after as $table => $count) {
 }
 
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 
 echo "\nrefund-block: {$pass} passed, {$fail} failed\n";
 

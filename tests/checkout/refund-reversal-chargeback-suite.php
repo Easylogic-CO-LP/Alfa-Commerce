@@ -28,7 +28,11 @@
  *   [RC27]       a payment the bank took back is never marked refunded by hand
  *   [RC28]       the Standard plugin's Refund says what the ledger booked
  *
- * Every row hangs off disposable orders, customers, methods and one credit note,
+ * A chargeback is booked only for a dispute of its payment, and reversed only for
+ * the dispute that booked it: each chargeback here names a dispute record the
+ * suite writes for its payment.
+ *
+ * Every row hangs off disposable orders, customers, methods, dispute records and one credit note,
  * all removed by collected id on every exit path (fact rows by raw DELETE, as an
  * order delete removes them), and so are the one-time key claims its action pages
  * made (by user and key hash); it censuses itself. [RC6] runs a second PHP process
@@ -65,12 +69,14 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
@@ -182,6 +188,7 @@ $transactionDepth = (static function () use ($db): \Closure {
 
 $pass = 0;
 $fail = 0;
+$skip = 0;
 
 /**
  * @param string $label What is being asserted.
@@ -201,6 +208,12 @@ $check = static function (string $label, $got, $want) use (&$pass, &$fail): void
     echo '    want ', json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
 };
 
+/** A precondition that is not there is a SKIP on the record, never a pass. */
+$skipped = static function (string $label, string $why) use (&$skip): void {
+    $skip++;
+    echo "  SKIP {$label}: {$why}\n";
+};
+
 /** A call into what the unchanged ledger lacks prints red instead of stopping the suite. */
 $attempt = static function (\Closure $f): mixed {
     try {
@@ -218,6 +231,8 @@ $tables = [
     'alfa_order_shipment_items', 'alfa_order_cart_rule', 'alfa_order_activity_log', 'alfa_user_info',
     'alfa_inventory_operations', 'alfa_notifications', 'alfa_customer_credit_transactions',
     'alfa_payments', 'alfa_documents', 'alfa_document_items', 'users', 'user_usergroup_map',
+    // The dispute records the chargebacks are booked for.
+    'alfa_order_disputes',
 ];
 
 // The Standard plugin's log table: [RC28] refunds through the plugin, which logs.
@@ -249,10 +264,14 @@ $superId      = (int) $db->setQuery(
     1,
 )->loadResult();
 $super  = new User($superId);
-$itemId = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId = 0;
 
 // Two quiet statuses: nothing notifies, issues, grants or requires payment.
 $quiet = array_map('intval', $db->setQuery(
@@ -362,8 +381,9 @@ $teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, 
             echo '  teardown: addresses — ', $e->getMessage(), "\n";
         }
 
-        // Fact rows included, by raw DELETE: PaymentLedger::delete() refuses them.
-        foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments',
+        // Fact rows included, by raw DELETE: PaymentLedger::delete() refuses them. The dispute
+        // records go the same way, as an order's delete removes its decided disputes.
+        foreach (['alfa_order_disputes', 'alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments',
             'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
             $run("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})");
         }
@@ -390,6 +410,14 @@ $teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, 
     foreach ($owned['documents'] as $documentId) {
         $run("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . (int) $documentId);
         $run("DELETE FROM `{$p}alfa_documents` WHERE id = " . (int) $documentId);
+    }
+
+    // The run's product, after the orders and the document that named it: its rows, its stock ledger and its
+    // location, by their ids.
+    try {
+        OwnProduct::cleanup(db: $db);
+    } catch (\Throwable $e) {
+        echo '  teardown: the run\'s product: ', $e->getMessage(), "\n";
     }
 
     foreach ($owned['users'] as $userId) {
@@ -432,6 +460,9 @@ $teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, 
 };
 
 register_shutdown_function($teardown);
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rrc' . bin2hex(random_bytes(4))) : 0;
 
 $fixturesReady = $memberId > 0 && $superId > 0 && $itemId > 0 && $statusQA > 0 && $statusQB > 0
     && $statusQA !== $statusQB && $methodPlain > 0 && $foreignCurrencyId > 0;
@@ -557,6 +588,56 @@ $reversalRows = static function (int $targetId) use ($attempt, $db, $p): int {
 $rowsCarrying = static fn (string $reference): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE BINARY transaction_id = " . $db->quote($reference),
 )->loadResult();
+
+/**
+ * The dispute record of a payment, one a payment, decided lost and made by hand: the ledger books a chargeback only
+ * for a dispute that names its payment, and reverses one only for the dispute that booked it. Written raw, as a
+ * fixture: the disputes ledger's own save would also queue mails, reminders and outbound events this suite does not
+ * own, and the verbs under test read only which payment the record names.
+ */
+$disputes  = [];
+$disputeOf = static function (int $paymentId) use ($db, $p, $run, $shopCurrency, &$disputes): int {
+    if (isset($disputes[$paymentId])) {
+        return $disputes[$paymentId];
+    }
+
+    $payment = $db->setQuery(
+        "SELECT op.id_order, op.amount, op.payment_method_type, o.id_currency, o.currency_scale
+           FROM `{$p}alfa_order_payments` op JOIN `{$p}alfa_orders` o ON o.id = op.id_order
+          WHERE op.id = " . $paymentId,
+    )->loadObject();
+
+    if ($payment === null) {
+        return 0;
+    }
+
+    $now    = Factory::getDate('now', 'UTC')->toSql();
+    $record = (object) [
+        'id_order'            => (int) $payment->id_order,
+        'id_payment'          => $paymentId,
+        'payment_method_type' => (string) $payment->payment_method_type,
+        'source'              => 'staff',
+        'joined'              => 0,
+        'state'               => 'lost',
+        'outcome'             => 'lost',
+        'stage'               => 1,
+        'id_currency'         => (int) $payment->id_currency,
+        'currency_scale'      => $payment->currency_scale === null ? $shopCurrency->getDecimalPlaces() : (int) $payment->currency_scale,
+        'amount'              => (string) $payment->amount,
+        'stated_amount'       => (string) $payment->amount,
+        'stated_currency'     => (string) $shopCurrency->getCode(),
+        'reason_code'         => 'other',
+        'note'                => 'RC' . $run,
+        'decided_at'          => $now,
+        'created'             => $now,
+        'created_by'          => 0,
+        'modified'            => $now,
+        'modified_by'         => 0,
+    ];
+    $db->insertObject('#__alfa_order_disputes', $record, 'id');
+
+    return $disputes[$paymentId] = (int) FixtureIds::id('alfa_order_disputes', (int) $record->id);
+};
 
 $orderModel = static function () use ($app, $super): object {
     $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
@@ -889,9 +970,11 @@ $check('[RC6] (d) ★ a refund retyped to a payment while the verb waited is ref
 
 $p6e  = $pay($order6, 10.0, $methodPlain);
 $refW3 = 'cb_RC6W3_' . $run;
-$d6e = $whileAnotherBooks($order6, ["UPDATE `{$p}alfa_order_payments` SET payment_type = 'refund' WHERE id = {$p6e}"], static fn () => $attempt(static fn () => PaymentLedger::recordChargeback($p6e, $money(1.0), ['transaction_id' => $refW3])));
+// The payment's dispute is written before the other process takes the lock, so the wait is the verb's alone.
+$dispute6e = $disputeOf($p6e);
+$d6e = $whileAnotherBooks($order6, ["UPDATE `{$p}alfa_order_payments` SET payment_type = 'refund' WHERE id = {$p6e}"], static fn () => $attempt(static fn () => PaymentLedger::recordChargeback($p6e, $money(1.0), ['transaction_id' => $refW3, 'dispute' => $dispute6e])));
 $check('[RC6] (e) ★ a payment retyped to a refund while the chargeback waited is refused for what it now is, not failed',
-    [$p6e > 0, $d6e['waited'] >= 2.0, $outcome($d6e['result']), (string) ($d6e['result']['reason'] ?? ''), $rowsCarrying($refW3)],
+    [$p6e > 0 && $dispute6e > 0, $d6e['waited'] >= 2.0, $outcome($d6e['result']), (string) ($d6e['result']['reason'] ?? ''), $rowsCarrying($refW3)],
     // Re-authored (copy-clean 2026-10-12, owner ruling): the refusal reads '...is a refund; only a payment...'.
     [true, true, 'refused', "row #{$p6e} is a refund; only a payment can be charged back", 0]);
 
@@ -934,7 +1017,7 @@ $refund8a = (int) (PaymentLedger::refundPayment($paid8a, $money(30.0), ['transac
 $refund8b = (int) (PaymentLedger::refundPayment($paid8b, $money(20.0), ['transaction_id' => 're_RC8b_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
 $rv8a = $rowIdOf($attempt(static fn () => PaymentLedger::recordReversal($refund8a, $money(10.0), ['transaction_id' => 'rv_RC8a_' . $run])));
 $rv8b = $rowIdOf($attempt(static fn () => PaymentLedger::recordReversal($refund8b, null, ['transaction_id' => 'rv_RC8b_' . $run])));
-$cb8  = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid8a, $money(10.0), ['transaction_id' => 'cb_RC8_' . $run])));
+$cb8  = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid8a, $money(10.0), ['transaction_id' => 'cb_RC8_' . $run, 'dispute' => $disputeOf($paid8a)])));
 $captured8 = array_map($raw, ['rv8a' => $rv8a, 'rv8b' => $rv8b, 'cb8' => $cb8, 'refund8a' => $refund8a, 'refund8b' => $refund8b, 'paid8a' => $paid8a, 'paid8b' => $paid8b]);
 
 $app->getMessageQueue(true);
@@ -1062,34 +1145,37 @@ $order11 = $newOrder('O11', $methodPlain, $statusQB);
 $paid11  = $pay($order11, 100.0, $methodPlain);
 $paid11Before = $raw($paid11);
 $mark11  = $mark($order11);
-$rc11    = $attempt(static fn () => PaymentLedger::recordChargeback($paid11, $money(100.0), ['transaction_id' => 'cb_RC11_' . $run]));
+$dispute11 = $disputeOf($paid11);
+$rc11    = $attempt(static fn () => PaymentLedger::recordChargeback($paid11, $money(100.0), ['transaction_id' => 'cb_RC11_' . $run, 'dispute' => $dispute11]));
 $cb11    = $rowIdOf($rc11);
 $cbRow11 = $raw($cb11);
 $after11 = $eventsAfter($order11, $mark11);
 
-$check('[RC11] ★ a chargeback is its own row: chargeback, completed, 100,00, naming the payment, the payment\'s class',
-    [$outcome($rc11), $cbRow11 === null ? null : [$cbRow11['payment_type'], $cbRow11['transaction_status'], $minor($money((float) $cbRow11['amount'])), (int) $cbRow11['id_refunded_payment'], $cbRow11['id_reversed_payment'], $cbRow11['payment_method_type']]],
-    ['recorded', ['chargeback', 'completed', 10000, $paid11, null, (string) $paid11Before['payment_method_type']]]);
+$check('[RC11] ★ a chargeback is its own row: chargeback, completed, 100,00, naming the payment and the dispute that booked it, the payment\'s class',
+    [$outcome($rc11), $cbRow11 === null ? null : [$cbRow11['payment_type'], $cbRow11['transaction_status'], $minor($money((float) $cbRow11['amount'])), (int) $cbRow11['id_refunded_payment'], $cbRow11['id_reversed_payment'], $cbRow11['payment_method_type'], (int) $cbRow11['id_dispute']]],
+    ['recorded', ['chargeback', 'completed', 10000, $paid11, null, (string) $paid11Before['payment_method_type'], $dispute11]]);
 $check('[RC11] ★ an orthogonal fact: the payment is not flipped or edited, the order does not move, and only the chargeback is on the timeline',
     [$raw($paid11) === $paid11Before, $status($order11), $after11],
     [true, $statusQB, ['payment.charged_back']]);
-$check('[RC11] ★ money taken back is out of what can be refunded, is not a refund, and is owed again',
+// Staff hear of a chargeback from the dispute that booked it: the verb raises no notice of
+// its own, and the dispute's notice for a lost case is a danger one.
+$check('[RC11] ★ money taken back is out of what can be refunded, is not a refund, and is owed again; staff are told by the dispute\'s danger notice, not by one of the verb',
     [
         $minor(PaymentLedger::refundableRemainder($paid11)), $minor(PaymentLedger::refundableNow($order11)), $minor(PaymentLedger::refundedTotal($order11)),
         $factsOf($order11),
-        $notice('payments.chargeback.' . $cb11)['severity'] ?? null,
+        [$notice('payments.chargeback.' . $cb11), $attempt(static fn () => DisputeLedger::noticeTexts(DisputeLedger::get($dispute11), DisputeLedger::STATE_LOST)[2])],
     ],
     [
         0, 0, 0,
         ['refunded_real' => 0.0, 'returned_real' => 0.0, 'charged_back' => 100.0, 'still_held' => 0.0, 'balance' => 100.0, 'is_paid' => false, 'payment_status' => 'partial', 'overpaid' => false],
-        'danger',
+        [null, 'danger'],
     ]);
 
 // ═══ [RC12] money already taken back is never paid out again ═══════════════
 $order12b = $newOrder('O12b', $methodPlain, $statusQB, 150.0);
 $paidA12  = $pay($order12b, 100.0, $methodPlain);
 $paidB12  = $pay($order12b, 50.0, $methodPlain);
-$cb12     = $attempt(static fn () => PaymentLedger::recordChargeback($paidA12, $money(100.0), ['transaction_id' => 'cb_RC12_' . $run]));
+$cb12     = $attempt(static fn () => PaymentLedger::recordChargeback($paidA12, $money(100.0), ['transaction_id' => 'cb_RC12_' . $run, 'dispute' => $disputeOf($paidA12)]));
 
 $check('[RC12] ★ after a chargeback of the whole payment, neither a refund of it nor an unlinked refund is written, and nothing is refundable on the order',
     [
@@ -1112,7 +1198,7 @@ $check('[RC12] ★ the linked cap counts the chargeback too: on a two-payment or
 $order13 = $newOrder('O13', $methodPlain, $statusQB);
 $paid13  = $pay($order13, 100.0, $methodPlain);
 PaymentLedger::refundPayment($paid13, $money(30.0), ['transaction_id' => 're_RC13_' . $run, 'gateway_moved' => true]);
-$rc13 = $attempt(static fn () => PaymentLedger::recordChargeback($paid13, $money(100.0), ['transaction_id' => 'cb_RC13_' . $run]));
+$rc13 = $attempt(static fn () => PaymentLedger::recordChargeback($paid13, $money(100.0), ['transaction_id' => 'cb_RC13_' . $run, 'dispute' => $disputeOf($paid13)]));
 
 $check('[RC13] ★ a chargeback is recorded as the bank reports it, even beyond what the refunds left: the order reads as owing more than its total',
     [$outcome($rc13), $rc13['amount'] ?? null, $minor(PaymentLedger::refundableRemainder($paid13)), $minor(PaymentLedger::refundableNow($order13)), $factsOf($order13)],
@@ -1121,7 +1207,7 @@ $check('[RC13] ★ a chargeback is recorded as the bank reports it, even beyond 
 // ═══ [RC14] a chargeback never makes a refund full ═════════════════════════
 $order14 = $newOrder('O14', $methodMapped, $statusQB);
 $paid14  = $pay($order14, 100.0, $methodMapped);
-$rc14cb  = $attempt(static fn () => PaymentLedger::recordChargeback($paid14, $money(40.0), ['transaction_id' => 'cb_RC14_' . $run]));
+$rc14cb  = $attempt(static fn () => PaymentLedger::recordChargeback($paid14, $money(40.0), ['transaction_id' => 'cb_RC14_' . $run, 'dispute' => $disputeOf($paid14)]));
 $type14  = $attempt(static fn () => PaymentLedger::refundTypeFor($paid14, null));
 $mark14  = $mark($order14);
 $ref14   = PaymentLedger::refundPayment($paid14, null, ['transaction_id' => 're_RC14_' . $run, 'gateway_moved' => true]);
@@ -1140,20 +1226,22 @@ $check('[RC14] ★ refunds alone decide "full": after a 40,00 chargeback, refund
 // ═══ [RC15] a won dispute ═══════════════════════════════════════════════════
 $paid11Now = $raw($paid11);
 $mark15    = $mark($order11);
-$rc15      = $attempt(static fn () => PaymentLedger::recordReversal($cb11, null, ['transaction_id' => 'cbr_RC11_' . $run]));
+// A chargeback is reversed for the dispute that booked it, and that dispute's won notice
+// tells staff; the verb raises none of its own.
+$rc15      = $attempt(static fn () => PaymentLedger::recordReversal($cb11, null, ['transaction_id' => 'cbr_RC11_' . $run, 'dispute' => $dispute11]));
 $rv15      = $raw($rowIdOf($rc15));
 
-$check('[RC15] ★ a won dispute is a reversal of the chargeback: the order is paid again, the payment untouched, no status change, and its own notice',
+$check('[RC15] ★ a won dispute is a reversal of the chargeback, for the dispute that booked it: the order is paid again, the payment untouched, no status change, and staff are told by the dispute\'s success notice, not by one of the verb',
     [
         $outcome($rc15),
-        $rv15 === null ? null : [$rv15['payment_type'], (int) $rv15['id_reversed_payment']],
+        $rv15 === null ? null : [$rv15['payment_type'], (int) $rv15['id_reversed_payment'], (int) $rv15['id_dispute']],
         [$factsOf($order11)['charged_back'], $factsOf($order11)['still_held'], $factsOf($order11)['balance'], $factsOf($order11)['is_paid'], $factsOf($order11)['payment_status']],
         $raw($paid11) === $paid11Now,
         $eventsAfter($order11, $mark15),
-        $notice('payments.chargeback.reversed.' . $rowIdOf($rc15))['severity'] ?? null,
+        [$notice('payments.chargeback.reversed.' . $rowIdOf($rc15)), $attempt(static fn () => DisputeLedger::noticeTexts(DisputeLedger::get($dispute11), DisputeLedger::STATE_WON)[2])],
         $minor(PaymentLedger::refundableRemainder($paid11)),
     ],
-    ['recorded', ['reversal', $cb11], [0.0, 100.0, 0.0, true, 'paid'], true, ['payment.chargeback_reversed'], 'success', 10000]);
+    ['recorded', ['reversal', $cb11, $dispute11], [0.0, 100.0, 0.0, true, 'paid'], true, ['payment.chargeback_reversed'], [null, 'success'], 10000]);
 
 // ═══ [RC16] chargeback refusals ═════════════════════════════════════════════
 $order16   = $newOrder('O16', $methodPlain, $statusQB, 200.0);
@@ -1161,26 +1249,31 @@ $paid16    = $pay($order16, 100.0, $methodPlain);
 $pending16 = $pay($order16, 10.0, $methodPlain, 'pending');
 $flip16    = $pay($order16, 50.0, $methodPlain);
 $refund16  = (int) (PaymentLedger::refundPayment($flip16, null, ['transaction_id' => 're_RC16_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
+// Each refused call names a dispute of its own row, so the one thing wrong with it is the
+// one named; 'no dispute' and 'another payment's dispute' are the dispute rule itself.
 $refused16 = [
-    'wallet'   => $attempt(static fn () => PaymentLedger::recordChargeback($spendW, $money(1.0), ['transaction_id' => 'cb16w_' . $run])),
-    'pending'  => $attempt(static fn () => PaymentLedger::recordChargeback($pending16, $money(1.0), ['transaction_id' => 'cb16p_' . $run])),
-    'refunded' => $attempt(static fn () => PaymentLedger::recordChargeback($flip16, $money(1.0), ['transaction_id' => 'cb16r_' . $run])),
-    'refund'   => $attempt(static fn () => PaymentLedger::recordChargeback($refund16, $money(1.0), ['transaction_id' => 'cb16x_' . $run])),
-    'empty'    => $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(1.0), [])),
-    'zero'     => $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(0.0), ['transaction_id' => 'cb160_' . $run])),
-    'foreign'  => $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $foreign, ['transaction_id' => 'cb16f_' . $run])),
+    'wallet'        => $attempt(static fn () => PaymentLedger::recordChargeback($spendW, $money(1.0), ['transaction_id' => 'cb16w_' . $run, 'dispute' => $disputeOf($spendW)])),
+    'pending'       => $attempt(static fn () => PaymentLedger::recordChargeback($pending16, $money(1.0), ['transaction_id' => 'cb16p_' . $run, 'dispute' => $disputeOf($pending16)])),
+    'refund'        => $attempt(static fn () => PaymentLedger::recordChargeback($refund16, $money(1.0), ['transaction_id' => 'cb16x_' . $run, 'dispute' => $disputeOf($refund16)])),
+    'empty'         => $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(1.0), ['dispute' => $disputeOf($paid16)])),
+    'zero'          => $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(0.0), ['transaction_id' => 'cb160_' . $run, 'dispute' => $disputeOf($paid16)])),
+    'foreign'       => $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $foreign, ['transaction_id' => 'cb16f_' . $run, 'dispute' => $disputeOf($paid16)])),
+    'no dispute'    => $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(1.0), ['transaction_id' => 'cb16d_' . $run])),
+    'other dispute' => $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(1.0), ['transaction_id' => 'cb16o_' . $run, 'dispute' => $disputeOf($pending16)])),
 ];
 $chargebacksOf = static fn (array $ids): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE payment_type = 'chargeback' AND id_refunded_payment IN (" . implode(',', array_map('intval', $ids)) . ')',
 )->loadResult();
-$refusedCount16 = $attempt(static fn () => $chargebacksOf([$spendW, $pending16, $flip16, $refund16, $paid16]));
-$first16  = $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(10.0), ['transaction_id' => 'cb_RC16_' . $run]));
-$repeat16 = $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(10.0), ['transaction_id' => 'cb_RC16_' . $run]));
-$second16 = $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(10.0), ['transaction_id' => 'cb_RC16b_' . $run]));
+$refusedCount16 = $attempt(static fn () => $chargebacksOf([$spendW, $pending16, $refund16, $paid16]));
+// A bank may take back a payment the shop already returned: the order then owes that second return.
+$refunded16 = $attempt(static fn () => PaymentLedger::recordChargeback($flip16, $money(1.0), ['transaction_id' => 'cb16r_' . $run, 'dispute' => $disputeOf($flip16)]));
+$first16  = $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(10.0), ['transaction_id' => 'cb_RC16_' . $run, 'dispute' => $disputeOf($paid16)]));
+$repeat16 = $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(10.0), ['transaction_id' => 'cb_RC16_' . $run, 'dispute' => $disputeOf($paid16)]));
+$second16 = $attempt(static fn () => PaymentLedger::recordChargeback($paid16, $money(10.0), ['transaction_id' => 'cb_RC16b_' . $run, 'dispute' => $disputeOf($paid16)]));
 
-$check('[RC16] ★ a chargeback is refused on wallet money, a pending, a refunded payment, a refund row, with no reference, zero or another currency — nothing written; the same reference is a duplicate; a new one on a payment with room is recorded',
-    [array_map($outcome, $refused16), $refusedCount16, [$outcome($first16), $outcome($repeat16), $outcome($second16)], $chargebacksOf([$paid16])],
-    [array_fill_keys(array_keys($refused16), 'refused'), 0, ['recorded', 'duplicate', 'recorded'], 2]);
+$check('[RC16] ★ a chargeback is refused on wallet money, a pending payment, a refund row, with no reference, zero, another currency, no dispute or another payment\'s dispute, and nothing is written; a payment already refunded is charged back; the same reference is a duplicate; a new one on a payment with room is recorded',
+    [array_map($outcome, $refused16), $refusedCount16, [$outcome($refunded16), $chargebacksOf([$flip16])], [$outcome($first16), $outcome($repeat16), $outcome($second16)], $chargebacksOf([$paid16])],
+    [array_fill_keys(array_keys($refused16), 'refused'), 0, ['recorded', 1], ['recorded', 'duplicate', 'recorded'], 2]);
 
 // ═══ [RC17] the class of a fact is its target's ═════════════════════════════
 $order17  = $newOrder('O17', $methodRetype, $statusQB);
@@ -1188,7 +1281,7 @@ $paid17   = $pay($order17, 100.0, $methodRetype);
 $refund17 = (int) (PaymentLedger::refundPayment($paid17, $money(40.0), ['transaction_id' => 're_RC17_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
 $db->setQuery("UPDATE `{$p}alfa_payments` SET type = 'cardlink' WHERE id = {$methodRetype}")->execute();
 $rv17 = $raw($rowIdOf($attempt(static fn () => PaymentLedger::recordReversal($refund17, null, ['transaction_id' => 'rv_RC17_' . $run]))));
-$cb17 = $raw($rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid17, $money(10.0), ['transaction_id' => 'cb_RC17_' . $run]))));
+$cb17 = $raw($rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid17, $money(10.0), ['transaction_id' => 'cb_RC17_' . $run, 'dispute' => $disputeOf($paid17)]))));
 
 $check('[RC17] ★ a fact takes its class and name from its target, never from the method id: after the method is retyped, both still read standard',
     [
@@ -1238,8 +1331,8 @@ $order18  = $newOrder('O18', $methodPlain, $statusQB);
 $paid18   = $pay($order18, 100.0, $methodPlain);
 $refund18 = (int) (PaymentLedger::refundPayment($paid18, $money(40.0), ['transaction_id' => 're_RC18_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
 $attempt(static fn () => PaymentLedger::recordReversal($refund18, null, ['transaction_id' => 'rv_RC18_' . $run]));
-$cb18 = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid18, $money(20.0), ['transaction_id' => 'cb_RC18_' . $run])));
-$attempt(static fn () => PaymentLedger::recordReversal($cb18, $money(5.0), ['transaction_id' => 'cbr_RC18_' . $run]));
+$cb18 = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid18, $money(20.0), ['transaction_id' => 'cb_RC18_' . $run, 'dispute' => $disputeOf($paid18)])));
+$attempt(static fn () => PaymentLedger::recordReversal($cb18, $money(5.0), ['transaction_id' => 'cbr_RC18_' . $run, 'dispute' => $disputeOf($paid18)]));
 $dashAfter = $dashboard();
 $delta = static fn (?float $a, ?float $b): ?float => $a === null || $b === null ? null : round($b - $a, 2);
 
@@ -1255,9 +1348,10 @@ $check('[RC18] ★ the takings drop by a chargeback and come back with a won dis
     ['total' => 85.0, 'refunded' => 0.0, 'chargedBack' => 15.0, 'revenue' => 85.0, 'refunds' => 0.0, 'chargebacks' => 15.0]);
 
 $trend = (new StatsCards(new DashboardStatsService(1)))->trend();
-$takingsBody = $methodBody(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Card/CoreCardProvider.php', 'takingsToday');
+// The takings tile shows the figure the Dashboard's job keeps; DashboardFigures::takingsToday() is where it is summed.
+$takingsBody = $methodBody(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Stats/DashboardFigures.php', 'takingsToday');
 
-$check('[RC18] the trend card carries a charged-back figure, and the takings tile reads takings through the ledger\'s predicates',
+$check('[RC18] the trend card carries a charged-back figure, and the takings tile\'s figure is summed through the ledger\'s predicates',
     [
         \in_array(Text::_('COM_ALFA_DASHCARD_TREND_CHARGED_BACK'), array_map(static fn (array $f): string => (string) ($f['label'] ?? ''), $trend['figures'] ?? []), true),
         Text::_('COM_ALFA_DASHCARD_TREND_CHARGED_BACK') !== 'COM_ALFA_DASHCARD_TREND_CHARGED_BACK',
@@ -1265,13 +1359,19 @@ $check('[RC18] the trend card carries a charged-back figure, and the takings til
     ],
     [true, true, [true, true, true]]);
 
-$check('[RC19] ★ analytics reads the same takings: the payment method\'s split and the customer\'s total rise by 85,00, and only the payment is counted as a row',
-    [
-        class_exists($analyticsClass),
-        [round($dashAfter['standard'][0] - $dashBefore['standard'][0], 2), $dashAfter['standard'][1] - $dashBefore['standard'][1]],
-        $delta($dashBefore['member'], $dashAfter['member']),
-    ],
-    [true, [85.0, 1], 85.0]);
+// The Analytics plugin does not ship with the component: [RC19] is pinned where it is installed, and where it is not it
+// is named as skipped, never read as a pass.
+if (!is_file(JPATH_PLUGINS . '/alfa/analytics/src/Stats/AnalyticsService.php')) {
+    $skipped('[RC19] analytics reads the same takings', 'the Analytics plugin (plg_alfa_analytics) is not installed here');
+} else {
+    $check('[RC19] ★ analytics reads the same takings: the payment method\'s split and the customer\'s total rise by 85,00, and only the payment is counted as a row',
+        [
+            class_exists($analyticsClass),
+            [round($dashAfter['standard'][0] - $dashBefore['standard'][0], 2), $dashAfter['standard'][1] - $dashBefore['standard'][1]],
+            $delta($dashBefore['member'], $dashAfter['member']),
+        ],
+        [true, [85.0, 1], 85.0]);
+}
 
 // A refund stored 'completed' by hand is settled for the ledger (it offers Record
 // failed refund on it) but was never in the dashboard's refund figure, which counts
@@ -1303,7 +1403,7 @@ $paid20   = $pay($order20, 100.0, $methodPlain);
 $refund20 = (int) (PaymentLedger::refundPayment($paid20, $money(30.0), ['transaction_id' => 're_RC20_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
 $refund20b = (int) (PaymentLedger::refundPayment($paid20, $money(10.0), ['transaction_id' => 're_RC20b_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
 $rv20b = $rowIdOf($attempt(static fn () => PaymentLedger::recordReversal($refund20b, null, ['transaction_id' => 'rv_RC20b_' . $run])));
-$cb20  = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid20, $money(5.0), ['transaction_id' => 'cb_RC20_' . $run])));
+$cb20  = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid20, $money(5.0), ['transaction_id' => 'cb_RC20_' . $run, 'dispute' => $disputeOf($paid20)])));
 $order20m   = $newOrder('O20m', 0, $statusQB, 100.0);
 $paid20m    = $pay($order20m, 50.0, 0);
 $refund20m  = (int) PaymentLedger::create(['id_order' => $order20m, 'payment_type' => 'refund', 'transaction_status' => 'refunded', 'amount' => 5.0, 'id_payment_method' => 0, 'payment_method' => 'RC' . $run]);
@@ -1353,7 +1453,15 @@ $panelW   = $panelOf($orderW);
 $panel20m = $panelOf($order20m);
 $askedAbout = array_map(static fn (array $q): int => $q[1], array_filter($panel20['asked'], static fn (array $q): bool => $q[0] === 'onGetActions'));
 
-$check('[RC20] ★ the ledger actions: Record chargeback on a completed gateway payment, Record failed refund on a settled gateway refund with something left, Record won dispute (the same verb) on a chargeback, nothing on a reversal or a fully reversed refund',
+// A won dispute is no longer an action of the chargeback row: it is the Close its dispute's
+// card offers (the card's actions are not on the payment's row). A lost record made by hand
+// is offered Close, Reopen and Change.
+$card20 = $attempt(static fn (): array => array_map(
+    static fn ($action): string => (string) $action->id,
+    ActionRegistry::disputeActions(DisputeLedger::get($disputeOf($paid20)), (object) $raw($paid20)),
+));
+
+$check('[RC20] ★ the ledger actions: Record a dispute on a completed gateway payment, Record failed refund on a settled gateway refund with something left, nothing on a chargeback, a reversal or a fully reversed refund; the won dispute is the Close of the dispute\'s card',
     [
         $panel20['wired'], $panel20['error'],
         $panel20['result'][$paid20] ?? null,
@@ -1361,14 +1469,16 @@ $check('[RC20] ★ the ledger actions: Record chargeback on a completed gateway 
         $panel20['result'][$refund20b] ?? null,
         $panel20['result'][$cb20] ?? null,
         $panel20['result'][$rv20b] ?? null,
+        $card20,
     ],
     [
         true, '',
-        ['direct' => ['ledger_chargeback'], 'loaded' => ['ledger_chargeback']],
+        ['direct' => ['ledger_dispute_record'], 'loaded' => ['ledger_dispute_record']],
         ['direct' => ['ledger_reversal'], 'loaded' => ['ledger_reversal']],
         ['direct' => [], 'loaded' => []],
-        ['direct' => ['ledger_reversal'], 'loaded' => ['ledger_reversal']],
         ['direct' => [], 'loaded' => []],
+        ['direct' => [], 'loaded' => []],
+        ['ledger_dispute_close', 'ledger_dispute_reopen', 'ledger_dispute_change'],
     ]);
 // A pin, not a fail-first arm (re-labelled 2026-09-25, review finding F1): the
 // unchanged code offers no ledger action at all, so this check was red there only
@@ -1507,28 +1617,30 @@ $shown  = static fn (array $page, string $message): array => [
     str_contains($page['html'], $once($message)), str_contains($page['html'], $once($once($message))),
 ];
 
-$typedRef21    = 'CB&"' . $run . '<b>y</b> ';
+// Record failed refund is the component's one Record form: a chargeback is booked by its
+// dispute's own acts, so the form is submitted on u21b, a settled refund with room left.
+$typedRef21    = 'RV&"' . $run . '<b>y</b> ';
 $typedReason21 = 'RC21e <i>why</i>';
 
-$badAmount21 = $attempt(static fn (): array => $pageOf($actionInput($paid21, 'ledger_chargeback_do', ['amount' => "1'5", 'reference' => $typedRef21, 'reason' => $typedReason21])));
-$blankRef21  = $attempt(static fn (): array => $pageOf($actionInput($paid21, 'ledger_chargeback_do', ['amount' => '1.00', 'reference' => '   ', 'reason' => $typedReason21])));
-$first21     = $attempt(static fn (): array => $pageOf($actionInput($paid21, 'ledger_chargeback_do', ['amount' => '1.00', 'reference' => $typedRef21, 'reason' => $typedReason21])));
-$cbRow21     = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_order_payments` WHERE payment_type = 'chargeback' AND id_refunded_payment = {$paid21} ORDER BY id DESC",
+$badAmount21 = $attempt(static fn (): array => $pageOf($actionInput($u21b, 'ledger_reversal_do', ['amount' => "1'5", 'reference' => $typedRef21, 'reason' => $typedReason21])));
+$blankRef21  = $attempt(static fn (): array => $pageOf($actionInput($u21b, 'ledger_reversal_do', ['amount' => '1.00', 'reference' => '   ', 'reason' => $typedReason21])));
+$first21     = $attempt(static fn (): array => $pageOf($actionInput($u21b, 'ledger_reversal_do', ['amount' => '1.00', 'reference' => $typedRef21, 'reason' => $typedReason21])));
+$rvRow21     = (int) $db->setQuery(
+    "SELECT id FROM `{$p}alfa_order_payments` WHERE payment_type = 'reversal' AND id_reversed_payment = {$u21b} ORDER BY id DESC",
     0,
     1,
 )->loadResult();
-$repeat21    = $attempt(static fn (): array => $pageOf($actionInput($paid21, 'ledger_chargeback_do', ['amount' => '1.00', 'reference' => $typedRef21, 'reason' => $typedReason21])));
+$repeat21    = $attempt(static fn (): array => $pageOf($actionInput($u21b, 'ledger_reversal_do', ['amount' => '1.00', 'reference' => $typedRef21, 'reason' => $typedReason21])));
 $app->loadIdentity(new User(0));
 
 $amountSaid21    = $failed(Text::sprintf('COM_ALFA_LEDGER_AMOUNT_INVALID', "1'5"));
 $referenceSaid21 = $failed(Text::_('COM_ALFA_LEDGER_REFERENCE_MISSING'));
 $duplicateSaid21 = $failed(sprintf(
-    // Re-authored (copy-clean 2026-10-12, owner ruling): the duplicate reads '...as row #N: a repeat of the same event...'.
-    'chargeback %s is already recorded against payment #%d as row #%d: a repeat of the same event, nothing written',
+    // The duplicate reads '...as row #N: a repeat of the same event...'.
+    'reversal %s is already recorded against row #%d as row #%d: a repeat of the same event, nothing written',
     $typedRef21,
-    $paid21,
-    $cbRow21,
+    $u21b,
+    $rvRow21,
 ));
 $typedBack = static fn (array $page): array => [$valueOf($page['html'], 'amount'), $valueOf($page['html'], 'reference'), $valueOf($page['html'], 'reason')];
 
@@ -1547,7 +1659,7 @@ $check('[RC21] (e) ★ a refused Record form comes back as the form with the ref
 $check('[RC21] (f) ★ the provider reference is stored exactly as typed: markup, an ampersand, a quote and a trailing space are part of it, and the repeat wrote nothing',
     [
         $first21['success'] ?? $first21,
-        $cbRow21 > 0 ? (string) ($raw($cbRow21)['transaction_id'] ?? '') : null,
+        $rvRow21 > 0 ? (string) ($raw($rvRow21)['transaction_id'] ?? '') : null,
         $rowsCarrying($typedRef21),
     ],
     [true, $typedRef21, 1]);
@@ -1569,7 +1681,7 @@ $paid23   = $pay($order23, 100.0, $methodPlain);
 $refund23 = (int) (PaymentLedger::refundPayment($paid23, $money(30.0), ['transaction_id' => 're_RC23_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
 $attempt(static fn () => PaymentLedger::recordReversal($refund23, null, ['transaction_id' => 'rv_RC23_' . $run]));
 PaymentLedger::refundPayment($paid23, $money(20.0), ['transaction_id' => 're_RC23b_' . $run, 'gateway_moved' => true]);
-$attempt(static fn () => PaymentLedger::recordChargeback($paid23, $money(10.0), ['transaction_id' => 'cb_RC23_' . $run]));
+$attempt(static fn () => PaymentLedger::recordChargeback($paid23, $money(10.0), ['transaction_id' => 'cb_RC23_' . $run, 'dispute' => $disputeOf($paid23)]));
 
 $emailRows = new \ReflectionMethod(EmailService::class, 'emailPaymentRows');
 $emailRows->setAccessible(true);
@@ -1642,13 +1754,15 @@ $check('[RC24] ★ REST never adds a reversal or a chargeback as a payment, and 
         [$restSettle['code'], str_contains($restSettle['message'], 'recorded from the provider; it has no status to settle')],
     ],
     [[409, true, true], [409, true, true], [409, true]]);
-$check('[RC24] pin: the REST payment payload keeps today\'s keys — no field is added unasked',
+// The entries carry the row's own time as 'added' and the refund's reason; 'created', a
+// column the table never had, is gone.
+$check('[RC24] pin: the REST payment payload keeps today\'s keys, no field is added unasked',
     $paymentKeys,
-    ['id', 'id_payment_method', 'payment_type', 'transaction_status', 'transaction_id', 'amount', 'conversion_rate', 'refund_type', 'note', 'id_document', 'created']);
+    ['id', 'id_payment_method', 'payment_type', 'transaction_status', 'transaction_id', 'amount', 'conversion_rate', 'refund_type', 'refund_reason', 'note', 'id_document', 'added']);
 
 $order25 = $newOrder('O25', $methodPlain, $statusQB);
 $paid25  = $pay($order25, 100.0, $methodPlain);
-$cb25    = $attempt(static fn () => PaymentLedger::recordChargeback($paid25, $money(40.0), ['transaction_id' => 'cb_RC25_' . $run]));
+$cb25    = $attempt(static fn () => PaymentLedger::recordChargeback($paid25, $money(40.0), ['transaction_id' => 'cb_RC25_' . $run, 'dispute' => $disputeOf($paid25)]));
 $full25  = $rest('refundPayment', $order25, $paid25, ['refund_type' => 'full']);
 $part25  = $rest('refundPayment', $order25, $paid25, ['refund_type' => 'partial']);
 
@@ -1681,10 +1795,10 @@ $check('[RC26] ★ the gateway lookup matches a reference whole and byte for byt
 // money out twice (review finding R1).
 $order27  = $newOrder('O27', $methodPlain, $statusQB);
 $paid27   = $pay($order27, 100.0, $methodPlain);
-$cb27     = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid27, $money(100.0), ['transaction_id' => 'cb_RC27_' . $run])));
+$cb27     = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid27, $money(100.0), ['transaction_id' => 'cb_RC27_' . $run, 'dispute' => $disputeOf($paid27)])));
 $order27b = $newOrder('O27b', $methodPlain, $statusQB);
 $paid27b  = $pay($order27b, 100.0, $methodPlain);
-$cb27b    = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid27b, $money(40.0), ['transaction_id' => 'cb_RC27b_' . $run])));
+$cb27b    = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid27b, $money(40.0), ['transaction_id' => 'cb_RC27b_' . $run, 'dispute' => $disputeOf($paid27b)])));
 $facts27  = $factsOf($order27);
 $hand27   = [
     PaymentLedger::update($paid27, ['id_order' => $order27, 'transaction_status' => 'refunded']),
@@ -1706,8 +1820,8 @@ $check('[RC27] (a) ★ a payment with a chargeback that stands is never marked r
 // holds all its money again, and refunding it all flips it as any full refund does.
 $order27w = $newOrder('O27w', $methodPlain, $statusQB);
 $paid27w  = $pay($order27w, 100.0, $methodPlain);
-$cb27w    = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid27w, $money(100.0), ['transaction_id' => 'cb_RC27w_' . $run])));
-$won27w   = $outcome($attempt(static fn () => PaymentLedger::recordReversal($cb27w, null, ['transaction_id' => 'cbr_RC27w_' . $run])));
+$cb27w    = $rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid27w, $money(100.0), ['transaction_id' => 'cb_RC27w_' . $run, 'dispute' => $disputeOf($paid27w)])));
+$won27w   = $outcome($attempt(static fn () => PaymentLedger::recordReversal($cb27w, null, ['transaction_id' => 'cbr_RC27w_' . $run, 'dispute' => $disputeOf($paid27w)])));
 $ref27w   = PaymentLedger::refundPayment($paid27w, null, ['transaction_id' => 're_RC27w_' . $run, 'gateway_moved' => true]);
 
 $check('[RC27] (b) pin: once the chargeback is won back, refunding everything is a full refund again and flips the payment',
@@ -1744,7 +1858,7 @@ $standardLog = static fn (int $paymentId): ?array => (string) $db->setQuery("SHO
 
 $order28  = $newOrder('O28', $methodPlain, $statusQB);
 $paid28   = $pay($order28, 100.0, $methodPlain);
-$cb28     = $outcome($attempt(static fn () => PaymentLedger::recordChargeback($paid28, $money(40.0), ['transaction_id' => 'cb_RC28_' . $run])));
+$cb28     = $outcome($attempt(static fn () => PaymentLedger::recordChargeback($paid28, $money(40.0), ['transaction_id' => 'cb_RC28_' . $run, 'dispute' => $disputeOf($paid28)])));
 $std28    = $standardRefund($paid28);
 $order28f = $newOrder('O28f', $methodPlain, $statusQB);
 $paid28f  = $pay($order28f, 100.0, $methodPlain);
@@ -1839,7 +1953,8 @@ $check('[X1] non-vacuous: before the teardown this run had committed claims, eve
     [$claimsBefore[0] > 0, $claimsBefore[0] === $claimsBefore[1]], [true, true]);
 $check('[X1] no one-time key claim of this run is left, under any user (non-vacuous: its action pages presented keys)',
     [$owned['once'] !== [], $runClaims(false)], [true, 0]);
+$check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 
-echo "\nrefund-reversal-chargeback: {$pass} passed, {$fail} failed\n";
+echo "\nrefund-reversal-chargeback: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 
 exit($fail === 0 ? 0 : 1);

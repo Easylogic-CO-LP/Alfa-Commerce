@@ -69,6 +69,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -139,10 +140,14 @@ echo "A payment's refunded state follows the refunds still standing (P2-51d)\n\n
 $event = 'payment.refund_reevaluated';
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-$itemId = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId = 0;
 
 // Three quiet order statuses of the run's own, with the same stock claim (made below, once
 // the teardown that removes them is registered; the site's own statuses are never relied
@@ -212,6 +217,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$methods, &$statuses, 
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
+
+    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
+    $guarded(static fn () => OwnProduct::cleanup(db: $db));
 
     if ($addresses !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
@@ -315,6 +323,9 @@ $startStatus = $makeStatus('start');
 $refundedStatus = $makeStatus('refunded');
 $completedStatus = $makeStatus('completed');
 $three = [$startStatus, $refundedStatus, $completedStatus];
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rre' . bin2hex(random_bytes(4))) : 0;
 
 $ready = $itemId > 0 && $startStatus > 0 && $superId > 0;
 
@@ -867,6 +878,7 @@ foreach ($after as $t => $count) {
 }
 
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 
 echo "\nrefund-reevaluation: {$pass} passed, {$fail} failed\n";
 

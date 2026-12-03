@@ -53,16 +53,25 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeWriter;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMoneyLock;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\RefundMark;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDisputeEmail;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDisputeEvent;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
@@ -220,10 +229,14 @@ $attempt = static function (callable $arm) {
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-$itemId = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId = 0;
 $quietStatus = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_orders_statuses`
       WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -279,6 +292,18 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
         // The payments of these orders, read before their rows go (their notifications are keyed by payment id).
         $payKeys = $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [];
+        // The disputes that booked the run's chargebacks (the refused variant of the two-actor arms commits one):
+        // their notices, the e-mail and event work they queued about these orders and their outgoing rows, then the
+        // records, before the payment rows they name.
+        $disputeIds = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->loadColumn() ?: []);
+
+        foreach ($disputeIds as $disputeId) {
+            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(DisputeLedger::NOTICE_PREFIX . $disputeId))->execute());
+        }
+
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list}) AND handler IN (" . $db->quote(OrderDisputeEmail::NAME) . ', ' . $db->quote(OrderDisputeEvent::NAME) . ')')->execute());
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic = " . $db->quote(OutboundTopics::ORDER_DISPUTE) . " AND subject_id IN ({$list})")->execute());
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->execute());
 
         foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $t) {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$t}` WHERE id_order IN ({$list})")->execute());
@@ -293,8 +318,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
         foreach ($payKeys ?: [] as $payKey) {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.refund.beyond.' . (int) $payKey . '.%'))->execute());
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.unbooked.' . (int) $payKey . '.%'))->execute());
-            // [RC9]'s refused variant records a chargeback outside an isolated arm (round 4).
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.chargeback.' . (int) $payKey))->execute());
         }
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
 
@@ -303,12 +326,15 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
         }
     }
 
+    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
+    $guarded(static fn () => OwnProduct::cleanup(db: $db));
+
     $torn = !$failed;
 };
 
 register_shutdown_function($teardown);
 
-$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_notifications', 'alfa_refund_report_outcomes'];
+$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_notifications', 'alfa_refund_report_outcomes', 'alfa_order_disputes'];
 $census = static function () use ($db, $p, $tables): array {
     $counts = [];
 
@@ -319,6 +345,9 @@ $census = static function () use ($db, $p, $tables): array {
     return $counts;
 };
 $before = $census();
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rsr' . bin2hex(random_bytes(4))) : 0;
 
 $makeOrder = static function (string $tag, float $price, ?Currency $currency = null) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [
@@ -371,6 +400,28 @@ $stub->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments'] = $stub;
 
 $money = static fn (string $amount, ?Currency $currency = null): Money => Money::of($amount, $currency ?? $shopCurrency);
+// A chargeback is booked by its dispute only. $lostDispute: the payment's own plugin tells core that the bank decided a
+// dispute of the amount against the shop, and core books that chargeback. $wonDispute: the same dispute is then decided
+// for the shop, and core books the money's return. A dispute core does not write throws, so the arm fails with why.
+$disputeWriter = static fn (int $paymentId): DisputeWriter => DisputeWriter::gateway(element: (string) $db->setQuery("SELECT payment_method_type FROM `{$p}alfa_order_payments` WHERE id = {$paymentId}")->loadResult());
+$disputeSaved = static function (DisputeVerdict $verdict): DisputeVerdict {
+    if (!$verdict->isWritten()) {
+        throw new \RuntimeException('the dispute was not written: ' . $verdict->message);
+    }
+
+    return $verdict;
+};
+$lostDispute = static function (int $paymentId, Money $amount, string $reference) use ($disputeWriter, $disputeSaved): array {
+    $disputeSaved(DisputeLedger::for(paymentId: $paymentId, reference: $reference, writer: $disputeWriter($paymentId))
+        ->amount(amount: PublishedDecimal::money(money: $amount), currency: $amount->getCurrency()->getCode())
+        ->lost()
+        ->save());
+
+    return ['payment' => $paymentId, 'reference' => $reference];
+};
+$wonDispute = static fn (array $lost): DisputeVerdict => $disputeSaved(
+    DisputeLedger::for(paymentId: $lost['payment'], reference: $lost['reference'], writer: $disputeWriter($lost['payment']))->won()->save(),
+);
 $code = $shopCurrency->getCode();
 $minor = static fn (Money $m): int => $m->getMinorUnits();
 $poolOf = static fn (int $orderId): int => PaymentLedger::refundableNow(orderId: $orderId)->getMinorUnits();
@@ -810,10 +861,10 @@ $R = $isolated(static function () use ($stub, $pay2, $order2, $money, $form, $po
     return [$visible, $byStaff['saved'], $told, $byLedger, $rowOf($r['reservation'])['transaction_id'] === PaymentLedger::REPORT_REQUEST_PREFIX . $r['key'], $failed['saved'], $status($r['reservation']), $poolOf($order2), $status($pay2)];
 });
 $check('[RQ4] (main, (d)) a reservation whose provider never answered stays pending and is named among the reservations; the payment form does NOT settle a gateway\'s refund request (its sentence), nor does a staff update(); it keeps its key; staff may still fail it once the provider shows nothing was refunded: 100.00 left, the payment completed', $R, [true, false, true, false, true, true, 'failed', 10000, 'completed']);
-$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $poolOf, $status, $db, $p, $run): array {
+$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $poolOf, $status, $db, $p, $run, $lostDispute): array {
     $r = $stub->reserve($pay2, $money('60.00'));
     // The bank took 50.00 back meanwhile (a chargeback the provider reported): only 50.00 of the payment is left in the books.
-    PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('50.00'), options: ['transaction_id' => 'cb-' . $run]);
+    $lostDispute(paymentId: $pay2, amount: $money('50.00'), reference: 'cb-' . $run);
     $settled = PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('60.00'), providerRefundId: 'rq4-over', options: ['final' => true]);
 
     return [$settled['outcome'], $status($r['reservation']), $poolOf($order2) <= 0];
@@ -924,14 +975,14 @@ $check(
 // own settled report of the reservation, which holds the block until the canonical way out ends it.
 echo "\n[RQ11] an unreconciled settle holds the refund block until its report goes through the way out\n";
 
-$unreconciled = static function (string $tag, string $earlier = '') use ($stub, $pay2, $money, $run): array {
+$unreconciled = static function (string $tag, string $earlier = '') use ($stub, $pay2, $money, $run, $lostDispute): array {
     $before = $earlier === '' ? 0 : (int) PaymentLedger::refundPayment($pay2, $money($earlier), ['gateway_moved' => true, 'transaction_id' => 'earlier-' . $tag . '-' . $run])['refund_id'];
     $r = $stub->reserve($pay2, $money('60.00'));
     // The bank took 50.00 back meanwhile: the books can no longer take the 60.00 the provider then settles.
-    $chargeback = PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('50.00'), options: ['transaction_id' => 'cb-' . $tag . '-' . $run]);
+    $chargeback = $lostDispute(paymentId: $pay2, amount: $money('50.00'), reference: 'cb-' . $tag . '-' . $run);
     $settled = PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('60.00'), providerRefundId: 'moved-' . $tag . '-' . $run, options: ['final' => true]);
 
-    return [$r['reservation'], $settled['outcome'], (int) $chargeback['row_id'], $before];
+    return [$r['reservation'], $settled['outcome'], $chargeback, $before];
 };
 $reportOf = static fn (int $id): string => PaymentLedger::REPORT_RESERVATION_PREFIX . $id;
 $listedAs = static fn (int $paymentId, string $reportId): ?array => array_values(array_filter(PaymentLedger::unbookedProviderRefundsOfPayment($paymentId)['refunds'], static fn (array $r): bool => $r['reportId'] === $reportId))[0] ?? null;
@@ -976,12 +1027,12 @@ $R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2,
     return [$outcome, $reconciled['outcome'], $rowOf($id)['transaction_status'], PaymentLedger::reportOutcome(paymentId: $pay2, reportId: $reportOf($id))['outcome'] ?? null, PaymentLedger::refundStartRefusal(orderId: $order2)];
 });
 $check('[RQ11] reconciled to an existing refund instead (audited): the reservation is released with it and the block ends', $R, ['unreconciled', PaymentLedger::OUTCOME_RECORDED, 'cancelled', PaymentLedger::REPORT_RECONCILED, null]);
-$R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2, $rowOf, $run): array {
+$R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2, $rowOf, $wonDispute): array {
     [$id, $outcome, $chargeback] = $unreconciled('c');
     $tooEarly = PaymentLedger::recordReportedRefund($pay2, $reportOf($id));
     $stillBlocked = PaymentLedger::refundStartRefusal(orderId: $order2) !== null;
     // The dispute is won: the bank's 50.00 comes back, and the books can take the 60.00 the provider moved.
-    PaymentLedger::recordReversal(rowId: $chargeback, options: ['transaction_id' => 'won-c-' . $run]);
+    $wonDispute($chargeback);
     $recorded = PaymentLedger::recordReportedRefund($pay2, $reportOf($id));
     $row = $rowOf($id);
 
@@ -992,13 +1043,13 @@ $check(
     $R,
     ['unreconciled', PaymentLedger::OUTCOME_UNRECONCILED, true, PaymentLedger::OUTCOME_OK, true, ['60.00000000', 'refunded', 'moved-c-' . $run], PaymentLedger::REPORT_RECORDED, null],
 );
-$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $rowOf, $reportOf, $listedAs, $run, $db, $p): array {
+$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $rowOf, $reportOf, $listedAs, $run, $db, $p, $lostDispute, $wonDispute): array {
     // A provider that names no refund: the core's report carries none either (never invented).
     $r = $stub->reserve($pay2, $money('60.00'));
-    $chargeback = PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('50.00'), options: ['transaction_id' => 'cb-e-' . $run]);
+    $chargeback = $lostDispute(paymentId: $pay2, amount: $money('50.00'), reference: 'cb-e-' . $run);
     $settled = PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('60.00'), providerRefundId: null, options: ['final' => true]);
     $entry = $listedAs($pay2, $reportOf($r['reservation']));
-    PaymentLedger::recordReversal(rowId: (int) $chargeback['row_id'], options: ['transaction_id' => 'won-e-' . $run]);
+    $wonDispute($chargeback);
     $recorded = PaymentLedger::recordReportedRefund($pay2, $reportOf($r['reservation']));
     $refunds = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$order2} AND payment_type = 'refund' AND transaction_status IN ('refunded', 'completed')")->loadResult();
 
@@ -1068,12 +1119,12 @@ $R = $isolated(static function () use ($stub, $pay2, $money): array {
 });
 $check('[RQ12] Q2: a mark newer than the payment\'s is STALE; Q3: status is the row\'s transaction_status (pending, then failed), key while it carries request:; Q4: a released reservation keeps request: and its key', $R, ['stale', ['pending', true], ['failed', true, null]]);
 
-$R = $isolated(static function () use ($unreconciled, $reportOf, $listedAs, $pay2, $order2, $money, $run): array {
+$R = $isolated(static function () use ($unreconciled, $reportOf, $listedAs, $pay2, $order2, $money, $run, $wonDispute): array {
     // Q8: a retried settle books a reservation marked unreconciled once the books have room; Q7: the core's report
     // view lists reservation:<row> meanwhile.
     [$id, $outcome, $chargeback] = $unreconciled('q8');
     $listed = $listedAs($pay2, $reportOf($id)) !== null;
-    PaymentLedger::recordReversal(rowId: $chargeback, options: ['transaction_id' => 'won-q8-' . $run]);
+    $wonDispute($chargeback);
     $retried = PaymentLedger::settleRefund(reservationId: $id, amount: $money('60.00'), providerRefundId: 'moved-q8-' . $run, options: ['final' => true]);
 
     return [$outcome, $listed, $retried['outcome'], $retried['refund_id'] === $id, $listedAs($pay2, $reportOf($id)), PaymentLedger::refundStartRefusal(orderId: $order2)];
@@ -1214,10 +1265,10 @@ $editedAmounts = static function (int $rowId) use ($db, $p): array {
 // [RQ13] (gap 1) several provider refunds the books refuse under one reservation.
 echo "\n[RQ13] several refused provider refunds under one reservation: one report each, each recorded on its own\n";
 
-$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $coreReports, $coreReportOf, $reservedOf, $poolOf, $db, $p): array {
+$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $coreReports, $coreReportOf, $reservedOf, $poolOf, $db, $p, $lostDispute, $wonDispute): array {
     $r = $stub->reserve($pay2, $money('60.00'));
     // The bank took 95.00 back meanwhile: the books have 5.00 left and refuse each provider refund that follows.
-    $chargeback = PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('95.00'), options: ['transaction_id' => 'cb-rq13-' . $run]);
+    $chargeback = $lostDispute(paymentId: $pay2, amount: $money('95.00'), reference: 'cb-rq13-' . $run);
     $outcomes = [];
 
     foreach (['p1' => '10.00', 'p2' => '20.00', 'p3' => '30.00'] as $tag => $figure) {
@@ -1228,7 +1279,7 @@ $R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $cor
     $listed = $coreReports($pay2);
     $whileOpen = [$reservedOf($order2), PaymentLedger::refundStartRefusal(orderId: $order2) !== null, $poolOf($order2)];
     // The dispute is won: the books can take what the provider moved.
-    PaymentLedger::recordReversal(rowId: (int) $chargeback['row_id'], options: ['transaction_id' => 'won-rq13-' . $run]);
+    $wonDispute($chargeback);
     $steps = [];
 
     foreach (['p1', 'p2', 'p3'] as $tag) {
@@ -1258,9 +1309,9 @@ $check(
         4000,
     ],
 );
-$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $coreReports, $coreReportOf, $reservedOf, $rowOf): array {
+$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $coreReports, $coreReportOf, $reservedOf, $rowOf, $lostDispute, $wonDispute): array {
     $r = $stub->reserve($pay2, $money('60.00'));
-    $chargeback = PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('95.00'), options: ['transaction_id' => 'cb-rq13b-' . $run]);
+    $chargeback = $lostDispute(paymentId: $pay2, amount: $money('95.00'), reference: 'cb-rq13b-' . $run);
     PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('10.00'), providerRefundId: 'rq13b-p1-' . $run);
     PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('20.00'), providerRefundId: 'rq13b-p2-' . $run);
     // The gateway closes its decision with 30.00 unused, and one of the two refused refunds proves to be a duplicate.
@@ -1268,7 +1319,7 @@ $R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $cor
     $afterClose = [$reservedOf($order2), $coreReports($pay2), PaymentLedger::refundStartRefusal(orderId: $order2) !== null];
     $dismissed = PaymentLedger::dismissReportedRefund($pay2, (string) $coreReportOf($pay2, 'rq13b-p2-' . $run), 'the provider shows this refund twice');
     $afterDismiss = [$reservedOf($order2), $coreReports($pay2), PaymentLedger::refundStartRefusal(orderId: $order2) !== null];
-    PaymentLedger::recordReversal(rowId: (int) $chargeback['row_id'], options: ['transaction_id' => 'won-rq13b-' . $run]);
+    $wonDispute($chargeback);
     $recorded = PaymentLedger::recordReportedRefund($pay2, (string) $coreReportOf($pay2, 'rq13b-p1-' . $run));
 
     return [$closed['outcome'], $afterClose, $dismissed['outcome'], $afterDismiss, $recorded['outcome'], $reservedOf($order2), PaymentLedger::refundStartRefusal(orderId: $order2)];
@@ -1654,8 +1705,8 @@ $R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $bey
     return [$further['outcome'], $beyondTold($order2), $covered['outcome'], $covered['refund_id'] !== $open['reservation'], PaymentLedger::refundReservation($open['reservation'])['amount']->getMinorUnits(), $beyondTold($order2)];
 });
 $check('[RQ25] after a released reservation, the provider refunds 20.00 under its key: booked and surfaced once; under the key of a reservation still open, 25.00 is that reservation\'s settle (split off; 15.00 still reserved), nothing surfaced', $R, [PaymentLedger::OUTCOME_OK, [1, 1], PaymentLedger::OUTCOME_OK, true, 1500, [1, 1]]);
-$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $beyondTold, $unreconciledNotes, $coreReports, $rowOf): array {
-    PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('70.00'), options: ['transaction_id' => 'cb-rq25-' . $run]);
+$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $beyondTold, $unreconciledNotes, $coreReports, $rowOf, $lostDispute): array {
+    $lostDispute(paymentId: $pay2, amount: $money('70.00'), reference: 'cb-rq25-' . $run);
     $r = $stub->reserve($pay2, $money('30.00'));
     PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('30.00'), providerRefundId: 'rq25-c1-' . $run, options: ['final' => true]);
     $further = PaymentLedger::refundPayment($pay2, $money('20.00'), ['gateway_moved' => true, 'transaction_id' => 'rq25-c2-' . $run, 'request_key' => $r['key']]);
@@ -1721,14 +1772,14 @@ $R = $isolated(static function () use ($stub, $pay2, $money, $run, $db, $p): arr
     return [$response((int) $part['refund_id']), $response((int) $whole['refund_id']), $response((int) $beside['refund_id'])];
 });
 $check('[RQ26] (4) settleRefund() stores the gateway_response it is given on the row it books: a part split off, the whole (asked 30.00, booked 35.00, the audit of asked and booked), a refund booked beside a reservation', $R, ['{"part":20}', '{"asked":30,"booked":35}', '{"beside":5}']);
-$R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2, $money, $run, $rowOf, $coreReports, $coreReportOf, $db, $p): array {
+$R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2, $money, $run, $rowOf, $coreReports, $coreReportOf, $db, $p, $wonDispute): array {
     [$id, $outcome, $chargeback] = $unreconciled('sr');
     $dismissed = PaymentLedger::dismissReportedRefund($pay2, $reportOf($id), 'staff found no such refund at the provider');
     $afterDismiss = [$rowOf($id)['transaction_status'], PaymentLedger::refundStartRefusal(orderId: $order2)];
     $late = PaymentLedger::settleRefund(reservationId: $id, amount: $money('60.00'), providerRefundId: 'moved-sr-' . $run, options: ['final' => true]);
     $new = (int) $late['refund_id'];
     $state = [$new !== $id, $rowOf($new) === null ? null : [$rowOf($new)['amount'], $rowOf($new)['transaction_status']], $coreReports($pay2), PaymentLedger::refundStartRefusal(orderId: $order2) !== null];
-    PaymentLedger::recordReversal(rowId: $chargeback, options: ['transaction_id' => 'won-sr-' . $run]);
+    $wonDispute($chargeback);
     $retries = [
         PaymentLedger::settleRefund(reservationId: $id, amount: $money('60.00'), providerRefundId: 'moved-sr-' . $run, options: ['final' => true]),
         PaymentLedger::refundPayment($pay2, $money('60.00'), ['gateway_moved' => true, 'transaction_id' => 'moved-sr-' . $run]),
@@ -1809,9 +1860,9 @@ $beyondConst = \defined(PaymentLedger::class . '::REFUND_BEYOND_PREFIX') ? (stri
 // [RQ28] (L) lowering a reservation is never judged as if its rest were settled.
 echo "\n[RQ28] a part split off a reservation, and a lower figure held, after the books shrank (L)\n";
 
-$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $rowOf, $poolOf, $reservedOf, $db, $p): array {
+$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $rowOf, $poolOf, $reservedOf, $db, $p, $lostDispute): array {
     $r = $stub->reserve($pay2, $money('60.00'));
-    PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('50.00'), options: ['transaction_id' => 'cb-rq28-' . $run]);
+    $lostDispute(paymentId: $pay2, amount: $money('50.00'), reference: 'cb-rq28-' . $run);
     $part = PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('30.00'), providerRefundId: 'rq28-p-' . $run);
     $again = PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('30.00'), providerRefundId: 'rq28-p-' . $run);
     $row = $rowOf($r['reservation']);
@@ -1829,16 +1880,16 @@ $check(
     $R,
     [PaymentLedger::OUTCOME_OK, true, PaymentLedger::OUTCOME_DUPLICATE, ['30.00000000', 'pending', 3000, 0], 'released', 2000, PaymentLedger::OUTCOME_NOT_REFUNDABLE, PaymentLedger::OUTCOME_OK, '100.00000000'],
 );
-$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $rowOf, $refundRows, $reservedOf, $makeOrder, $payStub): array {
+$R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $rowOf, $refundRows, $reservedOf, $makeOrder, $payStub, $lostDispute): array {
     $r = $stub->reserve($pay2, $money('60.00'));
-    PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('70.00'), options: ['transaction_id' => 'cb-rq28h-' . $run]);
+    $lostDispute(paymentId: $pay2, amount: $money('70.00'), reference: 'cb-rq28h-' . $run);
     $h1 = PaymentLedger::holdRefund(reservationId: $r['reservation'], providerRefundId: 'rq28-h-' . $run, amount: $money('40.00'));
     $h2 = PaymentLedger::holdRefund(reservationId: $r['reservation'], providerRefundId: 'rq28-h-' . $run, amount: $money('40.00'));
     $first = [$h1['outcome'], $h1['refund_id'] !== $r['reservation'], $h2['outcome'], $refundRows($order2), $reservedOf($order2)];
     $order = $makeOrder('RQ28H', 100.0);
     $pay = $payStub($order, 'RQ28H', 100.0);
     $t = $stub->reserve($pay, $money('60.00'));
-    PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('70.00'), options: ['transaction_id' => 'cb-rq28f-' . $run]);
+    $lostDispute(paymentId: $pay, amount: $money('70.00'), reference: 'cb-rq28f-' . $run);
     $h3 = PaymentLedger::holdRefund(reservationId: $t['reservation'], providerRefundId: 'rq28-hf-' . $run, amount: $money('40.00'), options: ['final' => true]);
     $row = $rowOf($t['reservation']);
 
@@ -1946,12 +1997,12 @@ $paymentNotices = static function (int $paymentId, bool $archive) use ($db, $p):
 
     return (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE {$where}")->loadResult();
 };
-$idlessUnreconciled = static function (string $tag) use ($stub, $pay2, $money, $run): array {
+$idlessUnreconciled = static function (string $tag) use ($stub, $pay2, $money, $run, $lostDispute, $wonDispute): array {
     $r = $stub->reserve($pay2, $money('60.00'));
-    $chargeback = PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('50.00'), options: ['transaction_id' => 'cb-' . $tag . '-' . $run]);
+    $chargeback = $lostDispute(paymentId: $pay2, amount: $money('50.00'), reference: 'cb-' . $tag . '-' . $run);
     $settled = PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('60.00'), providerRefundId: null, options: ['final' => true]);
     $dismissed = PaymentLedger::dismissReportedRefund($pay2, PaymentLedger::REPORT_RESERVATION_PREFIX . $r['reservation'], 'staff found no such refund at the provider');
-    PaymentLedger::recordReversal(rowId: (int) $chargeback['row_id'], options: ['transaction_id' => 'won-' . $tag . '-' . $run]);
+    $wonDispute($chargeback);
 
     return [$r, $settled['outcome'], $dismissed['outcome']];
 };
@@ -1974,11 +2025,11 @@ $check(
     $R,
     array_map(static fn (string $lane): array => [$lane, PaymentLedger::OUTCOME_UNRECONCILED, PaymentLedger::OUTCOME_RECORDED, false, [PaymentLedger::OUTCOME_UNRECONCILED, PaymentLedger::OUTCOME_UNRECONCILED, true], [[[null, 6000, 'settled']], true, 1, 2], [PaymentLedger::OUTCOME_OK, null]], ['settle', 'request_key']),
 );
-$R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2, $money, $run, $coreReportsWithStatus, $paymentNotices, $refundRows): array {
+$R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2, $money, $run, $coreReportsWithStatus, $paymentNotices, $refundRows, $wonDispute): array {
     [$id, $outcome, $chargeback] = $unreconciled('rq30id');
     $dismissed = PaymentLedger::dismissReportedRefund($pay2, $reportOf($id), 'staff found no such refund at the provider');
     $paymentNotices($pay2, true);
-    PaymentLedger::recordReversal(rowId: $chargeback, options: ['transaction_id' => 'won-rq30id-' . $run]);
+    $wonDispute($chargeback);
     $a = PaymentLedger::settleRefund(reservationId: $id, amount: $money('60.00'), providerRefundId: 'moved-rq30id-' . $run, options: ['final' => true]);
     $b = PaymentLedger::settleRefund(reservationId: $id, amount: $money('60.00'), providerRefundId: 'moved-rq30id-' . $run, options: ['final' => true]);
 
@@ -2351,11 +2402,11 @@ $check(
     $R,
     [[PaymentLedger::OUTCOME_UNRECONCILED, [[null, 6000, 'pending']], true], [PaymentLedger::OUTCOME_UNRECONCILED, true, [[null, 6000, 'settled']]], PaymentLedger::OUTCOME_OK, 'refunded'],
 );
-$R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2, $money, $run, $reportsOf, $rowOf, $staffCancel): array {
+$R = $isolated(static function () use ($unreconciled, $reportOf, $pay2, $order2, $money, $run, $reportsOf, $rowOf, $staffCancel, $wonDispute): array {
     // r3e: the same with a provider id: staff dismissed refund P, then the provider HOLDS P.
     [$id, , $chargeback] = $unreconciled('rq40e');
     PaymentLedger::dismissReportedRefund($pay2, $reportOf($id), 'staff found no such refund at the provider');
-    PaymentLedger::recordReversal(rowId: $chargeback, options: ['transaction_id' => 'won-rq40e-' . $run]);
+    $wonDispute($chargeback);
     $h = PaymentLedger::holdRefund(reservationId: $id, providerRefundId: 'moved-rq40e-' . $run, amount: $money('60.00'));
     $held = [$h['outcome'], $reportsOf($pay2), PaymentLedger::refundStartRefusal(orderId: $order2) !== null];
     $recordTooEarly = PaymentLedger::recordReportedRefund($pay2, $reportOf((int) $h['refund_id']));
@@ -2408,14 +2459,14 @@ $standsLines = static fn (int $paymentId): int => \count(array_filter(
     is_file($logPath) ? (file($logPath) ?: []) : [],
     static fn (string $line): bool => str_contains($line, 'WARNING') && str_contains($line, 'Payment #' . $paymentId . ': provider refund') && str_contains($line, 'resolved it a second time'),
 ));
-$R = array_map(static fn (string $lane) => $isolated(static function () use ($lane, $idlessUnreconciled, $unreconciled, $reportOf, $pay2, $order2, $money, $run, $reportsOf, $paymentNotices, $standsLines, $refundRows): array {
+$R = array_map(static fn (string $lane) => $isolated(static function () use ($lane, $idlessUnreconciled, $unreconciled, $reportOf, $pay2, $order2, $money, $run, $reportsOf, $paymentNotices, $standsLines, $refundRows, $wonDispute): array {
     if ($lane === 'no id') {
         [$r] = $idlessUnreconciled('rq44n');
         $word = static fn (string $figure): array => PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money($figure), providerRefundId: null, options: ['final' => true]);
     } else {
         [$id, , $chargeback] = $unreconciled('rq44i');
         PaymentLedger::dismissReportedRefund($pay2, $reportOf($id), 'staff found no such refund at the provider');
-        PaymentLedger::recordReversal(rowId: $chargeback, options: ['transaction_id' => 'won-rq44i-' . $run]);
+        $wonDispute($chargeback);
         $word = static fn (string $figure): array => PaymentLedger::settleRefund(reservationId: $id, amount: $money($figure), providerRefundId: 'moved-rq44i-' . $run, options: ['final' => true]);
     }
 
@@ -2649,10 +2700,10 @@ echo "\n[RQ53] the core's own reference of a kept id-less word is never settled 
 
 // What a racing second delivery did when the books refused both words: it reached refundPayment() under the core's
 // reference of the first one's kept row. Driven here directly, so no timing decides it.
-$R = $isolated(static function () use ($stub, $pay2, $money, $run, $reportsOf): array {
+$R = $isolated(static function () use ($stub, $pay2, $money, $run, $reportsOf, $lostDispute): array {
     $r = $stub->reserve($pay2, $money('40.00'));
     $stub->settle($r['reservation'], $money('40.00'), 'rq53-' . $run, ['final' => true]);
-    PaymentLedger::recordChargeback(paymentId: $pay2, amount: $money('60.00'), options: ['transaction_id' => 'cb-rq53-' . $run]);
+    $lostDispute(paymentId: $pay2, amount: $money('60.00'), reference: 'cb-rq53-' . $run);
     $first = $stub->moved($pay2, $money('5.00'), ['gateway_moved' => true, 'request_key' => $r['key']]);
     $direct = PaymentLedger::refundPayment($pay2, $money('7.00'), ['gateway_moved' => true, 'transaction_id' => PaymentLedger::REFUND_BEYOND_PREFIX . $r['key']]);
     $afterDirect = $reportsOf($pay2);
@@ -2687,11 +2738,11 @@ echo "\n[RQ51] a held word that came back and was then settled still counts as h
 
 // p262 round 5: a second lane settles at another figure than the hold (55.00): the provider's figure on the row's mark
 // is the one the resolution is matched on.
-$R = array_map(static fn (string $settledAt) => $isolated(static function () use ($settledAt, $unreconciled, $reportOf, $pay2, $order2, $money, $run, $refundRows): array {
+$R = array_map(static fn (string $settledAt) => $isolated(static function () use ($settledAt, $unreconciled, $reportOf, $pay2, $order2, $money, $run, $refundRows, $wonDispute): array {
     $tag = $settledAt === '60.00' ? 'rq51' : 'rq51b';
     [$id, , $chargeback] = $unreconciled($tag);
     PaymentLedger::dismissReportedRefund($pay2, $reportOf($id), 'staff found no such refund at the provider');
-    PaymentLedger::recordReversal(rowId: $chargeback, options: ['transaction_id' => 'won-' . $tag . '-' . $run]);
+    $wonDispute($chargeback);
     // The provider's id of the refund $unreconciled() settled.
     $pid = 'moved-' . $tag . '-' . $run;
     $h = PaymentLedger::holdRefund(reservationId: $id, providerRefundId: $pid, amount: $money('60.00'));
@@ -3106,7 +3157,7 @@ $check('[RQ65] (pin, Cardlink) the same bare gateway_moved booking twice books t
 
 echo "\n[RQ66] the contract gateways read: OUTCOME_UNRECONCILED carries refund_id > 0 exactly when core kept a row it lists (pin)\n";
 
-$R = $isolated(static function () use ($stub, $makeOrder, $payStub, $payStandard, $money, $run): array {
+$R = $isolated(static function () use ($stub, $makeOrder, $payStub, $payStandard, $money, $run, $lostDispute): array {
     $listedRows = static fn (int $paymentId): array => array_values(array_map(
         static fn (array $r): int => (int) substr($r['reportId'], \strlen(PaymentLedger::REPORT_RESERVATION_PREFIX)),
         array_filter(PaymentLedger::unbookedProviderRefundsOfPayment($paymentId)['refunds'], static fn (array $r): bool => str_starts_with($r['reportId'], PaymentLedger::REPORT_RESERVATION_PREFIX)),
@@ -3119,7 +3170,7 @@ $R = $isolated(static function () use ($stub, $makeOrder, $payStub, $payStandard
     // under an id, with no request key: core keeps nothing and lists nothing (the gateway keeps listing its word).
     $o2 = $makeOrder('RQ66B', 100.0);
     $pay = $payStub($o2, 'RQ66B', 100.0);
-    PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('50.00'), options: ['transaction_id' => 'cb-rq66-' . $run]);
+    $lostDispute(paymentId: $pay, amount: $money('50.00'), reference: 'cb-rq66-' . $run);
     $refused = $stub->moved($pay, $money('60.00'), ['gateway_moved' => true, 'transaction_id' => 'rq66-b-' . $run]);
 
     return [
@@ -3132,12 +3183,12 @@ $check('[RQ66] (pin, payments lane B) H kept: UNRECONCILED, refund_id > 0, that 
 
 echo "\n[RQ67] money moved that the books refuse is kept, never refused, on every lane of refundPayment(gateway_moved) (main, round 6)\n";
 
-$R = array_map(static fn (array $lane) => $isolated(static function () use ($lane, $stub, $makeOrder, $payStub, $money, $run, $refundRows, $reportsOf): array {
+$R = array_map(static fn (array $lane) => $isolated(static function () use ($lane, $stub, $makeOrder, $payStub, $money, $run, $refundRows, $reportsOf, $lostDispute, $wonDispute): array {
     [$word, $then] = $lane;
     $order = $makeOrder('RQ67', 100.0);
     $pay = $payStub($order, 'RQ67' . $word . $then, 100.0);
     // 50.00 charged back: the books have 50.00 of room; the provider moved 60.00.
-    $chargeback = PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('50.00'), options: ['transaction_id' => 'cb-rq67-' . $word . $then . '-' . $run]);
+    $chargeback = $lostDispute(paymentId: $pay, amount: $money('50.00'), reference: 'cb-rq67-' . $word . $then . '-' . $run);
     $options = ['gateway_moved' => true] + ($word === 'with id' ? ['transaction_id' => 'rq67-' . $then . '-' . $run] : []);
     $first = $stub->moved($pay, $money('60.00'), $options);
     $kept = [$first['outcome'], $first['refund_id'] > 0, \count($reportsOf($pay)), PaymentLedger::refundStartRefusal(orderId: $order) !== null];
@@ -3145,7 +3196,7 @@ $R = array_map(static fn (array $lane) => $isolated(static function () use ($lan
     $repeat = $stub->moved($pay, $money('60.00'), $options);
     $rows = \count($refundRows($order));
     // The dispute is won: the books have room again; staff Record this refund, or the gateway's retry, books the kept row.
-    PaymentLedger::recordReversal(rowId: (int) $chargeback['row_id'], options: ['transaction_id' => 'won-rq67-' . $word . $then . '-' . $run]);
+    $wonDispute($chargeback);
     $booked = $then === 'record'
         ? PaymentLedger::recordReportedRefund($pay, PaymentLedger::REPORT_RESERVATION_PREFIX . (int) $first['refund_id'])
         : $stub->moved($pay, $money('60.00'), $options);
@@ -3160,7 +3211,7 @@ $check(
 
 echo "\n[RQ68] a word the books already hold under its id stays a duplicate of that row, also when the books are full (pin, payments Stripe F9)\n";
 
-$R = array_map(static fn (string $lane) => $isolated(static function () use ($lane, $stub, $makeOrder, $payStub, $money, $run, $refundRows): array {
+$R = array_map(static fn (string $lane) => $isolated(static function () use ($lane, $stub, $makeOrder, $payStub, $money, $run, $refundRows, $lostDispute): array {
     $order = $makeOrder('RQ68', 100.0);
     $pay = $payStub($order, 'RQ68' . $lane, 100.0);
     $x = 'rq68-' . $lane . '-' . $run;
@@ -3169,7 +3220,7 @@ $R = array_map(static fn (string $lane) => $isolated(static function () use ($la
 
     if ($lane === 'full') {
         // The rest of the payment charged back: no room left in the books.
-        PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('40.00'), options: ['transaction_id' => 'cb-rq68-' . $run]);
+        $lostDispute(paymentId: $pay, amount: $money('40.00'), reference: 'cb-rq68-' . $run);
     }
 
     $rows = \count($refundRows($order));
@@ -3290,7 +3341,7 @@ $check(
 // left to refund on the payment now, the form's maximum (refundFormMaximum()), never the payment's own room alone.
 echo "\n[RQ72] a reservation's 'full' is net of the order's pool and of chargebacks (L17)\n";
 
-$R = $isolated(static function () use ($stub, $makeOrder, $payStub, $money, $run, $pendingRow): array {
+$R = $isolated(static function () use ($stub, $makeOrder, $payStub, $money, $run, $pendingRow, $lostDispute): array {
     $out = [];
     // (a) 80.00 of 100.00 refunded (the payment's remainder 20.00); an order-level pending refund of 3.00 leaves the
     // order 17.00: the form's maximum is 17.00; reserving 17.00 takes everything left.
@@ -3306,20 +3357,20 @@ $R = $isolated(static function () use ($stub, $makeOrder, $payStub, $money, $run
     $o2 = $makeOrder('RQ72B', 100.0);
     $p2 = $payStub($o2, 'RQ72B', 100.0);
     $stub->moved($p2, $money('80.00'), ['gateway_moved' => true, 'transaction_id' => 'rq72b-' . $run]);
-    PaymentLedger::recordChargeback(paymentId: $p2, amount: $money('4.00'), options: ['transaction_id' => 'cb-rq72b-' . $run]);
+    $lostDispute(paymentId: $p2, amount: $money('4.00'), reference: 'cb-rq72b-' . $run);
     $max2 = PaymentLedger::refundFormMaximum($p2)->getMinorUnits();
     $r2 = $stub->reserve($p2, $money('16.00'));
     $o3 = $makeOrder('RQ72C', 100.0);
     $p3 = $payStub($o3, 'RQ72C', 100.0);
     $stub->moved($p3, $money('80.00'), ['gateway_moved' => true, 'transaction_id' => 'rq72c-' . $run]);
-    PaymentLedger::recordChargeback(paymentId: $p3, amount: $money('4.00'), options: ['transaction_id' => 'cb-rq72c-' . $run]);
+    $lostDispute(paymentId: $p3, amount: $money('4.00'), reference: 'cb-rq72c-' . $run);
     $r3 = $stub->reserve($p3, null);
     $out[] = [$max2, $r2['outcome'], $r2['full'], $r3['outcome'], $r3['amount']?->getMinorUnits(), $r3['full']];
     // (c) a part below the form's maximum: not full.
     $o4 = $makeOrder('RQ72D', 100.0);
     $p4 = $payStub($o4, 'RQ72D', 100.0);
     $stub->moved($p4, $money('80.00'), ['gateway_moved' => true, 'transaction_id' => 'rq72d-' . $run]);
-    PaymentLedger::recordChargeback(paymentId: $p4, amount: $money('4.00'), options: ['transaction_id' => 'cb-rq72d-' . $run]);
+    $lostDispute(paymentId: $p4, amount: $money('4.00'), reference: 'cb-rq72d-' . $run);
     $r4 = $stub->reserve($p4, $money('10.00'));
     $out[] = [$r4['outcome'], $r4['full']];
 
@@ -3350,7 +3401,7 @@ $check(
     [
         str_contains($source('Plugin/PaymentsPlugin.php'), 'No lock (OrderMoneyLock, a transaction, a row lock) is ever held across a call to the provider'),
         str_contains($source('Plugin/PaymentsPlugin.php'), 'reserveRefund() FIRST (it decides and reserves under the order\'s lock), then the provider with the reservation\'s key and no lock held'),
-        str_contains($source('Service/Order/OrderMoneyLock.php'), 'NOT for a refund (since 2.1.0)'),
+        str_contains($source('Service/Order/OrderMoneyLock.php'), 'NOT for a refund. A refund start is decided and reserved in the books before the provider is asked'),
         str_contains($ledgerSource, 'OrderMoneyLock::'),
     ],
     [true, true, true, false],
@@ -3402,7 +3453,7 @@ $R = $isolated(static function () use ($pendingRow, $order1, $pay1A, $rowItem): 
     $row = $pendingRow($order1, $pay1A, '12.00');
     $html = LayoutHelper::render('order.unbooked_refunds', ['unbooked' => PaymentLedger::unbookedProviderRefunds(orderId: $order1), 'currency' => Currency::getDefault()], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
 
-    return [str_contains($html, 'data-alfa-refund-reservations'), str_contains($html, htmlspecialchars($rowItem($pay1A, $row, '12.00', 'pending'), ENT_QUOTES, 'UTF-8'))];
+    return [str_contains($html, 'data-refund-reservations'), str_contains($html, htmlspecialchars($rowItem($pay1A, $row, '12.00', 'pending'), ENT_QUOTES, 'UTF-8'))];
 });
 $check('[RQ8] the order screen\'s reservations notice names a pending refund row (payment, row, amount, status, since)', $R, [true, true]);
 
@@ -3821,7 +3872,23 @@ if ($worker !== null) {
 
             if ($variant === 'refused') {
                 // The bank took the rest back: the books hold none of this payment's money, so they refuse both words.
-                PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('160.00'), options: ['transaction_id' => 'rc9cb-' . $run . '-' . $ord]);
+                // This dispute commits, and core would then e-mail the shop's address about it: the address is blank in
+                // this process while it is written, so no e-mail is queued. Outside an isolated arm a dispute core does
+                // not write would end the run with the workers still up: it is printed instead, and the check below
+                // then fails on what the books took.
+                $shopParams = ComponentHelper::getParams('com_alfa');
+                $storeEmail = $shopParams->get('store_email', '');
+                $shopParams->set('store_email', '');
+
+                try {
+                    $charged = $attempt(static fn (): array => $lostDispute(paymentId: $pay, amount: $money('160.00'), reference: 'rc9cb-' . $run . '-' . $ord));
+                } finally {
+                    $shopParams->set('store_email', $storeEmail);
+                }
+
+                if (\is_string($charged)) {
+                    echo '  note the refused variant\'s chargeback was not booked: ', $charged, "\n";
+                }
             }
 
             [$held, $heldError, $a, $b] = $race(
@@ -3921,6 +3988,7 @@ foreach ($after as $t => $count) {
 }
 
 $check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 
 echo "\nrefund-start-reservation: {$pass} passed, {$fail} failed\n";
 

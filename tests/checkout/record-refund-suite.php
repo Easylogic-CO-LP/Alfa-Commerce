@@ -80,6 +80,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -193,7 +194,7 @@ final class P251bStubGateway extends PaymentsPlugin
     {
         $event->add('view_details', 'Details')->readOnly();
         $event->add('refund', 'Refund')->mutating()->startsRefund();
-        $event->add('refund_partial', 'Partial refund')->modal('action_refund_partial', 'Partial refund', 'sm')->startsRefund();
+        $event->add('refund_partial', 'Partial refund')->startsRefund();
     }
 
     public function onExecuteAction($event): void
@@ -246,10 +247,14 @@ $hasTable = (string) $db->setQuery("SHOW TABLES LIKE '{$table}'")->loadResult() 
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-$itemId = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId = 0;
 $quietStatus = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_orders_statuses`
       WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -329,6 +334,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$onceClaims, &$superId
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
 
+    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
+    $guarded(static fn () => OwnProduct::cleanup(db: $db));
+
     if ($addresses !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
     }
@@ -371,6 +379,9 @@ $census = static function () use ($db, $p, $tables): array {
 };
 
 $before = $census();
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rrf' . bin2hex(random_bytes(4))) : 0;
 
 $makeOrder = static function (string $tag) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [
@@ -750,10 +761,16 @@ $check(
     [$recordId . ':' . $A['reportId'], $recordId . ':' . $N['reportId']],
 );
 
-$shape = static function (array $actions, string $id, string $report) use ($field): ?array {
+// The form an action opens is the layout its action page answers when the order screen's button opens it: an action
+// that writes at once is submitted (POST, a one-time key), any other is opened with a GET. Rolled back, so Record this
+// refund books nothing here.
+$formOf = static fn (int $paymentId, object $action): string => $isolated(
+    static fn (): string => $page($paymentId, (string) $action->id, (array) $action->data, $action->mutates ? 'POST' : 'GET')['layout'],
+);
+$shape = static function (array $actions, string $id, string $report) use ($field, $formOf, $stubId): ?array {
     foreach ($actions as $action) {
         if ($action->id === $id && ($action->data[$field] ?? null) === $report) {
-            return ['mutates' => $action->mutates, 'confirm' => $action->requires_confirmation, 'starts refund' => $action->starts_refund, 'posts' => $action->data, 'form' => (string) $action->response_layout, 'label' => $action->label];
+            return ['mutates' => $action->mutates, 'confirm' => $action->requires_confirmation, 'starts refund' => $action->starts_refund, 'posts' => $action->data, 'form' => $formOf($stubId, $action), 'label' => $action->label];
         }
     }
 
@@ -1368,7 +1385,7 @@ $check(
         str_contains($contract, 'ONE rule per provider, never per report'),
         str_contains($contract, 'uses rule 3 for every report of it'),
         // p262: rule 4 is retired (P2-63).
-        str_contains($contract, 'A refund REQUEST this site sends is never listed (the former rule 4 is retired since 2.1.0)'),
+        str_contains($contract, 'A refund REQUEST this site sends is never listed: the core holds it as a reservation in the books, made before the provider is asked (reserveRefund())'),
         str_contains($contract, 'A reportId that starts with REPORT_REQUEST_PREFIX is malformed and holds the block'),
     ],
     [true, true, true, true, true, true, true],
@@ -1448,6 +1465,7 @@ foreach ($after as $t => $count) {
 }
 
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 
 echo "\nrecord-refund: {$pass} passed, {$fail} failed\n";
 
