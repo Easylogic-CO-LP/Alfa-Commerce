@@ -18,6 +18,10 @@
  *         and for all the products {acategory all show=products ...}.
  *   [EW6] the filters read from the part: ticked boxes and prices of 0 or more, in the part's order; an empty or a
  *         negative price, an unticked or a disabled box left out.
+ *   [EW7] manufacturers: cards {amanufacturer 3,5} in the order ticked, Logo and Name unticked logo=0 and name=0,
+ *         nothing with neither; Its products of the first ticked with the Filters part's words (on_sale=1 field5=12),
+ *         count=, order= and link=0, as a category's products write them; a link to the manufacturer's page,
+ *         view=manufacturer&id=3, with no filter, its words, title and new tab as every link's.
  *
  *   node tests/content/editor-window-output.test.mjs        (from the repository, or from the site's com_alfa folder
  *                                                             with the path to the media script as the argument)
@@ -151,6 +155,40 @@ check('[EW6] ticked boxes and prices of 0 or more, in the part\'s order', w.read
     { name: 'field5', param: 'filter[fields][5][]', value: '12' },
 ]);
 check('[EW6] no part: no filter', w.readFilters(null), []);
+
+// [EW7] Manufacturers.
+check('[EW7] one card; several in the order ticked', [w.manufacturerVariable([3], 'card'), w.manufacturerVariable(['9', '3', '5'], 'card')],
+    ['{amanufacturer 3}', '{amanufacturer 9,3,5}']);
+check('[EW7] Logo or Name unticked: logo=0, name=0; both ticked write neither; neither ticked: nothing', [
+    w.manufacturerVariable([3, 5], 'card', { logo: false, name: true }),
+    w.manufacturerVariable([3], 'card', { logo: true, name: false }),
+    w.manufacturerVariable([3], 'card', { logo: true, name: true }),
+    w.manufacturerVariable([3], 'card', { logo: false, name: false }),
+], ['{amanufacturer 3,5 logo=0}', '{amanufacturer 3 name=0}', '{amanufacturer 3}', '']);
+check('[EW7] Its products take the first ticked; Logo and Name are not theirs', [
+    w.manufacturerVariable([3, 5], 'products', { logo: false, name: false }),
+    w.manufacturerVariable(['3'], 'products'),
+], ['{amanufacturer 3 show=products}', '{amanufacturer 3 show=products}']);
+const makerFilters = [
+    { name: 'price_min', param: 'filter[price_min]', value: '10' },
+    { name: 'price_max', param: 'filter[price_max]', value: '50' },
+    { name: 'on_sale', param: 'filter[on_sale]', value: '1' },
+    { name: 'new', param: 'filter[new]', value: '1' },
+    { name: 'featured', param: 'filter[featured]', value: '1' },
+    { name: 'field5', param: 'filter[fields][5][]', value: '12' },
+    { name: 'field5', param: 'filter[fields][5][]', value: '13' },
+];
+check('[EW7] Its products filtered, with how many, the sort and no link after them, in the variable\'s words',
+    w.manufacturerVariable([3], 'products', { filters: makerFilters, number: 4, order: 'price', link: false }),
+    '{amanufacturer 3 show=products price_min=10 price_max=50 on_sale=1 new=1 featured=1 field5=12,13 count=4 order=price link=0}');
+check('[EW7] the products\' words are a category\'s: the same choices give the same words after the name',
+    w.manufacturerVariable([3], 'products', { filters: [makerFilters[2]], number: 8, order: 'newest' }).replace('{amanufacturer 3', ''),
+    w.categoryVariable([31], 'products', { filters: [makerFilters[2]], number: 8, order: 'newest' }).replace('{acategory 31', ''));
+check('[EW7] nothing ticked: nothing', [w.manufacturerVariable([], 'card'), w.manufacturerVariable([], 'products')], ['', '']);
+check('[EW7] a link to the manufacturer\'s page carries its number and no filter', [w.manufacturerAddress(3), w.manufacturerAddress('7')],
+    ['index.php?option=com_alfa&view=manufacturer&id=3', 'index.php?option=com_alfa&view=manufacturer&id=7']);
+check('[EW7] the link in the text, its words, title and new tab as every link\'s', w.link(w.manufacturerAddress(3), 'Brembo & co', 'Our "brakes"', true),
+    '<a href="index.php?option=com_alfa&amp;view=manufacturer&amp;id=3" title="Our &quot;brakes&quot;" target="_blank" rel="noopener">Brembo &amp; co</a>');
 
 console.log("\neditor window output: " + pass + ' passed, ' + fail + ' failed');
 process.exit(fail === 0 ? 0 : 1);

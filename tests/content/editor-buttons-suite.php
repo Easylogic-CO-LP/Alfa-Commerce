@@ -5,14 +5,15 @@
  *
  * Alfa Commerce's system plugin sets up one button, Alfa Commerce, on the administrator's editors (EditorButtons). It
  * opens one window (EditorWindow) with a tab per kind of thing a text can hold: Products (a product's Link, Card or
- * Parts), Categories (cards, subcategories, products, path or a link, with filters) and Fields ({afield 3}, only where a
- * field variable means something). What a choice puts is written by the window's script into "Will put in the text:";
+ * Parts), Categories (cards, subcategories, products, path or a link, with filters), Manufacturers (cards, products
+ * with filters, or a link) and Fields ({afield 3}, only where a field variable means something). What a choice puts is written by the window's script into "Will put in the text:";
  * the script's own output is proven by tests/content/editor-window-output.test.mjs (node). Every arm here runs the real
  * path: the button as the editor asks it, and the window's pages rendered by their views from a request.
  *
  *   [EB1] ★ one button on every editor of the administrator, opening the window on its Products tab for that editor
- *         and screen; the Fields tab only on a product's, a page section's, a category's, a manufacturer's and an
- *         article's screen, opening there on the product's own fields, each page's product, or the products to choose.
+ *         and screen; the tabs Products, Categories and Manufacturers on every screen; the Fields tab only on a
+ *         product's, a page section's, a category's, a manufacturer's and an article's screen, opening there on the
+ *         product's own fields, each page's product, or the products to choose.
  *   [EB2] the button is left out where the editor's field leaves it out by its name, and for a user without access to
  *         Alfa Commerce.
  *   [EB3] ★ the Products tab: each row carries the product's number, name, plain address in its main category and its
@@ -34,12 +35,19 @@
  *         request of the address the window writes, reads the filters and lists the matching products alone.
  *   [EB10] ★ a stored link is shown as the page's address: Joomla's System SEF plugin rewrites the escaped plain
  *         address on the site, the title, the new tab and the words kept, and the site's router reads it back to the
- *         product, the category and its filters.
+ *         product, the category and its filters, and the manufacturer.
+ *   [EB11] ★ the Manufacturers tab: the manufacturers with the list's search, each ticked by its number with its name
+ *         and its Filters page; Show: Manufacturer card, Its products, Link; Logo and Name ticked; How many, the link
+ *         after the products and the sorts; Filters for Its products only, the manufacturer's page reading no filter;
+ *         its search keeps the window. A manufacturer's Filters page: Its products alone, no manufacturers, the fields
+ *         its products carry with their values, new, featured, and the prices only where the shop shows them. The tab
+ *         asks the permission of the Manufacturers list: a user without it has every other tab and not this one.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two published categories, four products of this run's own (one with a published and an unpublished
- * variant, one in the second category), two manufacturers, and informational choice fields scoped to the categories,
+ * variant, one in the second category), two manufacturers (the first making two products, the second the other two),
+ * and informational choice fields scoped to the categories,
  * Colour and Finish offered by the filters, Size not, and a field the variants are made of; all written inside the
  * fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The user is the
  * first Super User.
@@ -65,6 +73,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EditorButtons;
 use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -435,9 +444,9 @@ try {
         '[EB1] ★ the Fields tab only where a field variable means something: a product, a page section, a category, a manufacturer, an article',
         $tabs,
         [
-            'product' => ['products', 'categories', 'fields'], 'section' => ['products', 'categories', 'fields'],
-            'article' => ['products', 'categories', 'fields'], 'category' => ['products', 'categories', 'fields'],
-            'manufacturer' => ['products', 'categories', 'fields'], 'module' => ['products', 'categories'],
+            'product' => ['products', 'categories', 'manufacturers', 'fields'], 'section' => ['products', 'categories', 'manufacturers', 'fields'],
+            'article' => ['products', 'categories', 'manufacturers', 'fields'], 'category' => ['products', 'categories', 'manufacturers', 'fields'],
+            'manufacturer' => ['products', 'categories', 'manufacturers', 'fields'], 'module' => ['products', 'categories', 'manufacturers'],
         ],
     );
     check(
@@ -482,7 +491,7 @@ try {
             \count($elements($productsTab['html'], 'data-ew-insert')),
             $app->getDocument()->getWebAssetManager()->isAssetActive('script', 'com_alfa.editor-window'),
         ],
-        [['link', 'card', 'parts'], ['products' => true, 'categories' => false, 'fields' => false], true, 1, true],
+        [['link', 'card', 'parts'], ['products' => true, 'categories' => false, 'manufacturers' => false, 'fields' => false], true, 1, true],
     );
     check(
         '[EB3] the Link panel asks the words (required), a title and a new tab; the Parts panel ticks the parts, Links to the product ticked',
@@ -848,6 +857,7 @@ try {
         'product' => $ownHref,
         'category' => $base,
         'filtered' => $filtered,
+        'manufacturer' => 'index.php?option=com_alfa&view=manufacturer&id=' . $makerOne,
     ];
 
     if ($generalListing) {
@@ -921,6 +931,7 @@ try {
             'product' => ['com_alfa', 'item', $own, $category, []],
             'category' => ['com_alfa', 'items', 0, $category, []],
             'filtered' => ['com_alfa', 'items', 0, $category, ['manufacturer' => [(string) $makerOne], 'fields' => [$colourId => [(string) $red]]]],
+            'manufacturer' => ['com_alfa', 'manufacturer', $makerOne, 0, []],
         ];
 
         if ($generalListing) {
@@ -928,11 +939,146 @@ try {
         }
 
         check(
-            '[EB10] ★ and each address leads back to the product or the category, the filters kept, as the site\'s router reads it',
+            '[EB10] ★ and each address leads back to the product, the category, the manufacturer, the filters kept, as the site\'s router reads it',
             $sef['parsed'] ?? null,
             $wanted,
         );
     }
+
+    // [EB11] The Manufacturers tab.
+    $manufacturersTab = $modal('Manufacturers', ['context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => $run]]);
+    check('[EB11] fixture: the Manufacturers tab draws in this process', $manufacturersTab['error'], null);
+    $makerTicks = array_map(
+        static fn (array $tick): array => [(int) $tick['value'], $tick['data-ew-name'], $step($queryOf($tick['data-ew-filters-address'])), (int) ($queryOf($tick['data-ew-filters-address'])['filters'] ?? 0)],
+        $elements($manufacturersTab['html'], 'data-ew-manufacturer'),
+    );
+    usort($makerTicks, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+    $makersPage = ['manufacturers', 'modal', 0, 0, 'com_content.article', $editor];
+    check(
+        '[EB11] ★ the manufacturers the search finds, each ticked by its number with its name and its Filters page',
+        $makerTicks,
+        [
+            [$makers['one'], 'EB maker one ' . $run, $makersPage, $makers['one']],
+            [$makers['two'], 'EB maker two ' . $run, $makersPage, $makers['two']],
+        ],
+    );
+    preg_match('/<select\b[^>]*\sdata-ew-order[^>]*>(.*?)<\/select>/s', $manufacturersTab['html'], $makerSelect);
+    preg_match_all('/<option value="([^"]*)"/', $makerSelect[1] ?? '', $makerSorts);
+    $makerOptions = $elements($manufacturersTab['html'], 'data-ew-option');
+    check(
+        '[EB11] ★ Show: Manufacturer card, Its products, Link; Logo and Name ticked, the link after the products ticked; How many up to the cards\' most; the sorts by their words',
+        [
+            array_column($elements($manufacturersTab['html'], 'data-ew-show'), 'value'),
+            array_map(static fn (array $box): array => [$box['data-ew-option'], isset($box['checked'])], $makerOptions),
+            (int) ($elements($manufacturersTab['html'], 'data-ew-number')[0]['max'] ?? 0),
+            $makerSorts[1],
+        ],
+        [
+            ['card', 'products', 'link'],
+            [['logo', true], ['name', true], ['link', true]],
+            ProductCards::CATEGORY_COUNT_MAX,
+            ['', ...array_keys(FilterChoices::sorts())],
+        ],
+    );
+    $makerRoot = $elements($manufacturersTab['html'], 'data-ew-editor')[0] ?? [];
+    check(
+        '[EB11] ★ Filters only for Its products (the manufacturer\'s page reads no filter, so a link takes none); the tabs, Manufacturers the page\'s; the Link panel and Insert',
+        [
+            array_column($elements($manufacturersTab['html'], 'data-ew-for-show'), 'data-ew-for-show'),
+            \count($elements($manufacturersTab['html'], 'data-ew-filters-go')),
+            str_contains($manufacturersTab['html'], 'data-ew-for-show="products link"'),
+            array_map(static fn (array $tab): bool => $tab[0], $tabsOf($manufacturersTab['html'])),
+            [$makerRoot['data-ew-editor'] ?? null, isset($makerRoot['data-ew-manufacturer-filters-for'])],
+            [\count($elements($manufacturersTab['html'], 'data-ew-link')), \count($elements($manufacturersTab['html'], 'data-ew-insert'))],
+        ],
+        [
+            ['card', 'products', 'products', 'products', 'products'],
+            1,
+            false,
+            ['products' => false, 'categories' => false, 'manufacturers' => true, 'fields' => false],
+            [$editor, false],
+            [3, 1],
+        ],
+    );
+    check(
+        '[EB11] its search keeps the window: the form posts to the Manufacturers tab for the same screen and editor',
+        $step($queryOf((string) (preg_match('/<form action="([^"]*)"/', $manufacturersTab['html'], $makerForm) === 1 ? $makerForm[1] : ''))),
+        $makersPage,
+    );
+
+    // A manufacturer's Filters page: the choices of the list of its products.
+    $makerFilters = static function (int $makerId) use ($modal, $editor, $elements, $filterBoxes): array {
+        $page = $modal('Manufacturers', ['context' => 'com_content.article', 'editor' => $editor, 'filters' => (string) $makerId]);
+        $root = $elements($page['html'], 'data-ew-editor')[0] ?? [];
+
+        return [
+            'error' => $page['error'],
+            'for' => [$root['data-ew-manufacturer-filters-for'] ?? null, $root['data-ew-manufacturer-filters-name'] ?? null],
+            'shows' => array_column($elements($page['html'], 'data-ew-show'), 'value'),
+            'ticks' => \count($elements($page['html'], 'data-ew-manufacturer')),
+            'boxes' => $filterBoxes($page['html']),
+        ];
+    };
+    $oneFilters = $makerFilters($makers['one']);
+    $twoFilters = $makerFilters($makers['two']);
+    check('[EB11] fixture: a manufacturer\'s Filters page draws in this process', [$oneFilters['error'], $twoFilters['error']], [null, null]);
+    check(
+        '[EB11] ★ a manufacturer\'s Filters page names it and offers Its products alone, no list and no manufacturers to choose',
+        [$oneFilters['for'], $oneFilters['shows'], $oneFilters['ticks'], isset($oneFilters['boxes']['manufacturer'])],
+        [[(string) $makers['one'], 'EB maker one ' . $run], ['products'], 0, false],
+    );
+    check(
+        '[EB11] ★ the fields the manufacturer\'s products carry, with their values: maker one Colour\'s two, not Finish; maker two Colour\'s Red and Finish\'s Matte',
+        [
+            $sorted($oneFilters['boxes']['field' . $colourId] ?? []),
+            isset($oneFilters['boxes']['field' . $finishId]),
+            $twoFilters['boxes']['field' . $colourId] ?? null,
+            $twoFilters['boxes']['field' . $finishId] ?? null,
+            isset($oneFilters['boxes']['field' . $sizeId]) || isset($twoFilters['boxes']['field' . $sizeId]),
+        ],
+        [
+            $sorted([['filter[fields][' . $colourId . '][]', (string) $colour['values']['Red']], ['filter[fields][' . $colourId . '][]', (string) $colour['values']['Blue & Grey']]]),
+            false,
+            [['filter[fields][' . $colourId . '][]', (string) $colour['values']['Red']]],
+            [['filter[fields][' . $finishId . '][]', (string) $finish['values']['Matte']]],
+            false,
+        ],
+    );
+    check(
+        '[EB11] ★ new and featured; the prices and on sale only where the shop shows prices (' . ($sells ? 'this one does' : 'this one does not') . ')',
+        [
+            $oneFilters['boxes']['new'] ?? null, $oneFilters['boxes']['featured'] ?? null,
+            $oneFilters['boxes']['price_min'] ?? null, $oneFilters['boxes']['price_max'] ?? null, $oneFilters['boxes']['on_sale'] ?? null,
+        ],
+        [
+            [['filter[new]', '1']], [['filter[featured]', '1']],
+            $sells ? [['filter[price_min]', '']] : null, $sells ? [['filter[price_max]', '']] : null, $sells ? [['filter[on_sale]', '1']] : null,
+        ],
+    );
+
+    // The tab's permission: the Manufacturers list's.
+    $withoutMakers = new class () extends User {
+        public function authorise($action, $assetname = null)
+        {
+            return $action !== 'alfa.manufacturers.view';
+        }
+    };
+    $articleWindow = new EditorWindow(screen: 'com_content.article', editor: $editor);
+    check(
+        '[EB11] ★ the tab asks the permission of the Manufacturers list: without it every other tab, not this one',
+        [
+            AlfaHelper::screenPermission(view: 'manufacturers', layout: 'modal'),
+            array_keys($articleWindow->tabs(user: $withoutMakers)),
+            array_keys($articleWindow->tabs(user: $superUser)),
+            $step($queryOf($articleWindow->tabs(user: $superUser)[EditorWindow::TAB_MANUFACTURERS] ?? '')),
+        ],
+        [
+            ['section' => 'manufacturers', 'action' => 'view'],
+            ['products', 'categories', 'fields'],
+            ['products', 'categories', 'manufacturers', 'fields'],
+            $makersPage,
+        ],
+    );
 } finally {
     Factory::$application = $app;
     $fx->rollback();
