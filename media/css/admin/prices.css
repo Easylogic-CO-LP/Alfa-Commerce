@@ -9,7 +9,7 @@
  * Container queries reflow the grid for narrow contexts (Studio iframe).
  */
 
-:where(#alfa-app) .prices {
+:where(.alfa-app) .prices {
   --price-ink: var(--body-color, #1f2327);
   --price-soft: var(--secondary-color, #5a6169);
   --price-line: var(--border-color, #d8dce1);
@@ -26,13 +26,13 @@
   container-type: inline-size;
 }
 
-:where(#alfa-app) .prices .form-control-sm,
-:where(#alfa-app) .prices .form-select-sm {
+:where(.alfa-app) .prices .form-control-sm,
+:where(.alfa-app) .prices .form-select-sm {
   height: var(--price-control);
   min-height: 0;
 }
 
-:where(#alfa-app) .prices .price-row {
+:where(.alfa-app) .prices .price-row {
   position: relative;
   background: var(--price-canvas);
   border: 1px solid var(--price-line);
@@ -42,13 +42,13 @@
 }
 
 /* Inactive rules fade; the switch state is visible at a glance. */
-:where(#alfa-app) .prices .price-row:has(.price-active input[type="checkbox"]:not(:checked)) {
+:where(.alfa-app) .prices .price-row:has(.price-active input[type="checkbox"]:not(:checked)) {
   opacity: 0.62;
 }
 
 /* Header bar: Enabled + delete */
 /* Bleeds over the card padding so it spans edge to edge. */
-:where(#alfa-app) .prices .price-head {
+:where(.alfa-app) .prices .price-head {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -63,12 +63,12 @@
 
 /* Combination header: mode + pipeline chips on the left, the controls (Enabled /
    copy / delete) pushed to the right. */
-:where(#alfa-app) .prices .price-head-chips {
+:where(.alfa-app) .prices .price-head-chips {
   margin-right: auto;
   flex-wrap: wrap;
 }
 
-:where(#alfa-app) .prices .price-active {
+:where(.alfa-app) .prices .price-active {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -79,12 +79,12 @@
   user-select: none;
 }
 
-:where(#alfa-app) .prices .price-active input[type="checkbox"] {
+:where(.alfa-app) .prices .price-active input[type="checkbox"] {
   margin: 0;
 }
 
 /* The three-column grid */
-:where(#alfa-app) .prices .price-line {
+:where(.alfa-app) .prices .price-line {
   display: grid;
   grid-template-columns: minmax(13rem, 17rem) minmax(0, 1.25fr) minmax(0, 1fr);
   column-gap: 1.5rem;
@@ -93,14 +93,14 @@
 
 /* The Studio popup stacks the clusters (Amount / Conditions / Applies-to) each
    on its own full-width row. */
-:where(#alfa-app) .studio .price-line {
+:where(.alfa-app) .studio .price-line {
   display: flex;
   flex-direction: column;
   gap: 1.1rem;
   align-items: stretch;
 }
 
-:where(#alfa-app) .prices .price-cluster {
+:where(.alfa-app) .prices .price-cluster {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -109,7 +109,7 @@
   min-width: 0;
 }
 
-:where(#alfa-app) .prices .price-cluster::before {
+:where(.alfa-app) .prices .price-cluster::before {
   content: attr(data-caption);
   position: absolute;
   top: 0;
@@ -122,29 +122,29 @@
 }
 
 /* Hairlines between the columns. */
-:where(#alfa-app) .prices .price-line > .price-cluster + .price-cluster {
+:where(.alfa-app) .prices .price-line > .price-cluster + .price-cluster {
   border-left: 1px solid var(--price-line-soft);
   padding-left: 1.5rem;
 }
 
-:where(#alfa-app) .prices .price-line > .price-cluster + .price-cluster::before {
+:where(.alfa-app) .prices .price-line > .price-cluster + .price-cluster::before {
   left: 1.5rem;
 }
 
 /* Studio: clusters are stacked, so the divider becomes a top hairline. */
-:where(#alfa-app) .studio .price-line > .price-cluster + .price-cluster {
+:where(.alfa-app) .studio .price-line > .price-cluster + .price-cluster {
   border-left: 0;
   border-top: 1px solid var(--price-line-soft);
   padding-left: 0;
   padding-top: 1.45rem;
 }
 
-:where(#alfa-app) .studio .price-line > .price-cluster + .price-cluster::before {
+:where(.alfa-app) .studio .price-line > .price-cluster + .price-cluster::before {
   left: 0;
 }
 
 /* Main item: the amount controls stack vertically. */
-:where(#alfa-app) .prices .price-cluster-amount {
+:where(.alfa-app) .prices .price-cluster-amount {
   flex-direction: column;
   align-items: flex-start;
 }
@@ -152,7 +152,7 @@
 /* In the combination Studio popup the amount controls flow inline like the grid
    quick edit: mode, price/amount, apply-on and final on the same line (wrapping
    only when they don't fit). Same specificity, declared later, so it wins here. */
-:where(#alfa-app) .studio .price-cluster-amount {
+:where(.alfa-app) .studio .price-cluster-amount {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -160,14 +160,14 @@
 }
 
 /* Column clusters: rows stacked vertically with inline labels. */
-:where(#alfa-app) .prices .price-cluster-col {
+:where(.alfa-app) .prices .price-cluster-col {
   flex-direction: column;
   align-items: stretch;
   gap: 0.45rem;
 }
 
 /* Studio: each cluster has a full-width row, so its fields flow horizontally. */
-:where(#alfa-app) .studio .price-cluster-col {
+:where(.alfa-app) .studio .price-cluster-col {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -176,58 +176,58 @@
 
 /* Studio: the Conditions cells (quantity range + active window) sit on one line,
    wrapping to two only on small screens; the quantity number inputs stay narrow. */
-:where(#alfa-app) .studio .price-cluster-col .price-cell {
+:where(.alfa-app) .studio .price-cluster-col .price-cell {
   flex: 0 1 auto;
 }
 
-:where(#alfa-app) .studio .price-cluster .range-pair > input[type="number"] {
+:where(.alfa-app) .studio .price-cluster .range-pair > input[type="number"] {
   max-width: 4.75rem;
 }
 
-:where(#alfa-app) .prices .price-inline {
+:where(.alfa-app) .prices .price-inline {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
 }
 
-:where(#alfa-app) .prices .price-inline > label {
+:where(.alfa-app) .prices .price-inline > label {
   flex: 0 0 5.2rem;
   font-size: 0.72rem;
   color: var(--price-soft);
   margin: 0;
 }
 
-:where(#alfa-app) .prices .price-inline .form-select {
+:where(.alfa-app) .prices .price-inline .form-select {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 22rem;
 }
 
 /* Cells (Amount column) */
-:where(#alfa-app) .prices .price-cell > label,
-:where(#alfa-app) .prices .price-cell > .price-cell-caption {
+:where(.alfa-app) .prices .price-cell > label,
+:where(.alfa-app) .prices .price-cell > .price-cell-caption {
   display: block;
   font-size: 0.72rem;
   color: var(--price-soft);
   margin-bottom: 0.15rem;
 }
 
-:where(#alfa-app) .prices .form-control-sm,
-:where(#alfa-app) .prices .form-select-sm {
+:where(.alfa-app) .prices .form-control-sm,
+:where(.alfa-app) .prices .form-select-sm {
   font-variant-numeric: tabular-nums;
 }
 
 /* An active override bypasses the regular price pipeline: mute the
    Price/Final pair and the discount chips (discounts never apply). */
-:where(#alfa-app) .prices .price-row:not([data-override=""]) .price-cell:has([data-price-value]),
-:where(#alfa-app) .prices .price-row:not([data-override=""]) .price-cell:has([data-price-final]),
-:where(#alfa-app) .prices .price-row:not([data-override=""]) [data-price-discounts] {
+:where(.alfa-app) .prices .price-row:not([data-override=""]) .price-cell:has([data-price-value]),
+:where(.alfa-app) .prices .price-row:not([data-override=""]) .price-cell:has([data-price-final]),
+:where(.alfa-app) .prices .price-row:not([data-override=""]) [data-price-discounts] {
   opacity: 0.4;
 }
 
 /* The computed other end of the pinned custom-discount price. */
-:where(#alfa-app) .prices .override-hint {
+:where(.alfa-app) .prices .override-hint {
   margin-top: 0.2rem;
   font-size: 0.72rem;
   color: var(--price-soft);
@@ -237,11 +237,11 @@
 /* The sale on one line under the three choices, as in the variants grid: the cycle
    button, right after it the one input it names, then the other figure as quiet
    text. The row's data-sale-by says which input is typed in; the other is not shown. */
-:where(#alfa-app) .prices .sale-by {
+:where(.alfa-app) .prices .sale-by {
   margin-top: 0.3rem;
 }
 
-:where(#alfa-app) .prices .sale-line {
+:where(.alfa-app) .prices .sale-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -251,26 +251,26 @@
 /* The cycle button keeps one width whichever word it shows, wide enough for the
    longer of Amount and Percent in English and Greek, so the input after it does not
    move when it is clicked; fully rounded, as in the variants grid. */
-:where(#alfa-app) .prices .sale-line .sale-by-cycle button {
+:where(.alfa-app) .prices .sale-line .sale-by-cycle button {
   min-width: 4.4rem;
   border-radius: var(--price-radius);
 }
 
 /* The amount and the percent input sit at the same place, each a pill of its own like
    the button, never joined to it: the input does not move between the two words. */
-:where(#alfa-app) .prices .sale-by .sale-line .form-control {
+:where(.alfa-app) .prices .sale-by .sale-line .form-control {
   flex: 0 1 6.5rem;
   min-width: 4.5rem;
   margin-left: 0;
   border-radius: var(--price-radius);
 }
 
-:where(#alfa-app) .prices .price-row[data-sale-by="amount"] .sale-percent,
-:where(#alfa-app) .prices .price-row[data-sale-by="percent"] .sale-amount {
+:where(.alfa-app) .prices .price-row[data-sale-by="amount"] .sale-percent,
+:where(.alfa-app) .prices .price-row[data-sale-by="percent"] .sale-amount {
   display: none;
 }
 
-:where(#alfa-app) .prices .sale-figure {
+:where(.alfa-app) .prices .sale-figure {
   font-size: 0.8rem;
   color: var(--price-soft);
   font-variant-numeric: tabular-nums;
@@ -278,12 +278,12 @@
 }
 
 /* More than half the price off, or a sale above the price. */
-:where(#alfa-app) .prices .sale-figure[data-warns] {
+:where(.alfa-app) .prices .sale-figure[data-warns] {
   color: var(--warning, #ffb514);
 }
 
 /* Chip lines: taxes under Final price, discounts in the today-cell. */
-:where(#alfa-app) .prices .chip-line {
+:where(.alfa-app) .prices .chip-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -291,8 +291,8 @@
   margin-top: 0.25rem;
 }
 
-:where(#alfa-app) .prices .chip-line .applied-tax,
-:where(#alfa-app) .prices .chip-line .applied-discount {
+:where(.alfa-app) .prices .chip-line .applied-tax,
+:where(.alfa-app) .prices .chip-line .applied-discount {
   padding: 0.08rem 0.5rem;
   border-radius: 999px;
   border: 1px solid var(--price-line);
@@ -302,23 +302,23 @@
   white-space: nowrap;
 }
 
-:where(#alfa-app) .prices .chip-line .applied-discount {
+:where(.alfa-app) .prices .chip-line .applied-discount {
   border-color: var(--price-gold);
   color: var(--warning-text-emphasis, #7d5e23);
   background: var(--warning-bg-subtle, #fbf7ee);
 }
 
 /* Today's selling price figure. */
-:where(#alfa-app) .prices .chip-line [data-price-current] {
+:where(.alfa-app) .prices .chip-line [data-price-current] {
   font-size: 0.9rem;
   color: var(--price-ink);
   font-variant-numeric: tabular-nums;
 }
 
 /* Segmented three-state (Override: Off / Starting / Final) */
-:where(#alfa-app) .prices .seg-group,
-:where(#alfa-app) .combi-tools .seg-group,
-:where(#alfa-app) .combinations .seg-group {
+:where(.alfa-app) .prices .seg-group,
+:where(.alfa-app) .combi-tools .seg-group,
+:where(.alfa-app) .combinations .seg-group {
   display: inline-flex;
   border: 1px solid var(--price-line, var(--alfa-line));
   border-radius: var(--price-radius, var(--border-radius, 0.25rem));
@@ -326,30 +326,30 @@
   background: var(--card-bg, #fff);
 }
 
-:where(#alfa-app) .prices .seg,
-:where(#alfa-app) .combi-tools .seg,
-:where(#alfa-app) .combinations .seg {
+:where(.alfa-app) .prices .seg,
+:where(.alfa-app) .combi-tools .seg,
+:where(.alfa-app) .combinations .seg {
   position: relative;
   display: flex;
   margin: 0;
 }
 
 /* The segments stand as tall as the row's other controls; each label fills its segment. */
-:where(#alfa-app) .prices .seg-group {
+:where(.alfa-app) .prices .seg-group {
   height: var(--price-control);
   align-items: stretch;
 }
 
-:where(#alfa-app) .prices .seg span {
+:where(.alfa-app) .prices .seg span {
   display: flex;
   align-items: center;
   padding-top: 0;
   padding-bottom: 0;
 }
 
-:where(#alfa-app) .prices .seg input,
-:where(#alfa-app) .combi-tools .seg input,
-:where(#alfa-app) .combinations .seg input {
+:where(.alfa-app) .prices .seg input,
+:where(.alfa-app) .combi-tools .seg input,
+:where(.alfa-app) .combinations .seg input {
   position: absolute;
   inset: 0;
   opacity: 0;
@@ -357,9 +357,9 @@
   margin: 0;
 }
 
-:where(#alfa-app) .prices .seg span,
-:where(#alfa-app) .combi-tools .seg span,
-:where(#alfa-app) .combinations .seg span {
+:where(.alfa-app) .prices .seg span,
+:where(.alfa-app) .combi-tools .seg span,
+:where(.alfa-app) .combinations .seg span {
   display: block;
   padding: 0.24rem 0.7rem;
   font-size: 0.74rem;
@@ -369,37 +369,37 @@
   transition: all 0.15s ease;
 }
 
-:where(#alfa-app) .prices .seg + .seg span,
-:where(#alfa-app) .combi-tools .seg + .seg span,
-:where(#alfa-app) .combinations .seg + .seg span {
+:where(.alfa-app) .prices .seg + .seg span,
+:where(.alfa-app) .combi-tools .seg + .seg span,
+:where(.alfa-app) .combinations .seg + .seg span {
   border-left: 1px solid var(--price-line, var(--alfa-line));
 }
 
-:where(#alfa-app) .prices .seg input:checked + span,
-:where(#alfa-app) .combi-tools .seg input:checked + span,
-:where(#alfa-app) .combinations .seg input:checked + span {
+:where(.alfa-app) .prices .seg input:checked + span,
+:where(.alfa-app) .combi-tools .seg input:checked + span,
+:where(.alfa-app) .combinations .seg input:checked + span {
   background: var(--price-ink, var(--alfa-ink));
   color: var(--body-bg, #fff);
 }
 
-:where(#alfa-app) .prices .seg input:focus-visible + span,
-:where(#alfa-app) .combi-tools .seg input:focus-visible + span,
-:where(#alfa-app) .combinations .seg input:focus-visible + span {
+:where(.alfa-app) .prices .seg input:focus-visible + span,
+:where(.alfa-app) .combi-tools .seg input:focus-visible + span,
+:where(.alfa-app) .combinations .seg input:focus-visible + span {
   outline: 2px solid var(--price-gold, var(--alfa-gold));
   outline-offset: -2px;
 }
 
 /* Operation cycler: current op as a prefix button, click to cycle */
-:where(#alfa-app) .prices .op-cycle,
-:where(#alfa-app) .combi-tools .op-cycle,
-:where(#alfa-app) .combinations .op-cycle {
+:where(.alfa-app) .prices .op-cycle,
+:where(.alfa-app) .combi-tools .op-cycle,
+:where(.alfa-app) .combinations .op-cycle {
   display: inline-flex;
   flex: 0 0 auto;
 }
 
-:where(#alfa-app) .prices .op-cycle button,
-:where(#alfa-app) .combi-tools .op-cycle button,
-:where(#alfa-app) .combinations .op-cycle button {
+:where(.alfa-app) .prices .op-cycle button,
+:where(.alfa-app) .combi-tools .op-cycle button,
+:where(.alfa-app) .combinations .op-cycle button {
   min-width: 2.4rem;
   padding: 0.24rem 0.35rem;
   border: 1px solid var(--price-ink, var(--alfa-ink));
@@ -413,15 +413,15 @@
   transition: background 0.15s ease;
 }
 
-:where(#alfa-app) .prices .op-cycle button:hover,
-:where(#alfa-app) .combi-tools .op-cycle button:hover,
-:where(#alfa-app) .combinations .op-cycle button:hover {
+:where(.alfa-app) .prices .op-cycle button:hover,
+:where(.alfa-app) .combi-tools .op-cycle button:hover,
+:where(.alfa-app) .combinations .op-cycle button:hover {
   background: var(--price-gold, var(--alfa-gold));
   border-color: var(--price-gold, var(--alfa-gold));
 }
 
 /* Every cycle button of a row, joined or standalone, is as tall as the row's inputs. */
-:where(#alfa-app) .prices .op-cycle button {
+:where(.alfa-app) .prices .op-cycle button {
   height: var(--price-control);
   padding-top: 0;
   padding-bottom: 0;
@@ -429,33 +429,33 @@
 
 /* Mode cycler (set <-> adjust): a standalone toggle, so fully rounded and wide
    enough for the word: the outer-grid look brought into the Studio editor. */
-:where(#alfa-app) .prices .mode-cycle button {
+:where(.alfa-app) .prices .mode-cycle button {
   min-width: 4.4rem;
   border-radius: var(--price-radius);
 }
 
 /* The amount joins the cycler as one control. */
-:where(#alfa-app) .prices .op-cycle + .form-control,
-:where(#alfa-app) .combi-tools .op-cycle + .form-control,
-:where(#alfa-app) .combinations .op-cycle + .form-control,
-:where(#alfa-app) .prices .amount-line .adjust-only + .form-control {
+:where(.alfa-app) .prices .op-cycle + .form-control,
+:where(.alfa-app) .combi-tools .op-cycle + .form-control,
+:where(.alfa-app) .combinations .op-cycle + .form-control,
+:where(.alfa-app) .prices .amount-line .adjust-only + .form-control {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
   margin-left: -1px;
 }
 
-:where(#alfa-app) .prices .amount-line {
+:where(.alfa-app) .prices .amount-line {
   display: flex;
   align-items: stretch;
 }
 
-:where(#alfa-app) .prices .amount-line .form-control {
+:where(.alfa-app) .prices .amount-line .form-control {
   flex: 1 1 auto;
   min-width: 0;
 }
 
 /* Joined range pair: [from] - [to] reads as one control. */
-:where(#alfa-app) .prices .range-pair {
+:where(.alfa-app) .prices .range-pair {
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -463,27 +463,27 @@
   min-width: 0;
 }
 
-:where(#alfa-app) .prices .range-pair > span {
+:where(.alfa-app) .prices .range-pair > span {
   color: var(--price-soft);
 }
 
-:where(#alfa-app) .prices .range-pair > input {
+:where(.alfa-app) .prices .range-pair > input {
   flex: 1 1 0;
   min-width: 0;
 }
 
-:where(#alfa-app) .prices .range-pair .field-calendar {
+:where(.alfa-app) .prices .range-pair .field-calendar {
   flex: 1 1 0;
   min-width: 0;
 }
 
-:where(#alfa-app) .prices .field-calendar .input-group {
+:where(.alfa-app) .prices .field-calendar .input-group {
   flex-wrap: nowrap;
 }
 
 /* Calendar renders full-size controls; shrink them to the row's control height,
    beside the quantity inputs of the same height. */
-:where(#alfa-app) .prices .field-calendar .form-control {
+:where(.alfa-app) .prices .field-calendar .form-control {
   min-width: 0;
   height: var(--price-control);
   min-height: 0;
@@ -491,7 +491,7 @@
   font-size: 0.8rem;
 }
 
-:where(#alfa-app) .prices .field-calendar .btn {
+:where(.alfa-app) .prices .field-calendar .btn {
   display: inline-flex;
   align-items: center;
   height: var(--price-control);
@@ -505,11 +505,11 @@
 /* Two columns: Amount | Conditions, Applies-to spans below and flows side by
    side. The corner drops into normal flow. */
 @container (max-width: 68rem) {
-  :where(#alfa-app) .prices .price-line {
+  :where(.alfa-app) .prices .price-line {
     grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr);
   }
 
-  :where(#alfa-app) .prices .price-line > .price-cluster:last-child {
+  :where(.alfa-app) .prices .price-line > .price-cluster:last-child {
     grid-column: 1 / -1;
     flex-direction: row;
     flex-wrap: wrap;
@@ -521,12 +521,12 @@
     padding-top: 1.45rem;
   }
 
-  :where(#alfa-app) .prices .price-line > .price-cluster:last-child::before {
+  :where(.alfa-app) .prices .price-line > .price-cluster:last-child::before {
     left: 0;
     top: 0.4rem;
   }
 
-  :where(#alfa-app) .prices .price-line > .price-cluster:last-child .price-inline {
+  :where(.alfa-app) .prices .price-line > .price-cluster:last-child .price-inline {
     flex: 1 1 16rem;
     max-width: 24rem;
   }
@@ -534,11 +534,11 @@
 
 /* Single column: everything stacks. */
 @container (max-width: 44rem) {
-  :where(#alfa-app) .prices .price-line {
+  :where(.alfa-app) .prices .price-line {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  :where(#alfa-app) .prices .price-line > .price-cluster + .price-cluster {
+  :where(.alfa-app) .prices .price-line > .price-cluster + .price-cluster {
     border-left: 0;
     border-top: 1px solid var(--price-line-soft);
     margin-top: 0.8rem;
@@ -546,17 +546,17 @@
     padding-top: 1.45rem;
   }
 
-  :where(#alfa-app) .prices .price-line > .price-cluster + .price-cluster::before {
+  :where(.alfa-app) .prices .price-line > .price-cluster + .price-cluster::before {
     left: 0;
     top: 0.4rem;
   }
 }
 
 /* Mode switching (combination context) */
-:where(#alfa-app) .prices .price-row[data-mode="adjust"] .price-only {
+:where(.alfa-app) .prices .price-row[data-mode="adjust"] .price-only {
   display: none !important;
 }
 
-:where(#alfa-app) .prices .price-row[data-mode="price"] .adjust-only {
+:where(.alfa-app) .prices .price-row[data-mode="price"] .adjust-only {
   display: none !important;
 }
