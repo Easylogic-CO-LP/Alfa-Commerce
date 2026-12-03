@@ -57,6 +57,8 @@
  */
 
 namespace {
+    use Alfa\Component\Alfa\Site\Model\ItemsModel as StandInItemsModel;
+
     PHP_SAPI === 'cli' or exit;
 
     define('_JEXEC', 1);
@@ -589,7 +591,7 @@ namespace Joomla\CMS {
                             return new class () {
                                 public function createModel(string $name, string $prefix = '', array $config = []): object
                                 {
-                                    return \StandInItemsModel::$instance ??= new \StandInItemsModel();
+                                    return \Alfa\Component\Alfa\Site\Model\ItemsModel::$instance ??= new \Alfa\Component\Alfa\Site\Model\ItemsModel();
                                 }
                             };
                         }
@@ -646,9 +648,12 @@ namespace Alfa\Component\Alfa\Site\Helper {
     }
 }
 
-namespace {
-    /** The items model: every facet it is asked for is recorded, over a state and a stamp the case sets. */
-    final class StandInItemsModel
+namespace Alfa\Component\Alfa\Site\Model {
+    /**
+     * The items model: every facet it is asked for is recorded, over a state and a stamp the case sets. It is the class
+     * the module asks Models for, so it carries that name; the cases call it StandInItemsModel.
+     */
+    final class ItemsModel
     {
         public static ?self $instance = null;
 
@@ -755,7 +760,38 @@ namespace {
             };
         }
     }
+}
 
+namespace Alfa\Component\Alfa\Administrator\Helper {
+    /**
+     * The component's model lookup, as the module calls it: the class names the model (ItemsModel::class of the Site
+     * namespace is createModel('Items', 'Site')), and what comes back must be that class. The component's own Models
+     * checks Joomla's MVC factory interfaces and returns a BaseDatabaseModel, which this suite's stand-ins are not, so
+     * it is stood in with the same contract.
+     */
+    final class Models
+    {
+        public static function create(string $class, array $config = [], ?object $factory = null): object
+        {
+            if (!preg_match('/^Alfa\\\\Component\\\\Alfa\\\\(Administrator|Site|Api)\\\\Model\\\\(\w+)Model$/', $class, $parts)) {
+                throw new \InvalidArgumentException($class . ' is not a model of com_alfa.');
+            }
+
+            return self::of(($factory ?? \Joomla\CMS\Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory())->createModel($parts[2], $parts[1], $config), $class);
+        }
+
+        public static function of(mixed $model, string $class): object
+        {
+            if ($model instanceof $class) {
+                return $model;
+            }
+
+            throw new \UnexpectedValueException(\sprintf('The model %s was asked for; %s came.', $class, get_debug_type($model)));
+        }
+    }
+}
+
+namespace {
     /** Joomla's cache controller factory: records what it was asked for, hands the case's controller. */
     final class StandInCacheFactory
     {

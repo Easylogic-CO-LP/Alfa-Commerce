@@ -385,7 +385,7 @@ namespace {
     ], [true, true, true]);
     $trialService = (string) file_get_contents((new \ReflectionClass(SectionTrial::class))->getFileName());
     is_same('[ST8] ★ the storefront\'s product model, read for the visitor without the fields\' plugins, in the default language restored after', [
-        str_contains($trialService, "createModel('Item', 'Site', ['ignore_request' => true])"),
+        str_contains($trialService, "Models::create(SiteItemModel::class, ['ignore_request' => true])"),
         str_contains($trialService, "setState('plugin.layouts', false)"),
         str_contains($trialService, 'setCurrentUser($visitor)'),
         (bool) preg_match('/setContentLanguage\(MultilingualHelper::getDefaultLanguageTag\(\)\);\s*\n\s*try \{.*\} finally \{\s*PageProduct::set\(\$pageProduct\);\s*MultilingualHelper::setContentLanguage\(\$override\);/s', $trialService),
