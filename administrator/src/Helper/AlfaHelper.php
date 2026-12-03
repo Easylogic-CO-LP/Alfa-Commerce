@@ -402,7 +402,7 @@ class AlfaHelper
         $query = $db->getQuery(true)
             ->select('a.*')
             ->from($db->quoteName('#__alfa_orders_statuses', 'a'))
-            ->order('a.ordering ASC');
+            ->order('a.ordering ASC, a.id ASC');
 
         // Resolve the status name in the active language from the lang tables.
         MultilingualHelper::addMultilingualJoinToQuery(

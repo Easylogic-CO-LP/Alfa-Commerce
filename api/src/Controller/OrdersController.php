@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReferenceTakenException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -405,7 +406,7 @@ class OrdersController extends ApiController
 
         if ($refusal instanceof OrderExternalReferenceTakenException) {
             // The error as Joomla's renderer writes one, beside the meta it cannot carry.
-            $document = $this->app->getDocument();
+            $document = ApiDocument::of($this->app->getDocument());
             $document->setErrors([['title' => $refusal->plain, 'code' => $refusal->status]]);
             $document->addMeta('existing_id', $refusal->existingId);
             $this->app->setHeader('status', (string) $refusal->status, true);
@@ -532,19 +533,6 @@ class OrdersController extends ApiController
     }
 
     /**
-     * The internal note (note) is staff's own, written on the order screen alone and never read through the API; a
-     * create or an update that carries it is refused.
-     *
-     * @return string[]
-     *
-     * @since  2.3.0
-     */
-    protected function unwrittenKeys(): array
-    {
-        return ['note'];
-    }
-
-    /**
      * The published attributes an order's update does not write ({@see self::NOT_UPDATED}); a create (POST) takes its
      * own keys and is not changed here.
      *
@@ -564,8 +552,8 @@ class OrdersController extends ApiController
      */
     protected function unwrittenReason(): string
     {
-        return 'the internal note (note) is staff\'s own, written on the order screen only; an order\'s update writes its'
-            . ' customer_note and its delivery and invoice details (alfa_form_fields, and'
+        return 'an order\'s update writes its internal note (note), its customer_note and its delivery and invoice details'
+            . ' (alfa_form_fields, and'
             . ' alfa_form_fields_billing with invoice_differs); its status changes through POST v1/alfa/orders/:id/status, its'
             . ' lines, payments and shipments through the order operations, and the other fields are worked out from them or'
             . ' fixed when the order is placed. Nothing was saved.';

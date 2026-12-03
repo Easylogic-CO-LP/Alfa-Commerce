@@ -201,7 +201,8 @@ try {
         return $itemId;
     };
     [$inA, $inB, $inAE] = [$product($catA), $product($catB), $product($catA)];
-    $db->insertObject('#__alfa_items_categories', (object) ['item_id' => $inAE, 'category_id' => $catE]);
+    $alsoInE = (object) ['item_id' => $inAE, 'category_id' => $catE];
+    $db->insertObject('#__alfa_items_categories', $alsoInE);
 
     // Three shipping methods of the run, named in every language; each scope admits everyone (row 0) but the group's.
     $group = (int) ComponentHelper::getParams('com_users')->get('new_usertype', 2);
@@ -221,7 +222,8 @@ try {
             $columns = preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table) ? $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn() : [];
 
             if (\in_array('id_shipment', $columns, true) && \in_array('name', $columns, true)) {
-                $db->insertObject($table, (object) ['id_shipment' => $id, 'name' => $name]);
+                $named = (object) ['id_shipment' => $id, 'name' => $name];
+                $db->insertObject($table, $named);
             }
         }
 

@@ -367,10 +367,38 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/discounts/:id/reach', 'discounts.checkReach', ['id' => '\d+'], $defaults),
         ]);
 
+        $this->smallParityRoutes(router: $router, defaults: $defaults);
+
         // The routes an alfa plugin adds, under v1/alfa/ext/<element>/, after every core route: the plugin the
         // address names declares them on a router of its own (onAlfaBeforeApiRoute) and core puts the ones that keep
         // its rules here. No core route is ever registered under v1/alfa/ext/.
         ApiRouteRegistrar::registerFor($router);
+    }
+
+    /**
+     * The administrator's small buttons and pages that are not a resource of their own: an order status's e-mail tools,
+     * the order screen's small buttons, the queued checks, the tools and system pages. Each runs the code its button
+     * runs, with its permission.
+     *
+     * @param ApiRouter $router The router.
+     * @param array{component: string, public: bool} $defaults The defaults of every core route.
+     *
+     * @since  2.3.0
+     */
+    private function smallParityRoutes(ApiRouter $router, array $defaults): void
+    {
+        $router->addRoutes([
+            // An order status's e-mail, as its form's Preview draws it and its Send test sends it (Order Statuses: Edit and
+            // Orders: View).
+            new Route(['GET'], 'v1/alfa/orderstatuses/:id/email-preview', 'orderstatuses.emailPreview', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orderstatuses/:id/test-email', 'orderstatuses.testEmail', ['id' => '\d+'], $defaults),
+
+            // The order screen's small buttons: Send payment link, the Status e-mail card's Send again (Orders: Edit), a
+            // waiting credit note's Pay in (Orders: Edit and Sales Documents: Create).
+            new Route(['POST'], 'v1/alfa/orders/:id/payment-link', 'orderscreen.paymentLink', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/status-email', 'orderscreen.statusEmail', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/documents/:documentId/pay-in', 'orderscreen.payIn', ['id' => '\d+', 'documentId' => '\d+'], $defaults),
+        ]);
     }
 
     /**

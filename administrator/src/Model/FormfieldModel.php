@@ -404,6 +404,34 @@ class FormfieldModel extends AlfaAdminModel
         $data['role'] = $stored->role ?? null;
         $data['is_system'] = (int) ($stored->is_system ?? 0);
 
+        // A write that leaves out the field's settings or its visibility rule (a REST PATCH of other keys; the form
+        // always posts both) keeps the stored ones: the params column is written whole. The type's own settings are
+        // kept while the field keeps its type, its layout and its rule whatever the type.
+        if ($stored !== null) {
+            $kept = json_decode((string) $stored->params, true) ?: [];
+
+            if (!\array_key_exists('formfieldsparams', $data)) {
+                $data['formfieldsparams'] = (string) ($data['type'] ?? $stored->type) === (string) $stored->type
+                    ? array_diff_key($kept, ['showon' => true])
+                    : array_intersect_key($kept, [FieldsHelper::DISPLAY_LAYOUT => true]);
+            }
+
+            if (!\array_key_exists('showon', $data) && isset($kept['showon'])) {
+                $data['showon'] = (string) $kept['showon'];
+            }
+        }
+
+        // The layout its value is shown with, as a REST write sends it (display_layout, beside the field's other
+        // keys); the form posts it inside its settings.
+        if (\array_key_exists(FieldsHelper::DISPLAY_LAYOUT, $data)) {
+            if (!isset($data['formfieldsparams']) || !\is_array($data['formfieldsparams'])) {
+                $data['formfieldsparams'] = [];
+            }
+
+            $data['formfieldsparams'][FieldsHelper::DISPLAY_LAYOUT] = (string) $data[FieldsHelper::DISPLAY_LAYOUT];
+            unset($data[FieldsHelper::DISPLAY_LAYOUT]);
+        }
+
         if ($stored !== null && (int) $stored->is_system === 1) {
             $data['type'] = $stored->type;
             $data['field_name'] = $stored->field_name;

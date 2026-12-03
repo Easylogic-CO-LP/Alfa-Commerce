@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -284,6 +285,57 @@ final class OrderDocumentIssue
         }
 
         return (object) ['document' => $document, 'credit' => $result, 'toCredit' => $toWallet];
+    }
+
+    /**
+     * The credit note of an order that waits to be paid into the customer's credit account, as its row on the
+     * Documents panel offers Pay in: a note of that order, issued to customer credit. Any other note's money went
+     * another way, and paying it in would send it twice, so it is refused before the ledger is asked; the ledger then
+     * judges the note itself ({@see self::payIn()}).
+     *
+     * @param int $orderId The order the request names.
+     * @param int $documentId The note.
+     *
+     * @throws RefusedException When it is not such a note (409).
+     *
+     * @since  2.3.0
+     */
+    public static function waitingCreditNote(int $orderId, int $documentId): object
+    {
+        $document = DocumentHelper::getById($documentId);
+
+        if ($document === null
+            || (int) $document->id_order !== $orderId
+            || ($document->credit_destination ?? null) !== CustomerCreditLedger::CREDIT_NOTE_DESTINATION) {
+            throw RefusedException::conflict(code: 'not_waiting', sentence: Text::_('COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'));
+        }
+
+        return $document;
+    }
+
+    /**
+     * What a pay-in says, the Documents panel's message and the REST answer's: the amount credited and the balance, the
+     * note already paid in, or why it was not.
+     *
+     * @param object $payIn The pay-in's outcome ({@see self::payIn()}).
+     * @param object $document The note.
+     * @param bool $html Whether the sentence is for a page: the note's number and the reason are escaped.
+     *
+     * @return array{0: string, 1: string} The sentence and its kind (success, notice, warning).
+     *
+     * @since  2.3.0
+     */
+    public static function payInSaid(object $payIn, object $document, bool $html): array
+    {
+        $money = DocumentMoney::formatter($document);
+        $text = static fn (string $value): string => $html ? htmlspecialchars($value, ENT_QUOTES, 'UTF-8') : $value;
+
+        return match ($payIn->state) {
+            self::PAID_IN => [Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_CREDITED', $money((float) $document->total_tax_incl), $money((float) $payIn->entry->balance_after)), 'success'],
+            self::ALREADY_PAID_IN => [Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_ALREADY_PAID_IN', $text((string) $document->number_formatted)), 'notice'],
+            self::WAITS => [Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', $text(rtrim($payIn->reason, '.'))), 'warning'],
+            default => [Text::sprintf('COM_ALFA_CREDIT_WALLET_REFUSED', $text($payIn->reason)), 'warning'],
+        };
     }
 
     /**

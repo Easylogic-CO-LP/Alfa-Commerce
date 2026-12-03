@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\View\Orders;
 
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
@@ -173,7 +174,7 @@ class JsonApiView extends BaseApiView
         $warnings = WriteWarnings::take();
 
         if ($warnings !== []) {
-            $this->getDocument()->addMeta('warnings', $warnings);
+            ApiDocument::of($this->getDocument())->addMeta('warnings', $warnings);
         }
 
         return parent::displayItem($item);
@@ -203,7 +204,7 @@ class JsonApiView extends BaseApiView
         $status = $model->getReconciliationStatus();
 
         if ($status !== null) {
-            $this->getDocument()->addMeta('reconciliation', [
+            ApiDocument::of($this->getDocument())->addMeta('reconciliation', [
                 'state' => (string) $status['state'],
                 'checked_at' => isset($status['summary']['finished_at']) ? (string) $status['summary']['finished_at'] : null,
                 'stale_since' => $status['stale_since'] === null ? null : (string) $status['stale_since'],

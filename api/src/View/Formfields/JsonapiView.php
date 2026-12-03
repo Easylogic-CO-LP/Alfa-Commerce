@@ -55,6 +55,9 @@ class JsonApiView extends ApiItemView
         // the merchant's own), and the field type's settings, a choice's options among them.
         'role',
         'params',
+        // The layout its value is shown with and its visibility rule, as its form shows them.
+        'display_layout',
+        'showon',
     ];
 
     /**

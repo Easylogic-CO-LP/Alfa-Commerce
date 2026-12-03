@@ -82,10 +82,7 @@ use Throwable;
  */
 final class DisputeLedger
 {
-    use LedgerSupport {
-        pluginData as private;
-        removePluginData as private;
-    }
+    use LedgerSupport;
 
     /** @since 2.3.0 */
     public const STATE_INQUIRY = 'inquiry';

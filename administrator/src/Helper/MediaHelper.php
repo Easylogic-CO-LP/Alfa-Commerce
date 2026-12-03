@@ -2344,7 +2344,7 @@ class MediaHelper
             ->from($db->quoteName('#__alfa_media'))
             ->whereIn($db->quoteName('item_id'), $itemIDs)
             ->where($db->quoteName('origin') . ' = ' . $db->quote($origin))
-            ->order($db->quoteName('ordering'));
+            ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC');
         $db->setQuery($query);
         $results = $db->loadObjectList();
 

@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -193,7 +194,7 @@ final class TextVariables
     {
         $app = Factory::getApplication();
 
-        return $context !== 'com_finder.indexer' && $app->isClient('site') && $app->getDocument() instanceof HtmlDocument;
+        return $context !== 'com_finder.indexer' && $app instanceof SiteApplication && $app->getDocument() instanceof HtmlDocument;
     }
 
     /**

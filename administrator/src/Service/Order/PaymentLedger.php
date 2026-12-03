@@ -160,6 +160,7 @@ use Throwable;
 final class PaymentLedger
 {
     use LedgerSupport;
+    use LedgerPluginData;
 
     //  CONSTANTS: Transaction Status
     //
