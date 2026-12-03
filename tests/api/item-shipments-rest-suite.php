@@ -59,6 +59,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -129,8 +130,12 @@ $census = static function () use ($oracle, $p): array {
 };
 
 $before = $census();
+// When the run began: a committed save or delete of a product owes the shop's setup checklist a delayed run that no id
+// of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $run = 'IR' . strtoupper(bin2hex(random_bytes(3)));
-$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
+// When the run began to the second, as the action log stamps its rows: the teardown removes the run's own rows there.
+$began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 $api = ApiCall::open($db, (string) $app->get('secret'));
 register_shutdown_function(static fn () => $api->close());
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
@@ -159,84 +164,90 @@ $ask = static function (string $method, string $route, ?array $body = null, bool
 // The run's rows, removed by id on every exit path: the product and the category through the API's own delete, the
 // rest by the ids recorded here. An empty list skips its statement.
 $owned = ['methods' => [], 'item' => 0, 'category' => 0, 'field' => 0, 'values' => [], 'combinations' => [], 'user' => $api->userId];
-$teardown = static function () use (&$owned, $db, $p, $nameTables, $languages, $since, $ask): void {
-    $item = (int) $owned['item'];
-    $logged = array_values(array_filter([$item, (int) $owned['category']], static fn (int $id): bool => $id > 0));
-    $combinations = array_values(array_filter(array_map('intval', $owned['combinations']), static fn (int $id): bool => $id > 0));
+$teardown = static function () use (&$owned, $db, $p, $nameTables, $languages, $since, $began, $ask): void {
+    try {
+        $item = (int) $owned['item'];
+        $logged = array_values(array_filter([$item, (int) $owned['category']], static fn (int $id): bool => $id > 0));
+        $combinations = array_values(array_filter(array_map('intval', $owned['combinations']), static fn (int $id): bool => $id > 0));
 
-    if ($item > 0) {
-        $ask('PATCH', 'v1/alfa/items/' . $item, ['state' => -2]);
-        $ask('DELETE', 'v1/alfa/items/' . $item);
-        $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE item_id = {$item}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_skus` WHERE item_id = {$item}")->execute();
-        // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
-        // audit keeps it after the product): the run's product's are the run's.
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id = {$item}")->execute();
-        $owned['item'] = 0;
-    }
+        if ($item > 0) {
+            $ask('PATCH', 'v1/alfa/items/' . $item, ['state' => -2]);
+            $ask('DELETE', 'v1/alfa/items/' . $item);
+            $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE item_id = {$item}")->execute();
+            $db->setQuery("DELETE FROM `{$p}alfa_skus` WHERE item_id = {$item}")->execute();
+            // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
+            // audit keeps it after the product): the run's product's are the run's.
+            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id = {$item}")->execute();
+            $owned['item'] = 0;
+        }
 
-    if ($combinations !== []) {
-        $list = implode(',', $combinations);
-        $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE combination_id IN ({$list})")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_item_combination_values` WHERE combination_id IN ({$list})")->execute();
+        if ($combinations !== []) {
+            $list = implode(',', $combinations);
+            $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE combination_id IN ({$list})")->execute();
+            $db->setQuery("DELETE FROM `{$p}alfa_item_combination_values` WHERE combination_id IN ({$list})")->execute();
 
-        foreach ($languages as $language) {
-            foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item\\_combinations\\_{$language}'")->loadColumn() ?: [] as $table) {
-                $db->setQuery('DELETE FROM ' . $db->quoteName((string) $table) . " WHERE id_item_combination IN ({$list})")->execute();
+            foreach ($languages as $language) {
+                foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item\\_combinations\\_{$language}'")->loadColumn() ?: [] as $table) {
+                    $db->setQuery('DELETE FROM ' . $db->quoteName((string) $table) . " WHERE id_item_combination IN ({$list})")->execute();
+                }
             }
+
+            $db->setQuery("DELETE FROM `{$p}alfa_item_combinations` WHERE id IN ({$list})")->execute();
+            $owned['combinations'] = [];
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_item_combinations` WHERE id IN ({$list})")->execute();
-        $owned['combinations'] = [];
-    }
+        $values = array_values(array_filter(array_map('intval', $owned['values']), static fn (int $id): bool => $id > 0));
 
-    $values = array_values(array_filter(array_map('intval', $owned['values']), static fn (int $id): bool => $id > 0));
+        if ($values !== []) {
+            $list = implode(',', $values);
 
-    if ($values !== []) {
-        $list = implode(',', $values);
+            foreach ($languages as $language) {
+                $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_item_field_values_' . $language) . " WHERE id_item_field_value IN ({$list})")->execute();
+            }
 
-        foreach ($languages as $language) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_item_field_values_' . $language) . " WHERE id_item_field_value IN ({$list})")->execute();
+            $db->setQuery("DELETE FROM `{$p}alfa_item_field_values` WHERE id IN ({$list})")->execute();
+            $owned['values'] = [];
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_item_field_values` WHERE id IN ({$list})")->execute();
-        $owned['values'] = [];
-    }
-
-    if ((int) $owned['field'] > 0) {
-        $db->setQuery("DELETE FROM `{$p}alfa_item_fields` WHERE id = " . (int) $owned['field'])->execute();
-        $owned['field'] = 0;
-    }
-
-    if ((int) $owned['category'] > 0) {
-        $ask('PATCH', 'v1/alfa/categories/' . (int) $owned['category'], ['state' => -2]);
-        $ask('DELETE', 'v1/alfa/categories/' . (int) $owned['category']);
-        $owned['category'] = 0;
-    }
-
-    $methods = array_values(array_filter(array_map('intval', $owned['methods']), static fn (int $id): bool => $id > 0));
-
-    if ($methods !== []) {
-        $list = implode(',', $methods);
-        $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE shipment_id IN ({$list})")->execute();
-
-        foreach (['alfa_shipment_categories', 'alfa_shipment_excluded_categories', 'alfa_shipment_manufacturers', 'alfa_shipment_places',
-            'alfa_shipment_usergroups', 'alfa_shipment_users', 'alfa_shipment_taxes'] as $table) {
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE shipment_id IN ({$list})")->execute();
+        if ((int) $owned['field'] > 0) {
+            $db->setQuery("DELETE FROM `{$p}alfa_item_fields` WHERE id = " . (int) $owned['field'])->execute();
+            $owned['field'] = 0;
         }
 
-        foreach ($nameTables as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_shipment IN ({$list})")->execute();
+        if ((int) $owned['category'] > 0) {
+            $ask('PATCH', 'v1/alfa/categories/' . (int) $owned['category'], ['state' => -2]);
+            $ask('DELETE', 'v1/alfa/categories/' . (int) $owned['category']);
+            $owned['category'] = 0;
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_shipments` WHERE id IN ({$list})")->execute();
-        $owned['methods'] = [];
-    }
+        $methods = array_values(array_filter(array_map('intval', $owned['methods']), static fn (int $id): bool => $id > 0));
 
-    // What the API's writes of the run's product and category wrote to Joomla's action log as the run's user.
-    if ($logged !== []) {
-        $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $owned['user']
-            . ' AND log_date >= ' . $db->quote($since))->execute();
+        if ($methods !== []) {
+            $list = implode(',', $methods);
+            $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE shipment_id IN ({$list})")->execute();
+
+            foreach (['alfa_shipment_categories', 'alfa_shipment_excluded_categories', 'alfa_shipment_manufacturers', 'alfa_shipment_places',
+                'alfa_shipment_usergroups', 'alfa_shipment_users', 'alfa_shipment_taxes'] as $table) {
+                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE shipment_id IN ({$list})")->execute();
+            }
+
+            foreach ($nameTables as $table) {
+                $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_shipment IN ({$list})")->execute();
+            }
+
+            $db->setQuery("DELETE FROM `{$p}alfa_shipments` WHERE id IN ({$list})")->execute();
+            $owned['methods'] = [];
+        }
+
+        // What the API's writes of the run's product and category wrote to Joomla's action log as the run's user.
+        if ($logged !== []) {
+            $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $owned['user']
+                . ' AND log_date >= ' . $db->quote($began))->execute();
+        }
+    } finally {
+        // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last,
+        // after the API's own deletes of the run's product and category, and even when one of them failed.
+        DelayedRuns::withdraw(db: $db, since: $since);
     }
 };
 register_shutdown_function($teardown);
@@ -466,6 +477,7 @@ if ($busy !== '') {
 }
 
 check('[IR7] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[IR7] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nitem shipments rest: {$pass} passed, {$fail} failed\n";
 

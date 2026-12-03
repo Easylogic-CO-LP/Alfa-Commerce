@@ -26,10 +26,10 @@
  *          language the shop does not have refused (422), nothing saved
  *   [SP4]  ★ gap 18, the order status form's e-mail tools: Preview draws the run's status's customer e-mail with its
  *          parts (200, html); a recipient that is not one refused (400). Send test, mail off in the request's process
- *          (MailOff, carried to it by the harness): the message for the newest order is composed and the mailer
- *          refuses it, 409 mail_off with Joomla's sentence; an address that is not one and an order id that is not
- *          one refused at their pointers (422); the staff's e-mail, which has no parts, refused (409 at /recipient).
- *          Nothing is sent: the destination is test@easylogic.gr all the same
+ *          (MailOff, carried to it by the harness): the message for the run's own order (SP5's) is composed and the
+ *          mailer refuses it, 409 mail_off with Joomla's sentence; an address that is not one and an order id that is
+ *          not one refused at their pointers (422); the staff's e-mail, which has no parts, refused (409 at
+ *          /recipient). Nothing is sent: the destination is test@easylogic.gr all the same
  *   [SP5]  ★ gap 22, the order's internal note: written by the order's update (PATCH note) through the order screen's
  *          save and read back in the order's answer (note); an update of another key keeps it
  *   [SP6]  ★ gap 27, the Status e-mail card's Send again, mail off in the request's process: 201 with its task
@@ -47,8 +47,9 @@
  *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
  *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
  *          order's line 404, an add without its product 400). The run's line carries the whole-line authority and the
- *          payable unit a placed line carries; the add names a product without combinations the order model's own
- *          Preview prices for the order. A refusal is printed with its sentence
+ *          payable unit a placed line carries; the add names a product of the run's own, a copy of a shop product
+ *          without combinations, that the order model's own Preview prices for the order. A refusal is printed with its
+ *          sentence
  *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
  *          task), meta.message saying which. The carts list's Purge (gap 34) deletes the shop's expired carts, so it
  *          is not asked: SP0 checks its route and its permission. The price check (gap 39) is tools-parity-rest-suite
@@ -129,6 +130,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -219,8 +221,11 @@ $census = static function () use ($oracle, $p): array {
 };
 
 $before = $census();
+// When the run began: a committed write of the run's (its order's lines, a product save) can owe the shop's checks a
+// delayed run that no id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $run = 'SP' . strtoupper(bin2hex(random_bytes(3)));
-$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
+$logSince = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 $api = ApiCall::open($db, (string) $app->get('secret'));
 register_shutdown_function(static fn () => $api->close());
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
@@ -263,7 +268,7 @@ $runColumns = static fn (): array => array_values(array_filter(
 $owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => [], 'notifications' => []];
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $since, $api, $runColumns, $attentionBefore): void {
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $logSince, $since, $api, $runColumns, $attentionBefore): void {
     $logged = [];
 
     if ($owned['notifications'] !== []) {
@@ -353,8 +358,12 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
     // What the API's writes wrote to Joomla's action log as the run's user.
     if ($logged !== []) {
         $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $api->userId
-            . ' AND log_date >= ' . $db->quote($since))->execute();
+            . ' AND log_date >= ' . $db->quote($logSince))->execute();
     }
+
+    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
+    // started.
+    DelayedRuns::withdraw(db: $db, since: $since);
 };
 register_shutdown_function($teardown);
 
@@ -486,20 +495,8 @@ try {
         $preview['status'], str_contains((string) ($attributes($preview)['html'] ?? ''), $run . ' intro'), $attributes($preview)['recipient'] ?? '', $badPreview['status'],
     ], [200, true, 'customer', 400]);
 
-    $newest = (int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_orders`")->loadResult();
-
-    if ($newest > 0) {
-        $testRoute = $statusRoute . '/test-email';
-        $offline = $ask('POST', $testRoute, ['order_id' => $newest, 'destination' => 'test@easylogic.gr', 'recipient' => 'customer', 'lang' => $previewTag]);
-        $badAddress = $ask('POST', $testRoute, ['order_id' => $newest, 'destination' => 'not an address']);
-        $badOrder = $ask('POST', $testRoute, ['order_id' => 'x', 'destination' => 'test@easylogic.gr']);
-        $noParts = $ask('POST', $testRoute, ['order_id' => $newest, 'destination' => 'test@easylogic.gr', 'recipient' => 'admin']);
-        check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
-            $errors($offline), ApiCall::errorTitle($offline) !== '', $errors($badAddress), $errors($badOrder), $errors($noParts),
-        ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['409 /recipient']]);
-    } else {
-        echo "  note [SP4] the shop has no order; Send test is not run\n";
-    }
+    // Send test composes its message from the order it names: it is asked below for the run's own order, once that is
+    // placed, never for an order of the shop's.
 
     // [SP5] An order of the run's own, placed without touching stock: a guest's (the address test@easylogic.gr, its
     // own), one line of a product of the run's own, in an order status of the run's own that does nothing (unpublished,
@@ -527,7 +524,7 @@ try {
     $methods = $db->setQuery("SELECT id, type FROM `{$p}alfa_payments` WHERE state = 1 ORDER BY id")->loadObjectList() ?: [];
 
     if ($product <= 0 || $methods === []) {
-        echo "  note [SP5] the shop has no priced product or no published payment method; the order screen's arms are not run\n";
+        echo "  note [SP5] the shop has no priced product or no published payment method; the order screen's arms and Send test [SP4] are not run\n";
     } else {
         $made = OrderCreator::create(draft: [
             'id_payment_method' => (int) $methods[0]->id,
@@ -550,6 +547,16 @@ try {
         $owned['orders'][] = $orderId = (int) $made->orderId;
         $orderRoute = 'v1/alfa/orders/' . $orderId;
         $stored = static fn (string $columnName): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($columnName) . " FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadResult();
+
+        // [SP4] gap 18, the run's status's Send test, for the run's own order.
+        $testRoute = $statusRoute . '/test-email';
+        $offline = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'customer', 'lang' => $previewTag]);
+        $badAddress = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'not an address']);
+        $badOrder = $ask('POST', $testRoute, ['order_id' => 'x', 'destination' => 'test@easylogic.gr']);
+        $noParts = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'admin']);
+        check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
+            $errors($offline), ApiCall::errorTitle($offline) !== '', $errors($badAddress), $errors($badOrder), $errors($noParts),
+        ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['409 /recipient']]);
 
         // [SP5] gap 22, the internal note.
         $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);
@@ -612,9 +619,10 @@ try {
         ], [['409 '], true, 404]);
 
         // [SP10] gap 24, the order line popup's Preview: a dry run of a line's add and of a change of the run's line.
-        // The add names a product the order screen can add as it stands: one without combinations to choose from that
-        // the order model's own Preview prices for this order (asked here in the process, a dry run too); a shop with
-        // none is judged by the change and the refusals.
+        // The add names a product of the run's own that the order screen can add as it stands: a copy (OwnProduct) of a
+        // shop product without combinations to choose from, which the order model's own Preview prices for this order
+        // (asked here in the process, a dry run too). The shop's products are only read, and a copy that cannot be
+        // added is removed with the run's other products. A shop with none is judged by the change and the refusals.
         $line = $db->setQuery("SELECT id, id_combination, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id", 0, 1)->loadObject();
         $lineRows = static fn (): array => $oracle->setQuery("SELECT id, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id")->loadRowList() ?: [];
         $linesBefore = $lineRows();
@@ -622,14 +630,16 @@ try {
         $addable = 0;
 
         foreach ($db->setQuery(
-            "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id)"
+            "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND COALESCE(i.sku, '') NOT LIKE 'OWNP-%'"
+            . " AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id)"
             . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_combinations` c WHERE c.item_id = i.id) ORDER BY i.id",
             0,
             20,
         )->loadColumn() ?: [] as $candidate) {
             try {
-                $screenModel->previewOrderItemLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => (int) $candidate, 'quantity' => 2, 'id_combination' => 0]);
-                $addable = (int) $candidate;
+                $copy = OwnProduct::copyOf(db: $db, shopItemId: (int) $candidate, tag: $run);
+                $screenModel->previewOrderItemLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $copy, 'quantity' => 2, 'id_combination' => 0]);
+                $addable = $copy;
 
                 break;
             } catch (\RuntimeException) {
@@ -1205,6 +1215,7 @@ if ($busy !== '') {
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
 check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+check('[SP9] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 

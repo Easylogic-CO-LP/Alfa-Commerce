@@ -47,6 +47,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
@@ -328,6 +329,10 @@ foreach (['alfa_documents', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_i
           'alfa_notifications'] as $table) {
     $marks[$table] = $mark($table);
 }
+
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$delayedSince = DelayedRuns::since(db: $db);
 
 $since = static fn (string $table): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}{$table}` WHERE id > " . (int) $marks[$table],
@@ -1706,6 +1711,10 @@ try {
     }
 
     $fx->teardown();
+
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $delayedSince);
+
     echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'])))), '; user_info=', implode(',', array_unique(array_map('intval', (array) ($created['userinfo'])))), '; users=', implode(',', array_unique(array_map('intval', (array) ($created['users'])))), '; statuses=', implode(',', array_unique(array_map('intval', (array) ($created['statuses'])))), '; series=', implode(',', array_unique(array_map('intval', (array) ($created['series'])))), '; seam_groups=', implode(',', array_unique(array_map('intval', (array) ($created['groups'])))), "\n";
 
     $residue = [];
@@ -1720,6 +1729,7 @@ try {
     }
 
     $check('the suite left nothing of its own behind', $residue, []);
+    $check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $delayedSince), []);
 }
 
 $check('[SH2] no shop row was changed: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);

@@ -99,6 +99,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSe
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 MailOff::engage();
 ProcessSeam::engage($db, 'alfa_inventory_effect_outbox', 'alfa_notifications');
 $shopOwes = array_map('intval', $db->setQuery(
@@ -114,6 +115,9 @@ $run = bin2hex(random_bytes(3));
 $ownOrder = 0;
 $ownAddress = 0;
 $ownLocation = 0;
+// When the run began, before its first fixture: a committed write (the run's order, its product) can owe one of the
+// shop's checks a delayed run that no id of the run names, and the teardown below withdraws those owed since then.
+$since = DelayedRuns::since(db: $db);
 
 // Every notice this suite can create, retire or sweep — restored exactly afterwards.
 $noticeScope = '(' . $db->quoteName('dedup_key') . ' LIKE ' . $db->quote(InventoryEffectOutbox::ORDER_NOTICE_PREFIX . '%')
@@ -407,56 +411,64 @@ try {
     $fail++;
     echo '  FAIL the suite itself raised ', $e::class, ': ', $e->getMessage(), ' @ ', $e->getFile(), ':', $e->getLine(), "\n";
 } finally {
-    foreach (array_unique($outboxIds) as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE id = " . (int) $id)->execute();
-    }
-
-    if ($noticeSnapshot !== null) {
-        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE {$noticeScope}")->execute();
-
-        foreach ($noticeSnapshot as $saved) {
-            $object = (object) $saved;
-            $db->insertObject('#__alfa_notifications', $object);
+    try {
+        foreach (array_unique($outboxIds) as $id) {
+            $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE id = " . (int) $id)->execute();
         }
 
-        $after = $db->setQuery("SELECT * FROM `{$p}alfa_notifications` WHERE {$noticeScope} ORDER BY id")->loadAssocList();
-        usort($noticeSnapshot, static fn (array $a, array $b): int => (int) $a['id'] <=> (int) $b['id']);
-        check('restored: the stock notices are exactly as they were', $after, $noticeSnapshot);
-    }
+        if ($noticeSnapshot !== null) {
+            $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE {$noticeScope}")->execute();
 
-    check('restored: no fixture movement is left in the outbox',
-        (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
-            . " OR (source_type = 'document' AND source_id = 910004)")->loadResult(), 0);
+            foreach ($noticeSnapshot as $saved) {
+                $object = (object) $saved;
+                $db->insertObject('#__alfa_notifications', $object);
+            }
 
-    // The run's own order and address by their recorded ids, then its own product,
-    // stock and location; a non-positive id addresses nothing and is skipped.
-    if ($ownOrder > 0) {
-        foreach (['alfa_order_downloads', 'alfa_order_shipment_items', 'alfa_order_item_fields', 'alfa_order_items',
-            'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule',
-            'alfa_order_contributions'] as $table) {
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = {$ownOrder}")->execute();
+            $after = $db->setQuery("SELECT * FROM `{$p}alfa_notifications` WHERE {$noticeScope} ORDER BY id")->loadAssocList();
+            usort($noticeSnapshot, static fn (array $a, array $b): int => (int) $a['id'] <=> (int) $b['id']);
+            check('restored: the stock notices are exactly as they were', $after, $noticeSnapshot);
         }
 
-        foreach (['alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations'] as $table) {
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE source_type = 'order' AND source_id = {$ownOrder}")->execute();
+        check('restored: no fixture movement is left in the outbox',
+            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
+                . " OR (source_type = 'document' AND source_id = 910004)")->loadResult(), 0);
+
+        // The run's own order and address by their recorded ids, then its own product,
+        // stock and location; a non-positive id addresses nothing and is skipped.
+        if ($ownOrder > 0) {
+            foreach (['alfa_order_downloads', 'alfa_order_shipment_items', 'alfa_order_item_fields', 'alfa_order_items',
+                'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule',
+                'alfa_order_contributions'] as $table) {
+                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = {$ownOrder}")->execute();
+            }
+
+            foreach (['alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations'] as $table) {
+                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE source_type = 'order' AND source_id = {$ownOrder}")->execute();
+            }
+
+            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$ownOrder}")->execute();
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$ownOrder}")->execute();
+        if ($ownAddress > 0) {
+            $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = {$ownAddress}")->execute();
+        }
+
+        check('restored: the run\'s own order, product, stock and location are gone, and the inventory is exactly as found',
+            [
+                $ownOrder > 0 ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$ownOrder}")->loadResult() : 0,
+                OwnProduct::cleanup($db),
+                OwnProduct::asFound(),
+            ],
+            [0, [], []]);
+        check('[SH] no shop row changed: the shop\'s obligations and notices were never drained, read as owed or rewritten',
+            ProcessSeam::untouched(), []);
+    } finally {
+        // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last,
+        // after every write above, and even when one of them failed.
+        DelayedRuns::withdraw(db: $db, since: $since);
     }
 
-    if ($ownAddress > 0) {
-        $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = {$ownAddress}")->execute();
-    }
-
-    check('restored: the run\'s own order, product, stock and location are gone, and the inventory is exactly as found',
-        [
-            $ownOrder > 0 ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$ownOrder}")->loadResult() : 0,
-            OwnProduct::cleanup($db),
-            OwnProduct::asFound(),
-        ],
-        [0, [], []]);
-    check('[SH] no shop row changed: the shop\'s obligations and notices were never drained, read as owed or rewritten',
-        ProcessSeam::untouched(), []);
+    check('restored: no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
 
 echo "\nstock effects tool: {$pass} passed, {$fail} failed\n";

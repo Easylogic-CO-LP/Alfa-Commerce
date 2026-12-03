@@ -54,6 +54,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -351,6 +352,9 @@ $censusOf = static function () use ($db, $p, $censusTables): array {
 };
 
 $census = $censusOf();
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
 check('3. the fixture category is the one a served product sells from', $category > 0, true);
 
@@ -362,6 +366,7 @@ check('3. the fixture category is the one a served product sells from', $categor
 $torn = false;
 
 $teardown = static function () use (
+    $since,
     $db,
     $p,
     $censusOf,
@@ -501,6 +506,10 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_categories` WHERE id IN ({$categoryList})")->execute());
     }
 
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: the last
+    // write of the sweep, before what it left is read.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
+
     if ($carts !== []) {
         check('the suite left no cart behind',
             (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_cart` WHERE id IN (' . implode(',', array_map('intval', array_unique($carts))) . ')')->loadResult(), 0);
@@ -538,6 +547,7 @@ $teardown = static function () use (
     // The independent answer: every table this suite can write, counted the
     // same way before and after.
     check('and every table it wrote is back where it found it', $censusOf(), $census);
+    check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;

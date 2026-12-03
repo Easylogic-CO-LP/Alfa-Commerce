@@ -7,14 +7,15 @@
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as the shop's first active Super User with its API token. The orders are the disputes
- * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id), each placed with the kit's
- * product of the run's own, which tracks no stock and has no variants, so a line added or a document issued takes no
- * shop stock; the rest is the run's own and removed by id on every exit path: a customer (a Joomla account and its
- * profile, and a profile without an account), an unpublished category and an unpublished product that tracks no stock
- * made over REST, a variant field (two sizes) and a required option field (two colours, both made options of the
- * product over REST) of the run's category, two document series of the run's (a retail receipt's and a credit
- * receipt's), the documents, the credit ledger rows and the addresses the run makes. The receipt series is the type's
- * default for the run alone (the correction draws from the default), the shop's defaults put back after.
+ * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id), each placed for the run's own
+ * customer with the kit's product of the run's own, which tracks no stock and has no variants, so a line added or a
+ * document issued takes no shop stock; the rest is the run's own and removed by id on every exit path: a customer (a
+ * Joomla account and its profile, and a profile without an account), an unpublished category and an unpublished
+ * product that tracks no stock made over REST, a variant field (two sizes) and a required option field (two colours,
+ * both made options of the product over REST) of the run's category, two document series of the run's (a retail
+ * receipt's and a credit receipt's), the documents, the credit ledger rows and the addresses the run makes. The receipt
+ * series is the type's default for the run alone (the correction draws from the default), the shop's defaults put back
+ * after.
  *
  *   [OP1]  ★ the routes: each new route is routed to its task and asks what its button asks (Orders edit; Issue
  *          Document, the correction: Orders edit and Sales Documents create; Void & Replace: Replace; the customer's
@@ -58,8 +59,9 @@
  *          answered, and every other attribute as before the change but the address rows the details are kept in (a
  *          row an order's history names is never written over: the change lands on a new one)
  *   [OP11] no PHP warning or error in any request; nothing of the run is left: the tables the run reaches hold the rows
- *          they held, the one-time keys by their rows (none the run claimed left, none the shop still keeps gone), and
- *          the shop's default series are its own again
+ *          they held, the one-time keys by their rows (none the run claimed left, none the shop still keeps gone), no
+ *          delayed run of the shop's checks that its writes owed is left (DelayedRuns), and the shop's default series
+ *          are its own again
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/order-parity-rest-suite.php
  *
@@ -71,6 +73,7 @@
 
 require __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -87,7 +90,7 @@ $p = $k->p;
 $run = 'OP' . $k->run;
 $api = ApiCall::open($db, (string) Factory::getApplication()->get('secret'));
 register_shutdown_function(static fn () => $api->close());
-$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
+$logSince = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 
 $logs = [];
@@ -117,11 +120,16 @@ $tables = array_values(array_filter([
     'alfa_item_fields', 'alfa_item_field_values', 'alfa_item_combinations', 'alfa_users', 'users', 'user_usergroup_map',
     'alfa_inventory_stock', 'alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations',
 ], static fn (string $table): bool => (string) $db->setQuery("SHOW TABLES LIKE '{$p}{$table}'")->loadResult() !== ''));
-$census = static function () use ($db, $p, $tables): array {
+// The kit's own customer account: the kit makes it before this census begins and its teardown removes it, and the
+// kit's census judges it. The account tables are counted without it, so this census judges the run's rows alone.
+$kitMember = $k->member;
+$withoutKitMember = ['users' => 'id', 'user_usergroup_map' => 'user_id'];
+$census = static function () use ($db, $p, $tables, $kitMember, $withoutKitMember): array {
     $counts = [];
 
     foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`")->loadResult();
+        $counts[$table] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`"
+            . (isset($withoutKitMember[$table]) ? ' WHERE ' . $withoutKitMember[$table] . ' <> ' . (int) $kitMember : ''))->loadResult();
     }
 
     return $counts;
@@ -136,6 +144,10 @@ $claims = static fn (): array => array_column($db->setQuery(
 )->loadAssocList() ?: [], 'claimed', 'claim');
 $before = $census();
 $claimsBefore = $claims();
+// When the run began: the run's teardown goes on writing after the kit's teardown has withdrawn the delayed runs it saw
+// (it removes the run's product over REST, and a product's save owes the setup checklist one), so it withdraws, last,
+// those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $receiptType = DocumentHelper::TYPE_RETAIL_RECEIPT;
 $creditType = DocumentHelper::TYPE_CREDIT_RECEIPT;
 $defaults = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $db->quote($receiptType))->loadColumn() ?: []);
@@ -148,7 +160,7 @@ $fieldNames = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alf
 // The run's rows, removed by id on every exit path; the orders and their rows go with the kit's teardown.
 $owned = ['user' => 0, 'profiles' => [], 'items' => [], 'categories' => [], 'fields' => [], 'values' => [], 'series' => [], 'addresses' => []];
 $torn = false;
-$teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languages, $fieldNames, $defaults, $receiptType, $since, $api): void {
+$teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languages, $fieldNames, $defaults, $receiptType, $logSince, $since, $api): void {
     if ($torn) {
         return;
     }
@@ -305,8 +317,12 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
     // What the API's writes of the run's product and category wrote to Joomla's action log as the run's user.
     if ($logged !== []) {
         $exec("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $api->userId
-            . ' AND log_date >= ' . $db->quote($since));
+            . ' AND log_date >= ' . $db->quote($logSince));
     }
+
+    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
+    // started.
+    DelayedRuns::withdraw(db: $db, since: $since);
 };
 register_shutdown_function($teardown);
 
@@ -410,12 +426,12 @@ try {
     $credits = $series($creditType, 'C' . $k->run, 0);
 
     // The orders: o1 paid (the lines and the actions), o2 unpaid (Pay from credit), o3 and o4 paid (the documents),
-    // the last three the customer's.
+    // all four placed by the kit for the run's own customer, the account made above, and no other account.
+    $k->member = $customer;
     [$o1, $pay1] = $k->paidOrder();
     $o2 = $k->order($k->method());
     [$o3, $pay3] = $k->paidOrder();
     [$o4] = $k->paidOrder();
-    $db->setQuery("UPDATE `{$p}alfa_orders` SET id_user = {$customer} WHERE id IN ({$o2}, {$o3}, {$o4})")->execute();
     $k->check('[OP0] the fixtures: a customer, a profile without an account, the product with its two variants, two series, four orders', [
         $customer > 0, $profileId > 0, $orphanId > 0, (int) $generated['status'], $comboS > 0, $comboM > 0, $receipts > 0, $credits > 0, min($o1, $o2, $o3, $o4) > 0,
     ], [true, true, true, 200, true, true, true, true, true]);
@@ -819,6 +835,7 @@ try {
 $k->check('[OP11] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_map(static fn ($log): array => (array) $log, $logs ?: [[]])))), []);
 $teardown();
 $k->check('[OP11] the tables the run reaches hold the rows they held', $census(), $before);
+$k->check('[OP11] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 // The one-time keys: a claim the run left, or one gone that the shop still keeps, is the run's; a claim older than the
 // shop keeps them went with the clean-up the run's own claims ran.
 $claimsAfter = $claims();

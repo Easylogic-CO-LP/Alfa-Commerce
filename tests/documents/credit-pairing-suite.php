@@ -92,6 +92,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureId
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentDraft;
@@ -232,7 +233,11 @@ $typeAux = array_map('strval', $oracle->setQuery(
     . ' AND COLUMN_NAME = ' . $oracle->quote('id_document_type'),
 )->loadColumn() ?: []);
 
-$sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeAux, $provider): void {
+// When the run began: an issued document owes the shop's reconciliation check a delayed run that no id of the run
+// names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
+
+$sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeAux, $provider, $since): void {
     if ($torn) {
         return;
     }
@@ -321,6 +326,10 @@ $sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeA
     // provider this run invented, which no row anybody else owns carries.
     $guarded(static fn () => $delete('alfa_document_types', 'id', $state['merchantTypes']));
     $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE provider = " . $db->quote($provider))->execute());
+
+    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
+    // started.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
@@ -1486,6 +1495,7 @@ $check('[T1] every table the teardown names holds nothing of this run, read thro
     ]);
 
 $check('[T1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('[SH2] no shop row was changed: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\ncredit pairing: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";

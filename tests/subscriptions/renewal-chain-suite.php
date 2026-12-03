@@ -135,6 +135,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Payments\ChargeReferenceEvent;
 use Alfa\Component\Alfa\Administrator\Event\Payments\StoreReferenceEvent;
@@ -360,6 +361,17 @@ $makeStub = static fn (string $element): CMSPlugin => new class (['type' => 'alf
     /** Run while the gateway is asked whether the method renews, before it answers. */
     public ?\Closure $whileAsked = null;
 
+    /**
+     * Why the arms that charge through the stub in 'succeed' or 'pending' mode are red: said once on the run, where the
+     * stub is first driven so, and again under the tally when an arm failed.
+     */
+    public const CHARGE_CONTRACT = 'the subscriptions plugin books its own renewal payment and does not take the payment row id a 2.3.0 gateway answers with;'
+        . ' the stub keeps the old calls (setSuccess and setPending without that id, which the event refuses), so the arms that charge'
+        . ' through it fail until the plugin follows the charge contract';
+
+    /** Whether the run has been told CHARGE_CONTRACT: both stubs are this one class, so it is said once. */
+    public static bool $toldContract = false;
+
     public function supportsRecurring(): bool
     {
         return true;
@@ -407,6 +419,15 @@ $makeStub = static fn (string $element): CMSPlugin => new class (['type' => 'alf
 
         if ($this->during !== null) {
             ($this->during)();
+        }
+
+        // A success or a pending answer below is the one a gateway gave before it booked its own attempt row: it names no
+        // row, and the event refuses it with an ArgumentCountError. The engine reads that as an outcome nobody knows, and
+        // every arm drives the stub inside arm(), which catches whatever escapes, so the later arms and the teardown still
+        // run. The calls stay as they are until the subscriptions plugin follows the charge contract.
+        if (!self::$toldContract && \in_array($this->mode, ['succeed', 'pending'], true)) {
+            self::$toldContract = true;
+            echo '  NOTE ', self::CHARGE_CONTRACT, "\n";
         }
 
         match ($this->mode) {
@@ -554,7 +575,12 @@ $censusOf = static function (array $own) use ($db, $p, $orderTables, $alertKeys)
     return array_filter($counts);
 };
 
-$teardown = static function () use ($db, $p, $owned, $alertKeys, $censusOf, $orderTables, &$tornDown): void {
+// When the run began, before its first fixture: a committed write of an order's facts (a renewal payment the ledger
+// books, a settled or superseded payment row) owes the shop's reconciliation check a delayed run that no id of the run
+// names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
+
+$teardown = static function () use ($db, $p, $since, $owned, $alertKeys, $censusOf, $orderTables, &$tornDown): void {
     if ($tornDown) {
         return;
     }
@@ -566,77 +592,83 @@ $teardown = static function () use ($db, $p, $owned, $alertKeys, $censusOf, $ord
     $subscriptions = $own['subscriptions'];
     $methods = $own['methods'];
 
-    if ($subscriptions !== []) {
-        $list = implode(',', $subscriptions);
+    try {
+        if ($subscriptions !== []) {
+            $list = implode(',', $subscriptions);
 
-        $db->setQuery("DELETE FROM `{$p}plg_alfa_subscriptions_orders` WHERE id_subscription IN ({$list})")->execute();
-        $db->setQuery("DELETE FROM `{$p}plg_alfa_subscriptions_attempts` WHERE id_subscription IN ({$list})")->execute();
-        $db->setQuery("DELETE FROM `{$p}plg_alfa_subscriptions` WHERE id IN ({$list})")->execute();
-    }
-
-    $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$alertKeys($own)})")->execute();
-
-    if ($orders !== [] || $methods !== []) {
-        $where = [];
-        $orders !== [] && $where[] = 'id_origin_order IN (' . implode(',', $orders) . ')';
-        $methods !== [] && $where[] = 'id_payment_method IN (' . implode(',', $methods) . ')';
-        $db->setQuery("DELETE FROM `{$p}alfa_payment_references` WHERE " . implode(' OR ', $where))->execute();
-    }
-
-    if ($orders !== []) {
-        $list = implode(',', $orders);
-
-        foreach ($orderTables as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_order IN ({$list})")->execute();
+            $db->setQuery("DELETE FROM `{$p}plg_alfa_subscriptions_orders` WHERE id_subscription IN ({$list})")->execute();
+            $db->setQuery("DELETE FROM `{$p}plg_alfa_subscriptions_attempts` WHERE id_subscription IN ({$list})")->execute();
+            $db->setQuery("DELETE FROM `{$p}plg_alfa_subscriptions` WHERE id IN ({$list})")->execute();
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute();
-        // Exactly the stock-effect obligations of this run's own orders.
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})")->execute();
-        // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
-        $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})")->execute();
-    }
+        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$alertKeys($own)})")->execute();
 
-    foreach ($methods as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_payments` WHERE id = " . $id)->execute();
-    }
-
-    foreach ($own['options'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_item_combination_field_params` WHERE scope = 'option' AND scope_id = " . $id)->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_item_option_values` WHERE id = " . $id)->execute();
-    }
-
-    foreach ($own['values'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_item_field_values` WHERE id = " . $id)->execute();
-    }
-
-    foreach ($own['fields'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_item_combination_field_params` WHERE field_id = " . $id)->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_item_fields` WHERE id = " . $id)->execute();
-    }
-
-    foreach ($own['items'] as $id) {
-        foreach ($own['nameTables'] as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . ' WHERE id_item = ' . $id)->execute();
+        if ($orders !== [] || $methods !== []) {
+            $where = [];
+            $orders !== [] && $where[] = 'id_origin_order IN (' . implode(',', $orders) . ')';
+            $methods !== [] && $where[] = 'id_payment_method IN (' . implode(',', $methods) . ')';
+            $db->setQuery("DELETE FROM `{$p}alfa_payment_references` WHERE " . implode(' OR ', $where))->execute();
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE item_id = " . $id)->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_items_categories` WHERE item_id = " . $id)->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id = " . $id)->execute();
-    }
+        if ($orders !== []) {
+            $list = implode(',', $orders);
 
-    foreach ($own['addresses'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = " . $id)->execute();
-    }
+            foreach ($orderTables as $table) {
+                $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_order IN ({$list})")->execute();
+            }
 
-    foreach ($own['currencies'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_currencies` WHERE id = " . $id)->execute();
-    }
+            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute();
+            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute();
+            // Exactly the stock-effect obligations of this run's own orders.
+            $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})")->execute();
+            // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
+            $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})")->execute();
+        }
 
-    // The subscriber last: every row above that names the account is gone by now.
-    foreach ($own['users'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . $id)->execute();
+        foreach ($methods as $id) {
+            $db->setQuery("DELETE FROM `{$p}alfa_payments` WHERE id = " . $id)->execute();
+        }
+
+        foreach ($own['options'] as $id) {
+            $db->setQuery("DELETE FROM `{$p}alfa_item_combination_field_params` WHERE scope = 'option' AND scope_id = " . $id)->execute();
+            $db->setQuery("DELETE FROM `{$p}alfa_item_option_values` WHERE id = " . $id)->execute();
+        }
+
+        foreach ($own['values'] as $id) {
+            $db->setQuery("DELETE FROM `{$p}alfa_item_field_values` WHERE id = " . $id)->execute();
+        }
+
+        foreach ($own['fields'] as $id) {
+            $db->setQuery("DELETE FROM `{$p}alfa_item_combination_field_params` WHERE field_id = " . $id)->execute();
+            $db->setQuery("DELETE FROM `{$p}alfa_item_fields` WHERE id = " . $id)->execute();
+        }
+
+        foreach ($own['items'] as $id) {
+            foreach ($own['nameTables'] as $table) {
+                $db->setQuery('DELETE FROM ' . $db->quoteName($table) . ' WHERE id_item = ' . $id)->execute();
+            }
+
+            $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE item_id = " . $id)->execute();
+            $db->setQuery("DELETE FROM `{$p}alfa_items_categories` WHERE item_id = " . $id)->execute();
+            $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id = " . $id)->execute();
+        }
+
+        foreach ($own['addresses'] as $id) {
+            $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = " . $id)->execute();
+        }
+
+        foreach ($own['currencies'] as $id) {
+            $db->setQuery("DELETE FROM `{$p}alfa_currencies` WHERE id = " . $id)->execute();
+        }
+
+        // The subscriber last: every row above that names the account is gone by now.
+        foreach ($own['users'] as $id) {
+            $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . $id)->execute();
+        }
+    } finally {
+        // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: the
+        // last write, after every one above, and even when one of them failed. It never throws.
+        DelayedRuns::withdraw(db: $db, since: $since);
     }
 
     // The census sees this run's rows before the sweep, so an empty one after it means something.
@@ -644,6 +676,7 @@ $teardown = static function () use ($db, $p, $owned, $alertKeys, $censusOf, $ord
         [($before['alfa_orders'] ?? 0) > 0 && ($before['alfa_order_payments'] ?? 0) > 0 && ($before['plg_alfa_subscriptions'] ?? 0) > 0,
             ($before['alfa_inventory_effect_outbox'] ?? 0) > 0, $censusOf($own)],
         [true, true, []]);
+    check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 };
 
 register_shutdown_function(static function () use ($teardown, &$tornDown): void {
@@ -2673,5 +2706,10 @@ try {
 }
 
 echo "\nrenewal chain: {$pass} passed, {$fail} failed, {$skip} skipped\n";
+
+// Why the arms that charge through the stub are red, said again where the tally is read.
+if ($fail > 0) {
+    echo 'NOTE ', $stub::CHARGE_CONTRACT, "\n";
+}
 
 exit($fail === 0 ? 0 : 1);

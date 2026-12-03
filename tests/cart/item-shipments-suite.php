@@ -106,6 +106,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -190,8 +191,14 @@ $nameOf = static fn (int $itemId): string => (string) MultilingualHelper::getTra
 );
 
 $before = $census();
+// When the run began: a committed parcel owes the shop's reconciliation check a delayed run that no id of the run names.
+// The fixture transaction rolls the parcels back with what they owed; what a run that stops before its rollback
+// committed is withdrawn from then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'IS' . $run);
+// Registered after the fixtures' own teardown, so at shutdown it runs after it, outside any transaction.
+register_shutdown_function(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 $fx->begin();
 
 try {
@@ -784,6 +791,8 @@ try {
     }
 } finally {
     $fx->rollback();
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
 }
 
 $after = $census();
@@ -802,6 +811,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nitem shipments: {$pass} passed, {$fail} failed\n";
 

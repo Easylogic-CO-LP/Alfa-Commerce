@@ -45,6 +45,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Joomla\CMS\Factory;
@@ -264,6 +265,9 @@ $censusOf = static function () use ($db, $p, $censusTables): array {
 };
 
 $census = $censusOf();
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
 // ── teardown, registered before the first fixture row ───────────────────────
 // Activation COMMITS, and NONE of the four plugin tables is in the gate's
@@ -276,6 +280,7 @@ $teardown = static function () use (
     $p,
     $censusOf,
     $census,
+    $since,
     &$torn,
     &$createdOrders,
     &$createdItems,
@@ -376,6 +381,10 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . $id)->execute());
     }
 
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: the last
+    // write, after every one above.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
+
     // The census will not do this for the plugin's own tables, so the suite
     // says it itself.
     if ($owned !== []) {
@@ -396,6 +405,7 @@ $teardown = static function () use (
     }
 
     check('and every table it wrote is back where it found it', $censusOf(), $census);
+    check('and no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;

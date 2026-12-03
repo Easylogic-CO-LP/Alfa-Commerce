@@ -87,6 +87,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 CliSessionRow::watch();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -196,6 +197,10 @@ $census = static function () use ($db, $p, $touched): array {
 
 $before = $census();
 
+// When the run began: an issued document owes the shop's reconciliation check a delayed run that no id of the run
+// names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
+
 // ── teardown, registered BEFORE the first fixture row ───────────────────────
 // Registration, the admin series save and issuance all COMMIT, so there is no
 // transaction to roll back: the rows have to be removed by id. Registered as a
@@ -205,7 +210,7 @@ $created = ['types' => [], 'series' => [], 'documents' => [], 'orders' => [], 'u
 $seriesCodes = ['AW' . strtoupper($run), 'AC' . strtoupper($run)];
 $torn = false;
 
-$teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCodes, &$torn): void {
+$teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCodes, &$torn, $since): void {
     if ($torn) {
         return;
     }
@@ -323,6 +328,10 @@ $teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCo
     $sweep(static function () use ($db, $p, $provider): void {
         $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE provider = " . $db->quote($provider))->execute();
     });
+
+    // Last, after every write above: the delayed runs of the shop's checks the
+    // run's writes owed and that have not started.
+    $sweep(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a sweep that ran to the end may stop the shutdown re-entry from
     // trying again; every DELETE above is idempotent, so a repeat costs nothing.
@@ -943,6 +952,7 @@ try {
 
     $check('[T-destroyed] the suite destroyed nothing that was there before it', $destroyed, []);
     $check('[T-clean] the suite left nothing of its own behind', $leftBehind, []);
+    $check('[T-clean] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
 
 echo "\ndoc type alias width: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
