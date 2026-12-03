@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
+use Alfa\Component\Alfa\Site\Helper\PluginTokens;
 use Alfa\Component\Alfa\Site\Model\ItemModel as SiteItemModel;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
@@ -301,7 +302,7 @@ final class SectionTrial
         // or a field of another product), so the note below names it with Joomla's plugin tags.
         $plain = TextVariables::strip(text: $standing['raw']);
 
-        if (AlfaHelper::withoutPluginTokens($plain) !== $plain) {
+        if (PluginTokens::holdsAny(html: $plain)) {
             $answer['notes'][] = Text::_('COM_ALFA_PAGESECTION_TRIAL_PLUGIN_TAGS');
         }
 

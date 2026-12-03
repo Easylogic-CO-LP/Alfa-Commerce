@@ -29,19 +29,6 @@ defined('_JEXEC') or die;
 class AlfaHelper
 {
     /**
-     * A token of a content plugin in a text the shop writes, whichever plugin reads it: a name in lower case letters,
-     * digits or underscores, at least two of them, in braces, alone or with what it says after a space or an equals
-     * sign, or its closing form. For example {afield 3}, {apayment}, {loadmodule mod_custom,Title}, {loadposition banner},
-     * {/loadposition}, {emailcloak=off} and an extension's own such as {aitem 12}. Text in braces that starts with a
-     * capital or a sign, such as "sizes {S M}" or "{ 3 }", is the shop's own words and stays. A non-breaking space,
-     * typed or written as an entity, counts as a space, as the editors leave it. One search, whatever the text holds.
-     * The one place that knows the syntax: {@see self::withoutPluginTokens()}.
-     *
-     * @since  2.3.0
-     */
-    private const PLUGIN_TOKEN = '/\{\/?[a-z][a-z0-9_]+(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/';
-
-    /**
      * A method's categories keep a line out: it serves only other categories, or does not deliver to one of the line's
      * ({@see MethodCategoryScope}).
      *
@@ -446,9 +433,9 @@ class AlfaHelper
     /**
      * A text the shop wrote (a product's short or full description, a category's or a manufacturer's description) as
      * it may be shown where the content plugins do not run on it, which is everywhere but the text's own page: a list,
-     * a module, a search result, the search index. Its HTML is kept, and every plugin token
-     * ({@see self::PLUGIN_TOKEN}) is taken out, so such a place never shows a token as typed. The text's own page runs
-     * the plugins instead.
+     * a module, a search result, the search index. Its HTML is kept, and every tag someone reads is taken out
+     * ({@see PluginTokens::strip()}): the shop's codes, Joomla's own tags and the codes an extension declares, so such a
+     * place never shows them as typed; any other text in braces stays. The text's own page runs the plugins instead.
      *
      * @param string $html The text, HTML, as written.
      *
@@ -456,7 +443,7 @@ class AlfaHelper
      */
     public static function withoutPluginTokens(string $html): string
     {
-        return (string) (preg_replace(self::PLUGIN_TOKEN, '', $html) ?? $html);
+        return PluginTokens::strip(html: $html);
     }
 
     /**
