@@ -55,8 +55,7 @@ class CartsController extends BaseController
         $this->setRedirect(Route::_('index.php?option=com_alfa&view=carts', false));
 
         try {
-            $queued = CartRetentionJob::enqueue();
-            TaskStaff::dueNow(id: $queued->id);
+            $queued = TaskStaff::askNow(queued: CartRetentionJob::enqueue());
         } catch (Throwable $e) {
             $this->setMessage(ErrorText::of($e), 'error');
 

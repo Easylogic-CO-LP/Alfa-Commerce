@@ -56,8 +56,7 @@ class PriceauditController extends BaseController
         }
 
         try {
-            $queued = PriceAuditJob::enqueue();
-            TaskStaff::dueNow(id: $queued->id);
+            $queued = TaskStaff::askNow(queued: PriceAuditJob::enqueue());
         } catch (Throwable $e) {
             Log::add('Price check: the check could not be queued: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
             $this->setMessage(text: Text::_('COM_ALFA_PRICE_AUDIT_RECHECK_FAILED'), type: 'error');

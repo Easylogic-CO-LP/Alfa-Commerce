@@ -361,6 +361,14 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             // The order line popup's Preview, a dry run of a line's add or change (Orders: Edit).
             new Route(['POST'], 'v1/alfa/orders/:id/lines/preview', 'orderops.previewNewLine', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/orders/:id/lines/:lineId/preview', 'orderops.previewLine', ['id' => '\d+', 'lineId' => '\d+'], $defaults),
+
+            // The background checks asked for now, each answered 202 with its task: the orders list's Recheck
+            // reconciliation (Orders: View), the carts list's Purge (Carts: Delete), the price check's Check again and
+            // its stored result (Super User).
+            new Route(['POST'], 'v1/alfa/orders/reconciliation', 'checks.reconciliation', [], $defaults),
+            new Route(['POST'], 'v1/alfa/carts/purge', 'checks.purgeCarts', [], $defaults),
+            new Route(['POST'], 'v1/alfa/priceaudit/check', 'checks.priceAudit', [], $defaults),
+            new Route(['GET'], 'v1/alfa/priceaudit', 'checks.priceAuditReport', [], $defaults),
         ]);
     }
 

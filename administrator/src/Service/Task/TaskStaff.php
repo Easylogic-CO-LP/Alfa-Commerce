@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
@@ -877,6 +878,25 @@ final class TaskStaff
     public static function progressPage(int $id, string $from = ''): string
     {
         return 'index.php?option=com_alfa&view=tasks&job=' . $id . ($from !== '' ? '&return=' . rawurlencode(base64_encode($from)) : '');
+    }
+
+    /**
+     * A job staff ask for now, from its screen's button or its REST route: queued, or joined to the one that waits or
+     * runs, and due now ({@see self::dueNow()}).
+     *
+     * @param Enqueued $queued What the job's enqueue() answered.
+     *
+     * @return Enqueued The same answer: the job's id and whether a waiting or running one was joined.
+     *
+     * @since  2.3.0
+     */
+    public static function askNow(Enqueued $queued): Enqueued
+    {
+        if ($queued->id > 0) {
+            self::dueNow(id: $queued->id);
+        }
+
+        return $queued;
     }
 
     /**

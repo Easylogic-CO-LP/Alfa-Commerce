@@ -46,6 +46,11 @@
  *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
  *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
  *          order's line 404, an add without its product 400)
+ *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
+ *          task), meta.message saying which
+ *   [SP12] ★ gap 39, the price check: Check again as SP11; its result read (where it stands, each section's first page
+ *          once a run completed); a section that is not one refused (400). The carts list's Purge (gap 34) deletes the
+ *          shop's expired carts, so it is not asked: SP0 checks its route and its permission
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -82,6 +87,9 @@ CliSessionRow::watch();
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -545,6 +553,25 @@ try {
         }
     }
 
+    // [SP11, SP12] The background checks asked for now: each answers 202 with the task it queued or joined. The checks
+    // read the shop and keep what they find among the shop's derived facts, which their schedules write anyway; the
+    // carts purge deletes the shop's expired carts, so it is not asked here (its route and permission are SP0's).
+    $queuedAnswer = static fn (array $answer, string $handler): array => [
+        $answer['status'], $attributes($answer)['handler'] ?? 'absent', \is_bool($attributes($answer)['joined'] ?? null),
+        str_ends_with((string) ($answer['headers']['location'] ?? ''), '/tasks/' . (int) ($answer['json']['data']['id'] ?? 0)),
+        (string) ($answer['json']['meta']['message'] ?? '') !== '',
+    ];
+    check('[SP11] ★ gap 32: Recheck reconciliation answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/orders/reconciliation'), ReconciliationJob::NAME), [202, ReconciliationJob::NAME, true, true, true]);
+    check('[SP12] ★ gap 39: the price check\'s Check again answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/priceaudit/check'), PriceAuditJob::NAME), [202, PriceAuditJob::NAME, true, true, true]);
+
+    $report = $ask('GET', 'v1/alfa/priceaudit');
+    $reported = $attributes($report);
+    $badSection = $ask('GET', 'v1/alfa/priceaudit?section=nothing');
+    check('[SP12] ★ gap 39: the price check\'s result: where it stands, and each section\'s first page once a run completed; a section that is not one refused (400)', [
+        $report['status'], \in_array($reported['state'] ?? '', ['never', 'running', 'complete', 'stale', 'failed'], true),
+        ($reported['finished_at'] ?? null) === null ? [] : PriceAudit::SECTIONS, array_keys((array) ($reported['sections'] ?? [])), $badSection['status'],
+    ], [200, true, array_keys((array) ($reported['sections'] ?? [])), ($reported['finished_at'] ?? null) === null ? [] : PriceAudit::SECTIONS, 400]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -554,6 +581,10 @@ try {
         'POST v1/alfa/orders/:id/documents/:documentId/pay-in' => ['orderscreen.payIn', ['alfa.orders.edit', 'alfa.documents.create']],
         'POST v1/alfa/orders/:id/lines/preview' => ['orderops.previewNewLine', ['alfa.orders.edit']],
         'POST v1/alfa/orders/:id/lines/:lineId/preview' => ['orderops.previewLine', ['alfa.orders.edit']],
+        'POST v1/alfa/orders/reconciliation' => ['checks.reconciliation', ['alfa.orders.view']],
+        'POST v1/alfa/carts/purge' => ['checks.purgeCarts', ['alfa.carts.delete']],
+        'POST v1/alfa/priceaudit/check' => ['checks.priceAudit', ['core.admin']],
+        'GET v1/alfa/priceaudit' => ['checks.priceAuditReport', ['core.admin']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];
