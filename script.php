@@ -2432,6 +2432,10 @@ class com_alfaInstallerScript extends InstallerScript
 
         if ($type === 'update')
         {
+            // 4c. The products, categories and manufacturers with no web address in a language where they have a name
+            //     get one made from it; an address a record has is never changed.
+            $this->fillMissingAddresses();
+
             // 5. Thumbnails that are not images: a thumbnail made before the thumbnail rule held could be a copy of
             //    any file the site could read; the update lists what is left, deleting nothing.
             $this->listNonImageFiles();
@@ -2895,6 +2899,81 @@ class com_alfaInstallerScript extends InstallerScript
                 . ' places of the shop\'s own (' . $milliseconds . ' ms).',
             priority: \Joomla\CMS\Log\Log::INFO,
         );
+    }
+
+    /**
+     * Give the products, categories and manufacturers the web addresses (aliases) they are missing
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\MissingAddressesUpdate::fill()}): a record created over
+     * the REST API with its names alone had none. Said once, counting the records by kind; nothing is said when every
+     * record has its addresses. A failure is said, never a failed update.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function fillMissingAddresses(): void
+    {
+        $app = Factory::getApplication();
+
+        try
+        {
+            $filled = \Alfa\Component\Alfa\Administrator\Service\Setup\MissingAddressesUpdate::fill(
+                db: Factory::getContainer()->get('DatabaseDriver'),
+            );
+        }
+        catch (\Throwable $e)
+        {
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_ADDRESSES_FAILED',
+                fallback: 'Alfa Commerce %1$s could not give the products, categories and manufacturers that have no web address one made from their name: %2$s Install the package again; until then, saving such a record with its name gives it one.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            ), 'warning');
+
+            return;
+        }
+
+        // Each kind counted in the shop's words: [the table, the key of its count, its fallback, the singular's].
+        $kinds = [
+            ['#__alfa_items', 'COM_ALFA_INSTALL_ADDRESSES_PRODUCTS', '%d products', '%d product'],
+            ['#__alfa_categories', 'COM_ALFA_INSTALL_ADDRESSES_CATEGORIES', '%d categories', '%d category'],
+            ['#__alfa_manufacturers', 'COM_ALFA_INSTALL_ADDRESSES_MANUFACTURERS', '%d manufacturers', '%d manufacturer'],
+        ];
+        $counted = [];
+
+        foreach ($kinds as [$table, $key, $many, $one])
+        {
+            $count = (int) ($filled[$table] ?? 0);
+
+            if ($count === 0)
+            {
+                continue;
+            }
+
+            $phrase = Text::plural($key, $count);
+            $counted[] = $phrase === $key ? sprintf($count === 1 ? $one : $many, $count) : $phrase;
+        }
+
+        if ($counted === [])
+        {
+            return;
+        }
+
+        $last = array_pop($counted);
+        $list = $counted === [] ? $last : $this->installerText(
+            key:      'COM_ALFA_INSTALL_ADDRESSES_AND',
+            fallback: '%1$s and %2$s',
+            values:   [implode(', ', $counted), $last],
+        );
+
+        self::maintenanceLog(
+            line: sprintf('Update to %s: web addresses made from their names for %s.', self::SCHEMA_VERSION, $list),
+            priority: \Joomla\CMS\Log\Log::INFO,
+        );
+
+        $app->enqueueMessage($this->installerText(
+            key:      'COM_ALFA_INSTALL_ADDRESSES_FILLED',
+            fallback: 'Alfa Commerce %1$s: %2$s had no web address; each now has one made from its name.',
+            values:   [$this->packageVersion, $list],
+        ));
     }
 
     /**

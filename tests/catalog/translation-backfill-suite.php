@@ -17,12 +17,17 @@
  *   [TB3] ★ a variant's name in the default language only is copied to the other language; a variant named in the
  *         other language only keeps that name there and stays without one in the default language.
  *   [TB4] ★ a field value named in the default language only gets the name and the alias in the other language.
+ *   [TB5] ★ the update's missing web addresses (Service\Setup\MissingAddressesUpdate): a category and a manufacturer
+ *         with a name and no address get one made from the name; a category's stored address is unchanged; a
+ *         category whose name gives the stored one's address gets it with -2; a category without a name stays
+ *         without; a second run gives none and changes nothing.
  *   [T1]  every table holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
- * Fixtures: a product section, two variants and a field value of this run's own, with their language rows, written by
- * SQL inside one transaction that is rolled back; the backfill is run over exactly those rows (its offset and limit
- * over each table, as the Tools runner chunks it). The run needs a second published content language with the three
+ * Fixtures: a product section, two variants and a field value of this run's own, with their language rows, and four
+ * categories and a manufacturer of the run's own in the default language, written by SQL inside one transaction that
+ * is rolled back; the backfill is run over exactly those rows (its offset and limit over each table, as the Tools
+ * runner chunks it), the update's addresses over the whole catalogue, in the same transaction. The run needs a second published content language with the three
  * tables' language tables; it says so and stops otherwise.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/translation-backfill-suite.php
@@ -49,6 +54,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Setup\MissingAddressesUpdate;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
@@ -237,6 +243,34 @@ try {
         'variantOther' => [$row('#__alfa_item_combinations', 'id_item_combination', $default, $vOther), $row('#__alfa_item_combinations', 'id_item_combination', $other, $vOther)],
         'value' => $row('#__alfa_item_field_values', 'id_item_field_value', $other, $fValue),
     ];
+
+    // [TB5] Categories and a manufacturer of the run's own at the top, named in the default language.
+    $now = $db->quote(Factory::getDate()->toSql());
+    $record = static function (string $table, string $pk, string $name, string $alias) use ($db, $default, $now): int {
+        $db->setQuery('INSERT INTO ' . $db->quoteName($db->replacePrefix($table)) . ' (' . ($table === '#__alfa_categories' ? 'parent_id, ' : '') . 'state, modified) VALUES ('
+            . ($table === '#__alfa_categories' ? '0, ' : '') . '0, ' . $now . ')')->execute();
+        $id = (int) $db->insertid();
+        $db->setQuery('INSERT INTO ' . $db->quoteName($db->replacePrefix($table . '_' . $default)) . ' (' . $db->quoteName($pk) . ', name, alias) VALUES ('
+            . $id . ', ' . $db->quote($name) . ', ' . $db->quote($alias) . ')')->execute();
+
+        return $id;
+    };
+    $kept = $record('#__alfa_categories', 'id_category', 'TB Kept ' . $run, 'tb-offers-' . $run);
+    $clash = $record('#__alfa_categories', 'id_category', 'TB Offers ' . $run, '');
+    $plain = $record('#__alfa_categories', 'id_category', 'TB Plain ' . $run, '');
+    $nameless = $record('#__alfa_categories', 'id_category', '', '');
+    $maker = $record('#__alfa_manufacturers', 'id_manufacturer', 'TB Maker ' . $run, '');
+    $addresses = static fn (): array => [
+        'kept' => (string) ($row('#__alfa_categories', 'id_category', $default, $kept)['alias'] ?? 'absent'),
+        'clash' => (string) ($row('#__alfa_categories', 'id_category', $default, $clash)['alias'] ?? 'absent'),
+        'plain' => (string) ($row('#__alfa_categories', 'id_category', $default, $plain)['alias'] ?? 'absent'),
+        'nameless' => (string) ($row('#__alfa_categories', 'id_category', $default, $nameless)['alias'] ?? 'absent'),
+        'maker' => (string) ($row('#__alfa_manufacturers', 'id_manufacturer', $default, $maker)['alias'] ?? 'absent'),
+    ];
+    $firstFill = MissingAddressesUpdate::fill(db: $db);
+    $afterFirst = $addresses();
+    $secondFill = MissingAddressesUpdate::fill(db: $db);
+    $result['addresses'] = ['first' => $firstFill, 'afterFirst' => $afterFirst, 'second' => $secondFill, 'afterSecond' => $addresses()];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -258,6 +292,19 @@ if (isset($result['error'])) {
         [(string) ($result['variantOther'][0]['name'] ?? ''), $result['variantOther'][1]['name'] ?? null], ['', 'TB other variant ' . $run]);
     check('[TB4] ★ a field value named in the default language only gets the name and the alias in the other language',
         [$result['value']['name'] ?? null, $result['value']['alias'] ?? null], ['TB value ' . $run, 'tb-value-' . $run]);
+
+    echo "\nthe update's missing web addresses\n";
+    $addressed = $result['addresses'];
+    check('[TB5] ★ a category and a manufacturer with a name and no address get one made from the name, counted', [
+        $addressed['afterFirst']['plain'], $addressed['afterFirst']['maker'],
+        ($addressed['first']['#__alfa_categories'] ?? 0) >= 2, ($addressed['first']['#__alfa_manufacturers'] ?? 0) >= 1,
+    ], ['tb-plain-' . $run, 'tb-maker-' . $run, true, true]);
+    check('[TB5] ★ a stored address is unchanged; a name that gives it gets it with -2; a category without a name stays without', [
+        $addressed['afterFirst']['kept'], $addressed['afterFirst']['clash'], $addressed['afterFirst']['nameless'],
+    ], ['tb-offers-' . $run, 'tb-offers-' . $run . '-2', '']);
+    check('[TB5] ★ a second run gives no address and changes nothing', [$addressed['second'], $addressed['afterSecond']], [
+        array_fill_keys(array_keys(MissingAddressesUpdate::TABLES), 0), $addressed['afterFirst'],
+    ]);
 }
 
 $after = $census();
