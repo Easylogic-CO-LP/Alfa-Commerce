@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Exception;
@@ -1001,6 +1002,9 @@ class CategoryHelper
         self::$categoryDataCache = [];
         self::$categoryTreeCache = [];
         self::$childRowsCache = [];
+        // The request's own read of the categories too: which of them open, and the products they hide, are asked of
+        // the categories as they are now.
+        CategoryAncestry::forget();
 
         $cache = self::getCacheController();
 

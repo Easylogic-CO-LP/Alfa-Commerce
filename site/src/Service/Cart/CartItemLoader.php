@@ -52,7 +52,15 @@ final class CartItemLoader
             ->from($db->quoteName('#__alfa_items', 'a'))
             ->where($db->quoteName('a.id') . ' = ' . (int) $itemId);
 
-        (new CatalogAccessPolicy())->applyToItems($query, 'a');
+        // A product on sale right now is one the catalogue shows, its categories asked as the listing asks them. One
+        // read only for its line (a product that left the catalogue) is not asked them, as it is not asked its state:
+        // the line of a product whose categories are all unpublished stays in the cart as unavailable, as the line of
+        // an unpublished product does.
+        (new CatalogAccessPolicy())->applyToItems(
+            $query,
+            'a',
+            $requirePublished ? CatalogAccessPolicy::CATEGORIES_PUBLISHED : CatalogAccessPolicy::CATEGORIES_NOT_ASKED,
+        );
 
         if ($requirePublished) {
             // ON SALE RIGHT NOW MEANS WHAT THE CATALOGUE MEANS BY IT.

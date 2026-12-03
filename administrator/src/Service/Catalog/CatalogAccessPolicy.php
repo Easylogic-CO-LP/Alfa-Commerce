@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\QueryInterface;
@@ -85,6 +87,23 @@ use Throwable;
  * restricted parent stays visible, because the alternative is a rule the merchant
  * cannot see the consequences of when reorganising a tree.
  *
+ * ## Products of an unpublished category
+ *
+ * Asked on top of the audience, by the Options' "Products of an unpublished category"
+ * (General > Catalog, {@see self::CATEGORY_RULE_OPTION}). Hidden, the default, also
+ * when the Options were never saved: a product shows only when at least one of its
+ * categories opens to the visitor, published, under published ones and his to see
+ * ({@see CategoryAncestry::reach()}); a product filed under no category is not asked.
+ * Shown: a category's state decides its own page, the menus and the breadcrumb only,
+ * and a product shows by its own state. A mug only in the unpublished "Christmas 2025"
+ * is hidden everywhere with Hidden; a mug also in "Mugs" shows either way.
+ *
+ * Whoever may edit products previews such a product on its page, as he previews a
+ * draft: the categories' states are not asked for him, who may see them still is
+ * ({@see self::CATEGORIES_ANY_STATE}). A cart line naming a product that left the
+ * catalogue is not asked either ({@see self::CATEGORIES_NOT_ASKED}), so it stays in
+ * the cart as unavailable, as the line of an unpublished product does.
+ *
  * ## Why a predicate and not a post-filter
  *
  * Filtering rows after the query would corrupt pagination and every count: page 2
@@ -118,6 +137,50 @@ use Throwable;
  */
 final class CatalogAccessPolicy
 {
+    /**
+     * The Option that says whether the products of categories that do not open are hidden: absent (a shop that never
+     * saved its Options) or any value but {@see self::CATEGORY_RULE_SHOWN} means hidden.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORY_RULE_OPTION = 'unpublished_category_products';
+
+    /**
+     * Hidden: a product shows only when at least one of its categories opens to the visitor.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORY_RULE_HIDDEN = 'hidden';
+
+    /**
+     * Shown: a product shows by its own state, whatever its categories' states.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORY_RULE_SHOWN = 'shown';
+
+    /**
+     * The categories' states asked of a product: published, under published ones, as a visitor sees the catalogue.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORIES_PUBLISHED = 'published';
+
+    /**
+     * Any state: whoever may edit products previews a product whose categories are not published, as he previews a
+     * draft. Who may see the categories is still asked.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORIES_ANY_STATE = 'any';
+
+    /**
+     * Not asked: a cart line names a product that left the catalogue, whatever made it leave.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORIES_NOT_ASKED = 'none';
+
     /**
      * @since  2.0.0
      */
@@ -183,13 +246,19 @@ final class CatalogAccessPolicy
      * implementation of this rule anywhere means a product is eventually listed but
      * unsearchable, or worse, findable but not listed.
      *
+     * With the Options' Hidden ({@see self::categoriesHideProducts()}), a product shows
+     * only when at least one of its categories opens to this visitor, or when it is
+     * filed under none ({@see self::categoryCondition()}).
+     *
      * @param QueryInterface $query The query being built.
      * @param string $alias The alias `#__alfa_items` is joined under.
+     * @param string $categories The categories' states asked: {@see self::CATEGORIES_PUBLISHED},
+     *                           {@see self::CATEGORIES_ANY_STATE} or {@see self::CATEGORIES_NOT_ASKED}.
      *
      *
      * @since  2.0.0
      */
-    public function applyToItems(QueryInterface $query, string $alias = 'a'): void
+    public function applyToItems(QueryInterface $query, string $alias = 'a', string $categories = self::CATEGORIES_PUBLISHED): void
     {
         $id = $this->db->quoteName($alias . '.id');
         $default = $this->db->quoteName($alias . '.id_category_default');
@@ -215,6 +284,87 @@ final class CatalogAccessPolicy
             column:     'usergroup_id',
             permitted:  $this->groups,
         ));
+
+        if ($categories === self::CATEGORIES_NOT_ASKED || !self::categoriesHideProducts()) {
+            return;
+        }
+
+        $condition = self::categoryCondition(
+            db:    $this->db,
+            key:   $id,
+            reach: CategoryAncestry::reach(policy: $this, anyState: $categories === self::CATEGORIES_ANY_STATE),
+        );
+
+        if ($condition !== null) {
+            $query->where($condition);
+        }
+    }
+
+    /**
+     * Whether the Options hide the products none of whose categories opens: Hidden, the default, unless they say
+     * Shown. Read on every question, so a change of the Options holds at once.
+     *
+     * @since  2.3.0
+     */
+    public static function categoriesHideProducts(): bool
+    {
+        return (string) ComponentHelper::getParams('com_alfa')->get(self::CATEGORY_RULE_OPTION, self::CATEGORY_RULE_HIDDEN) !== self::CATEGORY_RULE_SHOWN;
+    }
+
+    /**
+     * The products shown by their categories, as a condition on a product id: one filed under a category that opens,
+     * or under none that does not; null when every category opens, which hides nothing. A category row naming a
+     * category that no longer exists counts as no category. Only the categories that do not open are written into the
+     * condition, the shorter list in a shop whose categories are mostly published.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param string $key Quoted column holding the product id.
+     * @param array{open: array<int, true>, closed: array<int, true>} $reach Which categories open
+     *                                                                         ({@see CategoryAncestry::reach()}).
+     *
+     * @since  2.3.0
+     */
+    public static function categoryCondition(DatabaseInterface $db, string $key, array $reach): ?string
+    {
+        if ($reach['closed'] === []) {
+            return null;
+        }
+
+        $closed = implode(',', array_map('intval', array_keys($reach['closed'])));
+        $pivot = $db->quoteName('#__alfa_items_categories');
+
+        return '(EXISTS (SELECT 1 FROM ' . $pivot . ' sc INNER JOIN ' . $db->quoteName('#__alfa_categories') . ' sk ON sk.id = sc.category_id'
+            . ' WHERE sc.item_id = ' . $key . ' AND sc.category_id NOT IN (' . $closed . '))'
+            . ' OR NOT EXISTS (SELECT 1 FROM ' . $pivot . ' hc WHERE hc.item_id = ' . $key . ' AND hc.category_id IN (' . $closed . ')))';
+    }
+
+    /**
+     * How many products the Options' Hidden keeps from every visitor because none of their categories is published
+     * under published ones, whoever may see the categories: the published products within their dates, filed under
+     * at least one category and under no category that opens. For the update's message; 0 when there are none.
+     *
+     * @param DatabaseInterface $db The database.
+     *
+     * @since  2.3.0
+     */
+    public static function hiddenByUnpublishedCategories(DatabaseInterface $db): int
+    {
+        $condition = self::categoryCondition(db: $db, key: $db->quoteName('a.id'), reach: CategoryAncestry::reach(policy: null));
+
+        if ($condition === null) {
+            return 0;
+        }
+
+        $now = $db->quote(ActiveDateCondition::now());
+        $query = $db->getQuery(true)
+            ->select('COUNT(*)')
+            ->from($db->quoteName('#__alfa_items', 'a'))
+            ->where($db->quoteName('a.state') . ' = 1')
+            ->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= ' . $now . ')')
+            ->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= ' . $now . ')')
+            ->where('NOT ' . $condition);
+
+        return (int) $db->setQuery($query)->loadResult();
     }
 
     /**
@@ -312,11 +462,12 @@ final class CatalogAccessPolicy
      * no list query to constrain.
      *
      * @param int $itemId The item id.
+     * @param string $categories The categories' states asked ({@see self::applyToItems()}).
      *
      *
      * @since  2.0.0
      */
-    public function canSeeItem(int $itemId): bool
+    public function canSeeItem(int $itemId, string $categories = self::CATEGORIES_PUBLISHED): bool
     {
         if ($itemId <= 0) {
             return false;
@@ -332,7 +483,7 @@ final class CatalogAccessPolicy
             ->from($this->db->quoteName('#__alfa_items', 'a'))
             ->where($this->db->quoteName('a.id') . ' = ' . $itemId);
 
-        $this->applyToItems($query, 'a');
+        $this->applyToItems($query, 'a', $categories);
 
         return (bool) $this->db->setQuery($query, 0, 1)->loadResult();
     }
@@ -377,8 +528,14 @@ final class CatalogAccessPolicy
      * Only the ids are computed. What to do with them (resync now, queue, ignore)
      * is the consumer's decision.
      *
+     * A category published, unpublished, moved or given another audience also
+     * decides whether the products filed under it, or under a category below it,
+     * show at all (Products of an unpublished category, {@see self::applyToItems()}):
+     * those are affected too, whatever the Options say now, so a copy kept by an
+     * engine is refreshed when the Options change as well.
+     *
      * @param int[] $itemIds Items whose own allowlist changed.
-     * @param int[] $categoryIds Categories whose allowlist changed.
+     * @param int[] $categoryIds Categories whose allowlist, state or place changed.
      *
      * @return int[] Distinct item ids, ascending.
      *
@@ -408,6 +565,15 @@ final class CatalogAccessPolicy
                 );
 
             foreach ((array) $this->db->setQuery($query)->loadColumn() as $id) {
+                $affected[] = (int) $id;
+            }
+
+            $filed = $this->db->getQuery(true)
+                ->select('DISTINCT ' . $this->db->quoteName('item_id'))
+                ->from($this->db->quoteName('#__alfa_items_categories'))
+                ->whereIn($this->db->quoteName('category_id'), CategoryAncestry::withDescendants(categoryIds: $categoryIds));
+
+            foreach ((array) $this->db->setQuery($filed)->loadColumn() as $id) {
                 $affected[] = (int) $id;
             }
         }
@@ -501,7 +667,10 @@ final class CatalogAccessPolicy
         // exist somewhere; until a merchant uses that feature, group membership fully
         // determines what a visitor sees. The probe is one indexed EXISTS, resolved
         // once per request.
-        $profile = 'g' . implode('.', $groups);
+        //
+        // The Options' Products of an unpublished category is part of it: the same
+        // visitor sees other products under Hidden than under Shown.
+        $profile = (self::categoriesHideProducts() ? 'h' : 's') . ':g' . implode('.', $groups);
 
         return self::perUserAllowlistsInUse($this->db) ? 'u' . $this->userId . ':' . $profile : $profile;
     }

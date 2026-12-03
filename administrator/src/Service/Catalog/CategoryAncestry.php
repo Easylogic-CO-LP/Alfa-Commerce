@@ -34,8 +34,10 @@ use Joomla\Database\DatabaseInterface;
  *
  * The storefront's own reads come from the same two reads: the categories a page shows the visitor, each with the
  * categories above it ({@see self::shown()}), the ones shown inside a category, in the tree's order
- * ({@see self::shownChildren()}), and whether a category's own page opens ({@see self::pageOpens()}), by the one rule
- * the cards are shown by.
+ * ({@see self::shownChildren()}), whether a category's own page opens ({@see self::pageOpens()}), by the one rule
+ * the cards are shown by, which categories open and which do not, for the products they hide
+ * ({@see self::reach()}, read by CatalogAccessPolicy), and the category a product's link goes through
+ * ({@see self::linkCategory()}).
  *
  * @since  2.3.0
  */
@@ -58,6 +60,16 @@ final class CategoryAncestry
      * @since  2.3.0
      */
     private static array $visible = [];
+
+    /**
+     * Which categories open and which do not, by the principals asked (or none, '*') and the states that count:
+     * ['open' => id => true, 'closed' => id => true].
+     *
+     * @var array<string, array{open: array<int, true>, closed: array<int, true>}>
+     *
+     * @since  2.3.0
+     */
+    private static array $reach = [];
 
     /**
      * The ancestors of a category, from the top-level one down to its parent.
@@ -264,6 +276,135 @@ final class CategoryAncestry
     }
 
     /**
+     * Which categories open and which do not, every category of the shop in one of the two: a category opens when it
+     * and every category above it are published and the principals may see them (CatalogAccessPolicy), as its own page
+     * opens ({@see self::pageOpens()}); with $anyState their states are not asked, only who may see them; with no
+     * policy, who may see them is not asked, only their states. A category whose chain loops or reaches a parent that
+     * no longer exists does not open. Category 31 under 30 under 1, all three published: all three open; with 30
+     * unpublished, 30 and 31 do not, and 1 still does.
+     *
+     * Read from the request's one read of the categories and its one read of what the principals may see, whatever the
+     * number of questions; CatalogAccessPolicy::applyToItems() hides by it the products none of whose categories opens.
+     *
+     * @param CatalogAccessPolicy|null $policy Whose access is asked; null for none.
+     * @param bool $anyState Whether a category opens whatever its state and the states above it.
+     *
+     * @return array{open: array<int, true>, closed: array<int, true>}
+     *
+     * @since  2.3.0
+     */
+    public static function reach(?CatalogAccessPolicy $policy, bool $anyState = false): array
+    {
+        $key = ($policy === null ? '*' : self::principalsKey(policy: $policy)) . ($anyState ? '|any' : '|published');
+
+        if (isset(self::$reach[$key])) {
+            return self::$reach[$key];
+        }
+
+        $all = self::all();
+        $visible = $policy === null ? null : self::visibleTo(policy: $policy);
+        $opens = [];
+
+        // Each category decided once, from its parent's answer: a chain that loops answers no where it meets itself.
+        $decide = static function (int $id) use (&$decide, &$opens, $all, $visible, $anyState): bool {
+            if (isset($opens[$id])) {
+                return $opens[$id];
+            }
+
+            $opens[$id] = false;
+
+            if (!isset($all[$id]) || (!$anyState && $all[$id][1] !== 1) || ($visible !== null && !isset($visible[$id]))) {
+                return false;
+            }
+
+            $parentId = $all[$id][0];
+
+            return $opens[$id] = $parentId === 0 || $decide($parentId);
+        };
+
+        $reach = ['open' => [], 'closed' => []];
+
+        foreach (array_keys($all) as $id) {
+            $reach[$decide($id) ? 'open' : 'closed'][$id] = true;
+        }
+
+        return self::$reach[$key] = $reach;
+    }
+
+    /**
+     * The category a product's link and its page's breadcrumb go through, for the visitor: the category asked (the
+     * listing the product is drawn in, the address its page was opened at) when its page opens, else the product's main
+     * category when its page opens, else the first of its categories whose page opens, in the order of their numbers;
+     * 0, no category, when none opens. So a link never leads through a category page the visitor is refused. A mug in
+     * Christmas 2025 (its main category, unpublished) and in Mugs links through Mugs.
+     *
+     * @param int $default The product's main category.
+     * @param int[] $categoryIds The product's categories.
+     * @param int $asked The category asked, 0 for none.
+     *
+     * @since  2.3.0
+     */
+    public static function linkCategory(int $default, array $categoryIds, int $asked = 0): int
+    {
+        $open = self::reach(policy: new CatalogAccessPolicy())['open'];
+
+        foreach ([$asked, $default] as $categoryId) {
+            if ($categoryId > 0 && isset($open[$categoryId])) {
+                return $categoryId;
+            }
+        }
+
+        $categoryIds = array_map('intval', $categoryIds);
+        sort($categoryIds);
+
+        foreach ($categoryIds as $categoryId) {
+            if (isset($open[$categoryId])) {
+                return $categoryId;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * These categories and every category below them, at any depth, each once even where the tree loops; a category
+     * that does not exist is kept as asked. Category 30 with 31 inside it: [30, 31].
+     *
+     * @param int[] $categoryIds The categories.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    public static function withDescendants(array $categoryIds): array
+    {
+        $children = [];
+
+        foreach (self::all() as $id => [$parentId]) {
+            $children[$parentId][] = $id;
+        }
+
+        $tree = [];
+        $queue = array_values(array_filter(array_map('intval', $categoryIds), static fn (int $id): bool => $id > 0));
+
+        while ($queue !== []) {
+            $id = array_shift($queue);
+
+            if (isset($tree[$id])) {
+                continue;
+            }
+
+            $tree[$id] = true;
+
+            foreach ($children[$id] ?? [] as $child) {
+                $queue[] = $child;
+            }
+        }
+
+        return array_keys($tree);
+    }
+
+    /**
      * Forget what this request read: the next question reads the categories again. For a run that changes the
      * categories and reads them again in the same request.
      *
@@ -273,6 +414,7 @@ final class CategoryAncestry
     {
         self::$categories = [];
         self::$visible = [];
+        self::$reach = [];
     }
 
     /**
@@ -353,8 +495,22 @@ final class CategoryAncestry
      */
     private static function visible(): array
     {
-        $identity = Factory::getApplication()->getIdentity();
-        $key = (string) ($identity->id ?? 0) . ':' . implode(',', $identity?->getAuthorisedGroups() ?? []);
+        return self::visibleTo(policy: new CatalogAccessPolicy());
+    }
+
+    /**
+     * The categories these principals may see (CatalogAccessPolicy::applyToCategories()), read once per request and
+     * principals: the visitor's own read serves the products' rule too.
+     *
+     * @param CatalogAccessPolicy $policy Whose access is asked.
+     *
+     * @return array<int, true>
+     *
+     * @since  2.3.0
+     */
+    private static function visibleTo(CatalogAccessPolicy $policy): array
+    {
+        $key = self::principalsKey(policy: $policy);
 
         if (isset(self::$visible[$key])) {
             return self::$visible[$key];
@@ -364,8 +520,22 @@ final class CategoryAncestry
         $query = $db->getQuery(true)
             ->select($db->quoteName('a.id'))
             ->from($db->quoteName('#__alfa_categories', 'a'));
-        (new CatalogAccessPolicy())->applyToCategories($query, 'a');
+        $policy->applyToCategories($query, 'a');
 
         return self::$visible[$key] = array_fill_keys(array_map('intval', $db->setQuery($query)->loadColumn() ?: []), true);
+    }
+
+    /**
+     * The key of a policy's principals: its user and its groups.
+     *
+     * @param CatalogAccessPolicy $policy The policy.
+     *
+     * @since  2.3.0
+     */
+    private static function principalsKey(CatalogAccessPolicy $policy): string
+    {
+        $principals = $policy->principals();
+
+        return $principals['userId'] . ':' . implode(',', $principals['groups']);
     }
 }

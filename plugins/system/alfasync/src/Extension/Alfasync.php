@@ -49,9 +49,12 @@ use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginFollower;
 use Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartOwner;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\OpeningCombination;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\FactoryReset;
 use Alfa\Component\Alfa\Administrator\Service\Log\ErrorRecorder;
@@ -1203,6 +1206,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                     );
                     $this->followStockSettings(before: $this->alfaOptionsBeforeSave, after: $after);
                     $this->followSearchSettings(before: $this->alfaOptionsBeforeSave, after: $after);
+                    $this->followCategoryRule(before: $this->alfaOptionsBeforeSave, after: $after);
                     // What makes a product new: the products whose prices it moves are owed to the catalogue job.
                     PriceIndexSyncService::followNewProductSettings(before: $this->alfaOptionsBeforeSave, after: $after);
                 }
@@ -1248,6 +1252,34 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         if ($changed) {
             WordIndex::requestBuild();
+        }
+    }
+
+    /**
+     * Products of an unpublished category saved with the other value (an absent one is Hidden): which products show
+     * changed for every category that does not open, so an engine that keeps a copy of the catalogue is told every
+     * category changed (VisibilityNotifier), and refreshes the products filed under them. Never breaks the save: the
+     * notifier logs a listener's failure.
+     *
+     * @param array $before The Options before the save.
+     * @param array $after The Options saved.
+     *
+     * @since  2.3.0
+     */
+    private function followCategoryRule(array $before, array $after): void
+    {
+        $shown = static fn (array $params): bool => (string) ($params[CatalogAccessPolicy::CATEGORY_RULE_OPTION] ?? '') === CatalogAccessPolicy::CATEGORY_RULE_SHOWN;
+
+        if ($shown($before) === $shown($after)) {
+            return;
+        }
+
+        try {
+            // Every category, whatever its state: the two halves of the one read of the categories.
+            $reach = CategoryAncestry::reach(policy: null, anyState: true);
+            VisibilityNotifier::changed(categoryIds: array_keys($reach['open'] + $reach['closed']));
+        } catch (Throwable $e) {
+            $this->logError(caller: 'onExtensionAfterSave', message: 'the search engines were not told that Products of an unpublished category changed: ' . ErrorText::of($e));
         }
     }
 

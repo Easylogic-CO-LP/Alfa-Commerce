@@ -112,20 +112,28 @@ class ItemModel extends BaseItemModel
                 ->where($db->quoteName('a.id') . ' = :pk')
                 ->bind(':pk', $pk, ParameterType::INTEGER);
 
+            // A draft, and a product whose categories are all unpublished, render for whoever may edit products:
+            // the preview from the back office, while the listings and the search keep showing what a visitor sees.
+            $editor = AdminAlfaHelper::can(section: 'items', action: 'edit');
+
             // A restricted product must be PRIVATE, not merely unlisted: without this
             // its own URL still served it to anyone who had the link. Judged for the
             // model's visitor: the identity on a page, the visitor a section's Try on a
-            // product sets.
-            $this->accessPolicy()->applyToItems($query, 'a');
+            // product sets. A product none of whose categories opens to him is refused
+            // too, as the listing hides it (Products of an unpublished category); for an
+            // editor the categories' states are not asked, who may see them still is.
+            $this->accessPolicy()->applyToItems(
+                $query,
+                'a',
+                $editor ? CatalogAccessPolicy::CATEGORIES_ANY_STATE : CatalogAccessPolicy::CATEGORIES_PUBLISHED,
+            );
 
             // Published state + active publish window: a draft, scheduled or expired
             // product must 404 by direct URL, exactly as the listing hides it. Empty
             // dates are stored NULL. The moment is the shared UTC clock (see
-            // ActiveDateCondition::now()), never the DB's local-time NOW(). A draft
-            // renders for whoever may edit products: the preview from the back
-            // office, while the listings and the search keep showing published only.
+            // ActiveDateCondition::now()), never the DB's local-time NOW().
             $now = $db->quote(Pricing\ActiveDateCondition::now());
-            $states = AdminAlfaHelper::can(section: 'items', action: 'edit') ? '(0, 1)' : '(1)';
+            $states = $editor ? '(0, 1)' : '(1)';
 
             $query->where($db->quoteName('a.state') . ' IN ' . $states)
                 ->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= ' . $now . ')')

@@ -2518,6 +2518,13 @@ class com_alfaInstallerScript extends InstallerScript
             //     get one made from it; an address a record has is never changed.
             $this->fillMissingAddresses();
 
+            // 4d. The products that Products of an unpublished category (Hidden unless the shop chose Shown) hides from
+            //     now on, counted once, on the update from below 2.3.0; nothing is written.
+            if ($this->versionBefore !== null && version_compare($this->versionBefore, '2.3.0', '<'))
+            {
+                $this->sayUnpublishedCategoryProducts();
+            }
+
             // 5. Thumbnails that are not images: a thumbnail made before the thumbnail rule held could be a copy of
             //    any file the site could read; the update lists what is left, deleting nothing.
             $this->listNonImageFiles();
@@ -2981,6 +2988,60 @@ class com_alfaInstallerScript extends InstallerScript
                 . ' places of the shop\'s own (' . $milliseconds . ' ms).',
             priority: \Joomla\CMS\Log\Log::INFO,
         );
+    }
+
+    /**
+     * Say how many products are hidden from now on because all their categories are unpublished, or inside an
+     * unpublished category ({@see \Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy::hiddenByUnpublishedCategories()}):
+     * Options > General > Catalog > Products of an unpublished category is Hidden for every shop that did not choose
+     * Shown, since an absent Option means Hidden and the update writes none. One line with the count and where the
+     * setting is; nothing when there are none, or when the shop chose Shown. A failure is said, never a failed update.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function sayUnpublishedCategoryProducts(): void
+    {
+        $app = Factory::getApplication();
+        $policy = \Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy::class;
+
+        if ((string) (\Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions::stored()[$policy::CATEGORY_RULE_OPTION] ?? '') === $policy::CATEGORY_RULE_SHOWN)
+        {
+            return;
+        }
+
+        try
+        {
+            $count = $policy::hiddenByUnpublishedCategories(db: Factory::getContainer()->get('DatabaseDriver'));
+        }
+        catch (\Throwable $e)
+        {
+            $app->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_UNPUBLISHED_CATEGORY_PRODUCTS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not count the products now hidden because all their categories are unpublished: %2$s Such products are hidden; to show them, Options > General > Catalog > Products of an unpublished category > Shown.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            ), 'warning');
+
+            return;
+        }
+
+        if ($count === 0)
+        {
+            return;
+        }
+
+        $key = 'COM_ALFA_INSTALL_UNPUBLISHED_CATEGORY_PRODUCTS';
+        $line = $app->getLanguage()->hasKey($key)
+            ? Text::plural($key, $count, $this->packageVersion)
+            : sprintf(
+                $count === 1
+                    ? 'Alfa Commerce %2$s: %1$d product is now hidden because all its categories are unpublished, or inside an unpublished category. To show it, Options > General > Catalog > Products of an unpublished category > Shown.'
+                    : 'Alfa Commerce %2$s: %1$d products are now hidden because all their categories are unpublished, or inside an unpublished category. To show them, Options > General > Catalog > Products of an unpublished category > Shown.',
+                $count,
+                $this->packageVersion,
+            );
+
+        $app->enqueueMessage($line);
     }
 
     /**

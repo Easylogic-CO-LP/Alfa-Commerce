@@ -162,8 +162,9 @@ final class SectionTrial
 
     /**
      * Why the visitor cannot open the product's page at all, as the storefront's product model refuses it; null when he
-     * can: the product does not exist, is not published, its dates do not hold the moment, or its access lists (its
-     * own, else its main category's) do not admit him ({@see CatalogAccessPolicy::canSeeItem()}).
+     * can: the product does not exist, is not published, its dates do not hold the moment, its access lists (its
+     * own, else its main category's) do not admit him ({@see CatalogAccessPolicy::canSeeItem()}), or none of its
+     * categories opens to him while the Options hide such products (Products of an unpublished category).
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
@@ -188,12 +189,14 @@ final class SectionTrial
 
         $start = self::moment($row->publish_up);
         $end = self::moment($row->publish_down);
+        $policy = new CatalogAccessPolicy(userId: 0, groups: $groups, db: $db);
 
         return match (true) {
             (int) $row->state !== 1 => Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_UNPUBLISHED'),
             $start !== null && $start > $now => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_NOT_STARTED', self::date($start)),
             $end !== null && $end < $now => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_ENDED', self::date($end)),
-            !(new CatalogAccessPolicy(userId: 0, groups: $groups, db: $db))->canSeeItem($itemId) => Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_RESTRICTED'),
+            !$policy->canSeeItem($itemId, CatalogAccessPolicy::CATEGORIES_NOT_ASKED) => Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_RESTRICTED'),
+            !$policy->canSeeItem($itemId) => Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_CATEGORIES_HIDDEN'),
             default => null,
         };
     }

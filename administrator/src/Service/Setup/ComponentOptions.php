@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
@@ -36,7 +37,9 @@ use Throwable;
  * with no default (the layout choices, the stock messages): the code that reads it falls back to
  * its own default. One field is stored differently from its form default on purpose: media_mime's
  * form default is empty, which means the default image types (MediaHelper::resolveAllowedMimes()),
- * and the installation stores those types as its list.
+ * and the installation stores those types as its list. One field with a default is not listed on
+ * purpose: Products of an unpublished category (CatalogAccessPolicy::CATEGORY_RULE_OPTION), whose
+ * absence means its default, Hidden, so no installation or update writes it.
  *
  * The subset in SyncHelper::PRICES_DISPLAY_KEYS also builds the price display of each customer
  * group (SyncHelper::buildDefaultPricesDisplay()).
@@ -314,8 +317,9 @@ final class ComponentOptions
      * The one rule for the stored guest pages after a write of the Options: when an Option that changes what such a
      * page shows changed between the two, the pages Joomla's page cache stored are dropped ({@see PageCache::forget()}).
      * Those Options are Online sales, so no stored page keeps prices and buy buttons the shop no longer shows, or the
-     * reverse, and When a translation is missing in a text, so no stored page keeps the default language's text where
-     * the shop now leaves it out, or the reverse. Every path that writes the Options asks it: write() (an install, an
+     * reverse, When a translation is missing in a text, so no stored page keeps the default language's text where
+     * the shop now leaves it out, or the reverse, and Products of an unpublished category, so no stored page keeps
+     * a product the shop now hides, or misses one it now shows. Every path that writes the Options asks it: write() (an install, an
      * update, Clear everything), Reset to default, and a shop's own Options save, which Joomla writes itself, not
      * through write() (System - Alfa Commerce Sync asks it after that save).
      *
@@ -331,6 +335,7 @@ final class ComponentOptions
             'sells_online' => (int) ($params['catalogue_only'] ?? 0) !== 1,
             'missing_text_empty' => (string) ($params[MultilingualHelper::MISSING_TEXT_OPTION] ?? MultilingualHelper::MISSING_TEXT_DEFAULT)
                 === MultilingualHelper::MISSING_TEXT_EMPTY,
+            'category_products_shown' => (string) ($params[CatalogAccessPolicy::CATEGORY_RULE_OPTION] ?? '') === CatalogAccessPolicy::CATEGORY_RULE_SHOWN,
         ];
 
         $was = $shows($before);
