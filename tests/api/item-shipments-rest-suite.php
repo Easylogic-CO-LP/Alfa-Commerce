@@ -169,6 +169,9 @@ $teardown = static function () use (&$owned, $db, $p, $nameTables, $languages, $
         $ask('DELETE', 'v1/alfa/items/' . $item);
         $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE item_id = {$item}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_skus` WHERE item_id = {$item}")->execute();
+        // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
+        // audit keeps it after the product): the run's product's are the run's.
+        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id = {$item}")->execute();
         $owned['item'] = 0;
     }
 

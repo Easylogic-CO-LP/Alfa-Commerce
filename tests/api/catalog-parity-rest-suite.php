@@ -210,6 +210,9 @@ $teardown = static function () use (&$owned, $db, $p, $fieldNames, $languages, $
         }
 
         $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE origin = 'item' AND item_id IN ({$list})")->execute();
+        // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
+        // audit keeps it after the product): the run's products' are the run's.
+        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id IN ({$list})")->execute();
 
         if ($combinations !== []) {
             $ids = implode(',', $combinations);
