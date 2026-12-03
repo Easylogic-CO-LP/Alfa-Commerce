@@ -46,6 +46,21 @@ final class RefusedException extends RuntimeException
     }
 
     /**
+     * A refusal of a record the request names that is not there (404), said in its own words: which record, or why it
+     * is gone.
+     *
+     * @param string $code The stable code.
+     * @param string $sentence What staff and the API client read.
+     * @param string $pointer The JSON pointer of the value, or empty.
+     *
+     * @since  2.3.0
+     */
+    public static function notFound(string $code, string $sentence, string $pointer = ''): self
+    {
+        return new self(new Refusal(code: $code, sentence: $sentence, pointer: $pointer, status: Refusal::NOT_FOUND));
+    }
+
+    /**
      * A refusal the shop's data stands behind (409).
      *
      * @param string $code The stable code.

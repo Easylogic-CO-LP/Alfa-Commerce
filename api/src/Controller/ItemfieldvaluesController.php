@@ -14,11 +14,11 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemFieldValueService;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiInclude;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
-use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\DatabaseInterface;
 
@@ -177,7 +177,7 @@ class ItemfieldvaluesController extends ApiController
     /**
      * The route's field; 404 for one that does not exist.
      *
-     * @throws ResourceNotFound When it does not (404).
+     * @throws RefusedException When it does not (404).
      *
      * @since  2.3.0
      */
@@ -187,7 +187,7 @@ class ItemfieldvaluesController extends ApiController
         $db = Factory::getContainer()->get(DatabaseInterface::class);
 
         if ($fieldId <= 0 || (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE id = ' . $fieldId)->loadResult() === 0) {
-            throw new ResourceNotFound(Text::_('COM_ALFA_ITEMFIELD_NOT_FOUND'), 404);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_ITEMFIELD_NOT_FOUND'));
         }
 
         return $fieldId;
@@ -196,7 +196,7 @@ class ItemfieldvaluesController extends ApiController
     /**
      * A value of the field as read; 404 for a value of another field or none.
      *
-     * @throws ResourceNotFound When the field has no such value (404).
+     * @throws RefusedException When the field has no such value (404).
      *
      * @since  2.3.0
      */
@@ -205,7 +205,7 @@ class ItemfieldvaluesController extends ApiController
         $rows = ItemFieldValueService::read(fieldId: $fieldId, valueIds: [$valueId]);
 
         if ($rows === []) {
-            throw new ResourceNotFound(Text::sprintf('COM_ALFA_ITEMFIELD_VALUE_NOT_FOUND', (string) $valueId), 404);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::sprintf('COM_ALFA_ITEMFIELD_VALUE_NOT_FOUND', (string) $valueId));
         }
 
         return $rows[0];

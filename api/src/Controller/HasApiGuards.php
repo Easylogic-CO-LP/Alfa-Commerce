@@ -21,11 +21,12 @@ use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaUrls;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Doctrine\Inflector\InflectorFactory;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\MVC\Model\AdminModel;
 use Joomla\CMS\MVC\Model\FormModel;
@@ -167,17 +168,17 @@ trait HasApiGuards
     /**
      * Execute a task behind the model lock and the ACL gate.
      *
-     * A task refused because its order names no currency answers 409 with the
-     * refusal's own sentence, as any refused save does; one whose order has no
-     * row answers 404. Left to the fallback error handler either would read
-     * as a bare "Internal server error".
+     * A refusal the task throws, wherever in it (RefusedException: a record the route names that is gone, said in its
+     * own words), is answered as refuse() answers one: its status, its sentence, its pointer. Joomla's own 404 says
+     * "Resource not found" whatever the exception said. A task refused because its order names no currency answers 409
+     * with the refusal's own sentence, as any refused save does; one whose order has no row answers 404 with it. Left to
+     * the fallback error handler either would read as a bare "Internal server error".
      *
      * @param string $task The task to perform.
      *
      * @return mixed
      *
      * @throws Save When the task's order names no currency.
-     * @throws ResourceNotFound When the task's order has no row.
      *
      * @since  2.0.0
      */
@@ -190,9 +191,13 @@ trait HasApiGuards
         try {
             return parent::execute($task);
         } catch (OrderCurrencyException $e) {
-            throw $e->orderExists()
-                ? new Save(ErrorText::of($e), 409, $e)
-                : new ResourceNotFound(ErrorText::of($e), 404, $e);
+            if ($e->orderExists()) {
+                throw new Save(ErrorText::of($e), 409, $e);
+            }
+
+            return $this->refuse(refusals: [new Refusal(code: 'not_found', sentence: ErrorText::of($e), status: Refusal::NOT_FOUND)]);
+        } catch (RefusedException $e) {
+            return $this->refuse(refusals: [$e->refusal]);
         }
     }
 

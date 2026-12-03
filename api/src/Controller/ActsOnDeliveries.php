@@ -14,10 +14,10 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use DomainException;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\ParameterType;
 
@@ -105,7 +105,7 @@ trait ActsOnDeliveries
      *
      * @return array{code: string, title: string} meta.outcome: back, overtaken or due, and the screen's sentence.
      *
-     * @throws ResourceNotFound When the change no longer exists (404).
+     * @throws RefusedException When the change no longer exists (404).
      * @throws Save When the change is neither given up nor waiting out a wait (409).
      *
      * @since  2.3.0
@@ -115,7 +115,7 @@ trait ActsOnDeliveries
         try {
             $outcome = OutboundConsumers::retryRow(rowId: $deliveryId)['outcome'];
         } catch (DomainException $e) {
-            throw new ResourceNotFound(Text::_('COM_ALFA_OUTBOUND_ROW_GONE'), 404, $e);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_OUTBOUND_ROW_GONE'));
         }
 
         if ($outcome === OutboundConsumers::ROW_NOT_WAITING) {
@@ -141,7 +141,7 @@ trait ActsOnDeliveries
      * @return array{back: int, overtaken: int, more: bool, title: string} meta.retry: how many went back, how many were
      *                                                                     overtaken, whether more remain, the sentence.
      *
-     * @throws ResourceNotFound When the consumer no longer exists (404).
+     * @throws RefusedException When the consumer no longer exists (404).
      *
      * @since  2.3.0
      */
@@ -150,7 +150,7 @@ trait ActsOnDeliveries
         try {
             $result = OutboundConsumers::retryDead(id: $consumerId);
         } catch (DomainException $e) {
-            throw new ResourceNotFound(Text::_('COM_ALFA_OUTBOUND_GONE'), 404, $e);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_OUTBOUND_GONE'));
         }
 
         $title = Text::plural('COM_ALFA_OUTBOUND_RETRIED', $result['back']);
@@ -174,7 +174,7 @@ trait ActsOnDeliveries
      *
      * @return array{discarded: int, title: string} meta.discard: how many, and the screen's sentence.
      *
-     * @throws ResourceNotFound When the consumer no longer exists (404).
+     * @throws RefusedException When the consumer no longer exists (404).
      *
      * @since  2.3.0
      */
@@ -183,7 +183,7 @@ trait ActsOnDeliveries
         try {
             $discarded = OutboundConsumers::discardDead(id: $consumerId);
         } catch (DomainException $e) {
-            throw new ResourceNotFound(Text::_('COM_ALFA_OUTBOUND_GONE'), 404, $e);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_OUTBOUND_GONE'));
         }
 
         return ['discarded' => $discarded, 'title' => Text::plural('COM_ALFA_OUTBOUND_DISCARDED', $discarded)];

@@ -67,8 +67,9 @@ trait AnswersFromServices
     }
 
     /**
-     * Answer the refusals: the first refusal's status, one error each with its JSON pointer; nothing was written, and
-     * each sentence says so (a sentence that says nothing was saved or changed already stands as it is).
+     * Answer the refusals: the first refusal's status, one error each with its JSON pointer. Nothing was written, and a
+     * request that could have saved something says so after each sentence (one that says nothing was saved or changed
+     * already stands as it is); a read (GET, HEAD) saves nothing, so its sentences stand alone.
      *
      * @param list<Refusal> $refusals The refusals.
      *
@@ -85,12 +86,13 @@ trait AnswersFromServices
         }
 
         $errors = [];
+        $reads = \in_array(strtoupper((string) $this->input->getMethod()), ['GET', 'HEAD'], true);
 
         foreach ($refusals as $refusal) {
             // A sentence the page shows inside another may have no full stop of its own (The item no longer exists).
             $sentence = rtrim($refusal->placed());
             $sentence = preg_match('/[.!?:]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
-            $said = str_ends_with($sentence, 'Nothing was saved.') || str_ends_with($sentence, 'Nothing was changed.');
+            $said = $reads || str_ends_with($sentence, 'Nothing was saved.') || str_ends_with($sentence, 'Nothing was changed.');
             $errors[] = ['title' => $said ? $sentence : $sentence . ' Nothing was saved.', 'code' => $refusal->status]
                 + ($refusal->pointer === '' ? [] : ['source' => ['pointer' => $refusal->pointer]]);
         }

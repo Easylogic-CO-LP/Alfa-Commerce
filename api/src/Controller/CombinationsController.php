@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -258,7 +259,7 @@ class CombinationsController extends ApiController
         $combination = CombinationReader::one(itemId: $itemId, combinationId: $this->routeId(name: 'combinationId'));
 
         if ($combination === null) {
-            throw new ResourceNotFound(Text::sprintf('COM_ALFA_COMBINATION_NOT_CURRENT', (string) $this->routeId(name: 'combinationId')), 404);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::sprintf('COM_ALFA_COMBINATION_NOT_CURRENT', (string) $this->routeId(name: 'combinationId')));
         }
 
         return $this->answer(data: $combination);

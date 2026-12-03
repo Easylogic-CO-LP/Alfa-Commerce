@@ -13,11 +13,11 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
 use DomainException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
-use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 
 /**
  * Who is told of the shop's changes, as the Outgoing notifications screen's card shows them and acts on them, with its
@@ -88,7 +88,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return static
      *
-     * @throws ResourceNotFound When there is no such consumer (404).
+     * @throws RefusedException When there is no such consumer (404).
      *
      * @since  2.3.0
      */
@@ -165,7 +165,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return static
      *
-     * @throws ResourceNotFound When there is no such consumer (404).
+     * @throws RefusedException When there is no such consumer (404).
      *
      * @since  2.3.0
      */
@@ -177,7 +177,7 @@ class OutboundconsumersController extends ApiController
         try {
             OutboundConsumers::setDelivering(id: $id, delivering: $delivering);
         } catch (DomainException $e) {
-            throw new ResourceNotFound(Text::_('COM_ALFA_OUTBOUND_GONE'), 404, $e);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_OUTBOUND_GONE'));
         }
 
         $this->displayItem($id);
@@ -193,7 +193,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @throws ResourceNotFound When there is no such consumer (404).
+     * @throws RefusedException When there is no such consumer (404).
      *
      * @since  2.3.0
      */
@@ -205,7 +205,7 @@ class OutboundconsumersController extends ApiController
             }
         }
 
-        throw new ResourceNotFound(Text::_('COM_ALFA_OUTBOUND_GONE'), 404);
+        throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_OUTBOUND_GONE'));
     }
 
     /**

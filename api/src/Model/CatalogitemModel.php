@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Api\Model;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Model\ItemModel as SiteItemModel;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Throwable;
@@ -38,9 +39,9 @@ class CatalogitemModel extends SiteItemModel
      *
      * @return mixed The storefront item.
      *
-     * @throws ResourceNotFound When the product is missing, unpublished,
-     *                          outside its publish window or not visible to
-     *                          this identity.
+     * @throws ResourceNotFound When the product is missing.
+     * @throws RefusedException When the product is unpublished, outside its publish window or not visible to this
+     *                          identity (404), with the storefront's sentence.
      *
      * @since  2.0.0
      */
@@ -66,7 +67,7 @@ class CatalogitemModel extends SiteItemModel
             // an unmapped one renders as 500. Restate it as a real 404 so a
             // hidden product answers exactly as it does on the storefront.
             if ((int) $e->getCode() === 404) {
-                throw new ResourceNotFound(ErrorText::of($e), 404, $e);
+                throw RefusedException::notFound(code: 'not_found', sentence: ErrorText::of($e));
             }
 
             throw $e;

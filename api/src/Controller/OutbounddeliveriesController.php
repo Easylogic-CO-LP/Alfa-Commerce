@@ -14,10 +14,10 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
-use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
@@ -128,7 +128,7 @@ class OutbounddeliveriesController extends ApiController
      *
      * @return static
      *
-     * @throws ResourceNotFound When there is no such change (404).
+     * @throws RefusedException When there is no such change (404).
      *
      * @since  2.3.0
      */
@@ -183,14 +183,14 @@ class OutbounddeliveriesController extends ApiController
      *
      * @param int $deliveryId The change.
      *
-     * @throws ResourceNotFound When there is none (404).
+     * @throws RefusedException When there is none (404).
      *
      * @since  2.3.0
      */
     private function requireDelivery(int $deliveryId): void
     {
         if ($this->deliveryConsumer(deliveryId: $deliveryId) === null) {
-            throw new ResourceNotFound(Text::_('COM_ALFA_OUTBOUND_ROW_GONE'), 404);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_OUTBOUND_ROW_GONE'));
         }
     }
 }

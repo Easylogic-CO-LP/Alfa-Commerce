@@ -15,11 +15,11 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
-use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use RuntimeException;
 use Throwable;
@@ -189,7 +189,7 @@ class ExtensionsController extends ApiController
      * @return static
      *
      * @throws NotAllowed When the user may not use Tools (403).
-     * @throws ResourceNotFound When the screen does not list the extension (404).
+     * @throws RefusedException When the screen does not list the extension (404).
      * @throws Save When a clear is at work (409), or on an unexpected failure (500), logged.
      *
      * @since  2.3.0
@@ -203,7 +203,7 @@ class ExtensionsController extends ApiController
         } catch (RuntimeException $e) {
             throw match ((int) $e->getCode()) {
                 403 => new NotAllowed(ErrorText::of($e), 403),
-                400 => new ResourceNotFound(ErrorText::of($e), 404),
+                400 => RefusedException::notFound(code: 'not_found', sentence: ErrorText::of($e)),
                 409 => new Save(ErrorText::of($e), 409),
                 default => self::unexpected(task: 'retryLoad', error: $e),
             };
