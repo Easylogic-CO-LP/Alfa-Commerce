@@ -36,8 +36,9 @@ use RuntimeException;
  * - POST v1/alfa/dashboard/update: Update all, every check the viewer's Dashboard reads due now, each joining a run of
  *   its kind already waiting or running: 202 with the Dashboard, meta.update (queued, joined, failed, jobs) and the
  *   Dashboard's sentence;
- * - POST v1/alfa/dashboard/tiles/:tile/recheck: Check again on one tile (owner:id, as the tiles name it): 202 with its
- *   check, Location naming the run's task, meta.message; a tile the viewer does not see 404.
+ * - POST v1/alfa/dashboard/tiles/:tile/recheck: Check again on one tile, named by its key, its extension and its name
+ *   as core.com_alfa:prices: 202 with its check, Location naming the run's task, meta.message; a tile the viewer does
+ *   not see 404.
  *
  * The Dashboard opens for every administrator user, and so do these; each tile and the figures answer to their own
  * permissions, as on the page.

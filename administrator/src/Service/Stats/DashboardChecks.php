@@ -126,10 +126,11 @@ final class DashboardChecks
     }
 
     /**
-     * Check again on one tile this viewer sees (owner:id): the job of the stored result it reads, due now, joining one
-     * of its kind already waiting or running (one waiting for a start ahead is so started now), as the tile's button.
+     * Check again on one tile this viewer sees, named by its key (its extension and its name, as core.com_alfa:prices):
+     * the job of the stored result it reads, due now, joining one of its kind already waiting or running (one waiting
+     * for a start ahead is so started now), as the tile's button.
      *
-     * @param string $tile The tile, owner:id.
+     * @param string $tile The tile's key, as core.com_alfa:prices.
      *
      * @return array{job: int, joined: bool, result: StoredResult, message: string}|null The run, whether it was a run
      *         already under way, the result checked and what the Dashboard says after it; null when the viewer sees no

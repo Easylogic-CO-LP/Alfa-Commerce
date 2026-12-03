@@ -112,7 +112,11 @@ class SeriesController extends ApiController
      * composer keys (positions_<language>_<place>, positions_showstruct_<section>), which the series model bundles back,
      * as it does the form's; a language or place a PATCH leaves out keeps its stored text.
      *
-     * @param array $data The body.
+     * Only positions the request sent are composed. A PATCH reaches here with every column it leaves out filled from
+     * the stored row (core's save), positions among them as its stored JSON text, which the model keeps as stored when
+     * no composer key comes with it.
+     *
+     * @param array $data The body, and on a PATCH the stored columns it leaves out.
      *
      * @return array
      *
@@ -120,7 +124,7 @@ class SeriesController extends ApiController
      */
     protected function preprocessSaveData(array $data): array
     {
-        if (\array_key_exists('positions', $data)) {
+        if (\array_key_exists('positions', $this->requestBody())) {
             $data = $this->positionsAsComposed(data: $data);
         }
 
