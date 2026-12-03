@@ -59,6 +59,10 @@
  *   [CP16] ★ two categories named alike, the name ending in a number (Offers <run> 2026), made by POST: the first's
  *          address is offers-<run>-2026 in every language, the second's offers-<run>-2026-2 after it, never
  *          offers-<run>-2027
+ *   [CP17] ★ an address longer than its column: two categories named alike in 255 characters, the name's full length,
+ *          the last ones a letter written in two (ß, ss), so the address made from it runs past 255: the first's
+ *          address is cut to 255 characters, the second's to 253 with -2, in every language (with Unicode aliases on,
+ *          the letter stays one and the address is 255 from the start)
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/catalog-parity-rest-suite.php
  *
@@ -740,6 +744,30 @@ try {
     check('[CP16] ★ two categories named "Offers <run> 2026": the first\'s address offers-<run>-2026 in every language, the second\'s -2 after it, never the next year', [
         $offerStatus, $aliasesOf($offerIds[0]), $aliasesOf($offerIds[1]),
     ], [[201, 201], array_fill(0, \count($languages), $offersAlias), array_fill(0, \count($languages), $offersAlias . '-2')]);
+
+    // [CP17] Two categories whose name, at the name column's 255 characters, gives an address longer than its column.
+    $longName = 'Offers ' . $run . ' ';
+    $longName .= str_repeat('ß', 255 - mb_strlen($longName, 'UTF-8'));
+    $longIds = [];
+    $longStatus = [];
+
+    foreach ([1, 2] as $copyNumber) {
+        $long = $ask('POST', 'v1/alfa/categories', $named($longName) + ['parent_id' => 0, 'state' => 0]);
+        $longIds[] = $longId = (int) ($long['json']['data']['id'] ?? 0);
+        $owned['categories'][] = $longId;
+        $longStatus[] = $long['status'];
+    }
+
+    $firstLong = $aliasesOf($longIds[0]);
+    $secondLong = $aliasesOf($longIds[1]);
+    check('[CP17] ★ a name of 255 characters whose address runs past 255: the first\'s address is cut to 255 characters in every language', [
+        $longStatus, array_map(static fn (string $alias): int => mb_strlen($alias, 'UTF-8'), $firstLong),
+        array_map(static fn (string $alias): bool => str_starts_with($alias, 'offers-' . strtolower($run) . '-'), $firstLong),
+    ], [[201, 201], array_fill(0, \count($languages), 255), array_fill(0, \count($languages), true)]);
+    check('[CP17] ★ the second\'s address is the first\'s 253 characters with -2, within 255', $secondLong, array_map(
+        static fn (string $alias): string => rtrim(mb_substr($alias, 0, 253, 'UTF-8'), '-') . '-2',
+        $firstLong,
+    ));
 } catch (\Throwable $e) {
     check('[CP0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 } finally {
