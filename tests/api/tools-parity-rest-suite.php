@@ -26,6 +26,13 @@
  *          finished entry 204, again 404, of one still waiting 409 (kept); Retry of a failed job while another job of
  *          the same work waits refused (409, kept failed), then 200 back in the queue; Cancel without a reason 422 at
  *          /reason, with one 200 cancelled
+ *   [TP4]  ★ Outgoing notifications, on an extension's consumer of the run's own (kind plugin) with a change given up,
+ *          one waiting out its wait and one sent: the consumers listed and read as the card shows them (404 for none);
+ *          the changes listed as the screen (waiting first, then given up, then finished), by consumer and by kind (an
+ *          unknown kind or consumer 400), read one by one; Try again now on the change given up 200 back in the queue,
+ *          on the sent one 409; the card's Retry and Discard with meta.retry and meta.discard; Pause and Resume with
+ *          the screen's sentence; Delete of a waiting change 409 (kept), of the sent one 204, again 404; every route
+ *          asks Use Maintenance Tools on the API routes page
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -59,6 +66,12 @@ CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -161,9 +174,21 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 };
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null];
+$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => []];
 $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api): void {
     $logged = [];
+
+    // The run's consumer: its changes, its row, its notices in the bell and the job that sends its changes.
+    foreach (array_map('intval', $owned['consumers']) as $consumer) {
+        $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE consumer_id = ' . $consumer)->execute();
+        $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $consumer . ' AND kind = ' . $db->quote(OutboundConsumers::KIND_PLUGIN))->execute();
+        $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE dedup_key IN ('
+            . $db->quote(OutboundConsumers::NOTICE . $consumer) . ', ' . $db->quote(OutboundConsumers::FAULT_NOTICE . $consumer) . ')')->execute();
+        $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE scope_key = ' . $db->quote(OutboundDeliveryJob::NAME . ':' . $consumer))->execute();
+        OutboundFeed::forget();
+    }
+
+    $owned['consumers'] = [];
 
     if ($owned['tasks'] !== []) {
         $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id IN (" . implode(',', array_map('intval', $owned['tasks'])) . ')')->execute();
@@ -334,6 +359,115 @@ try {
         (int) $retried['status'], (string) ($attributes($retried)['state'] ?? ''), (string) ($retried['json']['meta']['message'] ?? '') !== '',
         (int) $uncancelled['status'], $errors($uncancelled), (int) $cancelled['status'], (string) ($attributes($cancelled)['state'] ?? ''), $stateOf($job),
     ], [200, Tasks::STATE_PENDING, true, 422, ['422 /reason'], 200, Tasks::STATE_CANCELLED, Tasks::STATE_CANCELLED]);
+
+    // [TP4] Outgoing notifications: an extension's consumer of the run's own, a plugin that is not installed (the
+    // runner's ticks stay paused, so nothing is handed to it), with three changes: one given up, one waiting out its
+    // wait after a failed attempt, one sent.
+    $consumerRow = (object) ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run), 'name' => $run . ' extension',
+        'topics' => OutboundTopics::ORDER_STATUS . ',' . OutboundTopics::ORDER_CREATED, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s')];
+    $db->insertObject(OutboundFeed::CONSUMERS, $consumerRow, 'id');
+    $owned['consumers'][] = $consumer = (int) $consumerRow->id;
+    $order = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_orders'))->loadResult() + 5001;
+    $write = static function (string $topic, int $subject, string $state, string $extra) use ($db, $consumer): int {
+        $db->setQuery(
+            'INSERT INTO ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET consumer_id = ' . $consumer . ', topic = ' . $db->quote($topic) . ', subject_id = ' . $subject
+            . ', unit_id = 0, payload = ' . $db->quote($topic === OutboundTopics::ORDER_STATUS ? '1:2' : '') . ', state = ' . $db->quote($state)
+            . ', created = UTC_TIMESTAMP(6)' . $extra,
+        )->execute();
+
+        return (int) $db->insertid();
+    };
+    $given = $write(OutboundTopics::ORDER_STATUS, $order, OutboundDelivery::STATE_DEAD, ', attempts = 7, last_error = ' . $db->quote('suite: refused') . ', dead_at = UTC_TIMESTAMP(6)');
+    $waiting = $write(OutboundTopics::ORDER_STATUS, $order + 1, OutboundDelivery::STATE_PENDING, ', attempts = 2, next_attempt_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR, last_error = ' . $db->quote('suite: busy'));
+    $sent = $write(OutboundTopics::ORDER_CREATED, $order + 2, OutboundDelivery::STATE_SENT, ', sent_at = UTC_TIMESTAMP(6), sent_json = ' . $db->quote('{"id":1,"topic":"order.created"}'));
+    $deliveryRow = static fn (int $id): array => (array) ($oracle->setQuery('SELECT * FROM ' . $oracle->quoteName(OutboundFeed::DELIVERIES) . ' WHERE id = ' . $id)->loadAssoc() ?: []);
+    $consumerRoute = 'v1/alfa/outbound/consumers/' . $consumer;
+    $deliveriesRoute = 'v1/alfa/outbound/deliveries';
+
+    $consumers = $ask('GET', 'v1/alfa/outbound/consumers');
+    $listedConsumer = [];
+
+    foreach ((array) ($consumers['json']['data'] ?? []) as $one) {
+        if ((int) ($one['id'] ?? 0) === $consumer) {
+            $listedConsumer = (array) ($one['attributes'] ?? []);
+        }
+    }
+
+    $shown = static fn (array $attributes): array => array_intersect_key($attributes, array_flip(['kind', 'plugin', 'host', 'name', 'topics', 'state', 'waiting', 'dead']));
+    $readConsumer = $ask('GET', $consumerRoute);
+    check('[TP4] ★ the consumers as the card shows them: the run\'s extension, its plugin, topics, what waits and what was given up; one read; none 404', [
+        (int) $consumers['status'], $shown($listedConsumer), (int) $readConsumer['status'], $shown($attributes($readConsumer)),
+        (int) $ask('GET', 'v1/alfa/outbound/consumers/' . ($consumer + 100000))['status'],
+    ], [200, $expectedConsumer = ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run), 'host' => null, 'name' => $run . ' extension',
+        'topics' => [OutboundTopics::ORDER_CREATED, OutboundTopics::ORDER_STATUS], 'state' => 1, 'waiting' => 1, 'dead' => 1], 200, $expectedConsumer, 404]);
+
+    $byConsumer = $ask('GET', $deliveriesRoute . '?filter[consumer]=' . $consumer);
+    $byKind = $ask('GET', $deliveriesRoute . '?filter[kind]=' . OutboundConsumers::KIND_PLUGIN . '&filter[search]=' . rawurlencode('#' . $given));
+    $readDelivery = $ask('GET', $deliveriesRoute . '/' . $sent);
+    check('[TP4] ★ the changes as the screen lists them (waiting first, then given up, then finished), by consumer and by kind; one read with its consumer; refusals 400', [
+        (int) $byConsumer['status'], $ids($byConsumer), $ids($byKind),
+        (int) $readDelivery['status'], (int) ($attributes($readDelivery)['consumer_id'] ?? 0), (string) ($attributes($readDelivery)['consumer_kind'] ?? ''),
+        (string) ($attributes($readDelivery)['sent']['topic'] ?? ''),
+        (int) $ask('GET', $deliveriesRoute . '?filter[kind]=fax')['status'], (int) $ask('GET', $deliveriesRoute . '?filter[consumer]=0')['status'],
+        (int) $ask('GET', $deliveriesRoute . '?list[ordering]=topic')['status'], (int) $ask('GET', $deliveriesRoute . '/' . ($sent + 100000))['status'],
+    ], [200, [$waiting, $given, $sent], [$given], 200, $consumer, OutboundConsumers::KIND_PLUGIN, OutboundTopics::ORDER_CREATED, 400, 400, 400, 404]);
+
+    $back = $ask('POST', $deliveriesRoute . '/' . $given . '/retry');
+    $notWaiting = $ask('POST', $deliveriesRoute . '/' . $sent . '/retry');
+    check('[TP4] ★ Try again now: the change given up back in the queue, its attempts reset; on the sent one 409, kept', [
+        (int) $back['status'], (string) ($back['json']['meta']['outcome']['code'] ?? ''), (string) ($deliveryRow($given)['state'] ?? ''), (int) ($deliveryRow($given)['attempts'] ?? -1),
+        (int) $notWaiting['status'], ApiCall::errorTitle($notWaiting) !== '', (string) ($deliveryRow($sent)['state'] ?? ''),
+    ], [200, OutboundConsumers::ROW_BACK, OutboundDelivery::STATE_PENDING, 0, 409, true, OutboundDelivery::STATE_SENT]);
+
+    $giveUp = static fn () => $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET state = ' . $db->quote(OutboundDelivery::STATE_DEAD)
+        . ', pending = NULL, dead_at = UTC_TIMESTAMP(6) WHERE id = ' . $given)->execute();
+    $giveUp();
+    $retried = $ask('POST', $consumerRoute . '/retry');
+    $giveUp();
+    $discarded = $ask('POST', $consumerRoute . '/discard');
+    check('[TP4] ★ the card\'s Retry and Discard: the consumer with meta.retry (one back) and meta.discard (one discarded)', [
+        (int) $retried['status'], (int) ($retried['json']['meta']['retry']['back'] ?? -1), $retried['json']['meta']['retry']['more'] ?? null,
+        (int) $discarded['status'], (int) ($discarded['json']['meta']['discard']['discarded'] ?? -1), (string) ($deliveryRow($given)['state'] ?? ''),
+        (int) ($attributes($discarded)['dead'] ?? -1),
+    ], [200, 1, false, 200, 1, OutboundDelivery::STATE_DISCARDED, 0]);
+
+    $paused = $ask('POST', $consumerRoute . '/pause');
+    $pausedState = $count('SELECT state FROM ' . $oracle->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $consumer);
+    $resumed = $ask('POST', $consumerRoute . '/resume');
+    check('[TP4] ★ Pause and Resume: the consumer with the screen\'s sentence; none 404', [
+        (int) $paused['status'], (int) ($attributes($paused)['state'] ?? -1), $pausedState, (string) ($paused['json']['meta']['message'] ?? '') !== '',
+        (int) $resumed['status'], (int) ($attributes($resumed)['state'] ?? -1),
+        (int) $ask('POST', 'v1/alfa/outbound/consumers/' . ($consumer + 100000) . '/pause')['status'],
+    ], [200, 0, 0, true, 200, 1, 404]);
+
+    $keptWaiting = $ask('DELETE', $deliveriesRoute . '/' . $waiting);
+    $deletedSent = $ask('DELETE', $deliveriesRoute . '/' . $sent);
+    check('[TP4] ★ Delete: a change waiting 409 and kept; the sent one 204 and gone, again 404', [
+        (int) $keptWaiting['status'], $deliveryRow($waiting) !== [], (int) $deletedSent['status'], $deliveryRow($sent), (int) $ask('DELETE', $deliveriesRoute . '/' . $sent)['status'],
+    ], [409, true, 204, [], 404]);
+
+    $listedRoutes = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/outbound')) {
+            $listedRoutes[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedRoutes);
+    $tools = ['alfa.tools'];
+    check('[TP4] ★ the API routes page lists every Outgoing notifications route with Use Maintenance Tools', $listedRoutes, [
+        'DELETE v1/alfa/outbound/deliveries/:id' => $tools,
+        'GET v1/alfa/outbound/consumers' => $tools,
+        'GET v1/alfa/outbound/consumers/:id' => $tools,
+        'GET v1/alfa/outbound/deliveries' => $tools,
+        'GET v1/alfa/outbound/deliveries/:id' => $tools,
+        'POST v1/alfa/outbound/consumers/:id/discard' => $tools,
+        'POST v1/alfa/outbound/consumers/:id/pause' => $tools,
+        'POST v1/alfa/outbound/consumers/:id/resume' => $tools,
+        'POST v1/alfa/outbound/consumers/:id/retry' => $tools,
+        'POST v1/alfa/outbound/deliveries/:id/retry' => $tools,
+    ]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 } finally {

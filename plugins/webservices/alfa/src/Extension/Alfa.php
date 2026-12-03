@@ -277,6 +277,20 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/tasks/:id/cancel', 'tasks.cancel', ['id' => '\d+'], $defaults),
             new Route(['DELETE'], 'v1/alfa/tasks/:id', 'tasks.delete', ['id' => '\d+'], $defaults),
 
+            // Outgoing notifications (Use Maintenance Tools, as the screen): who is told of the shop's changes, webhooks
+            // and the extensions that tell other systems, with the card's Retry, Discard, Pause and Resume; and every
+            // change owed or sent, with Try again now and the Delete of a finished one.
+            new Route(['GET'], 'v1/alfa/outbound/consumers', 'outboundconsumers.displayList', [], $defaults),
+            new Route(['GET'], 'v1/alfa/outbound/consumers/:id', 'outboundconsumers.displayItem', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/consumers/:id/retry', 'outboundconsumers.retry', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/consumers/:id/discard', 'outboundconsumers.discard', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/consumers/:id/pause', 'outboundconsumers.pause', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/consumers/:id/resume', 'outboundconsumers.resume', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/outbound/deliveries', 'outbounddeliveries.displayList', [], $defaults),
+            new Route(['GET'], 'v1/alfa/outbound/deliveries/:id', 'outbounddeliveries.displayItem', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/outbound/deliveries/:id/retry', 'outbounddeliveries.trynow', ['id' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/outbound/deliveries/:id', 'outbounddeliveries.delete', ['id' => '\d+'], $defaults),
+
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
             // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.

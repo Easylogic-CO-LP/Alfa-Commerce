@@ -11,27 +11,23 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
-use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
-use DomainException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use Joomla\Database\ParameterType;
 
 /**
  * A webhook's deliveries over the REST API: each change the shop owes or owed the webhook's address, read as its
  * Deliveries tab reads them (the outgoing notifications' own reading pinned to the webhook), acted on as Outgoing
- * notifications acts on them:
+ * notifications acts on them ({@see ActsOnDeliveries}, which v1/alfa/outbound acts through too):
  *
  * - GET v1/alfa/webhooks/:id/deliveries: newest first, filter[work] (running, waiting, attention, finished),
  *   filter[search] (#id, product:<id>, order:<id> or a word), filter[date_start] and filter[date_end] (UTC, over when the
- *   change was made), page[offset] and page[limit] (Webhooks: View, as the tab);
+ *   change was made), list[ordering] (id, created, rank or finished) and list[direction], page[offset] and page[limit]
+ *   (Webhooks: View, as the tab);
  * - GET v1/alfa/webhooks/:id/deliveries/:deliveryId: one change (Webhooks: View);
  * - POST v1/alfa/webhooks/:id/deliveries/:deliveryId/retry: Try again now on one change, given up or waiting out its
  *   wait (Use Maintenance Tools, as the button);
@@ -50,6 +46,7 @@ class WebhookdeliveriesController extends ApiController
         displayItem as private guardedDisplayItem;
     }
     use FindsWebhooks;
+    use ActsOnDeliveries;
 
     /**
      * The content type of the item.
@@ -60,12 +57,12 @@ class WebhookdeliveriesController extends ApiController
     protected $contentType = 'webhookdeliveries';
 
     /**
-     * The default view for the display method.
+     * The default view for the display method: the deliveries view every consumer's changes are answered by.
      *
      * @var string
      * @since  2.3.0
      */
-    protected $default_view = 'webhookdeliveries';
+    protected $default_view = 'outbounddeliveries';
 
     /**
      * Gate this resource on the Webhooks section: a webhook's deliveries are its Deliveries tab.
@@ -95,44 +92,18 @@ class WebhookdeliveriesController extends ApiController
     }
 
     /**
-     * The webhook's deliveries, as its Deliveries tab lists them.
+     * The webhook's deliveries, as its Deliveries tab lists them: newest first.
      *
      * @return static
      *
-     * @throws Save When filter[work] is none of the states (400).
+     * @throws Save When a filter or the sort is none the list takes (400).
      *
      * @since  2.3.0
      */
     public function displayList()
     {
         $this->pinWebhook(id: $this->routeId(name: 'id'));
-        $this->boundListPage();
-
-        $apiFilterInfo = $this->input->get('filter', [], 'array');
-
-        if (\array_key_exists('work', $apiFilterInfo)) {
-            $work = trim((string) RequestScalar::member($apiFilterInfo, 'work', 'STRING', 'filter'));
-
-            if (!\in_array($work, TaskStaff::WORK_STATES, true)) {
-                throw new Save('filter[work] must be one of ' . implode(', ', TaskStaff::WORK_STATES) . '.', 400);
-            }
-
-            $this->modelState->set('filter.work', $work);
-        }
-
-        foreach (['search', 'date_start', 'date_end'] as $name) {
-            if (\array_key_exists($name, $apiFilterInfo)) {
-                $this->modelState->set('filter.' . $name, trim((string) RequestScalar::member($apiFilterInfo, $name, 'STRING', 'filter')));
-            }
-        }
-
-        // Every date bound of the API is UTC: a bound without a zone is a UTC time, a day the UTC day.
-        $this->modelState->set('filter.date_zone', 'UTC');
-
-        // Newest first, as the tab; list[ordering] id or created, list[direction] asc or desc.
-        $apiListInfo = $this->input->get('list', [], 'array');
-        $this->modelState->set('list.ordering', \array_key_exists('ordering', $apiListInfo) ? RequestScalar::member($apiListInfo, 'ordering', 'STRING', 'list') : 'd.id');
-        $this->modelState->set('list.direction', \array_key_exists('direction', $apiListInfo) ? RequestScalar::member($apiListInfo, 'direction', 'STRING', 'list') : 'DESC');
+        $this->readDeliveriesRequest(ordering: 'd.id', direction: 'DESC');
 
         return parent::displayList();
     }
@@ -153,18 +124,17 @@ class WebhookdeliveriesController extends ApiController
         $this->pinWebhook(id: $webhookId);
         $this->requireDelivery(webhookId: $webhookId, deliveryId: $deliveryId);
 
+        // The record's model, chosen here and never by the caller (the guards clear any ?model=): the deliveries' own.
+        $this->input->set('model', 'outbounddelivery');
+
         return $this->guardedDisplayItem($deliveryId);
     }
 
     /**
-     * Try again now: a change given up goes back in the queue (or is discarded as overtaken, a newer change of its
-     * product or a later change of its order having gone since); a change waiting out its wait is sent with the next
-     * delivery, with its order's later changes that wait with it. The answer is the change, with meta.outcome: code
+     * Try again now ({@see ActsOnDeliveries::tryDeliveryNow()}). The answer is the change, with meta.outcome: code
      * (back, overtaken or due) and title (the screen's sentence). A change in any other state answers 409.
      *
      * @return static
-     *
-     * @throws Save When the change is neither given up nor waiting out a wait (409).
      *
      * @since  2.3.0
      */
@@ -174,32 +144,18 @@ class WebhookdeliveriesController extends ApiController
         $deliveryId = $this->routeId(name: 'deliveryId');
         $this->requireWebhook(id: $webhookId);
         $this->requireDelivery(webhookId: $webhookId, deliveryId: $deliveryId);
-
-        try {
-            $outcome = OutboundConsumers::retryRow(rowId: $deliveryId)['outcome'];
-        } catch (DomainException $e) {
-            throw new ResourceNotFound(Text::_('COM_ALFA_OUTBOUND_ROW_GONE'), 404, $e);
-        }
-
-        if ($outcome === OutboundConsumers::ROW_NOT_WAITING) {
-            throw new Save(Text::sprintf('COM_ALFA_OUTBOUND_ROW_NOT_WAITING', $deliveryId), 409);
-        }
+        $outcome = $this->tryDeliveryNow(deliveryId: $deliveryId);
 
         $this->displayItem($deliveryId);
-        $this->app->getDocument()->addMeta('outcome', [
-            'code' => $outcome,
-            'title' => Text::sprintf($outcome === OutboundConsumers::ROW_DUE ? 'COM_ALFA_OUTBOUND_ROW_DUE'
-                : ($outcome === OutboundConsumers::ROW_BACK ? 'COM_ALFA_OUTBOUND_ROW_BACK' : 'COM_ALFA_OUTBOUND_ROW_OVERTAKEN'), $deliveryId),
-        ]);
+        $this->app->getDocument()->addMeta('outcome', $outcome);
 
         return $this;
     }
 
     /**
-     * Retry: the webhook's changes given up go back in the queue, their attempts reset, the oldest first and at most
-     * {@see OutboundConsumers::RETRY_BATCH} a request; one overtaken is discarded instead. The answer's meta.retry
-     * says how many went back (back), how many were overtaken (overtaken), whether more remain (more) and the
-     * screen's sentence (title).
+     * Retry: the webhook's changes given up back in the queue ({@see ActsOnDeliveries::retryConsumer()}); the answer's
+     * meta.retry says how many went back (back), how many were overtaken (overtaken), whether more remain (more) and
+     * the screen's sentence (title).
      *
      * @return static
      *
@@ -209,27 +165,15 @@ class WebhookdeliveriesController extends ApiController
     {
         $webhookId = $this->routeId(name: 'id');
         $this->requireWebhook(id: $webhookId);
-        $result = OutboundConsumers::retryDead(id: $webhookId);
-        $title = Text::plural('COM_ALFA_OUTBOUND_RETRIED', $result['back']);
-
-        if ($result['overtaken'] > 0) {
-            $title .= ' ' . Text::plural('COM_ALFA_OUTBOUND_OVERTAKEN', $result['overtaken']);
-        }
-
-        if ($result['more']) {
-            $title .= ' ' . Text::sprintf('COM_ALFA_API_WEBHOOK_RETRY_MORE', OutboundConsumers::RETRY_BATCH);
-        }
-
-        $this->app->getDocument()->addMeta('retry', ['back' => $result['back'], 'overtaken' => $result['overtaken'], 'more' => $result['more'], 'title' => $title]);
+        $this->app->getDocument()->addMeta('retry', $this->retryConsumer(consumerId: $webhookId));
         $this->app->setHeader('status', '200', true);
 
         return $this;
     }
 
     /**
-     * Discard: the webhook's changes given up are never sent and no longer counted, kept with the other finished
-     * changes until their retention ends. The answer's meta.discard says how many (discarded) and the screen's
-     * sentence (title).
+     * Discard: the webhook's changes given up never sent ({@see ActsOnDeliveries::discardConsumer()}); the answer's
+     * meta.discard says how many (discarded) and the screen's sentence (title).
      *
      * @return static
      *
@@ -239,9 +183,7 @@ class WebhookdeliveriesController extends ApiController
     {
         $webhookId = $this->routeId(name: 'id');
         $this->requireWebhook(id: $webhookId);
-        $discarded = OutboundConsumers::discardDead(id: $webhookId);
-
-        $this->app->getDocument()->addMeta('discard', ['discarded' => $discarded, 'title' => Text::plural('COM_ALFA_OUTBOUND_DISCARDED', $discarded)]);
+        $this->app->getDocument()->addMeta('discard', $this->discardConsumer(consumerId: $webhookId));
         $this->app->setHeader('status', '200', true);
 
         return $this;
@@ -255,8 +197,6 @@ class WebhookdeliveriesController extends ApiController
      *
      * @return void
      *
-     * @throws Save When the change is not finished (409).
-     *
      * @since  2.3.0
      */
     public function delete($id = null)
@@ -265,12 +205,7 @@ class WebhookdeliveriesController extends ApiController
         $deliveryId = $this->routeId(name: 'deliveryId');
         $this->requireWebhook(id: $webhookId);
         $this->requireDelivery(webhookId: $webhookId, deliveryId: $deliveryId);
-
-        if (OutboundConsumers::deleteFinished(ids: [$deliveryId])['deleted'] === 0) {
-            throw new Save(Text::sprintf('COM_ALFA_API_WEBHOOK_DELIVERY_NOT_FINISHED', $deliveryId), 409);
-        }
-
-        $this->app->setHeader('status', '204', true);
+        $this->deleteFinishedDelivery(deliveryId: $deliveryId);
     }
 
     /**
@@ -300,16 +235,7 @@ class WebhookdeliveriesController extends ApiController
      */
     private function requireDelivery(int $webhookId, int $deliveryId): void
     {
-        $db = OutboundConsumers::db();
-        $owner = $deliveryId <= 0 ? null : $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName('consumer_id'))
-                ->from($db->quoteName(OutboundFeed::DELIVERIES))
-                ->where($db->quoteName('id') . ' = :id')
-                ->bind(':id', $deliveryId, ParameterType::INTEGER),
-        )->loadResult();
-
-        if ($owner === null || (int) $owner !== $webhookId) {
+        if ($this->deliveryConsumer(deliveryId: $deliveryId) !== $webhookId) {
             throw new ResourceNotFound(Text::sprintf('COM_ALFA_API_WEBHOOK_DELIVERY_NOT_FOUND', $deliveryId), 404);
         }
     }
