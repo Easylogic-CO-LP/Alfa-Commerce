@@ -39,6 +39,7 @@ use Joomla\Filesystem\Folder;
 use Joomla\String\StringHelper;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use RuntimeException;
 use Throwable;
 
 class MediaHelper
@@ -78,6 +79,15 @@ class MediaHelper
      * @since  2.3.0
      */
     private const FILE_NAME_BYTES = 255;
+
+    /**
+     * The longest path of an image the shop keeps, in characters (#__alfa_media.path): the save folder, a slash and
+     * the file name. A thumbnail's column is longer, so a name that fits here fits there.
+     *
+     * @var int
+     * @since  2.3.0
+     */
+    private const PATH_LENGTH = 250;
 
     /**
      * The thumbnail box a site uses when it stores none (500 x 500; Options' default and the installer's,
@@ -2245,12 +2255,19 @@ class MediaHelper
      * and no media row names a file of that stem (a row whose file is gone keeps its name); otherwise a second upload of
      * one name would overwrite the first item's image.
      *
+     * THE NAME FITS WHERE IT IS KEPT: the stem is cut so the file name stays within a file name's bytes and the
+     * folder, a slash and the file name within the path the media table keeps ({@see self::PATH_LENGTH}), with room for
+     * the longest extension a plugin may write. A folder too long to leave room for any name is refused.
+     *
      * @param string $name Original or alias based filename (e.g., 'photo.jpg')
      * @param string $basePath The directory path to check for conflicts.
      * @param string $outputFormat The target file extension (e.g., 'webp').
      * @param string $suffix Optional suffix appended to the name (e.g., 'thumb').
      *
      * @return string The unique filename with extension.
+     *
+     * @throws RuntimeException When the folder leaves no room for a file name in the path the shop keeps.
+     *
      * @since  1.0.0
      */
     private static function getUniqueFilename(
@@ -2270,10 +2287,18 @@ class MediaHelper
         // then photo-2026-2.jpg). The stem leaves room for the longest extension an image of it can be written with (a
         // plugin may write photo.webp for photo.jpg), so the whole file name stays within a file name's bytes.
         $longestExtension = max(\strlen($outputFormat), ...array_map('strlen', array_values(self::MIME_EXTENSION_MAP)));
+        $folder = self::relativeFolder(basePath: $basePath);
+        $stemRoom = min(self::FILE_NAME_BYTES, self::PATH_LENGTH - mb_strlen($folder, 'UTF-8') - 1) - 1 - $longestExtension;
+
+        if ($stemRoom < 1) {
+            throw new RuntimeException(Text::sprintf('COM_ALFA_MEDIA_ERROR_FOLDER_TOO_LONG', '/' . $folder, self::PATH_LENGTH));
+        }
+
+        // The stem is in Latin letters (stringURLSafe), so its bytes are its characters.
         $stem = FreeName::after(
             name: $name,
             taken: static fn (string $candidate): bool => self::stemTaken(basePath: $basePath, stem: $candidate),
-            limit: self::FILE_NAME_BYTES - 1 - $longestExtension,
+            limit: $stemRoom,
             inBytes: true,
         );
 
@@ -2298,7 +2323,7 @@ class MediaHelper
             return true;
         }
 
-        $relative = ltrim(str_starts_with($folder, JPATH_ROOT . '/') ? substr($folder, \strlen(JPATH_ROOT) + 1) : $folder, '/');
+        $relative = self::relativeFolder(basePath: $basePath);
         $db = Factory::getContainer()->get('DatabaseDriver');
         $likes = [];
 
@@ -2314,6 +2339,21 @@ class MediaHelper
                 ->from($db->quoteName('#__alfa_media'))
                 ->where('(' . implode(' OR ', $likes) . ')'),
         )->loadResult() > 0;
+    }
+
+    /**
+     * A folder as the media table keeps it in a path: from the site's root, without a leading or a trailing slash
+     * (images/commerce).
+     *
+     * @param string $basePath Absolute path of the folder.
+     *
+     * @since  2.3.0
+     */
+    private static function relativeFolder(string $basePath): string
+    {
+        $folder = rtrim($basePath, '/');
+
+        return ltrim(str_starts_with($folder, JPATH_ROOT . '/') ? substr($folder, \strlen(JPATH_ROOT) + 1) : $folder, '/');
     }
 
     /**
