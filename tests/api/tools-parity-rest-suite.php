@@ -68,6 +68,7 @@
  *          first refused before anything is written, each at its pointer: a product, a line, an order that do not
  *          exist, values missing, a reason too long; Repair all of a product that does not exist stopped at it with
  *          nothing repaired; every route asks Super User on the API routes page
+ *   [TP13] an inventory location's capabilities read as a list, in the list as in the record, the same list
  *   [TP12] ★ every tools and Dashboard route the API routes page lists was asked by the arms above and none answered
  *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
  *          line the shop's error log (com_alfa_errors.php) holds for it
@@ -1014,6 +1015,16 @@ try {
         'POST v1/alfa/inventoryaudit/serve-first' => ['inventoryaudit.serveFirst', $admin],
         'POST v1/alfa/inventoryaudit/write-off' => ['inventoryaudit.writeOff', $admin],
     ]);
+
+    // [TP13] A location's capabilities, read as a list in the list and in the record alike.
+    $locations = $ask('GET', 'v1/alfa/locations?list[limit]=100');
+    $firstLocation = (array) ($locations['json']['data'][0] ?? []);
+    $location = $ask('GET', 'v1/alfa/locations/' . (int) ($firstLocation['id'] ?? 0));
+    $listedCapabilities = $firstLocation['attributes']['capabilities'] ?? null;
+    check('[TP13] an inventory location\'s capabilities read as a list, in the list as in the record, the same list', [
+        (int) $locations['status'], (int) $location['status'], \is_array($listedCapabilities) && array_is_list($listedCapabilities),
+        $attributes($location)['capabilities'] ?? null,
+    ], [200, 200, true, $listedCapabilities]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 } finally {

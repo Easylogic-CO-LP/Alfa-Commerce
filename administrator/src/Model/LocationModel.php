@@ -425,10 +425,27 @@ class LocationModel extends AlfaAdminModel
     {
         $item = parent::getItem($pk);
 
-        if (\is_object($item) && isset($item->capabilities) && \is_string($item->capabilities)) {
-            $item->capabilities = array_values(array_filter(explode(',', $item->capabilities)));
+        if (\is_object($item) && isset($item->capabilities)) {
+            $item->capabilities = self::capabilityList(stored: $item->capabilities);
         }
 
         return $item;
+    }
+
+    /**
+     * A location's capabilities as a list, the one reading of the comma set the row stores ('storage,fulfillment'
+     * reads ['storage', 'fulfillment']): the form, a record and a list row read them alike. A list is read as it is.
+     *
+     * @param string|array|null $stored The stored comma set, or a list already read.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public static function capabilityList(string|array|null $stored): array
+    {
+        $capabilities = \is_array($stored) ? $stored : explode(',', (string) $stored);
+
+        return array_values(array_filter(array_map(static fn ($capability): string => trim((string) $capability), $capabilities), static fn (string $capability): bool => $capability !== ''));
     }
 }

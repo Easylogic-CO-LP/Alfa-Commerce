@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Api\View\Locations;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Model\LocationModel;
 use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
@@ -71,6 +72,25 @@ class JsonApiView extends ApiItemView
         'stock_physical',
         'stock_reserved',
     ];
+
+    /**
+     * A location as a read gives it: its capabilities a list, in a list row as in a record
+     * ({@see LocationModel::capabilityList()}).
+     *
+     * @param object $item The location's row.
+     *
+     * @return object
+     *
+     * @since  2.3.0
+     */
+    protected function prepareItem($item)
+    {
+        if (property_exists($item, 'capabilities')) {
+            $item->capabilities = LocationModel::capabilityList(stored: $item->capabilities);
+        }
+
+        return parent::prepareItem($item);
+    }
 
     /**
      * The translations a list row carries with include=translations (ListsTranslations).
