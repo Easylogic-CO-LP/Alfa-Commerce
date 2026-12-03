@@ -124,7 +124,7 @@ class OrdersController extends ApiController
     /**
      * The tasks of an order and what each asks: the tasks every Alfa resource maps (view, create, edit, delete), and
      * the change of an order's state (to the trash and back, inside a PATCH), which asks Edit and Change State, as the
-     * administrator's Orders list does.
+     * administrator's Orders list does, and the list's Check-in, which asks Edit.
      *
      * @return array<string, list<string>>
      *
@@ -139,6 +139,8 @@ class OrdersController extends ApiController
             'edit' => ['edit'],
             'delete' => ['delete'],
             'state' => ['edit', 'edit.state'],
+            // The list's Check-in (RunsListCheckin): the Orders list's Check-in button shows to Edit.
+            'checkin' => ['edit'],
         ];
     }
 

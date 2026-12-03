@@ -72,7 +72,7 @@ trait RunsListBatch
         }
 
         array_push($warnings, ...$this->unknownKeys(body: $fields, keys: $dialog, what: 'the Batch dialog', pointer: '/batch'));
-        [$ids, $idRefusals] = $this->batchRecords(value: $body['cid'] ?? null);
+        [$ids, $idRefusals] = $this->listRecords(value: $body['cid'] ?? null, purpose: 'the records the batch changes');
         array_push($refusals, ...$idRefusals);
 
         if ($refusals !== []) {
@@ -126,19 +126,22 @@ trait RunsListBatch
     }
 
     /**
-     * The records a batch names, cid as the dialog posts the ticked rows: a list of 1 to BATCH_MOST ids, and a refusal
-     * at the pointer of each one that is not an id. The model refuses an id that is not one of its records.
+     * The records a list's action names, cid as the list posts the ticked rows (the Batch, the Check-in): a list of 1
+     * to BATCH_MOST ids, and a refusal at the pointer of each one that is not an id. The model refuses an id that is not
+     * one of its records.
      *
      * @param mixed $value The list sent.
+     * @param string $purpose What the records are, for the refusal of a list that is not one ('the records the batch
+     *                        changes').
      *
      * @return array{0: list<int>, 1: list<Refusal>}
      *
      * @since  2.3.0
      */
-    private function batchRecords(mixed $value): array
+    protected function listRecords(mixed $value, string $purpose): array
     {
         if (!\is_array($value) || !array_is_list($value) || $value === []) {
-            return [[], [new Refusal(code: 'invalid', sentence: 'send cid, the list of the records the batch changes, [12, 14].', pointer: '/cid')]];
+            return [[], [new Refusal(code: 'invalid', sentence: 'send cid, the list of ' . $purpose . ', [12, 14].', pointer: '/cid')]];
         }
 
         if (\count($value) > self::BATCH_MOST) {
