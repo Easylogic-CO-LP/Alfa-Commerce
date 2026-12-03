@@ -229,7 +229,7 @@ final class PriceWindow
      */
     public function productLink(): string
     {
-        return Route::_(AlfaHelper::withReturn(
+        return Route::link('administrator', AlfaHelper::withReturn(
             url: 'index.php?option=com_alfa&task=item.edit&id=' . $this->itemId,
             return: base64_encode('index.php?option=com_alfa&view=items'),
         ), false) . '#' . self::PRODUCT_TAB;

@@ -163,7 +163,7 @@ final class SectionMethods
             $methods = self::read(db: $db, kind: $kind);
             $usable = array_filter($methods, static fn (array $method): bool => $method['published'] && $method['available']);
             $upper = strtoupper($kind);
-            $link = Route::_('index.php?option=com_alfa&view=' . $kind . 's', false);
+            $link = Route::link('administrator', 'index.php?option=com_alfa&view=' . $kind . 's', false);
             $list = Text::_('COM_ALFA_PAGESECTION_METHODS_LIST_' . $upper);
             $lines = [];
 
