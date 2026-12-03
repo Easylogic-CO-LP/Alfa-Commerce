@@ -12,17 +12,14 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasToolsAjaxTrait;
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerTrigger;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Administrator\Service\Task\TickResult;
-use DomainException;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -45,20 +42,6 @@ class TasksController extends BaseController
     use HasToolsAjaxTrait;
 
     /**
-     * What each refusal of TaskStaff says, by its code. Nothing an exception carries is shown.
-     *
-     * @var array<int, string>
-     *
-     * @since  2.1.4
-     */
-    private const REFUSALS = [
-        TaskStaff::REFUSED_GONE => 'COM_ALFA_TASKS_ACTION_GONE',
-        TaskStaff::REFUSED_NOT_OFFERED => 'COM_ALFA_TASKS_ACTION_NOT_OFFERED',
-        TaskStaff::REFUSED_NO_REASON => 'COM_ALFA_TASKS_REASON_REQUIRED',
-        TaskStaff::REFUSED_ACTIVE => 'COM_ALFA_TASKS_JOB_ACTIVE',
-    ];
-
-    /**
      * Where every action returns to: the Background screen.
      *
      * @since  2.3.0
@@ -72,7 +55,7 @@ class TasksController extends BaseController
      */
     public function resend(): void
     {
-        $this->act(call: fn (int $id, int $userId): string => Text::sprintf('COM_ALFA_TASKS_RESENT', $id, TaskStaff::resend(id: $id, userId: $userId)));
+        $this->act(action: 'resend');
     }
 
     /**
@@ -82,7 +65,7 @@ class TasksController extends BaseController
      */
     public function runAgain(): void
     {
-        $this->act(call: fn (int $id, int $userId): string => Text::sprintf('COM_ALFA_TASKS_RUN_AGAIN', $id, TaskStaff::runAgain(id: $id, userId: $userId)));
+        $this->act(action: 'runAgain');
     }
 
     /**
@@ -92,12 +75,7 @@ class TasksController extends BaseController
      */
     public function resolve(): void
     {
-        $reason = RequestScalar::string($this->input->post, 'reason');
-        $this->act(call: static function (int $id, int $userId) use ($reason): string {
-            TaskStaff::resolve(id: $id, userId: $userId, reason: $reason);
-
-            return Text::sprintf('COM_ALFA_TASKS_RESOLVED', $id);
-        });
+        $this->act(action: 'resolve', reason: RequestScalar::string($this->input->post, 'reason'));
     }
 
     /**
@@ -107,11 +85,7 @@ class TasksController extends BaseController
      */
     public function retry(): void
     {
-        $this->act(call: static function (int $id, int $userId): string {
-            TaskStaff::retry(id: $id, userId: $userId);
-
-            return Text::sprintf('COM_ALFA_TASKS_RETRIED', $id);
-        });
+        $this->act(action: 'retry');
     }
 
     /**
@@ -122,12 +96,7 @@ class TasksController extends BaseController
      */
     public function cancel(): void
     {
-        $reason = RequestScalar::string($this->input->post, 'reason');
-        $this->act(call: static function (int $id, int $userId) use ($reason): string {
-            TaskStaff::cancel(id: $id, userId: $userId, reason: $reason);
-
-            return Text::sprintf('COM_ALFA_TASKS_CANCELLED', $id);
-        });
+        $this->act(action: 'cancel', reason: RequestScalar::string($this->input->post, 'reason'));
     }
 
     /**
@@ -213,8 +182,8 @@ class TasksController extends BaseController
 
         try {
             $result = TaskStaff::deleteFinished(ids: $ids);
-        } catch (Throwable $e) {
-            Tasks::log(entry: 'Background (delete) stopped with ' . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR);
+        } catch (Throwable) {
+            // Logged by deleteFinished().
             $this->setRedirect($page, Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 'error');
 
             return;
@@ -313,15 +282,17 @@ class TasksController extends BaseController
     }
 
     /**
-     * The token of a POST and the Tools permission, then the act, then back to the Background screen.
+     * The token of a POST and the Tools permission, then the action by TaskStaff::act(), then back to the Background
+     * screen with what it says: a refusal's sentence as a warning, an unexpected error (logged there) as an error.
      *
-     * @param callable(int, int): string $call The act, given the task and the user; answers what to say.
+     * @param string $action The action, as TaskStaff::act() takes it.
+     * @param string $reason Why, for resolve and cancel.
      *
      * @throws NotAllowed When the user may not use Tools.
      *
      * @since  2.1.4
      */
-    private function act(callable $call): void
+    private function act(string $action, string $reason = ''): void
     {
         $page = Route::_(self::PAGE, false);
 
@@ -340,14 +311,10 @@ class TasksController extends BaseController
         $id = RequestScalar::int($this->input->post, 'id');
 
         try {
-            $this->setRedirect($page, $call($id, (int) $user->id), 'success');
-        } catch (DomainException $e) {
-            $this->setRedirect($page, Text::_(self::REFUSALS[$e->getCode()] ?? 'COM_ALFA_TASKS_ACTION_ERROR'), 'warning');
+            $this->setRedirect($page, TaskStaff::act(action: $action, id: $id, userId: (int) $user->id, reason: $reason)['text'], 'success');
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Background (' . $this->getTask() . ') on task #' . $id . ' stopped with ' . $e::class . ': ' . ErrorText::of($e)
-                . ' (' . $e->getFile() . ':' . $e->getLine() . ')', priority: Log::ERROR);
-            TaskAttention::sync();
-            $this->setRedirect($page, Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 'error');
+            $refused = TaskStaff::isRefusal(e: $e);
+            $this->setRedirect($page, Text::_($refused ? $e->getMessage() : 'COM_ALFA_TASKS_ACTION_ERROR'), $refused ? 'warning' : 'error');
         }
     }
 

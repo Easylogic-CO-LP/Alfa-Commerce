@@ -269,6 +269,13 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/tasks', 'tasks.displayList', [], $defaults),
             new Route(['GET'], 'v1/alfa/tasks/:id', 'tasks.displayItem', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/tasks/:id/process', 'tasks.process', ['id' => '\d+'], $defaults),
+            // The Background screen's actions on one task, and the list's Delete of a finished one.
+            new Route(['POST'], 'v1/alfa/tasks/:id/resend', 'tasks.resend', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/tasks/:id/run-again', 'tasks.runAgain', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/tasks/:id/resolve', 'tasks.resolve', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/tasks/:id/retry', 'tasks.retry', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/tasks/:id/cancel', 'tasks.cancel', ['id' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/tasks/:id', 'tasks.delete', ['id' => '\d+'], $defaults),
 
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
