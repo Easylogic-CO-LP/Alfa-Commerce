@@ -43,6 +43,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -347,6 +348,9 @@ $makeOrder = static function (string $tag, float $price, ?Currency $currency = n
         'lines' => [['id_item' => $itemId, 'quantity' => 1, 'total_price_tax_excl' => $price, 'total_price_tax_incl' => $price]],
     ]);
     $orders[] = (int) $made->orderId;
+    // A provider word inside a caller's transaction is refused; this suite's arms run their words inside transactions
+    // it rolls back, so the run's own orders stand where core's locked staff verb stands (harness/LockedCaller.php).
+    \LockedCaller::adopt(orderId: (int) $made->orderId);
 
     return (int) $made->orderId;
 };

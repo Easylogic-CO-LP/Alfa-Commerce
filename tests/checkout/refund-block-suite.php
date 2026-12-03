@@ -58,6 +58,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -328,6 +329,8 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$walletR
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$standardLogTable}` WHERE id_order IN ({$list})")->execute());
         }
 
+        // The work the run's committed changes owed after their commit (singles, notices), with the orders.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
 
@@ -422,6 +425,9 @@ $makeOrder = static function (string $tag, int $userId) use ($run, $itemId, $qui
         ]],
     ]);
     $orders[] = (int) $made->orderId;
+    // A provider word inside a caller's transaction is refused; this suite's arms run their words inside transactions
+    // it rolls back, so the run's own orders stand where core's locked staff verb stands (harness/LockedCaller.php).
+    \LockedCaller::adopt(orderId: (int) $made->orderId);
 
     return (int) $made->orderId;
 };

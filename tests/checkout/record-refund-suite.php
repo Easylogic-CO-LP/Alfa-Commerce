@@ -48,9 +48,11 @@
  * screen's offer, the action page, the ledger's verbs, the notice layout, the payment
  * form's save and the REST settle verb are asked.
  *
- * Every arm that writes runs inside a transaction that is rolled back. The fixture
- * orders carry the leak census's mark (invfx-...@invalid) and are removed on every
- * exit path; the suite censuses itself.
+ * Every arm that writes runs inside a transaction that is rolled back, but one: the
+ * whole payment recorded in [RR4] commits on an order of its own, because the flip it
+ * proves runs only after the staff verb's commit. The fixture orders carry the leak
+ * census's mark (invfx-...@invalid) and are removed on every exit path, with the work
+ * their commits owed; the suite censuses itself.
  *
  * The permissions and the CSRF token of the action page are proven over HTTP on a
  * throwaway site (recon/release-2.1.0/p251b/tools/u251b.sh, e2e); this suite proves
@@ -84,6 +86,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -345,6 +348,8 @@ $teardown = static function () use (&$db, &$p, &$orders, &$onceClaims, &$superId
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$standardLogTable}` WHERE id_order IN ({$list})")->execute());
         }
 
+        // The work the run's committed changes owed after their commit (singles, notices), with the orders.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
 
@@ -422,6 +427,9 @@ $makeOrder = static function (string $tag) use ($run, $itemId, $quietStatus, $me
         ]],
     ]);
     $orders[] = (int) $made->orderId;
+    // A provider word inside a caller's transaction is refused; this suite's arms run their words inside transactions
+    // it rolls back, so the run's own orders stand where core's locked staff verb stands (harness/LockedCaller.php).
+    \LockedCaller::adopt(orderId: (int) $made->orderId);
 
     return (int) $made->orderId;
 };
@@ -889,10 +897,16 @@ $R = $isolated(static function () use ($page, $stubId, $recordId, $field, $A, $B
 });
 $check('[RR4] two reports: the first recorded leaves the block on the second alone; the last lifts it', $R, [true, [true, []], true, null, ['refund', 'refund_partial']]);
 
+// The flip of a payment that Record this refund covers, and its status automation, wait for the outermost commit of
+// the staff verb, whatever transaction it runs in: this arm runs the verb as staff run it, outside any transaction, on
+// an order of its own.
+$orderWhole = $makeOrder('whole');
+$wholeId = $payAs($orderWhole, 'G9', 'p251bstub', 20.0);
 $whole = $entry('rpt-' . $run . '-W', 're_rr' . $run . '_W', $money(20.0), '20.00', $code, '2026-10-13 16:00');
-$reported($whole);
-$R = $isolated(static fn (): array => [$record($stubId, $whole['reportId'])['outcome'], array_column($refundRows($stubId), 'refund_type'), $status($stubId)]);
-$check('[RR4] a reported refund of the whole payment is recorded as the canonical verb records any: full, the payment refunded', $R, [PaymentLedger::OUTCOME_OK, ['full'], 'refunded']);
+P251bStubGateway::$reported = [$wholeId => [$whole]];
+$R = [$record($wholeId, $whole['reportId'])['outcome'], array_column($refundRows($wholeId), 'refund_type'), $status($wholeId)];
+P251bStubGateway::$reported = [];
+$check('[RR4] a reported refund of the whole payment is recorded as the canonical verb records any: full, the payment refunded once the verb has committed', $R, [PaymentLedger::OUTCOME_OK, ['full'], 'refunded']);
 
 $reported($F);
 $R = $isolated(static fn (): array => [$record($stubId, $F['reportId']), $untouched()]);
