@@ -27,10 +27,12 @@
  * anything ever round-trips this subtree through its own innerHTML, where an attribute would
  * come back set on a node whose listeners did not.
  *
- * THE RESULTS ARE BROUGHT TO THE SHOPPER. revealResults() brings the top of the results region (`[data-results]`, the
- * pagination and the list) right under the page's sticky header every time a new result set comes in, unless that top
- * is in view already: below the header and no lower than 40% of the window's height, which is where it is for most
- * live filtering, the filters sitting beside the results. Then nothing moves. Otherwise the page glides there in one
+ * THE RESULTS ARE BROUGHT TO THE SHOPPER. revealResults() brings the top of the list right under the page's sticky
+ * header every time a new result set comes in: the listing's form (the search, the sort and the number per page) when
+ * it stands right above the results region (`[data-results]`, the pagination and the list), else the region itself
+ * (headOf()). Brought alone, the region left the form just above it, behind the header. Nothing moves when that top is
+ * in view already: below the header and no lower than 40% of the window's height, which is where it is for most live
+ * filtering, the filters sitting beside the results. Otherwise the page glides there in one
  * movement (glide()), instantly under prefers-reduced-motion. On a page the server marked the region takes the focus
  * without scrolling, so keyboard and screen-reader users land on the results and hear the region's name, the
  * pagination's count. After the filters module's swap the focus stays on the control the shopper is on (a ticked
@@ -153,17 +155,49 @@
     }
 
     /**
-     * Where the page's scroll puts the region's top right under the sticky header as the header stands now, within
-     * the scroll the page has.
+     * What is brought right under the sticky header: the top of the list as the shopper reads it. That is the listing's
+     * own form (the search, the sort and the number per page) when it comes before the results region in the page,
+     * stands above it in the page's flow (not sticky, not fixed, not beside it) and is close enough that the region's
+     * top still lands in view with it (no lower than 40% of the window's height under the header); otherwise the region
+     * itself. The form of the same listing: inside the shop's wrapper the region is in (#alfa-app), which the filters
+     * module replaces as a whole.
      *
+     * @param {Element} region The results region.
+     * @param {number}  header The header's height as measured now (Alfa.headerOffset()).
+     *
+     * @return {Element} The form or the region.
+     */
+    function headOf(region, header) {
+        var form = (region.closest('#alfa-app') || document).querySelector(FORM_SELECTOR);
+
+        if (!form || form.contains(region) || !(form.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            return region;
+        }
+
+        var position = window.getComputedStyle(form).position;
+        var box = form.getBoundingClientRect();
+        var gap = region.getBoundingClientRect().top - box.top;
+
+        return position !== 'sticky' && position !== 'fixed' && box.height > 0 && gap > 0
+            && header + gap <= Math.max(header, window.innerHeight * IN_VIEW)
+            ? form
+            : region;
+    }
+
+    /**
+     * Where the page's scroll puts the top of the list (headOf()) right under the sticky header as the header stands
+     * now, within the scroll the page has. The header is measured for the region: its scroll-margin-top is the room a
+     * template states (--alfa-scroll-offset), and the header never holds the region.
+     *
+     * @param {Element}   head   What is brought under the header: the listing's form or the region.
      * @param {Element}   region The results region.
      * @param {Element[]} boxes  The elements the header is made of (Alfa.headerBoxes()).
      *
      * @return {number} The scroll position, in pixels.
      */
-    function placeOf(region, boxes) {
+    function placeOf(head, region, boxes) {
         var page = document.scrollingElement || document.documentElement;
-        var place = window.scrollY + region.getBoundingClientRect().top - window.Alfa.headerOffset(region, boxes);
+        var place = window.scrollY + head.getBoundingClientRect().top - window.Alfa.headerOffset(region, boxes);
 
         return Math.max(0, Math.min(page.scrollHeight - page.clientHeight, place));
     }
@@ -180,7 +214,7 @@
     }
 
     /**
-     * Move the page in one movement until the region's top sits right under the sticky header. The place is worked
+     * Move the page in one movement until the top of the list (headOf()) sits right under the sticky header. The place is worked
      * out again on every frame from the header as it stands then, so a header that changes because the page moves is
      * followed while it changes: one that folds a band away on the way down and brings it back on the way up, one a
      * template fixes past a point. The movement then ends under what stays of the header, never with a jump after it.
@@ -191,13 +225,14 @@
      * fixed elements found before (Alfa.headerBoxes()), which are looked for again every tenth of a second, so a header
      * that a template makes fixed on the way is followed too without walking the page on every frame.
      *
+     * @param {Element}   head   What is brought under the header: the listing's form or the region.
      * @param {Element}   region The results region.
      * @param {Element[]} boxes  The elements the header is made of, as found when the movement was decided.
      */
-    function glide(region, boxes) {
+    function glide(head, region, boxes) {
         var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         var from = window.scrollY;
-        var target = placeOf(region, boxes);
+        var target = placeOf(head, region, boxes);
         var duration = reduced ? 0 : Math.min(450, Math.max(200, Math.sqrt(Math.abs(target - from)) * 10));
         var started = 0;
         var settled = 0;
@@ -221,7 +256,7 @@
             }
 
             var progress = duration > 0 ? Math.min(1, (now - started) / duration) : 1;
-            var place = placeOf(region, boxes);
+            var place = placeOf(head, region, boxes);
 
             // The movement's own time, and every change of the header after it, keep it going.
             if (progress < 1 || Math.abs(place - target) > 0.5) {
@@ -250,9 +285,10 @@
     }
 
     /**
-     * Bring the results region's top under the page's sticky header unless it is in view already, and on a page the
-     * server marked focus it; its name (the pagination's count) is what the focus announces. In view is below the
-     * header, and no lower than 40% of the window's height (or than the header's bottom, when the header reaches lower).
+     * Bring the top of the list (headOf(): the listing's form right above the results, else the results region) under
+     * the page's sticky header unless it is in view already, and on a page the server marked focus the region; its
+     * name (the pagination's count) is what the focus announces. In view is below the header, and no lower than 40% of
+     * the window's height (or than the header's bottom, when the header reaches lower).
      *
      * @param {Element|null} region The results region.
      * @param {boolean}      focus  Whether the region takes the focus: a page load yes, a filters swap no (the shopper
@@ -268,14 +304,15 @@
         }
 
         var boxes = window.Alfa.headerBoxes(region);
-        var top = region.getBoundingClientRect().top;
         var header = window.Alfa.headerOffset(region, boxes);
+        var head = headOf(region, header);
+        var top = head.getBoundingClientRect().top;
 
         if (top >= header - 1 && top <= Math.max(header, window.innerHeight * IN_VIEW)) {
             return;
         }
 
-        glide(region, boxes);
+        glide(head, region, boxes);
     }
 
     /**
