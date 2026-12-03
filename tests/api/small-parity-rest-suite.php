@@ -71,6 +71,8 @@
  *          required step ignored (409). The stored list of ignored steps is put back after; no fix is run
  *   [SP19] ★ gap 50, a payment method's Check connection on a Standard method (offline, writes nothing): its steps
  *          or the notice; refused: a variant that is not one (422), a method that does not exist (404)
+ *   [SP20] ★ gap 51, the API routes page: its report (counts, sources, endpoints with their permissions), its
+ *          filters, a filter that is a list refused (400)
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -822,6 +824,21 @@ try {
     $noMethod = $ask('POST', 'v1/alfa/paymentmethods/' . ((int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_payments`")->loadResult() + 1000000) . '/checkup');
     check('[SP19] a method that does not exist 404', $noMethod['status'], 404);
 
+    // [SP20] gap 51, the API routes page: every endpoint and who may call it, read only.
+    $routesReport = $ask('GET', 'v1/alfa/api-routes');
+    $report = $attributes($routesReport);
+    $ownRoute = array_values(array_filter((array) ($report['endpoints'] ?? []), static fn (array $endpoint): bool => ($endpoint['pattern'] ?? '') === 'v1/alfa/api-routes'))[0] ?? null;
+    check('[SP20] ★ gap 51: the page\'s report: its counts, core first among the sources, and this route among the endpoints asking Use Maintenance Tools', [
+        $routesReport['status'], ($report['summary']['addresses'] ?? 0) > 0, $report['filtered'] ?? null, $report['sources'][0]['source'] ?? null,
+        $ownRoute === null ? null : [$ownRoute['methods'], array_column($ownRoute['permissions'], 'name')],
+        \count((array) ($report['endpoints'] ?? [])) === (int) ($report['summary']['addresses'] ?? -1),
+    ], [200, true, false, 'core', [['GET'], ['alfa.tools']], true]);
+    $searched = $attributes($ask('GET', 'v1/alfa/api-routes?filter[search]=API-ROUTES&filter[source]=core'));
+    $listFilter = $ask('GET', 'v1/alfa/api-routes?filter[search][]=x');
+    check('[SP20] the page\'s filters keep the endpoints (search any case, one source), the counts stay of every one; a filter that is a list 400', [
+        $searched['filtered'] ?? null, array_column((array) ($searched['endpoints'] ?? []), 'pattern'), $searched['summary']['addresses'] ?? null, $listFilter['status'],
+    ], [true, ['v1/alfa/api-routes'], $report['summary']['addresses'] ?? null, 400]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -848,6 +865,7 @@ try {
         'POST v1/alfa/setup/show-again' => ['setup.showAgain', ['core.admin']],
         'POST v1/alfa/setup/provision' => ['setup.provision', ['core.admin']],
         'POST v1/alfa/paymentmethods/:id/checkup' => ['paymentcheckup.check', ['alfa.payments.edit']],
+        'GET v1/alfa/api-routes' => ['maintenance.apiRoutes', ['alfa.tools']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

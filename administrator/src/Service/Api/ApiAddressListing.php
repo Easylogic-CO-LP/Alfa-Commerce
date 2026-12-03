@@ -135,6 +135,39 @@ final class ApiAddressListing
     }
 
     /**
+     * The report of the API routes page and of GET v1/alfa/api-routes, from a reading ({@see self::read()}) and the
+     * filters: the endpoints the filters keep, whether a filter is set, the summary's counts (of every endpoint), the
+     * sections, who holds what the endpoints kept ask, the permissions' titles, the sources, the token's sign-in
+     * groups, and whether the token's sign-in and the webservices plugin are enabled.
+     *
+     * @param array{addresses: list<ApiAddress>, refused: list<array{element: string, name: string, refusal: ApiRouteRefusal}>, unavailable: list<array{element: string, name: string, reason: string}>, titles: array<string, string>, tokenPlugin: bool, webservices: bool, tokenGroups: array{every: bool, titles: list<string>}} $listing The reading.
+     * @param string $source A source, or ''.
+     * @param string $permission A permission, or ''.
+     * @param string $search Words to find in the address, or ''.
+     *
+     * @return array{shown: list<ApiAddress>, filtered: bool, summary: array{addresses: int, plugins: int, accounts: int, superUsers: int}, sections: array{core: array{all: int, shown: list<ApiAddress>}, extensions: list<array{source: string, name: string, all: int, shown: list<ApiAddress>, refused: list<ApiRouteRefusal>, unavailable: string}>}, holders: list<array{permissions: list<string>, endpoints: int, groups: list<array{id: int, title: string, superUsers: bool, apiLogin: bool, tokenGroup: bool, accounts: list<array{id: int, name: string, username: string, superUser: bool}>}>, accounts: list<array{id: int, name: string, username: string, superUser: bool}>}>, titles: array<string, string>, sources: array<string, string>, tokenGroups: array{every: bool, titles: list<string>}, tokenPlugin: bool, webservices: bool}
+     *
+     * @since  2.3.0
+     */
+    public static function report(array $listing, string $source, string $permission, string $search): array
+    {
+        $shown = self::filter(addresses: $listing['addresses'], source: $source, permission: $permission, search: $search);
+
+        return [
+            'shown' => $shown,
+            'filtered' => $source !== '' || $permission !== '' || $search !== '',
+            'summary' => self::summary(addresses: $listing['addresses']),
+            'sections' => self::sections(addresses: $listing['addresses'], shown: $shown, refused: $listing['refused'], unavailable: $listing['unavailable']),
+            'holders' => self::holders(addresses: $shown),
+            'titles' => $listing['titles'],
+            'sources' => self::sources(addresses: $listing['addresses']),
+            'tokenGroups' => $listing['tokenGroups'],
+            'tokenPlugin' => $listing['tokenPlugin'],
+            'webservices' => $listing['webservices'],
+        ];
+    }
+
+    /**
      * The page's sections: Alfa Commerce's own endpoints, and each extension's, in their order, with the endpoints the
      * filters keep, the declarations core refused and whether the extension can answer now. An extension that adds no
      * endpoint still has its section when a declaration of it was refused or it cannot be loaded.
