@@ -103,26 +103,21 @@ use Joomla\Session\SessionInterface;
  * Stands in for the booted standard payment plugin and records every row the core
  * asks it about, then lets the real plugin answer. With $offerNothing it adds no
  * action, standing in for a plugin that offers nothing (a disabled one, under PAY-03).
+ *
+ * The core boots a payment plugin only when it is a PaymentsPlugin (any other
+ * instance is refused as the wrong family and never asked), so the spy is one,
+ * named as the plugin it stands in for. Every handler and family operation the
+ * real plugin has is passed to it, so the core meets the same answers through
+ * the spy as without it.
  */
-final class RefundReversalChargebackSuitePluginSpy implements PluginInterface
+final class RefundReversalChargebackSuitePluginSpy extends PaymentsPlugin
 {
     /** @var array<int, array{0: string, 1: int}> [hook, payment row id] per question asked. */
     public array $asked = [];
 
     public function __construct(private readonly object $inner, private readonly bool $offerNothing = false)
     {
-    }
-
-    public function setDispatcher(DispatcherInterface $dispatcher)
-    {
-        $this->inner->setDispatcher($dispatcher);
-
-        return $this;
-    }
-
-    public function registerListeners()
-    {
-        $this->inner->registerListeners();
+        parent::__construct(['name' => 'standard', 'type' => 'alfa-payments', 'params' => $inner->params ?? '{}']);
     }
 
     public function onGetActions($event): void
@@ -144,6 +139,61 @@ final class RefundReversalChargebackSuitePluginSpy implements PluginInterface
     {
         $this->asked[] = ['onAdminOrderDelete', (int) ($event->getArgument('method')->id ?? 0)];
         $this->inner->onAdminOrderDelete($event);
+    }
+
+    public function onCartView($event): void
+    {
+        $this->inner->onCartView($event);
+    }
+
+    public function onCartViewAssets($event): void
+    {
+        $this->inner->onCartViewAssets($event);
+    }
+
+    public function onItemView($event): void
+    {
+        $this->inner->onItemView($event);
+    }
+
+    public function onOrderProcessView($event): void
+    {
+        $this->inner->onOrderProcessView($event);
+    }
+
+    public function onOrderCompleteView($event): void
+    {
+        $this->inner->onOrderCompleteView($event);
+    }
+
+    public function onOrderAfterPlace($event): void
+    {
+        $this->inner->onOrderAfterPlace($event);
+    }
+
+    public function onPaymentCheckup($event): void
+    {
+        $this->inner->onPaymentCheckup($event);
+    }
+
+    public function unbookedProviderRefunds(int $paymentId): array
+    {
+        return $this->inner->unbookedProviderRefunds($paymentId);
+    }
+
+    public function supportsRecurring(): bool
+    {
+        return $this->inner->supportsRecurring();
+    }
+
+    public function supportsOperatorPlacement(): bool
+    {
+        return $this->inner->supportsOperatorPlacement();
+    }
+
+    public function supportsPayAgain(): bool
+    {
+        return $this->inner->supportsPayAgain();
     }
 
     public function __call(string $name, array $arguments): mixed
@@ -1448,6 +1498,7 @@ $realStandard = $app->bootPlugin('standard', 'alfa-payments');
  */
 $underSpy = static function (callable $act, bool $offerNothing = false) use ($app, $realStandard, $spyKey): array {
     $spy = new RefundReversalChargebackSuitePluginSpy($realStandard, $offerNothing);
+    $spy->setApplication($app);
     ExtensionHelper::$extensions[PluginInterface::class][$spyKey] = $spy;
     $wired  = $app->bootPlugin('standard', 'alfa-payments') === $spy;
     $error  = '';

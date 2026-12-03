@@ -45,6 +45,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
 use Joomla\CMS\Factory;
@@ -280,8 +281,11 @@ try {
 
     check('D1. the check raises one notice for movements nothing announced',
         $stranded !== null && $stranded->dismissed === null, true);
-    check('D2. saying how many', (string) ($stranded->message ?? ''),
-        Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2));
+    // A notice keeps its words in the shop's default administrator language, with its key
+    // and count, and each reader reads it in his own language.
+    check('D2. saying how many',
+        [(string) ($stranded->message ?? ''), $stranded !== null ? NotificationText::message(row: $stranded) : ''],
+        [NotificationText::snapshot(text: NotificationText::of('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2)), Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2)]);
     check('D3. only users who may open Tools see it', (string) ($stranded->view_access ?? ''), 'alfa.tools');
     check('D4. or use its link', (string) ($stranded->url_access ?? ''), 'alfa.tools');
     check('D5. which opens the Background screen', (string) ($stranded->url ?? ''), 'index.php?option=com_alfa&view=tasks');
@@ -326,8 +330,16 @@ try {
     $stranded = $notice(InventoryEffectOutbox::NOTICE_STRANDED);
     // `?? 'gone'` would read a standing notice's NULL `dismissed` as missing — test the row.
     check('F1. while something is still owed the notice stands, with the new count',
-        [$stranded !== null && $stranded->dismissed === null, (string) ($stranded->message ?? '')],
-        [true, Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 1)]);
+        [
+            $stranded !== null && $stranded->dismissed === null,
+            (string) ($stranded->message ?? ''),
+            $stranded !== null ? NotificationText::message(row: $stranded) : '',
+        ],
+        [
+            true,
+            NotificationText::snapshot(text: NotificationText::of('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 1)),
+            Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 1),
+        ]);
 
     $drop($poison);
     InventoryEffectOutbox::doSyncNotice();
