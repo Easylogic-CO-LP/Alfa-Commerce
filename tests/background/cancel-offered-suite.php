@@ -175,7 +175,12 @@ try {
 
         return $out;
     };
-    $state = static fn (int $id): array => array_values((array) $db->setQuery('SELECT state, cancel_requested FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE id = ' . $id)->loadRow());
+    // A row's state and whether its cancel was asked, as text and a number whatever types the driver answers in.
+    $state = static function (int $id) use ($db): array {
+        $row = (array) $db->setQuery('SELECT state, cancel_requested FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE id = ' . $id)->loadRow();
+
+        return [(string) ($row[0] ?? ''), (int) ($row[1] ?? -1)];
+    };
 
     // [C1] Offered as Background draws the rows, then Cancel asked on each.
     $offered = $described([...array_values($rows), $asked]);
@@ -188,12 +193,12 @@ try {
 
     $notCancellable = static fn (string $key): array => [$key, TaskStaff::REFUSED_NOT_CANCELLABLE, true];
     check('[C1] ★ each row: offered Cancel, what Cancel answers, its state after', $outcomes, [
-        'a waiting task of an extension' => [true, '', [Tasks::STATE_CANCELLED, '0']],
-        'a running task of an extension' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_RUNNING_TASK'), [Tasks::STATE_RUNNING, '0']],
-        'a waiting job of an extension' => [true, '', [Tasks::STATE_CANCELLED, '0']],
-        'a running job of an extension' => [true, '', [Tasks::STATE_RUNNING, '1']],
-        'a finished task of an extension' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_FINISHED'), [Tasks::STATE_FAILED, '0']],
-        'core\'s waiting reconciliation' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_NEVER'), [Tasks::STATE_PENDING, '0']],
+        'a waiting task of an extension' => [true, '', [Tasks::STATE_CANCELLED, 0]],
+        'a running task of an extension' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_RUNNING_TASK'), [Tasks::STATE_RUNNING, 0]],
+        'a waiting job of an extension' => [true, '', [Tasks::STATE_CANCELLED, 0]],
+        'a running job of an extension' => [true, '', [Tasks::STATE_RUNNING, 1]],
+        'a finished task of an extension' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_FINISHED'), [Tasks::STATE_FAILED, 0]],
+        'core\'s waiting reconciliation' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_NEVER'), [Tasks::STATE_PENDING, 0]],
     ]);
     check('[C1] ★ the one rule: Cancel is offered on a row exactly where it goes through', array_map(
         static fn (array $outcome): bool => $outcome[0] === ($outcome[1] === ''),
@@ -204,7 +209,7 @@ try {
     $missing = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) + 1000 FROM ' . $db->quoteName(Tasks::TABLE))->loadResult();
     check('[C2] a running job whose cancel was asked: not offered again; asked again, nothing refused and nothing changed; a task that does not exist refused as finished', [
         (bool) ($offered[$asked]['cancellable'] ?? true), $cancel($asked), $state($asked), $cancel($missing),
-    ], [false, '', [Tasks::STATE_RUNNING, '1'], $notCancellable('COM_ALFA_TASKS_CANCEL_FINISHED')]);
+    ], [false, '', [Tasks::STATE_RUNNING, 1], $notCancellable('COM_ALFA_TASKS_CANCEL_FINISHED')]);
 
     // [C3]
     $unreasoned = $task(['type' => Tasks::TYPE_JOB, 'state' => Tasks::STATE_PENDING]);
@@ -216,7 +221,7 @@ try {
         [...array_column($outcomes, 1), $noReason],
     ))));
     check('[C3] ★ no reason: refused with Cancel\'s own sentence (the reason refusal), the job kept waiting', [$noReason, $state($unreasoned)], [
-        ['COM_ALFA_TASKS_CANCEL_REASON_REQUIRED', TaskStaff::REFUSED_NO_REASON, true], [Tasks::STATE_PENDING, '0'],
+        ['COM_ALFA_TASKS_CANCEL_REASON_REQUIRED', TaskStaff::REFUSED_NO_REASON, true], [Tasks::STATE_PENDING, 0],
     ]);
     check('[C3] ★ no refusal of Cancel uses a key or a sentence of Mark resolved; each has its sentence', [
         array_values(array_intersect($refusedWith, $resolveKeys)),
