@@ -10,9 +10,10 @@
  * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id); the rest is the run's own and
  * removed by id on every exit path: a customer (a Joomla account and its profile, and a profile without an account), an
  * unpublished category and an unpublished product that tracks no stock made over REST, a variant field (two sizes) and a
- * required option field (two colours, both made options of the product over REST) of the run's category, two document series of the run's (a retail receipt's and a
- * credit receipt's), the documents, the credit ledger rows and the addresses the run makes. The receipt series is the
- * type's default for the run alone (the correction draws from the default), the shop's defaults put back after.
+ * required option field (two colours, both made options of the product over REST) of the run's category, two document
+ * series of the run's (a retail receipt's and a credit receipt's), the documents, the credit ledger rows and the
+ * addresses the run makes. The receipt series is the type's default for the run alone (the correction draws from the
+ * default), the shop's defaults put back after.
  *
  *   [OP1]  ★ the routes: each new route is routed to its task and asks what its button asks (Orders edit; Issue
  *          Document, the correction: Orders edit and Sales Documents create; Void & Replace: Replace; the customer's
@@ -566,16 +567,19 @@ try {
     $refused = [$errors($ask('POST', $addressesRoute, ['fields' => ['a', 'b']])), $errors($ask('POST', $addressesRoute, []))];
     $saved = $ask('POST', $addressesRoute, ['fields' => $fields]);
     $owned['addresses'][] = $address = (int) ($saved['json']['data']['id'] ?? 0);
+    // A text as the tab's form keeps it: a field stores what its own filter makes of what is sent (a shop's postcode
+    // field with Letters and numbers only keeps no space).
+    $asStored = static fn (string $text): string => (string) ($form->filter([FieldsHelper::FIELDS_KEY => [$textField => $text]])[FieldsHelper::FIELDS_KEY][$textField] ?? '');
     $k->check('[OP6] ★ listed (none), refused at /fields, added: 201 with its fields', [
         (int) $listed['status'], (array) ($listed['json']['data'] ?? []), $refused, (int) $saved['status'], $address > 0,
         (string) ($attributes($saved)['fields'][$textField] ?? ''),
-    ], [200, [], [['422 /fields'], ['422 /fields']], 201, true, $run . ' ' . $textField]);
+    ], [200, [], [['422 /fields'], ['422 /fields']], 201, true, $asStored($run . ' ' . $textField)]);
     $changed = $ask('PATCH', $addressesRoute . '/' . $address, ['fields' => [$textField => $run . ' changed']]);
     $others = static fn (array $answer): array => array_diff_key((array) ($attributes($answer)['fields'] ?? []), [$textField => true]);
     $k->check('[OP6] ★ changed in place: 200, the same address, the field changed, the others kept', [
         (int) $changed['status'], (int) ($changed['json']['data']['id'] ?? 0) === $address, (string) ($attributes($changed)['fields'][$textField] ?? ''),
         $others($changed) === $others($saved),
-    ], [200, true, $run . ' changed', true]);
+    ], [200, true, $asStored($run . ' changed'), true]);
     $deliveryBefore = $count("SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id = {$o2}");
     $db->setQuery("UPDATE `{$p}alfa_orders` SET id_address_delivery = {$address} WHERE id = {$o2}")->execute();
     $asNew = $ask('PATCH', $addressesRoute . '/' . $address, ['fields' => [$textField => $run . ' moved']]);
