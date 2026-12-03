@@ -91,6 +91,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentDraft;
@@ -289,6 +290,9 @@ $sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeA
 
     $guarded(static fn () => $delete('alfa_inventory_effect_outbox', 'order_id', $state['orders']));
     $guarded(static fn () => $delete('alfa_orders', 'id', $state['orders']));
+    // The run's product, after the orders and documents that named it: its rows, its stock ledger and its location,
+    // by their ids.
+    $guarded(static fn () => OwnProduct::cleanup(db: $db));
     $guarded(static fn () => $delete('alfa_user_info', 'id', $state['userinfo']));
     $guarded(static fn () => $delete('user_usergroup_map', 'user_id', $state['users']));
     $guarded(static fn () => $delete('users', 'id', $state['users']));
@@ -570,7 +574,10 @@ try {
         "SELECT u.id FROM `{$p}users` u JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id
           WHERE m.group_id = 8 ORDER BY u.id ASC LIMIT 1"
     )->loadResult();
-    $itemId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id ASC LIMIT 1")->loadResult();
+    // The orders' line is a product of the run's own: an unpublished copy of the shop's first product that tracks no
+    // stock, so no storefront lists it and no line of the run reaches a shop product. The shop's product is only read.
+    $shopItemId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id ASC LIMIT 1")->loadResult();
+    $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'cpr' . bin2hex(random_bytes(4)), columns: ['state' => 0]) : 0;
     $quietStatus = (int) $db->setQuery(
         "SELECT id FROM `{$p}alfa_orders_statuses` WHERE state = 1 AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = '' ORDER BY id ASC LIMIT 1"
     )->loadResult();
@@ -942,7 +949,7 @@ try {
     // ══ [DP21] the modal's strategy row says the refusal ══════════════════
     $strategyRow = static function (int $orderId, int $sourceId) use ($render, $xpathOf): ?string {
         $row = $xpathOf($render('Order', 'edit_correction', ['id_order' => $orderId, 'id_source' => $sourceId]))
-            ->query('//tr[@data-alfa-strategy="incremental"]')->item(0);
+            ->query('//tr[@data-strategy="incremental"]')->item(0);
 
         return $row === null ? null : trim((string) preg_replace('/\s+/', ' ', $row->textContent));
     };
@@ -1185,7 +1192,7 @@ try {
 
     // ══ [DP15] the correction screen names the type and its series ════════
     $pathA = $xpathOf($screenA);
-    $line = $pathA->query('//p[@data-alfa-correction-type]')->item(0);
+    $line = $pathA->query('//p[@data-correction-type]')->item(0);
     $screenN = $render('Order', 'edit_correction', ['id_order' => $orderN, 'id_source' => (int) $saleN->id]);
     $pathN = $xpathOf($screenN);
     $alert = $pathN->query('//div[contains(@class,"alert")]')->item(0);
@@ -1193,7 +1200,7 @@ try {
     $check('[DP15] ★ before the operator confirms, the correction screen names the type it will issue and its series; a refused correction shows the reason in words, with the order, the document and its type, and no such line',
         [
             'named'   => $line === null ? null : [
-                $line->getAttribute('data-alfa-correction-type'),
+                $line->getAttribute('data-correction-type'),
                 $line->getElementsByTagName('strong')->item(0)?->textContent,
                 str_contains($line->textContent, 'DPCA' . strtoupper($run) . ' (credit pairing fixture ' . $run . ')'),
             ],
@@ -1201,7 +1208,7 @@ try {
                 str_contains(preg_replace('/\s+/', ' ', $alert->textContent), Text::_('COM_ALFA_CORRECTION_REASON_NO_CREDIT_TYPE')),
                 str_contains($alert->textContent, $nameN),
             ],
-            'no_line' => $pathN->query('//p[@data-alfa-correction-type]')->length,
+            'no_line' => $pathN->query('//p[@data-correction-type]')->length,
         ],
         [
             'named'   => [$cA, 'Credit A', true],
@@ -1302,7 +1309,7 @@ try {
 
     // ══ [DP23] a provider's type corrects what its provider declares ═══════
     $formV = $xpathOf($formOf($cV));
-    $declaredBlock = $formV->query('//*[@data-alfa-corrects-declared]')->item(0);
+    $declaredBlock = $formV->query('//*[@data-corrects-declared]')->item(0);
     $savePosted = $save(['id' => $typeId($cV), 'corrects' => ['', $sU]]);
     $afterPosted = $storedNow($cV);
     // Changed past the provider (as an earlier package version would have
@@ -1478,6 +1485,7 @@ $check('[T1] every table the teardown names holds nothing of this run, read thro
         'types' => 0, 'type_names' => 0,
     ]);
 
+$check('[T1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[SH2] no shop row was changed: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\ncredit pairing: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
