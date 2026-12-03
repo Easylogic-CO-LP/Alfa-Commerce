@@ -40,7 +40,8 @@
  *          no key; refused at their pointers: no action, a tool no one lists, the price check's page, an owner that does
  *          not list it, a tool that changes the shop with no key, a step with no place to start; Delete finished tasks
  *          (the hourly prune's own rules) planned and stepped to its end, a fresh key each request, a key used again
- *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task), deleted before any tick;
+ *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task's full address, as a
+ *          record's), deleted before any tick;
  *          every route asks Use Maintenance Tools on the API routes page
  *   [TP6]  ★ the price check: where it stands (its state, its sections when a result is kept); a section's findings a
  *          page at a time with meta.total, a section the check does not have 400; Check again 202 with the run due now
@@ -412,6 +413,9 @@ try {
         'seller_name' => $run . ' seller']);
     $owned['series'][] = $seriesId = (int) ($made['json']['data']['id'] ?? 0);
     $seriesRoute = 'v1/alfa/documentseries/' . $seriesId;
+    // The address a record's Location is given before its route: a task's Location is given the same (TP5).
+    $recordLocation = (string) ($made['headers']['location'] ?? '');
+    $addressRoot = str_ends_with($recordLocation, $seriesRoute) ? substr($recordLocation, 0, -\strlen($seriesRoute)) : '';
     check('[TP2] ★ made: 201, Location, its code, positions an object (a refusal\'s sentence shown when it is refused)', [
         (int) $made['status'], ApiCall::errorTitle($made), $seriesId > 0, str_ends_with((string) ($made['headers']['location'] ?? ''), '/v1/alfa/documentseries/' . $seriesId),
         (string) ($attributes($made)['code'] ?? ''), $attributes($made)['positions'] ?? null,
@@ -677,10 +681,11 @@ try {
         $owned['tasks'][] = $thumbnailsJob;
     }
 
-    check('[TP5] ★ a tool that queues a job: 202 with the job, Location the task (one already waiting joined)', [
-        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > 0, str_ends_with((string) ($queued['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $thumbnailsJob),
+    check('[TP5] ★ a tool that queues a job: 202 with the job, Location the task\'s full address as a record\'s is (one already waiting joined)', [
+        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > 0, str_starts_with($addressRoot, 'http'),
+        (string) ($queued['headers']['location'] ?? '') === $addressRoot . 'v1/alfa/tasks/' . $thumbnailsJob,
         $activeThumbnails === 0 || $thumbnailsJob === $activeThumbnails,
-    ], [202, '', true, true, true]);
+    ], [202, '', true, true, true, true]);
 
     $listedTools = [];
 

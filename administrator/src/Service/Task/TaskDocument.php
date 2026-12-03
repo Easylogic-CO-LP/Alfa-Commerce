@@ -214,18 +214,6 @@ final class TaskDocument
     }
 
     /**
-     * The API path of a task, after the host: the site's own path, then PATH and the id.
-     *
-     * @param int $id The task.
-     *
-     * @since  2.2.0
-     */
-    public static function path(int $id): string
-    {
-        return rtrim(Uri::root(true), '/') . self::PATH . $id;
-    }
-
-    /**
      * meta.tasks: the jobs this request wrote or joined and, when a subject is given, its singles about that subject,
      * each in the state it is in now (a single that ran after the request's commit shows how it ended), that its reader
      * may read (a request that joined a job gains no right to it). A task that is gone (its write rolled back, or it
