@@ -60,6 +60,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -474,6 +476,10 @@ $makeOrder = static function (string $tag, float $price, ?Currency $currency = n
         'lines' => [['id_item' => $itemId, 'quantity' => 1, 'total_price_tax_excl' => $price, 'total_price_tax_incl' => $price]],
     ]);
     $orders[] = (int) $made->orderId;
+    // A provider word inside a caller's transaction is refused; the sequential replay runs the words inside a
+    // transaction this process rolls back, so the run's own orders stand where core's locked staff verb stands
+    // (harness/LockedCaller.php). The workers adopt nothing.
+    \LockedCaller::adopt(orderId: (int) $made->orderId);
 
     return (int) $made->orderId;
 };
@@ -502,6 +508,20 @@ if (!$ready) {
 
     exit(1);
 }
+
+// The stub gateway is installed and enabled for this process and its workers only: Alfa boots a payment plugin only
+// when Joomla lists it as enabled, and names why from its #__extensions row. The row is in this process's copy of
+// #__extensions (harness/ProcessSeam.php), which each worker adopts; the shop's table is never written. Joomla's
+// plugin list and the payment policy's memo are read again from the copy.
+ProcessSeam::engage($db, 'extensions');
+ProcessSeam::insert('extensions', [
+    'package_id' => 0, 'name' => 'p262stub', 'type' => 'plugin', 'element' => 'p262stub', 'folder' => 'alfa-payments',
+    'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
+    'manifest_cache' => json_encode(['name' => 'p262stub', 'type' => 'plugin', 'version' => '1.0.0']),
+    'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+]);
+(new \ReflectionProperty(\Joomla\CMS\Plugin\PluginHelper::class, 'plugins'))->setValue(null, null);
+\Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy::forget();
 
 $stub = new P262StubGateway(['name' => 'p262stub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
@@ -1258,6 +1278,7 @@ foreach ($after as $t => $count) {
 $check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X2] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[X3] no shop row changed: the stub gateway\'s #__extensions row was this process\'s copy alone', ProcessSeam::untouched(), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";
 

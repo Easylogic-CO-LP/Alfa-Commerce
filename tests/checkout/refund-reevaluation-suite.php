@@ -71,6 +71,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LedgerSingles.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -96,12 +97,35 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
-$app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
+// The ledger tells staff and an API client why it refused a payment record, on their request, never on a storefront
+// request; this suite reads what it tells staff, so it runs as staff's (administrator) request.
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 $app->loadDocument();
+
+// An administrator request run from the site root in CLI finds no template of its own (JPATH_THEMES is the site's
+// templates folder, so getTemplate() would throw). The site's default template style, the one this suite renders its
+// layouts and e-mails with as a storefront request, is pinned, so they render as before; a site with none stops the
+// run.
+$siteStyle = $container->get('DatabaseDriver')->setQuery(
+    "SELECT template, params, parent FROM #__template_styles WHERE client_id = 0 AND home = '1'",
+    0,
+    1,
+)->loadObject();
+
+if ($siteStyle === null || !is_file(JPATH_THEMES . '/' . $siteStyle->template . '/index.php')) {
+    throw new \RuntimeException('the site has no default template to render with');
+}
+
+(new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))->setValue($app, (object) [
+    'template' => (string) $siteStyle->template,
+    'params'   => new \Joomla\Registry\Registry((string) $siteStyle->params),
+    'parent'   => (string) ($siteStyle->parent ?? ''),
+]);
+$app->set('themeInherits', (string) ($siteStyle->parent ?? ''));
 
 define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
@@ -628,11 +652,15 @@ $check('[RE6] a refund already failed, moved to cancelled, re-evaluates nothing:
 // [RE7] what the refunded state set off is not reversed.
 echo "\n[RE7] the order's status is not moved back\n";
 
-$R = $isolated(static function () use ($refunded, $orderM, $mappedMethod, $status, $form, $orderStatus, $statusMoves): array {
+$R = $isolated(static function () use ($refunded, $orderM, $mappedMethod, $status, $form, $orderStatus, $statusMoves, $db): array {
     $start = $orderStatus($orderM);
     [$payment, $refund] = $refunded($orderM, $mappedMethod, 're7');
+    // The flip and the order move a ledger write owes are singles run after the outermost commit; inside this
+    // rolled-back arm they are run where their batch would run them (harness/LedgerSingles.php).
+    LedgerSingles::run($db, $orderM);
     $afterRefund = [$status($payment), $orderStatus($orderM), $statusMoves($orderM)];
     $form(['id' => $refund, 'id_order' => $orderM, 'transaction_status' => 'failed']);
+    LedgerSingles::run($db, $orderM);
 
     return [$start, $afterRefund, [$status($payment), $orderStatus($orderM), $statusMoves($orderM)]];
 });
