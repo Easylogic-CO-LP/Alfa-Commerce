@@ -27,6 +27,9 @@ use Joomla\CMS\Language\Text;
  *                                  show=content its description
  *   {aitem 2531}                   product 2531's card; variant=17 with its variant 17 chosen; {aitem sku=AB-12} the
  *                                  product or the variant whose SKU is AB-12
+ *   {aitem 2531 show=image,name}   only those parts of the product ({@see self::PARTS}), in the order written: image,
+ *                                  name, sku, price and button; link=0 leaves out the link to its page; variant= and
+ *                                  sku= as for the card
  *   {acategory 31}                 category 31's card: a link to its page, with the categories above it and its
  *                                  name; {acategory 31,32,33} the cards of several, in the order written; image=1 adds
  *                                  each one's picture, count=1 the number of its products
@@ -73,6 +76,15 @@ final class TextTokens
 
     /** A category: its card, the cards of the categories inside it, its products or its path. */
     public const CATEGORY = 'acategory';
+
+    /**
+     * The parts of a product {aitem 12 show=...} draws, by the words it takes: its picture, its name, its SKU, its price
+     * as its card draws it, and its card's button (Add to cart, or Choose options for a product with choices to make).
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const PARTS = ['image', 'name', 'sku', 'price', 'button'];
 
     /** A category's show= for the cards of the categories inside it. */
     public const SHOW_CHILDREN = 'children';
@@ -200,9 +212,10 @@ final class TextTokens
 
     /**
      * The options each variable takes, with what each accepts: a whole number over 0 (id), a whole number (number),
-     * whole numbers over 0 joined by commas (ids), an amount (price: digits, a dot and decimals allowed), one of a list
-     * of words, or any text (a SKU). A category takes a field's filter too ({@see self::FIELD_FILTER}, ids). A
-     * category's options are checked again by the way it is shown ({@see self::CATEGORY_SHOWS}).
+     * whole numbers over 0 joined by commas (ids), an amount (price: digits, a dot and decimals allowed), a product's
+     * parts joined by commas (parts, {@see self::PARTS}), one of a list of words, or any text (a SKU). A category takes
+     * a field's filter too ({@see self::FIELD_FILTER}, ids). A category's options are checked again by the way it is
+     * shown ({@see self::CATEGORY_SHOWS}); a product's link= goes with its parts only.
      *
      * @var array<string, array<string, string|list<string>>>
      * @since  2.3.0
@@ -212,7 +225,7 @@ final class TextTokens
         self::PRODUCT => ['item' => 'id', 'show' => ['label', 'value']],
         self::PAYMENT => ['show' => ['label', 'content']],
         self::SHIPPING => ['show' => ['label', 'content']],
-        self::ITEM => ['variant' => 'id', 'sku' => 'text'],
+        self::ITEM => ['variant' => 'id', 'sku' => 'text', 'show' => 'parts', 'link' => ['0', '1']],
         self::CATEGORY => [
             'show' => [self::SHOW_CHILDREN, self::SHOW_PRODUCTS, self::SHOW_PATH],
             'image' => ['0', '1'],
@@ -398,6 +411,11 @@ final class TextTokens
 
             if ($id === 0 && !isset($options['sku'])) {
                 return self::NAMES_NOTHING;
+            }
+
+            // link= says whether the parts link to the product: the card is the shop's and keeps its own links.
+            if (isset($options['link']) && !isset($options['show'])) {
+                return self::UNKNOWN_OPTION;
             }
         } elseif (\in_array($name, [self::FIELD, self::CATEGORY], true) && $id === 0 && $detail === '') {
             return self::NAMES_NOTHING;
@@ -800,7 +818,8 @@ final class TextTokens
     /**
      * An option's value as the variable keeps it, or null when the option does not take it.
      *
-     * @param string|list<string> $accepts What the option takes: id, number, text, order, or a list of words.
+     * @param string|list<string> $accepts What the option takes: id, number, ids, price, parts, text, order, or a list of
+     *                                     words.
      * @param string $value The value as written.
      *
      * @since  2.3.0
@@ -817,6 +836,7 @@ final class TextTokens
             'id' => preg_match('/^\d+$/', $value) === 1 && (int) $value > 0 ? (int) $value : null,
             'number' => preg_match('/^\d+$/', $value) === 1 ? (int) $value : null,
             'ids' => self::idList(value: $value),
+            'parts' => self::partList(value: $value),
             'price' => preg_match('/^\d+(?:\.\d+)?$/', $value) === 1 ? $value : null,
             'order' => isset(self::ORDERS[strtolower($value)]) ? strtolower($value) : null,
             default => $value !== '' ? $value : null,
@@ -842,6 +862,28 @@ final class TextTokens
         }
 
         return implode(',', array_values(array_unique(array_map('intval', $numbers))));
+    }
+
+    /**
+     * A product's parts joined by commas, as one list: each a word of {@see self::PARTS} in any letter case, kept in the
+     * order written, each once ("name,image,NAME" is "name,image"), spaces around a comma read through in quotes
+     * (show="image, name"); null when a part is not one of them or is empty.
+     *
+     * @param string $value The value as written.
+     *
+     * @since  2.3.0
+     */
+    private static function partList(string $value): ?string
+    {
+        $parts = array_map('trim', explode(',', strtolower($value)));
+
+        foreach ($parts as $part) {
+            if (!\in_array($part, self::PARTS, true)) {
+                return null;
+            }
+        }
+
+        return implode(',', array_values(array_unique($parts)));
     }
 
     /**

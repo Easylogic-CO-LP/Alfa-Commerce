@@ -20,6 +20,8 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
+use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
@@ -38,7 +40,9 @@ use Joomla\Database\ParameterType;
  * price, its stock line and its add to cart, opening on the variant named; and each category's first products in the
  * order asked, after the filters of its page asked, with its name and a link to its page with those filters and that
  * order, the list the grid shows the start of. The whole shop ({acategory all show=products}) is category 0: its
- * first products, of every category, linked to the shop's products page the same way.
+ * first products, of every category, linked to the shop's products page the same way. And the parts of a product a
+ * text shows in parts ({aitem 2531 show=image,name,price,button}), read from the same levels as its card but in a read
+ * whose cards draw no field ({@see self::partsOf()}).
  *
  * A product or a variant is named by its number or by its SKU: the shop's SKU registry (#__alfa_skus) holds every SKU
  * once, a product's own or a variant's, so a SKU names one product, and its card opens on the variant when the SKU is a
@@ -53,7 +57,8 @@ use Joomla\Database\ParameterType;
  * Bounded by kind, whatever the number of tokens: one read for the SKUs, one for the categories, one statement for the
  * categories' first products ({@see ItemsModel::firstOfCategories()}) for each way of asking (a count, the filters;
  * a category filtered by a field's values, and the whole shop, in a statement of their own),
- * and one read of the listing for every card, a product named twice on different variants in a further read for each.
+ * one read of the listing for every card, a product named twice on different variants in a further read for each, and
+ * one more read the same way for the products shown in parts.
  * A unit, a SKU or a category read once is not read again in the request. The caller bounds how many it names.
  *
  * The cards are drawn by the listing's view as a related product's are ({@see ItemsView::cardsFor()}): from each
@@ -116,7 +121,17 @@ final class ProductCards
     private static array $first = [];
 
     /**
-     * The cards of the products and categories a text names.
+     * The parts of the units read in this request ({@see self::partsOf()}), by "product id|variant id": null for one
+     * read and not shown.
+     *
+     * @var array<string, array{link: string, name: string, sku: string, image: string, price: string, cart: string, action: string}|null>
+     *
+     * @since  2.3.0
+     */
+    private static array $parts = [];
+
+    /**
+     * The cards of the products and categories a text names, and the parts of the products it shows in parts.
      *
      * @param list<array{0: int, 1: int}> $units The products named by their number: [product id, variant id], 0 for
      *                                           no variant.
@@ -125,31 +140,36 @@ final class ProductCards
      *        each with how many of its products, in which of the shop's orders ('' for the category's own) and after
      *        which filters of its page, as its address gives them (filter[...], {@see ItemsModel::filterAs()}); id 0 is
      *        the whole shop.
+     * @param list<array{0: int, 1: int}> $parts The products shown in parts ({aitem 12 show=name,price}) named by their
+     *                                           number, as $units.
+     * @param list<string> $partSkus The products shown in parts named by their SKU.
      *
      * @return array{
      *     units: array<string, string>,
      *     skus: array<string, string>,
-     *     categories: array<string, array{name: string, link: string, cards: list<string>}>
+     *     categories: array<string, array{name: string, link: string, cards: list<string>}>,
+     *     parts: array<string, array{link: string, name: string, sku: string, image: string, price: string, cart: string, action: string}>
      * } The cards of the units named and of the SKUs' units, by "product id|variant id"; each SKU's unit, by the SKU in
-     *   lower case; each category's name, link and cards, by {@see self::categoryKey()}. What is not shown is absent.
+     *   lower case; each category's name, link and cards, by {@see self::categoryKey()}; the parts of each unit shown
+     *   in parts, by "product id|variant id" ({@see self::partsOf()}). What is not shown is absent.
      *
      * @since  2.3.0
      */
-    public static function of(array $units, array $skus, array $categories): array
+    public static function of(array $units, array $skus, array $categories, array $parts = [], array $partSkus = []): array
     {
-        $none = ['units' => [], 'skus' => [], 'categories' => []];
-        $units = array_values(array_unique(array_map(
-            static fn (array $unit): string => max(0, (int) $unit[0]) . '|' . max(0, (int) $unit[1]),
-            array_filter($units, static fn (array $unit): bool => (int) $unit[0] > 0),
-        )));
-        $skus = array_values(array_unique(array_filter(array_map(static fn (mixed $sku): string => mb_strtolower(trim((string) $sku)), $skus), static fn (string $sku): bool => $sku !== '')));
+        $none = ['units' => [], 'skus' => [], 'categories' => [], 'parts' => []];
+        $units = self::unitKeys(units: $units);
+        $parts = self::unitKeys(units: $parts);
+        $skus = self::skuKeys(skus: $skus);
+        $partSkus = self::skuKeys(skus: $partSkus);
         $categories = array_values(array_filter($categories, static fn (array $category): bool => (int) $category['id'] >= 0));
 
-        if (($units === [] && $skus === [] && $categories === []) || MaintenanceState::active()) {
+        if (($units === [] && $skus === [] && $categories === [] && $parts === [] && $partSkus === []) || MaintenanceState::active()) {
             return $none;
         }
 
-        self::readSkus(skus: $skus);
+        // Every SKU of the text in one read, of the cards and of the parts.
+        self::readSkus(skus: array_values(array_unique([...$skus, ...$partSkus])));
         self::readCategories(categoryIds: array_values(array_unique(array_map(static fn (array $category): int => (int) $category['id'], $categories))));
         self::readFirst(categories: $categories);
 
@@ -169,6 +189,17 @@ final class ProductCards
         }
 
         self::draw(units: array_values(array_unique($wanted)));
+
+        // The parts, in a read of their own, since their cards draw no field.
+        $wantedParts = $parts;
+
+        foreach ($partSkus as $sku) {
+            if ((self::$skus[$sku] ?? '') !== '') {
+                $wantedParts[] = self::$skus[$sku];
+            }
+        }
+
+        self::drawParts(units: array_values(array_unique($wantedParts)));
 
         $out = $none;
 
@@ -200,7 +231,53 @@ final class ProductCards
             }
         }
 
+        foreach ($parts as $unit) {
+            if ((self::$parts[$unit] ?? null) !== null) {
+                $out['parts'][$unit] = self::$parts[$unit];
+            }
+        }
+
+        foreach ($partSkus as $sku) {
+            $unit = self::$skus[$sku] ?? '';
+
+            if ($unit !== '' && (self::$parts[$unit] ?? null) !== null) {
+                $out['skus'][$sku] = $unit;
+                $out['parts'][$unit] = self::$parts[$unit];
+            }
+        }
+
         return $out;
+    }
+
+    /**
+     * Units named by their number as keys: "product id|variant id", each once, a product of no number left out.
+     *
+     * @param list<array{0: int, 1: int}> $units [product id, variant id], 0 for no variant.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private static function unitKeys(array $units): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (array $unit): string => max(0, (int) $unit[0]) . '|' . max(0, (int) $unit[1]),
+            array_filter($units, static fn (array $unit): bool => (int) $unit[0] > 0),
+        )));
+    }
+
+    /**
+     * SKUs as keys: trimmed, in lower case, each once, an empty one left out.
+     *
+     * @param list<string> $skus The SKUs as written.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private static function skuKeys(array $skus): array
+    {
+        return array_values(array_unique(array_filter(array_map(static fn (mixed $sku): string => mb_strtolower(trim((string) $sku)), $skus), static fn (string $sku): bool => $sku !== '')));
     }
 
     /**
@@ -240,6 +317,7 @@ final class ProductCards
         self::$skus = [];
         self::$categories = [];
         self::$first = [];
+        self::$parts = [];
     }
 
     /**
@@ -458,70 +536,17 @@ final class ProductCards
             self::$cards[$unit] = '';
         }
 
-        $app = Factory::getApplication();
-        $document = $app instanceof CMSWebApplicationInterface ? $app->getDocument() : null;
+        $document = self::document();
 
-        if (!$document instanceof HtmlDocument) {
+        if ($document === null) {
             return;
-        }
-
-        // Each product once in a read: a product named on two variants is read again for the second.
-        $rounds = [];
-
-        foreach ($pending as $unit) {
-            [$itemId, $combinationId] = array_map('intval', explode('|', $unit));
-            $round = 0;
-
-            while (isset($rounds[$round][$itemId])) {
-                $round++;
-            }
-
-            $rounds[$round][$itemId] = $combinationId;
         }
 
         $drawn = false;
         $sellsOnline = ShopMode::sellsOnline();
 
-        foreach ($rounds as $round) {
-            $links = [];
-            $selections = [];
-            $variants = array_filter($round, static fn (int $combinationId): bool => $combinationId > 0);
-            $data = $variants === [] ? [] : ItemFieldsHelper::getDataForItems(itemIds: array_keys($variants));
-
-            foreach ($round as $itemId => $combinationId) {
-                if ($combinationId === 0) {
-                    $links[$itemId] = RelatedLink::to($itemId);
-
-                    continue;
-                }
-
-                $link = RelatedLink::to($itemId)->onCombination($combinationId);
-                $selection = isset($data[$itemId]) ? RelatedProducts::selectionOf(data: $data[$itemId], link: $link) : null;
-
-                if ($selection !== null) {
-                    $links[$itemId] = $link;
-                    $selections[$itemId] = $selection;
-                }
-            }
-
-            if ($links === []) {
-                continue;
-            }
-
-            $model = self::model();
-            $model->setState('filter.id', array_keys($links));
-            $model->setState('list.limit', 0);
-            $model->setState('list.start', 0);
-            $model->setState('list.ordering', 'a.id');
-            $model->setState('list.direction', 'ASC');
-            $model->setState('list.fullordering', 'a.id ASC');
-            // Drawn outside a listing, as a related product's card: drawn again from the same levels on a variant change.
-            $model->setState('card.context', ItemsView::CONTEXT_RELATED);
-            $model->setState('card.selections', $selections);
-            $rows = array_values(array_filter(
-                array_filter((array) $model->getItems(), 'is_object'),
-                static fn (object $row): bool => isset($links[(int) $row->id]) && RelatedProducts::stands(row: $row, link: $links[(int) $row->id]),
-            ));
+        foreach (self::rounds(units: $pending) as $round) {
+            $rows = self::rows(round: $round, fields: true);
 
             if ($rows === []) {
                 continue;
@@ -535,21 +560,233 @@ final class ProductCards
             }
         }
 
-        if (!$drawn) {
+        if ($drawn) {
+            self::assets(document: $document, list: true, buy: $sellsOnline);
+        }
+    }
+
+    /**
+     * Read the parts of the units not read yet ({@see self::of()}), as draw() reads the cards and from the same
+     * levels, but in reads of their own whose cards draw no field ({@see ItemsModel::drawingNoField()}): the button is
+     * then the model's own for a card that offers no choice, Choose options for a product with choices to make, the add
+     * to cart for one bought as it is. A unit not shown is remembered as null.
+     *
+     * @param list<string> $units The units, "product id|variant id".
+     *
+     * @since  2.3.0
+     */
+    private static function drawParts(array $units): void
+    {
+        $pending = array_values(array_filter($units, static fn (string $unit): bool => !\array_key_exists($unit, self::$parts)));
+
+        if ($pending === []) {
             return;
         }
 
-        // The listing's looks, and while the cards sell the buy form's scripts and the token they post with.
-        $assets = $document->getWebAssetManager();
-        $assets->useStyle('com_alfa.list')->useStyle('com_alfa.item');
+        foreach ($pending as $unit) {
+            self::$parts[$unit] = null;
+        }
 
-        if ($sellsOnline) {
+        $document = self::document();
+
+        if ($document === null) {
+            return;
+        }
+
+        foreach (self::rounds(units: $pending) as $round) {
+            $rows = self::rows(round: $round, fields: false);
+
+            if ($rows === []) {
+                continue;
+            }
+
+            $view = self::view(document: $document);
+
+            foreach ($rows as $row) {
+                self::$parts[(int) $row->id . '|' . (int) $round[(int) $row->id]] = self::partsOf(row: $row, view: $view);
+            }
+        }
+    }
+
+    /**
+     * What one product's parts show, from its card's row as the model decorated it: its page's address (on the variant
+     * the card opens on), the name the card shows, its SKU (the variant's own when it has one), its first picture (the
+     * variant's own gallery first), its price block as the card draws it (tax display, discount, a price from a larger
+     * quantity, or the text the Options set for no price) but for the breakdown, a control that opens and so cannot
+     * sit inside the parts' link, and its button, the card's buy area: '' while the shop sells nothing online, or when
+     * the model leaves the card nothing to press (no price).
+     *
+     * @param object $row The card's row, decorated by the listing model.
+     * @param ItemsView $view The listing's view, for the name a card shows.
+     *
+     * @return array{link: string, name: string, sku: string, image: string, price: string, cart: string, action: string}
+     *         The addresses plain (not escaped), the price and the cart HTML.
+     *
+     * @since  2.3.0
+     */
+    private static function partsOf(object $row, ItemsView $view): array
+    {
+        $media = $row->medias[0] ?? null;
+        $cart = $row->cart ?? null;
+        $buys = (bool) ($row->sellsOnline ?? true) && \is_array($cart)
+            && (($cart['layout'] ?? '') !== '' || !empty($row->cartState->showNotify) || !empty($row->cartChildren));
+
+        return [
+            'link' => htmlspecialchars_decode((string) ($row->link ?? ''), ENT_COMPAT),
+            'name' => $view->cardItemName($row),
+            'sku' => trim((string) ($row->sku ?? '')),
+            'image' => \is_object($media) && !empty($media->thumbnail) ? (string) ($media->thumbnail_url ?? '') : '',
+            'price' => trim(Layout::render('item.price', ['item' => $row, 'settings' => ['price_breakdown_show' => 0] + PriceSettings::get()])),
+            'cart' => $buys ? trim(Layout::render('cart.wrapper', $row)) : '',
+            'action' => htmlspecialchars_decode((string) ($row->addToCartUrl ?? ''), ENT_COMPAT),
+        ];
+    }
+
+    /**
+     * The page's assets for a text's product parts: the looks of the price and the button, and while the button sells,
+     * the buy form's scripts and the token they post with. Called by the drawing of parts that show a price or a button.
+     *
+     * @param bool $buy Whether a button is drawn.
+     *
+     * @since  2.3.0
+     */
+    public static function partsAssets(bool $buy): void
+    {
+        $document = self::document();
+
+        if ($document !== null) {
+            self::assets(document: $document, list: false, buy: $buy && ShopMode::sellsOnline());
+        }
+    }
+
+    /**
+     * The cards' assets: the listing's looks for whole cards, the product's (the price, the button) always, and for a
+     * buy form the scripts it runs and the token it posts with.
+     *
+     * @param HtmlDocument $document The page.
+     * @param bool $list Whether whole cards are drawn.
+     * @param bool $buy Whether a buy form that sells is drawn.
+     *
+     * @since  2.3.0
+     */
+    private static function assets(HtmlDocument $document, bool $list, bool $buy): void
+    {
+        $assets = $document->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+
+        if ($list) {
+            $assets->useStyle('com_alfa.list');
+        }
+
+        $assets->useStyle('com_alfa.item');
+
+        if ($buy) {
             $assets->useScript('com_alfa.item.recalculate')
                 ->usePreset('com_alfa.item.addtocart')
                 ->useScript('com_alfa.item.variant')
                 ->useScript('com_alfa.showon.engine');
             $document->addScriptOptions('csrf.token', Session::getFormToken());
         }
+    }
+
+    /**
+     * The units in reads: each product once in a read, a product named on two variants read again for the second.
+     *
+     * @param list<string> $units The units, "product id|variant id".
+     *
+     * @return list<array<int, int>> Each read: product id => the variant its card opens on, 0 for none.
+     *
+     * @since  2.3.0
+     */
+    private static function rounds(array $units): array
+    {
+        $rounds = [];
+
+        foreach ($units as $unit) {
+            [$itemId, $combinationId] = array_map('intval', explode('|', $unit));
+            $round = 0;
+
+            while (isset($rounds[$round][$itemId])) {
+                $round++;
+            }
+
+            $rounds[$round][$itemId] = $combinationId;
+        }
+
+        return array_values($rounds);
+    }
+
+    /**
+     * One read of the listing for these products, each opening on its variant: the rows it lists back to the visitor,
+     * each standing on what it was asked to open on ({@see RelatedProducts::stands()}). Drawn outside a listing as a
+     * related product's card is, from its own levels, drawn again from the same levels on a variant change.
+     *
+     * @param array<int, int> $round Product id => the variant its card opens on, 0 for none.
+     * @param bool $fields Whether the cards draw their fields: false for a product's parts.
+     *
+     * @return list<object>
+     *
+     * @since  2.3.0
+     */
+    private static function rows(array $round, bool $fields): array
+    {
+        $links = [];
+        $selections = [];
+        $variants = array_filter($round, static fn (int $combinationId): bool => $combinationId > 0);
+        $data = $variants === [] ? [] : ItemFieldsHelper::getDataForItems(itemIds: array_keys($variants));
+
+        foreach ($round as $itemId => $combinationId) {
+            if ($combinationId === 0) {
+                $links[$itemId] = RelatedLink::to($itemId);
+
+                continue;
+            }
+
+            $link = RelatedLink::to($itemId)->onCombination($combinationId);
+            $selection = isset($data[$itemId]) ? RelatedProducts::selectionOf(data: $data[$itemId], link: $link) : null;
+
+            if ($selection !== null) {
+                $links[$itemId] = $link;
+                $selections[$itemId] = $selection;
+            }
+        }
+
+        if ($links === []) {
+            return [];
+        }
+
+        $model = self::model();
+
+        if (!$fields) {
+            $model->drawingNoField();
+        }
+
+        $model->setState('filter.id', array_keys($links));
+        $model->setState('list.limit', 0);
+        $model->setState('list.start', 0);
+        $model->setState('list.ordering', 'a.id');
+        $model->setState('list.direction', 'ASC');
+        $model->setState('list.fullordering', 'a.id ASC');
+        $model->setState('card.context', ItemsView::CONTEXT_RELATED);
+        $model->setState('card.selections', $selections);
+
+        return array_values(array_filter(
+            array_filter((array) $model->getItems(), 'is_object'),
+            static fn (object $row): bool => isset($links[(int) $row->id]) && RelatedProducts::stands(row: $row, link: $links[(int) $row->id]),
+        ));
+    }
+
+    /**
+     * The page the cards are drawn on, null when it is not an HTML page (no card is drawn there).
+     *
+     * @since  2.3.0
+     */
+    private static function document(): ?HtmlDocument
+    {
+        $app = Factory::getApplication();
+        $document = $app instanceof CMSWebApplicationInterface ? $app->getDocument() : null;
+
+        return $document instanceof HtmlDocument ? $document : null;
     }
 
     /**

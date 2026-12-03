@@ -55,6 +55,11 @@
  *         the products, with the variable's filters and sort in the page's own form, each value of a list its own key
  *         (filter[manufacturer][]=3&filter[manufacturer][]=7, filter[fields][5][]=12) and list[fullordering]=, exactly
  *         as the editor window's Link writes the same choices; no filter and no order is the plain page.
+ *   [TT14] ★ a product's parts: {aitem 12 show=image,name,sku,price,button} takes the five words of TextTokens::PARTS
+ *         in any order and letter case, kept in the order written, each once, spaces inside quotes read through;
+ *         TextToken::parts() lists them, [] for a card; with variant= and sku= as a card; link=0 or 1 with show= only.
+ *         A word not a part (cart, the window's old word, among them), an empty part or link=2 is a bad value; link=
+ *         without show= an unknown option; the save names each.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/text-tokens-suite.php
  *
@@ -426,6 +431,64 @@ $check('[TT13] ★ all the products filtered; no filter and no order: the plain 
 $check('[TT13] several fields by their numbers, each value its own key; the order\'s space written %20',
     $address('{acategory 31 show=products field8=40 field5=12 order=name-desc}'),
     'index.php?option=com_alfa&view=items&category_id=31&filter[fields][5][]=12&filter[fields][8][]=40&list[fullordering]=name%20DESC');
+
+echo "\na product's parts\n";
+/** A recognised token's id, variant, parts and link=, or the reason it is refused. */
+$parts = static function (string $typed): array|string {
+    preg_match('/^\{([a-z]+)([^{}]*)\}$/i', $typed, $said);
+    $token = TextTokens::parse(name: $said[1], said: $said[2], typed: $typed);
+
+    return $token instanceof TextToken ? [$token->id, (int) $token->option('variant', 0), $token->parts(), (string) $token->option('link', '')] : $token;
+};
+$check('[TT14] ★ the five parts, in the order written, whatever their letter case, each once; spaces inside quotes read through',
+    [
+        $parts('{aitem 12 show=image,name,sku,price,button}'),
+        $parts('{aitem 12 show=Price,NAME,image}'),
+        $parts('{aitem 12 show=name,image,name}'),
+        $parts('{aitem 12 show="image, name"}'),
+    ],
+    [
+        [12, 0, ['image', 'name', 'sku', 'price', 'button'], ''],
+        [12, 0, ['price', 'name', 'image'], ''],
+        [12, 0, ['name', 'image'], ''],
+        [12, 0, ['image', 'name'], ''],
+    ]);
+$check('[TT14] ★ with variant=, by a SKU, and link=0 or 1; a card has no parts',
+    [
+        $parts('{aitem 12 show=price variant=17}'),
+        $parts('{aitem sku=AB-1 show=sku}'),
+        $parts('{aitem 12 show=name link=0}'),
+        $parts('{aitem 12 show=name link=1}'),
+        $parts('{aitem 12}'),
+        $parts('{aitem 12 variant=17}'),
+    ],
+    [
+        [12, 17, ['price'], ''],
+        [0, 0, ['sku'], ''],
+        [12, 0, ['name'], '0'],
+        [12, 0, ['name'], '1'],
+        [12, 0, [], ''],
+        [12, 17, [], ''],
+    ]);
+$check('[TT14] ★ a word not a part is refused, the window\'s old word cart among them; an empty part; link=2',
+    [
+        $parts('{aitem 12 show=cart}'),
+        $parts('{aitem 12 show=name,cart}'),
+        $parts('{aitem 12 show=image,,name}'),
+        $parts('{aitem 12 show=""}'),
+        $parts('{aitem 12 show=picture}'),
+        $parts('{aitem 12 show=name link=2}'),
+    ],
+    array_fill(0, 6, TextTokens::BAD_VALUE));
+$check('[TT14] link= says whether the parts link: without show= it is an unknown option',
+    [$parts('{aitem 12 link=0}'), $parts('{aitem sku=AB-1 link=1}')],
+    [TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION]);
+$check('[TT14] the save names a refused part with its reason',
+    TextTokens::unrecognised('<p>{aitem 12 show=cart} {aitem 12 link=0} {aitem 12 show=name,button link=0}</p>'),
+    [
+        ['typed' => '{aitem 12 show=cart}', 'reason' => TextTokens::BAD_VALUE],
+        ['typed' => '{aitem 12 link=0}', 'reason' => TextTokens::UNKNOWN_OPTION],
+    ]);
 
 echo "\ntext tokens: {$pass} passed, {$fail} failed\n";
 

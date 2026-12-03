@@ -44,6 +44,11 @@ use Throwable;
  *                             description
  *   {aitem 2531}              the product's card, as the shop's lists draw it; variant=17 opening on variant 17;
  *                             {aitem sku=AB-12} the product or the variant whose SKU is AB-12
+ *   {aitem 2531 show=image,name,price,button}
+ *                             only those parts of the product, in the order written: its picture, its name, its SKU,
+ *                             its price as its card draws it, its card's button (Add to cart, or Choose options for a
+ *                             product with choices to make); variant= and sku= as for the card, link=0 without the
+ *                             link to its page
  *   {acategory 31}            the category's card: a link to its page with the categories above it and its name;
  *                             {acategory 31,32,33} the cards of several, in the order written; image=1 adds each one's
  *                             picture, count=1 its number of products
@@ -68,8 +73,8 @@ use Throwable;
  * A variable with nothing to show prints nothing, its name included, and a line it leaves empty is taken out
  * ({@see TextTokens::replace()}). Each variable is drawn by its layout of the component, layouts/tokens/<name>.php
  * ({@see self::draw()}), which a template overrides as html/layouts/com_alfa/tokens/<name>.php; a category's products and its
- * path have layouts of their own, acategory_products.php and acategory_path.php. A product card is the listing's card,
- * overridden as the listing's is. The data of a text is read once per kind, never once per token: the page's product
+ * path have layouts of their own, acategory_products.php and acategory_path.php, and a product's parts aitem_parts.php. A
+ * product card is the listing's card, overridden as the listing's is. The data of a text is read once per kind, never once per token: the page's product
  * from what its page already read, the other products, the cards, the categories' products and the categories shown as
  * cards or paths of the text together, each within its display limit.
  *
@@ -88,7 +93,8 @@ final class TextVariables
 
     /**
      * The most cards one text draws one by one ({aitem}): a display limit, counted as PRODUCTS_PER_TEXT is, each
-     * product or variant once.
+     * product or variant once as a card and once in parts ({aitem 12 show=name,price}), however many of its parts the
+     * text shows where.
      *
      * @since  2.3.0
      */
@@ -200,8 +206,8 @@ final class TextVariables
      * One variable drawn by its layout of the component (layouts/tokens/<name>.php), or a template's override of it
      * (html/layouts/com_alfa/tokens/<name>.php): the one place a variable's markup comes from.
      *
-     * @param string $name The layout's name: afield, aproduct, apayment, ashipping, aitem, acategory (a category's
-     *                     cards), acategory_products or acategory_path.
+     * @param string $name The layout's name: afield, aproduct, apayment, ashipping, aitem, aitem_parts, acategory (a
+     *                     category's cards), acategory_products or acategory_path.
      * @param array<string, mixed> $displayData What the layout draws.
      *
      * @since  2.3.0
@@ -245,6 +251,8 @@ final class TextVariables
         $methods = [];
         $units = [];
         $skus = [];
+        $parts = [];
+        $partSkus = [];
         $categories = [];
         $shownCategories = [];
 
@@ -265,11 +273,24 @@ final class TextVariables
 
                 case TextTokens::ITEM:
                     $unit = self::unitKey(token: $token);
+                    $inParts = $token->parts() !== [];
+                    $seen = $inParts ? isset($parts[$unit]) : isset($units[$unit]);
 
-                    if ($cards && !isset($units[$unit]) && \count($units) < self::CARDS_PER_TEXT) {
+                    // A card and the parts count alike, a product's card and its parts once each.
+                    if (!$cards || $seen || \count($units) + \count($parts) >= self::CARDS_PER_TEXT) {
+                        break;
+                    }
+
+                    if ($inParts) {
+                        $parts[$unit] = true;
+                    } else {
                         $units[$unit] = true;
+                    }
 
-                        if ($token->id === 0) {
+                    if ($token->id === 0) {
+                        if ($inParts) {
+                            $partSkus[] = (string) $token->option('sku');
+                        } else {
                             $skus[] = (string) $token->option('sku');
                         }
                     }
@@ -314,27 +335,49 @@ final class TextVariables
             $itemIds[] = $pageItemId;
         }
 
-        $numbered = [];
-
-        foreach (array_keys($units) as $unit) {
-            if (!str_starts_with($unit, 'sku:')) {
-                $numbered[] = array_map('intval', explode('|', $unit));
-            }
-        }
+        $numbered = self::numbered(units: $units);
+        $numberedParts = self::numbered(units: $parts);
+        $none = ['units' => [], 'skus' => [], 'categories' => [], 'parts' => []];
 
         return [
             'page' => $pageItemId,
             'named' => $named,
             'units' => $units,
+            'parts' => $parts,
             'categories' => $categories,
             'values' => $fieldIds === [] || $itemIds === [] ? [] : FieldValues::of(itemIds: $itemIds, fieldIds: array_keys($fieldIds), pageItemId: $pageItemId),
             'labels' => $fieldIds === [] ? [] : FieldValues::labels(fieldIds: array_keys($fieldIds)),
             'details' => !$details || $itemIds === [] ? [] : ProductDetails::of(itemIds: $itemIds, pageItem: $page),
             'payment' => isset($methods[TextTokens::PAYMENT]) ? ProductMethods::of(kind: ProductMethods::PAYMENT, item: $page) : [],
             'shipment' => isset($methods[TextTokens::SHIPPING]) ? ProductMethods::of(kind: ProductMethods::SHIPMENT, item: $page) : [],
-            'cards' => $numbered === [] && $skus === [] && $categories === [] ? ['units' => [], 'skus' => [], 'categories' => []] : ProductCards::of(units: $numbered, skus: $skus, categories: array_values($categories)),
+            'cards' => $numbered === [] && $skus === [] && $categories === [] && $numberedParts === [] && $partSkus === []
+                ? $none
+                : ProductCards::of(units: $numbered, skus: $skus, categories: array_values($categories), parts: $numberedParts, partSkus: $partSkus),
             'categoryCards' => self::readCategoryCards(tokens: $shownCategories),
         ];
+    }
+
+    /**
+     * The units named by their number, as [product id, variant id]; those named by a SKU are left out.
+     *
+     * @param array<string, true> $units The units, by {@see self::unitKey()}.
+     *
+     * @return list<array{0: int, 1: int}>
+     *
+     * @since  2.3.0
+     */
+    private static function numbered(array $units): array
+    {
+        $numbered = [];
+
+        foreach (array_keys($units) as $unit) {
+            if (!str_starts_with($unit, 'sku:')) {
+                [$itemId, $variantId] = array_map('intval', explode('|', $unit));
+                $numbered[] = [$itemId, $variantId];
+            }
+        }
+
+        return $numbered;
     }
 
     /**
@@ -424,7 +467,7 @@ final class TextVariables
     {
         return match ($token->name) {
             TextTokens::PAYMENT, TextTokens::SHIPPING => self::methods(token: $token, methods: $token->name === TextTokens::PAYMENT ? $read['payment'] : $read['shipment'], page: $page),
-            TextTokens::ITEM => self::card(token: $token, read: $read),
+            TextTokens::ITEM => $token->parts() === [] ? self::card(token: $token, read: $read) : self::parts(token: $token, read: $read),
             TextTokens::CATEGORY => match ($token->show()) {
                 TextTokens::SHOW_PRODUCTS => self::grid(token: $token, read: $read),
                 TextTokens::SHOW_PATH => self::path(token: $token, read: $read),
@@ -540,6 +583,70 @@ final class TextVariables
         [$itemId, $variantId] = array_map('intval', explode('|', $unit));
 
         return self::draw(name: TextTokens::ITEM, displayData: ['itemId' => $itemId, 'variantId' => $variantId, 'card' => $card]);
+    }
+
+    /**
+     * A product's parts ({aitem 12 show=image,name,price,button}), '' when the product is not shown or none of the parts
+     * asked has anything to show: each part asked that has something, in the order written. The picture's alt is the
+     * product's name when the name is not shown beside it, empty when it is (the name says it once). The page gets the
+     * price's looks when a price is drawn, and the buy form's scripts when a button is.
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function parts(TextToken $token, array $read): string
+    {
+        $unit = self::unitKey(token: $token);
+
+        if (!isset($read['parts'][$unit])) {
+            return '';
+        }
+
+        if ($token->id === 0) {
+            $unit = (string) ($read['cards']['skus'][mb_strtolower(trim((string) $token->option('sku')))] ?? '');
+        }
+
+        $product = $unit === '' ? null : ($read['cards']['parts'][$unit] ?? null);
+
+        if ($product === null) {
+            return '';
+        }
+
+        $shown = [
+            'image' => $product['image'] !== '',
+            'name' => $product['name'] !== '',
+            'sku' => $product['sku'] !== '',
+            'price' => trim(strip_tags($product['price'])) !== '',
+            'button' => $product['cart'] !== '',
+        ];
+        $asked = array_values(array_filter($token->parts(), static fn (string $part): bool => $shown[$part] ?? false));
+
+        if ($asked === []) {
+            return '';
+        }
+
+        [$itemId, $variantId] = array_map('intval', explode('|', $unit));
+        $button = \in_array('button', $asked, true);
+
+        if ($button || \in_array('price', $asked, true)) {
+            ProductCards::partsAssets(buy: $button);
+        }
+
+        return self::draw(name: 'aitem_parts', displayData: [
+            'itemId' => $itemId,
+            'variantId' => $variantId,
+            'parts' => $asked,
+            'link' => (string) $token->option('link', '1') === '0' ? '' : $product['link'],
+            'name' => $product['name'],
+            'sku' => $product['sku'],
+            'image' => $product['image'],
+            'imageAlt' => \in_array('name', $asked, true) ? '' : $product['name'],
+            'price' => $product['price'],
+            'button' => $product['cart'],
+            'action' => $product['action'],
+        ]);
     }
 
     /**

@@ -21,6 +21,9 @@
  *   [EW7] ★ the window and the shop agree: for the same choices, the address of the link under a products grid,
  *         which the shop writes from the variable the window puts (TextTokens, run by PHP: TextTokens::address()), is
  *         the window's Link address, key for key. Needs php on the path (or PHP=/path/to/php).
+ *   [EW8] ★ the window and the shop agree on a product's parts: each {aitem ... show=...} the window writes, every part
+ *         alone and all five, with variant= and link=0, is read by the shop's reader (TextToken::parts()) as the parts
+ *         ticked, in the window's order, on the same variant, without the link when it is left out.
  *
  *   node tests/content/editor-window-output.test.mjs        (from the repository, or from the site's com_alfa folder
  *                                                             with the path to the media script as the argument)
@@ -171,7 +174,11 @@ const shopReads = (variables) => JSON.parse(execFileSync(process.env.PHP || 'php
         preg_match('/^\\{([a-z]+)([^{}]*)\\}$/i', $typed, $p);
         $t = TextTokens::parse(name: $p[1], said: $p[2], typed: $typed);
         $order = $t instanceof TextToken ? (string) $t->option('order', '') : '';
-        $out[] = !$t instanceof TextToken ? $t : TextTokens::address(categoryId: $t->id, filters: TextTokens::filters(token: $t), ordering: $order !== '' ? TextTokens::ORDERS[$order] : '');
+        $out[] = match (true) {
+            !$t instanceof TextToken => $t,
+            $t->name === TextTokens::ITEM => [$t->id, (int) $t->option('variant', 0), $t->parts(), (string) $t->option('link', '1')],
+            default => TextTokens::address(categoryId: $t->id, filters: TextTokens::filters(token: $t), ordering: $order !== '' ? TextTokens::ORDERS[$order] : ''),
+        };
     }
     echo json_encode($out);
 `], { input: JSON.stringify(variables), encoding: 'utf8' }));
@@ -188,5 +195,21 @@ const shop = catalog === undefined ? null : shopReads(asked.map(([id, chosen, or
 check('[EW7] ★ the shop\'s reader is found beside this test', catalog !== undefined, true);
 check('[EW7] ★ for the same choices, the link under the products grid is the window\'s Link address',
     shop, asked.map(([id, chosen, order]) => w.categoryAddress(id, chosen, order ? sorts[order] : '')));
+
+// [EW8] A product's parts, as the shop reads them.
+const partsAsked = [
+    ...['image', 'name', 'sku', 'price', 'button'].map((part) => [[part], '', true]),
+    [['button', 'price', 'sku', 'name', 'image'], '', true],
+    [['price', 'name'], '17', false],
+    [['button'], '17', true],
+];
+const partsRead = catalog === undefined ? null : shopReads(partsAsked.map(([chosen, variant, linked]) => w.parts(12, chosen, variant, linked)));
+check('[EW8] ★ each part the window writes, alone and together, with variant= and link=0, is read by the shop as ticked, in the window\'s order',
+    partsRead, partsAsked.map(([chosen, variant, linked]) => [
+        12,
+        Number(variant || 0),
+        ['image', 'name', 'sku', 'price', 'button'].filter((part) => chosen.includes(part)),
+        linked ? '1' : '0',
+    ]));
 console.log("\neditor window output: " + pass + ' passed, ' + fail + ' failed');
 process.exit(fail === 0 ? 0 : 1);
