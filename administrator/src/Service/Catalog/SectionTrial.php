@@ -135,6 +135,13 @@ final class SectionTrial
         $override = MultilingualHelper::getContentLanguageOverride();
         $pageProduct = PageProduct::get();
 
+        // The page's own words (the methods' headings a section of {ashipping} alone is titled with, the blocks the
+        // variables draw) are the storefront's; the administrator's are put back over them, so the answer's words, and
+        // a key both catalogues carry, read as the administrator says them.
+        $language = Factory::getApplication()->getLanguage();
+        $language->load('com_alfa', JPATH_SITE);
+        $language->load('com_alfa', JPATH_ADMINISTRATOR, null, true);
+
         // The page in the shop's default language, the language of the form's texts the trial reads.
         MultilingualHelper::setContentLanguage(MultilingualHelper::getDefaultLanguageTag());
 

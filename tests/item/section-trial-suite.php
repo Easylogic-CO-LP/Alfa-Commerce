@@ -41,7 +41,8 @@
  *         numbers once.
  *   [ST8] the task and the page read as text: the posted section is filtered as a save filters it, the product model is
  *         the storefront's, read for the visitor without the fields' plugins, in the default language restored after,
- *         and judges the catalogue's access lists for its visitor; the form's script watches the placement.
+ *         with the storefront's words under the administrator's, and judges the catalogue's access lists for its
+ *         visitor; the form's script watches the placement.
  *
  *   php tests/item/section-trial-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/section-trial-suite.php
@@ -398,6 +399,7 @@ namespace {
         str_contains($read['SectionVariablesScript'], "'jform[placement]'"),
         str_contains($read['SectionVariablesScript'], 'editors.instances[editorId].getValue()'),
     ], [true, true]);
+    is_same('[ST8] ★ the page\'s own words are the storefront\'s (a section of {ashipping} alone is titled with the buy box\'s heading, not its key), the administrator\'s put back over them, before the product is read', (bool) preg_match('/->load\(\'com_alfa\', JPATH_SITE\);\s*\n\s*\$language->load\(\'com_alfa\', JPATH_ADMINISTRATOR, null, true\);.*self::item\(/s', $trialService), true);
 
     // The suite's site is taken away: only the files it wrote.
     foreach ([$child . 'default.php', $child . 'default_buy.php', $parent . 'default.php', $parent . 'default_extra.php', $parent . 'compact.php', $parent . 'compact_side.php'] as $file) {

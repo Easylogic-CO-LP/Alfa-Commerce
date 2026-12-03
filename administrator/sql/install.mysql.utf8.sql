@@ -1403,7 +1403,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
 CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   -- Translatable fields (title, body) live ONLY in the per-language tables #__alfa_page_sections_<langtag>. No main-table copy.
-  `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: lower-case letters, digits and hyphens; the product page''s element id is section-<key>',
+  `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: a label for the Sections screen in lower-case letters, digits and hyphens, which the shop may change; nothing names the section by it (the product page''s element id is section-<id>)',
   `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content',
   `state` tinyint(1) DEFAULT 1,
   `publish_up` datetime DEFAULT NULL COMMENT 'UTC: the section is shown from this moment; NULL = no start',
