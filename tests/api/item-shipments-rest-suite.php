@@ -169,6 +169,9 @@ $teardown = static function () use (&$owned, $db, $p, $nameTables, $languages, $
         $ask('DELETE', 'v1/alfa/items/' . $item);
         $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE item_id = {$item}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_skus` WHERE item_id = {$item}")->execute();
+        // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
+        // audit keeps it after the product): the run's product's are the run's.
+        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id = {$item}")->execute();
         $owned['item'] = 0;
     }
 
@@ -414,12 +417,15 @@ try {
     $variantAlone = $ask('PATCH', $variantRoute, ['shipments' => [$a]]);
     $inProduct = [];
 
+    // A combination as the product's own is a null its read carries: a key left out reads absent (?? would read the null
+    // as absent too).
     foreach ((array) ($attributes($ask('GET', $route))['combinations'] ?? []) as $one) {
-        $inProduct[(int) $one['id']] = $one['shipments'] ?? null;
+        $inProduct[(int) $one['id']] = \array_key_exists('shipments', $one) ? $one['shipments'] : 'absent';
     }
 
     check('[IR5] shipments alone is read as only, and the product\'s read carries it', [$variantAlone['status'], $attributes($variantAlone)['shipments_scope'] ?? null,
-        $rows($item, $small), $inProduct[$small] ?? 'absent', $inProduct[$medium] ?? 'absent'], [200, ItemShipments::ONLY, [$a], [$a], null]);
+        $rows($item, $small), $inProduct[$small] ?? 'absent', \array_key_exists($medium, $inProduct) ? $inProduct[$medium] : 'absent'],
+        [200, ItemShipments::ONLY, [$a], [$a], null]);
     $variantInherit = $ask('PATCH', $variantRoute, ['shipments' => null]);
     check('[IR5] ★ null is as the product: no row', [$variantInherit['status'], $attributes($variantInherit)['shipments_scope'] ?? null,
         \array_key_exists('shipments', $attributes($variantInherit)) ? $attributes($variantInherit)['shipments'] : 'absent', $rows($item, $small)],

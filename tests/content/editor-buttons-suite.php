@@ -42,7 +42,8 @@
  *
  * Fixtures: one published category, three products of this run's own (one with a published and an unpublished
  * variant), and two informational choice fields scoped to the category, one with values on the first product and one
- * with none, and a third the variants are made of; all written inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The user is the first Super User.
+ * with none, and a third the variants are made of, a field the customer chooses, which the modal offers too (its
+ * variable shows the values the product's variants offer); all written inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The user is the first Super User.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/editor-buttons-suite.php
  *
@@ -297,6 +298,7 @@ try {
     $fx->linkValues(combinationId: $olive, valueIds: [$tone['values']['Olive']]);
     $colourId = (int) $colour['field_id'];
     $sizeId = (int) $size['field_id'];
+    $toneId = (int) $tone['field_id'];
 
     // The run's fields, by the token their names carry.
     $mine = ['filter' => ['search' => strtolower('EB' . $run)]];
@@ -364,11 +366,12 @@ try {
     $ownFields = $modal('Itemfields', ['context' => 'com_alfa.item', 'item' => $own, 'editor' => $editor] + $mine);
     check('[EB3] fixture: the fields modal draws in this process', $ownFields['error'], null);
     check(
-        '[EB3] ★ each field puts {afield ID} with no item=, its Value and Name buttons show=value and show=label',
+        '[EB3] ★ each field, the one the customer chooses included, puts {afield ID} with no item=, its Value and Name buttons show=value and show=label',
         $tokens($ownFields['html']),
         [
             '{afield ' . $colourId . '}' => $colourId, '{afield ' . $colourId . ' show=value}' => $colourId, '{afield ' . $colourId . ' show=label}' => $colourId,
             '{afield ' . $sizeId . '}' => $sizeId, '{afield ' . $sizeId . ' show=value}' => $sizeId, '{afield ' . $sizeId . ' show=label}' => $sizeId,
+            '{afield ' . $toneId . '}' => $toneId, '{afield ' . $toneId . ' show=value}' => $toneId, '{afield ' . $toneId . ' show=label}' => $toneId,
         ],
     );
     check(
@@ -393,6 +396,7 @@ try {
         [
             '{afield ' . $colourId . ' item=' . $other . '}', '{afield ' . $colourId . ' show=value item=' . $other . '}', '{afield ' . $colourId . ' show=label item=' . $other . '}',
             '{afield ' . $sizeId . ' item=' . $other . '}', '{afield ' . $sizeId . ' show=value item=' . $other . '}', '{afield ' . $sizeId . ' show=label item=' . $other . '}',
+            '{afield ' . $toneId . ' item=' . $other . '}', '{afield ' . $toneId . ' show=value item=' . $other . '}', '{afield ' . $toneId . ' show=label item=' . $other . '}',
         ],
     );
     check(

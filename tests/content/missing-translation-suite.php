@@ -12,11 +12,13 @@
  * The administrator and the REST API read each text as before, whatever the Option says.
  *
  *   [MT1] ★ "Show the default language's text": in the other language, the product's description, short description
- *         and meta description (product page and listing), its own section's body and the category's description
- *         show the default language's text; a text translated into the other language shows its own.
+ *         and meta description (product page and listing), its own section on the product page (title and body, as
+ *         PageSections draws it) and the category's description show the default language's text; a text translated
+ *         into the other language shows its own.
  *   [MT2] ★ "Leave it empty": the same reads show nothing where the other language has no text, and still show a text
- *         translated into it; the product's name, its section's title and the category's name still show the default
- *         language's; the default language's own page is unchanged; a product's own label without a text in the other
+ *         translated into it; the product's name and the category's name still show the default language's; its own
+ *         section, whose body the other language lacks, is not on the page (a title over nothing is not drawn); the
+ *         default language's own page is unchanged; a product's own label without a text in the other
  *         language shows nothing, a shop's label with the same name map still shows the default language's; the
  *         batch read (getRecordsByIds) and the single read (getTranslatedValue) follow it too.
  *   [MT3] ★ not the storefront: under the administrator application, and under the REST API's when it can be built
@@ -68,6 +70,8 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
+use Alfa\Component\Alfa\Site\Helper\PageProduct;
+use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Service\Catalog\Label;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Application\ApiApplication;
@@ -243,7 +247,15 @@ try {
             $card = ($listing->getItems() ?: [null])[0];
 
             $categoryRow = $factory->createModel('Category', 'Site', ['ignore_request' => true])->getItem($category);
-            $section = ItemSections::forDisplay($db, $itemId)[0] ?? null;
+
+            // The product's own section as its page draws it: the page names the product its texts speak of first.
+            PageProduct::set($page);
+
+            try {
+                $own = array_values(array_filter(PageSections::collect($page), static fn (array $drawn): bool => $drawn['source'] === 'product'));
+            } finally {
+                PageProduct::set(null);
+            }
 
             return [
                 'name' => (string) ($page->name ?? ''),
@@ -251,8 +263,8 @@ try {
                 'full' => (string) ($page->full_desc ?? ''),
                 'meta' => (string) ($page->meta_desc ?? ''),
                 'card' => \is_object($card) ? (string) ($card->short_desc ?? '') : null,
-                'section_title' => (string) ($section->title ?? ''),
-                'section_body' => (string) ($section->body ?? ''),
+                'section_title' => (string) ($own[0]['title'] ?? ''),
+                'section_body' => (string) ($own[0]['body'] ?? ''),
                 'category_name' => \is_object($categoryRow) ? (string) ($categoryRow->name ?? '') : null,
                 'category_desc' => \is_object($categoryRow) ? (string) ($categoryRow->desc ?? '') : null,
                 'category_meta' => \is_object($categoryRow) ? (string) ($categoryRow->meta_desc ?? '') : null,
@@ -279,13 +291,13 @@ try {
 
     // [MT2] Leave it empty.
     $setOption(MultilingualHelper::MISSING_TEXT_EMPTY);
-    check('[MT2] ★ with "Leave it empty", a text the other language lacks shows nothing; names and titles still fall back; its own text shows', $read($other), [
+    check('[MT2] ★ with "Leave it empty", a text the other language lacks shows nothing; names still fall back; its own text shows; the section with no body there is not on the page', $read($other), [
         'name' => $mainName,
         'short' => '<p>Other short</p>',
         'full' => '',
         'meta' => '',
         'card' => '<p>Other short</p>',
-        'section_title' => 'Main title',
+        'section_title' => '',
         'section_body' => '',
         'category_name' => $categoryName,
         'category_desc' => '',

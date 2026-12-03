@@ -366,6 +366,35 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
+     * Who a document issued by hand on the order is made out to until staff
+     * say otherwise: the separate invoice record when the order has one, else
+     * the customer; the same rule auto-issue follows, so a hand-issued
+     * document names the same buyer. The Issue Document form opens on it, and
+     * the REST API's issue takes it for a buyer name or e-mail it is not sent.
+     *
+     * @param int $orderId The order.
+     *
+     * @return array{buyer_name?: string, buyer_email?: string} Empty when the order cannot be read.
+     *
+     * @since  2.3.0
+     */
+    public function documentBuyer(int $orderId): array
+    {
+        $order = $orderId > 0 ? $this->getItem($orderId) : null;
+
+        if (!$order) {
+            return [];
+        }
+
+        $buyer = OrderIdentity::buyer($order);
+
+        return [
+            'buyer_name' => (string) ($buyer['buyer_name'] ?? ''),
+            'buyer_email' => (string) ($buyer['buyer_email'] ?? ''),
+        ];
+    }
+
+    /**
      * Build the sales-document ISSUE form (document.xml), the body of the
      * order screen's Issue modal.
      *
@@ -563,16 +592,8 @@ class OrderModel extends AlfaAdminModel
                 $form->setFieldAttribute('movement_purpose', 'default', '');
             }
 
-            // Who the document is made out to: the separate invoice record when
-            // the order has one, else the customer: the same rule auto-issue
-            // follows, so a hand-issued document names the same buyer.
-            $order = $this->getItem($orderId);
-
-            if ($order) {
-                $buyer = OrderIdentity::buyer($order);
-
-                $data['buyer_name'] ??= (string) ($buyer['buyer_name'] ?? '');
-                $data['buyer_email'] ??= (string) ($buyer['buyer_email'] ?? '');
+            foreach ($this->documentBuyer(orderId: $orderId) as $key => $value) {
+                $data[$key] ??= $value;
             }
         }
 
@@ -2983,7 +3004,9 @@ class OrderModel extends AlfaAdminModel
      *                                          null = not stated, the stored one stands.
      * @param array|null $configuration The posted configuration in requestSelection()
      *                                  shape plus fullPayloads/files, or null when
-     *                                  nothing was posted.
+     *                                  nothing was posted; on a line's change a
+     *                                  part it leaves out (selection,
+     *                                  optionValueIds, payloads) is the line's own.
      * @param ManualDiscountScope|null $manualDiscountScope The per-line tick the request states; null = not
      *                                                      stated, the stored one stands.
      *
@@ -3108,6 +3131,14 @@ class OrderModel extends AlfaAdminModel
                 item: $item,
                 combinationId: (int) ($oldRow->id_combination ?? 0),
             );
+
+            // A part the request leaves out is the line's own: the popup posts all three, a REST change of a line
+            // only the parts it changes.
+            foreach (['selection', 'optionValueIds', 'payloads'] as $part) {
+                if (!\array_key_exists($part, $configuration)) {
+                    $posted[$part] = $frozen[$part];
+                }
+            }
 
             // A COMPOSITION THE OPERATOR DID NOT TOUCH IS NOT A CHANGE.
             // A payload widget re-serialises its stored composition when it

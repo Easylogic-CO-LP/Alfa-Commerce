@@ -335,8 +335,10 @@ try {
     check('[WH9] ★ Try again now on a change given up: back in the queue, its attempts reset', [$back['status'], $back['json']['meta']['outcome']['code'] ?? null,
         $delivery($given)['state'] ?? null, (int) ($delivery($given)['attempts'] ?? -1)], [200, OutboundConsumers::ROW_BACK, OutboundDelivery::STATE_PENDING, 0]);
     $due = $ask('POST', 'v1/alfa/webhooks/' . $id . '/deliveries/' . $waiting . '/retry');
+    // Due now is a next attempt of NULL: a row not found reads absent (?? would read the NULL as absent too).
+    $dueRow = $delivery($waiting);
     check('[WH9] ★ on a change waiting out its wait: due now, its attempts kept', [$due['status'], $due['json']['meta']['outcome']['code'] ?? null,
-        $delivery($waiting)['next_attempt_at'] ?? 'set', (int) ($delivery($waiting)['attempts'] ?? -1)], [200, OutboundConsumers::ROW_DUE, null, 2]);
+        \array_key_exists('next_attempt_at', $dueRow) ? $dueRow['next_attempt_at'] : 'absent', (int) ($dueRow['attempts'] ?? -1)], [200, OutboundConsumers::ROW_DUE, null, 2]);
     $notWaiting = $ask('POST', 'v1/alfa/webhooks/' . $id . '/deliveries/' . $sent . '/retry');
     check('[WH9] ★ on a change sent: 409, and it stays', [$notWaiting['status'], $delivery($sent)['state'] ?? null], [409, OutboundDelivery::STATE_SENT]);
 

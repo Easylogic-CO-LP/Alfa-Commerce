@@ -1062,6 +1062,73 @@ class ActionRegistry
     }
 
     /**
+     * The actions the payment and shipment plugins offer now on an order's
+     * rows, as their buttons show them: the order screen's detail panels
+     * (OrderController::getOrderActions()) and the REST API's GET
+     * v1/alfa/orders/:id/actions read them here.
+     *
+     * @param object $order The order, as the order model's getItem() loads it (its shipments and payments).
+     *
+     * @return array{shipments: array<int, list<array>>, payments: array<int, list<array>>} Each row's actions by its
+     *                                                                                      id, serialised (toArray()).
+     *
+     * @since  2.3.0
+     */
+    public static function orderActions(object $order): array
+    {
+        $model = self::orderModel();
+
+        $shipmentActions = [];
+        $paymentActions = [];
+
+        // Get shipment actions
+        // Each shipment needs params->type for plugin resolution.
+        // getShipmentData() loads the row + method params.
+        if (!empty($order->shipments)) {
+            foreach ($order->shipments as $shipment) {
+                // Load full shipment data with params (needed by ActionRegistry)
+                $shipmentData = $model->getShipmentData($shipment->id);
+                if (!$shipmentData) {
+                    continue;
+                }
+
+                $actions = self::getShipmentActions($shipmentData, $order);
+
+                if (!empty($actions)) {
+                    $shipmentActions[$shipment->id] = array_map(
+                        fn ($a) => $a->toArray(),
+                        $actions,
+                    );
+                }
+            }
+        }
+
+        // Get payment actions
+        if (!empty($order->payments)) {
+            foreach ($order->payments as $payment) {
+                $paymentData = $model->getPaymentData($payment->id);
+                if (!$paymentData) {
+                    continue;
+                }
+
+                $actions = self::getPaymentActions($paymentData, $order);
+
+                if (!empty($actions)) {
+                    $paymentActions[$payment->id] = array_map(
+                        fn ($a) => $a->toArray(),
+                        $actions,
+                    );
+                }
+            }
+        }
+
+        return [
+            'shipments' => $shipmentActions,
+            'payments' => $paymentActions,
+        ];
+    }
+
+    /**
      * The admin Order model: loads payment/shipment/order context for the
      * action page. Created with ignore_request so it reads only what we pass.
      *

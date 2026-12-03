@@ -42,16 +42,13 @@ use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\CorrectionStrategies;
-use Alfa\Component\Alfa\Administrator\Service\Document\CreditCalculator;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditExclusionList;
-use Alfa\Component\Alfa\Administrator\Service\Document\CreditInput;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditOutcome;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditResult;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentDraft;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentMoney;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
+use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderChargeLines;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
@@ -125,15 +122,6 @@ class OrderController extends FormController
      * @since 2.0.0
      */
     private const ISSUE_MOVEMENT_PURPOSES = ['', '1', '5', '6'];
-
-    /**
-     * How many times a credit is answered by onDocumentBeforeIssue and sized
-     * under the order lock before a credit that keeps changing is refused.
-     *
-     * @var int
-     * @since 2.0.0
-     */
-    private const CREDIT_ROUNDS = 3;
 
     /**
      * Assert the current backend user holds an Orders permission. These custom
@@ -480,57 +468,10 @@ class OrderController extends FormController
                 throw new Exception(Text::_('COM_ALFA_ORDER_NOT_FOUND'));
             }
 
-            $shipmentActions = [];
-            $paymentActions = [];
-
-            // Get shipment actions
-            // Each shipment needs params->type for plugin resolution.
-            // getShipmentData() loads the row + method params.
-            if (!empty($order->shipments)) {
-                foreach ($order->shipments as $shipment) {
-                    // Load full shipment data with params (needed by ActionRegistry)
-                    $shipmentData = $model->getShipmentData($shipment->id);
-                    if (!$shipmentData) {
-                        continue;
-                    }
-
-                    $actions = ActionRegistry::getShipmentActions($shipmentData, $order);
-
-                    if (!empty($actions)) {
-                        $shipmentActions[$shipment->id] = array_map(
-                            fn ($a) => $a->toArray(),
-                            $actions,
-                        );
-                    }
-                }
-            }
-
-            // Get payment actions
-            if (!empty($order->payments)) {
-                foreach ($order->payments as $payment) {
-                    $paymentData = $model->getPaymentData($payment->id);
-                    if (!$paymentData) {
-                        continue;
-                    }
-
-                    $actions = ActionRegistry::getPaymentActions($paymentData, $order);
-
-                    if (!empty($actions)) {
-                        $paymentActions[$payment->id] = array_map(
-                            fn ($a) => $a->toArray(),
-                            $actions,
-                        );
-                    }
-                }
-            }
-
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode([
                 'success' => true,
-                'data' => [
-                    'shipments' => $shipmentActions,
-                    'payments' => $paymentActions,
-                ],
+                'data' => ActionRegistry::orderActions(order: $order),
             ]);
             $app->close();
         } catch (Throwable $e) {
@@ -1627,15 +1568,6 @@ class OrderController extends FormController
         $redirect = 'index.php?option=com_alfa&view=order&layout=edit&id=' . $orderId;
 
         try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $db->setQuery('SELECT * FROM ' . $db->quoteName('#__alfa_orders')
-                . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId);
-            $order = $db->loadObject();
-
-            if ($order === null) {
-                throw new RuntimeException('Unknown order.');
-            }
-
             // An empty field is no amount, which the ledger refuses in its words.
             $typed = RequestScalar::string($this->input, 'credit_spend_amount');
 
@@ -1645,10 +1577,7 @@ class OrderController extends FormController
                 throw new RuntimeException($e->words(field: Text::_('COM_ALFA_ORDER_CREDIT_PAY_TITLE')), 0, $e);
             }
 
-            $result = CustomerCreditLedger::spendOnOrder(
-                order:  $order,
-                amount: $amount,
-            );
+            $result = CustomerCreditLedger::payOrder(orderId: $orderId, amount: $amount);
 
             $app->enqueueMessage(
                 Text::sprintf(
@@ -1851,39 +1780,15 @@ class OrderController extends FormController
      * a refusal is a 403 and never a flash message), inert when
      * documents_issuer = external.
      *
-     * A SALES document is built from the picked lines and quantities, the
-     * order's remaining charges and the buyer and movement blocks as posted
-     * (the order line's frozen total; documents never re-price), and every
-     * guard is DocumentIssuer::issue()'s.
-     *
-     * A CREDIT is sized, judged and numbered under ONE order lock. Its draft
-     * is first calculated and answered by onDocumentBeforeIssue with no
-     * transaction open (DocumentIssuer::beforeIssue()). Inside
-     * DocumentIssuer::envelope() the order row is locked first; then
-     * CreditCalculator::calculate() sizes the credit from the corrected
-     * document as it stands; an outcome that cannot be issued is refused in
-     * the calculator's words; a credit to the customer's wallet is judged by
-     * the ledger's one wallet contract, and refused when that check cannot be
-     * made (assertAccountTakesCredit()); and the answered draft is issued
-     * when it is the credit sized under the lock. Of two credits drafted from
-     * one state, the second is therefore sized after the first has committed:
-     * its credit, still issuable but no longer the one answered, is answered
-     * again with no transaction open and the envelope runs again on it, up to
-     * CREDIT_ROUNDS rounds; a credit that keeps changing is refused. The buyer
-     * and the language are the corrected document's, so the posted buyer
-     * fields are ignored.
-     *
-     * A credit for the customer's credit account is numbered with that
-     * destination frozen on it, and is paid in once it is committed
-     * (creditToAccount()). Until it is paid in it holds its amount against
-     * what the order can still give back, so a later credit is not numbered
-     * on the same money. What landed is verified before it is allowed to
-     * stay: a draft can be amended while it is issued. A note that landed
-     * without the destination it was issued with would hold nothing while its
-     * credit waits, and a note sent elsewhere that landed with it would hold
-     * its amount and offer a pay-in nobody chose, so either Issue is refused
-     * and nothing is numbered.
-     *
+     * The document is issued by OrderDocumentIssue::issue(), the code the
+     * REST API's POST v1/alfa/orders/:id/documents runs, from the form's post
+     * as it is; the issue reads each part only where the form shows it. A
+     * SALES document is built from the picked lines and quantities, the
+     * order's remaining charges and the buyer and movement blocks; a CREDIT
+     * is sized, judged and numbered under ONE order lock, its buyer and
+     * language the corrected document's. A credit for the customer's credit
+     * account is paid in once it is committed (creditToAccount()).
+
      * A REFUSAL KEEPS THE DRAFT: the modal is redisplayed with `kept=1` and the
      * operator's validated input (postedIssueDraft()) kept in the user state,
      * read back only by that redisplay. Nothing is kept when a document did
@@ -1922,16 +1827,7 @@ class OrderController extends FormController
             return;
         }
 
-        $docType = RequestScalar::string($input, 'doc_type');
-        $isCredit = \in_array($docType, DocumentHelper::creditTypes(), true);
         $stateKey = 'com_alfa.edit.order.document.' . $orderId;
-
-        // The picked lines and quantities: the order's own lines on a sales
-        // document, the corrected document's on a credit.
-        $picks = $input->post->get('lines', [], 'array');
-        // Only a credit corrects a document: the Corrects row is hidden, not
-        // disabled, on every other type, so a pick left behind still posts.
-        $correctsId = $isCredit ? RequestScalar::int($input, 'id_corrects') : 0;
 
         // What the order holds before this attempt: a throw after a commit is
         // told from a refusal by the document that landed.
@@ -1939,195 +1835,42 @@ class OrderController extends FormController
         $landed = false;
 
         try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
+            // The form's post as it is: the issue reads each part only where
+            // the form shows it ({@see OrderDocumentIssue::issue()}). The
+            // picked lines and quantities are the order's own lines on a sales
+            // document, the corrected document's on a credit.
+            $issued = OrderDocumentIssue::issue(
+                orderId:    $orderId,
+                docType:    RequestScalar::string($input, 'doc_type'),
+                seriesId:   RequestScalar::int($input, 'id_series'),
+                lines:      $input->post->get('lines', [], 'array'),
+                charges:    $input->post->get('charges', [], 'array'),
+                isCombined: RequestScalar::int($input, 'is_combined') === 1,
+                movement:   [
+                    'movement_purpose' => RequestScalar::string($input, 'movement_purpose'),
+                    'carrier_name' => RequestScalar::string($input, 'carrier_name'),
+                    'vehicle_number' => RequestScalar::string($input, 'vehicle_number'),
+                ],
+                printNote:  RequestScalar::string($input, 'print_note') ?: null,
+                correctsId: RequestScalar::int($input, 'id_corrects'),
+                toCredit:   RequestScalar::string($input, 'credit_destination') === 'credit_account',
+                buyer:      array_map(fn (string $key): string => RequestScalar::string($input, $key), array_combine(VoidAndReplace::EDITABLE_BUYER, VoidAndReplace::EDITABLE_BUYER)),
+                actorId:    (int) $app->getIdentity()->id,
+            );
 
-            // The movement block is read only where the form shows it:
-            // a hidden control still posts, and the hidden purpose list's
-            // default (Sale) printed a Movement block on invoices and credits.
-            $isCombined = RequestScalar::int($input, 'is_combined') === 1;
-            $movement = OrderModel::issueFormShowsMovement(docType: $docType, isCombined: $isCombined);
+            $success = true;
+            $app->setUserState($stateKey, null);
 
-            $header = [
-                'is_combined' => $isCombined,
-                'movement_purpose' => $movement ? (RequestScalar::string($input, 'movement_purpose') ?: null) : null,
-                'carrier_name' => $movement ? (RequestScalar::string($input, 'carrier_name') ?: null) : null,
-                'vehicle_number' => $movement ? (RequestScalar::string($input, 'vehicle_number') ?: null) : null,
-            ];
-
-            if ($isCredit) {
-                // Only what was posted: everything that reads the order's
-                // state runs under the lock below.
-                $creditInput = new CreditInput(
-                    orderId:       $orderId,
-                    docType:       $docType,
-                    seriesId:      RequestScalar::int($input, 'id_series'),
-                    correctsId:    $correctsId,
-                    itemPicks:     $picks,
-                    postedCharges: $input->post->get('charges', [], 'array'),
-                    actorId:       (int) $app->getIdentity()->id,
-                    printNote:     RequestScalar::string($input, 'print_note') ?: null,
-                );
-                $toWallet = RequestScalar::string($input, 'credit_destination') === 'credit_account';
-
-                // The draft is answered by onDocumentBeforeIssue before any
-                // transaction opens, so no subscriber acts inside the envelope.
-                // The destination is frozen with the number (see below).
-                $answeredHeader = $header;
-
-                if ($toWallet) {
-                    $answeredHeader['credit_destination'] = CustomerCreditLedger::CREDIT_NOTE_DESTINATION;
-                }
-
-                $unlocked = CreditCalculator::calculate(input: $creditInput);
-
-                if (!$unlocked->outcome->issuable()) {
-                    throw $unlocked->reasonKey !== ''
-                        ? new DocumentRefusedException(message: $unlocked->detail !== '' ? $unlocked->detail : $unlocked->operatorText(), key: $unlocked->reasonKey, values: $unlocked->reasonValues)
-                        : new RuntimeException($unlocked->detail);
-                }
-
-                $base = $unlocked->draft + $answeredHeader;
-                $answered = [];
-
-                // The credit a round found under the lock when it was no longer the one answered: the work writes it,
-                // the loop below reads it once the envelope has rolled that round back.
-                $changed = new class () {
-                    public ?array $credit = null;
-                };
-
-                $work = static function () use ($db, $orderId, $creditInput, $toWallet, $header, &$base, &$answered, $changed): array {
-                    // The note is judged and numbered under one order lock.
-                    $db->setQuery(
-                        'SELECT ' . $db->quoteName('id_user') . ', ' . $db->quoteName('id_currency')
-                        . ' FROM ' . $db->quoteName('#__alfa_orders')
-                        . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId . ' FOR UPDATE',
-                    );
-                    $order = $db->loadObject() ?? throw new RuntimeException("order #{$orderId} not found.");
-
-                    $result = CreditCalculator::calculate(input: $creditInput);
-
-                    if (!$result->outcome->issuable()) {
-                        throw $result->reasonKey !== ''
-                            ? new DocumentRefusedException(message: $result->detail !== '' ? $result->detail : $result->operatorText(), key: $result->reasonKey, values: $result->reasonValues)
-                            : new RuntimeException($result->detail);
-                    }
-
-                    if ($toWallet) {
-                        // The wallet is judged under the same lock, before a number is drawn.
-                        self::assertAccountTakesCredit(
-                            orderId:      $orderId,
-                            userId:       (int) $order->id_user,
-                            currencyId:   (int) $order->id_currency,
-                            currencyCode: (string) $result->preview->currency_code,
-                            amount:       (float) $result->preview->totals->incl,
-                        );
-
-                        // The destination is frozen on the note with its number: until
-                        // its credit is paid in, the note holds its amount against what
-                        // the order can still give back.
-                        $header['credit_destination'] = CustomerCreditLedger::CREDIT_NOTE_DESTINATION;
-                    }
-
-                    // The credit as it stands under the lock must be the one
-                    // that was answered: the order may have changed since.
-                    if ($result->draft + $header !== $base) {
-                        $changed->credit = $result->draft + $header;
-
-                        throw new DocumentRefusedException(
-                            message: "the credit for order #{$orderId} changed after it was asked about, because the order changed in the meantime; nothing was issued.",
-                            key:     'COM_ALFA_CORRECTION_REASON_PREVIEW_CHANGED',
-                        );
-                    }
-
-                    $document = DocumentIssuer::issue(draft: $answered, manageTransaction: false);
-
-                    // What landed, before it is allowed to stay. A draft can be amended
-                    // while it is issued. A note for the customer's account that landed
-                    // without that destination would hold nothing while its credit
-                    // waits; a note sent elsewhere that landed with it would hold its
-                    // amount and offer a pay-in nobody chose. So the landed value is the
-                    // one the operator chose, none included, whatever the draft carried
-                    // on its way. Refusing here still undoes the number.
-                    if (($document->credit_destination ?? null) !== ($toWallet ? CustomerCreditLedger::CREDIT_NOTE_DESTINATION : null)) {
-                        throw new DocumentRefusedException(
-                            message: "credit note {$document->number_formatted} did not land with the customer credit destination it was issued with.",
-                            key:     'COM_ALFA_CREDIT_DESTINATION_NOT_KEPT',
-                        );
-                    }
-
-                    return [$document, $result];
-                };
-
-                // A credit sized under the lock that is no longer the one
-                // answered is answered again, outside the transaction the
-                // envelope rolled back, and sized again under the lock.
-                for ($round = 1; ; $round++) {
-                    $answered = DocumentIssuer::beforeIssue(draft: $base);
-
-                    try {
-                        [$document, $result] = DocumentIssuer::envelope(work: $work);
-
-                        break;
-                    } catch (Throwable $e) {
-                        // What this round found, and nothing carried into the next.
-                        $credit = $changed->credit;
-                        $changed->credit = null;
-
-                        if ($credit === null || $round >= self::CREDIT_ROUNDS) {
-                            throw $e;
-                        }
-
-                        $base = $credit;
-                    }
-                }
-
-                $success = true;
-                $app->setUserState($stateKey, null);
-                $this->creditIssued(document: $document, result: $result);
+            if ($issued->credit !== null) {
+                $this->creditIssued(document: $issued->document, result: $issued->credit);
 
                 // The note is committed: its credit is paid in as a step of its own.
-                if ($toWallet) {
-                    $this->creditToAccount(document: $document);
+                if ($issued->toCredit) {
+                    $this->creditToAccount(document: $issued->document);
                 }
             } else {
-                // A sales document claims the order's remaining charges, and
-                // takes no stated amount: that belongs to a credit alone. The
-                // lines and charges are assembled by DocumentDraft, the same
-                // assembler a proposed correction uses.
-                $chargePicks = $input->post->get('charges', [], 'array');
-                unset($chargePicks['amounts']);
-
-                $language = DocumentHelper::defaultLanguageTag();
-
-                $lines = DocumentDraft::lines(
-                    orderId:     $orderId,
-                    docType:     $docType,
-                    picks:       $picks,
-                    chargePicks: $chargePicks,
-                    correctsId:  0,
-                    language:    $language,
-                );
-
-                $document = DocumentIssuer::issue([
-                    'doc_type' => $docType,
-                    'id_order' => $orderId,
-                    'id_series' => RequestScalar::int($input, 'id_series'),
-                    'id_corrects' => 0,
-                    'language' => $language,
-                    'print_note' => RequestScalar::string($input, 'print_note') ?: null,
-                    'lines' => $lines,
-                    'buyer_name' => RequestScalar::string($input, 'buyer_name'),
-                    'buyer_vat_number' => RequestScalar::string($input, 'buyer_vat_number'),
-                    'buyer_tax_office' => RequestScalar::string($input, 'buyer_tax_office'),
-                    'buyer_activity' => RequestScalar::string($input, 'buyer_activity'),
-                    'buyer_email' => RequestScalar::string($input, 'buyer_email'),
-                ] + $header);
-
-                $success = true;
-                $app->setUserState($stateKey, null);
-
                 $app->enqueueMessage(
-                    Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', (string) $document->number_formatted),
+                    Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', (string) $issued->document->number_formatted),
                     'success',
                 );
             }
@@ -2190,32 +1933,19 @@ class OrderController extends FormController
     /**
      * Pay a committed credit note into the customer's credit account, and tell the operator.
      *
-     * A step of its own, taken once the note is numbered and committed. The
-     * note is immutable, so a credit that is not paid in never unwinds it. The
-     * ledger judged the account before the number was drawn, so what can still
-     * refuse the credit happened afterwards (the note voided, the account
-     * blocked or deleted, a refund recorded on the order's payments), or the
-     * write itself failed.
+     * The pay-in is OrderDocumentIssue::payIn(), the one the REST API runs;
+     * this says what became of it. The amounts are stated at the note's
+     * scale, as the line that announced the note states its total:
      *
-     * Staff are told what is true of the note once the pay-in did not land,
-     * so its state is read afresh (creditNoteWaits()):
+     * - Paid in: the amount credited and the balance after it.
+     * - Already paid in: information, nothing failed.
+     * - The note still waits: a warning with the reason, which says the note
+     *   waits on its row, how it is settled there, and not to credit the
+     *   amount by hand as well.
+     * - The note no longer stands: the reason in the frame a refusal before
+     *   numbering uses.
      *
-     * - The note still waits. It keeps holding what it is owed against what
-     *   the order can still give back until it is paid in, voided, or a
-     *   refund is recorded against it. Staff are warned with the ledger's
-     *   plain reason, or with this screen's own sentence when the write
-     *   failed, and told that the note waits on its row, how it is settled
-     *   there, and not to credit the amount by hand as well: the Documents
-     *   panel offers this same pay-in again (payInCreditNote()), and credit
-     *   added by hand is tied to no note, so a later pay-in would pay the
-     *   customer twice. The technical message goes to the credit log, which
-     *   outlives the one-shot message.
-     * - The note is owed nothing: its credit is already in the account (a
-     *   second click, another tab) or was refunded. Nothing failed, so staff
-     *   are told so as information and no failure is logged.
-     * - The note no longer stands (voided, or gone). It waits for nothing, so
-     *   staff read the ledger's reason in the frame a refusal before
-     *   numbering uses, and the failure is logged.
+     * Escaped once: the message queue renders HTML.
      *
      * @param object $document The committed credit note.
      *
@@ -2225,98 +1955,27 @@ class OrderController extends FormController
     private function creditToAccount(object $document): void
     {
         $app = Factory::getApplication();
-        $orderId = (int) $document->id_order;
+        $payIn = OrderDocumentIssue::payIn(document: $document);
+        $money = DocumentMoney::formatter($document);
 
-        try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $db->setQuery(
-                'SELECT ' . $db->quoteName('id_user') . ' FROM ' . $db->quoteName('#__alfa_orders')
-                . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId,
-            );
-            $entry = CustomerCreditLedger::applyCreditNote(
-                document: $document,
-                userId:   (int) $db->loadResult(),
-            );
-            // Both figures at the note's scale, as the line that announced the
-            // note states its total.
-            $money = DocumentMoney::formatter($document);
-            $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_CREDITED', $money((float) $document->total_tax_incl), $money((float) $entry->balance_after)),
+        match ($payIn->state) {
+            OrderDocumentIssue::PAID_IN => $app->enqueueMessage(
+                Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_CREDITED', $money((float) $document->total_tax_incl), $money((float) $payIn->entry->balance_after)),
                 'success',
-            );
-        } catch (Throwable $e) {
-            $waits = self::creditNoteWaits(documentId: (int) $document->id);
-
-            // Owed nothing: the credit is already in the account, or was
-            // refunded. The ledger refused a second credit; nothing failed.
-            if ($waits === false && $e instanceof CreditNoteRefusedException) {
-                $app->enqueueMessage(
-                    Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_ALREADY_PAID_IN', htmlspecialchars((string) $document->number_formatted, ENT_QUOTES, 'UTF-8')),
-                    'notice',
-                );
-
-                return;
-            }
-
-            // The document is committed; the missing wallet leg must
-            // survive the one-shot flash message somewhere durable.
-            CustomerCreditLedger::ensureLogger();
-            Log::add(
-                entry:    sprintf(
-                    'Credit note %s (order %d): wallet credit of %s FAILED - %s',
-                    (string) $document->number_formatted,
-                    $orderId,
-                    (string) $document->total_tax_incl,
-                    ErrorText::of($e),
-                ),
-                priority: Log::ERROR,
-                category: 'com_alfa.credit',
-            );
-            // Staff read the ledger's plain reason, or this screen's
-            // own sentence when the write itself failed; the log
-            // line above keeps the technical message. Escaped once:
-            // the message queue renders HTML. A note that still waits
-            // is told so and how it is settled; that sentence goes on
-            // after the reason, so it ends the reason itself. A note
-            // that no longer stands waits for nothing: its reason is
-            // framed as a refusal before numbering is.
-            $reason = $e instanceof CreditNoteRefusedException ? $e->reason() : Text::_('COM_ALFA_CREDIT_ACCOUNT_WRITE_FAILED');
-            $app->enqueueMessage(
-                $waits === true
-                    ? Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', htmlspecialchars(rtrim($reason, '.'), ENT_QUOTES, 'UTF-8'))
-                    : Text::sprintf('COM_ALFA_CREDIT_WALLET_REFUSED', htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')),
+            ),
+            OrderDocumentIssue::ALREADY_PAID_IN => $app->enqueueMessage(
+                Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_ALREADY_PAID_IN', htmlspecialchars((string) $document->number_formatted, ENT_QUOTES, 'UTF-8')),
+                'notice',
+            ),
+            OrderDocumentIssue::WAITS => $app->enqueueMessage(
+                Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', htmlspecialchars(rtrim($payIn->reason, '.'), ENT_QUOTES, 'UTF-8')),
                 'warning',
-            );
-        }
-    }
-
-    /**
-     * Whether a credit note still waits for its customer credit, asked once a pay-in did not land.
-     *
-     * Read afresh: the note may have been voided, paid in or refunded since
-     * the caller read it. True while the note stands and is owed something;
-     * false once it stands and is owed nothing; null when it no longer stands
-     * (voided, or gone). A state that cannot be read is taken for a note that
-     * waits, which is what it was when the pay-in began.
-     *
-     * @param int $documentId The credit note.
-     *
-     *
-     * @since   2.0.0
-     */
-    private static function creditNoteWaits(int $documentId): ?bool
-    {
-        try {
-            $note = DocumentHelper::getById($documentId);
-
-            if ($note === null || (int) $note->status === DocumentHelper::STATUS_VOIDED) {
-                return null;
-            }
-
-            return CustomerCreditLedger::creditNoteOwed(documentId: $documentId)->isPositive();
-        } catch (Throwable) {
-            return true;
-        }
+            ),
+            default => $app->enqueueMessage(
+                Text::sprintf('COM_ALFA_CREDIT_WALLET_REFUSED', htmlspecialchars($payIn->reason, ENT_QUOTES, 'UTF-8')),
+                'warning',
+            ),
+        };
     }
 
     /**
@@ -2369,88 +2028,6 @@ class OrderController extends FormController
         }
 
         $this->creditToAccount(document: $document);
-    }
-
-    /**
-     * Refuse a credit note that the customer's credit account cannot take.
-     *
-     * Asked under the order lock, before the note is numbered, by every act of
-     * this screen that numbers a note for the account: Issue, and the
-     * replacement of a note that was sent there. The ledger's one contract
-     * answers. A check it could not make refuses the note as every other
-     * answer of that check does, in the ledger's plain words, and every
-     * refusal reaches staff inside the one sentence that frames them.
-     *
-     * @param int $orderId The order the note is issued on.
-     * @param int $userId The order's customer.
-     * @param int $currencyId The currency the order stores.
-     * @param string $currencyCode The note's currency code, as a refusal names it.
-     * @param float $amount The note's total, tax included.
-     *
-     *
-     * @throws DocumentRefusedException When the account cannot take the note.
-     *
-     * @since   2.0.0
-     */
-    private static function assertAccountTakesCredit(int $orderId, int $userId, int $currencyId, string $currencyCode, float $amount): void
-    {
-        try {
-            $refusal = CustomerCreditLedger::creditNoteRefusal(
-                userId:       $userId,
-                orderId:      $orderId,
-                currencyId:   $currencyId,
-                currencyCode: $currencyCode,
-                amount:       $amount,
-            );
-        } catch (DocumentRefusedException $unchecked) {
-            $refusal = $unchecked->operatorText();
-        }
-
-        if ($refusal !== null) {
-            throw new DocumentRefusedException(message: $refusal, key: 'COM_ALFA_CREDIT_WALLET_REFUSED', values: [$refusal]);
-        }
-    }
-
-    /**
-     * The account's answer for a replacement, asked inside the Void & Replace act.
-     *
-     * Handed to the act, which asks it once the source is voided and before
-     * the replacement is numbered, under the order lock: what the source held
-     * on the order, and what the account gave back for it, no longer count
-     * against the replacement that restates them. A source that was not sent
-     * to the customer's credit account asks nothing.
-     *
-     * @param object $source The source document, as the act locked it.
-     * @param object $preview The replacement's preview.
-     *
-     *
-     * @throws DocumentRefusedException When the account cannot take the replacement.
-     * @throws RuntimeException When the order is gone.
-     *
-     * @since   2.0.0
-     */
-    private static function assertAccountTakesReplacement(object $source, object $preview): void
-    {
-        if (($source->credit_destination ?? null) !== CustomerCreditLedger::CREDIT_NOTE_DESTINATION) {
-            return;
-        }
-
-        $orderId = (int) $source->id_order;
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $db->setQuery(
-            'SELECT ' . $db->quoteName('id_user') . ', ' . $db->quoteName('id_currency')
-            . ' FROM ' . $db->quoteName('#__alfa_orders')
-            . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId,
-        );
-        $order = $db->loadObject() ?? throw new RuntimeException("order #{$orderId} not found.");
-
-        self::assertAccountTakesCredit(
-            orderId:      $orderId,
-            userId:       (int) $order->id_user,
-            currencyId:   (int) $order->id_currency,
-            currencyCode: (string) $preview->currency_code,
-            amount:       (float) $preview->totals->incl,
-        );
     }
 
     /**
@@ -2840,12 +2417,7 @@ class OrderController extends FormController
                     Text::sprintf(
                         'COM_ALFA_CORRECTION_UNAVAILABLE',
                         htmlspecialchars(
-                            match (true) {
-                                $proposal->reason === CorrectionStrategies::REASON_CREDIT_UNAVAILABLE
-                                    => Text::sprintf('COM_ALFA_CREDIT_UNAVAILABLE_UNRECORDED', $proposal->detail),
-                                $proposal->detail !== '' => $proposal->detail,
-                                default => Text::_('COM_ALFA_CORRECTION_REASON_' . strtoupper($proposal->reason)),
-                            },
+                            IncrementalCorrection::refusalSentence(proposal: $proposal),
                             ENT_QUOTES,
                             'UTF-8',
                         ),
@@ -2896,7 +2468,7 @@ class OrderController extends FormController
      * account is sent there too. The account is asked as at Issue, before the
      * replacement is numbered: inside the act, once the source is voided, so
      * what the source held no longer counts against the replacement
-     * (assertAccountTakesReplacement()); a refusal undoes the whole act. The
+     * (OrderDocumentIssue::accountTakesReplacement()); a refusal undoes the whole act. The
      * replacement is then paid in as an issued note is: once the act is
      * committed, as a step of its own (creditToAccount()). The void took back
      * whatever the account held for the source, so the account ends with the
@@ -2964,7 +2536,7 @@ class OrderController extends FormController
                 fingerprint:     RequestScalar::string($input, 'fingerprint'),
                 user:            $app->getIdentity(),
                 buyer:           $buyer,
-                beforeNumbering: self::assertAccountTakesReplacement(...),
+                beforeNumbering: OrderDocumentIssue::accountTakesReplacement(...),
             );
             $success = true;
             $app->setUserState($stateKey, null);

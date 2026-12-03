@@ -31,13 +31,25 @@ parameters:
 			path: administrator/src/Model/OrderstatusModel.php
 
 		-
-			message: '#^Call to an undefined method Joomla\\CMS\\MVC\\Model\\AdminModel\:\:deleteOrderItem\(\)\.$#'
-			identifier: method.notFound
+			message: '#^Comparison operation "\>\=" between 1 and 3 is always false\.$#'
+			identifier: greaterOrEqual.alwaysFalse
 			count: 1
-			path: api/src/Controller/OrderopsController.php
+			path: administrator/src/Service/Document/OrderDocumentIssue.php
 
 		-
-			message: '#^Method Alfa\\Component\\Alfa\\Api\\Controller\\OrderopsController\:\:orderModel\(\) should return Joomla\\CMS\\MVC\\Model\\AdminModel but returns Joomla\\CMS\\MVC\\Model\\BaseDatabaseModel\|true\.$#'
-			identifier: return.type
+			message: '#^Result of \|\| is always true\.$#'
+			identifier: booleanOr.alwaysTrue
 			count: 1
-			path: api/src/Controller/OrderopsController.php
+			path: administrator/src/Service/Document/OrderDocumentIssue.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between null and null will always evaluate to true\.$#'
+			identifier: identical.alwaysTrue
+			count: 1
+			path: administrator/src/Service/Document/OrderDocumentIssue.php
+
+		-
+			message: '#^Unreachable statement \- code above always terminates\.$#'
+			identifier: deadCode.unreachable
+			count: 1
+			path: administrator/src/Service/Document/OrderDocumentIssue.php

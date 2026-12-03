@@ -417,11 +417,9 @@ class WebhooksController extends ApiController
      */
     private function webhookForm(mixed $model, array $data): Form
     {
-        // Core adds the component's form path in its own save, after this step: the form is read here first.
-        Form::addFormPath(JPATH_ADMINISTRATOR . '/components/' . $this->option . '/forms');
-        $form = $model instanceof WebhookModel ? $model->getForm($data, false) : false;
+        $form = $model instanceof WebhookModel ? $this->adminFormOf(model: $model, data: $data) : null;
 
-        if (!$form instanceof Form) {
+        if ($form === null) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_FORM_CREATE'));
         }
 
