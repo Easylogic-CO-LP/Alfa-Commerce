@@ -89,6 +89,7 @@ use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -223,7 +224,7 @@ class OrderModel extends AlfaAdminModel
         // options. We inject them here from ShipmentLedger constants
         // so there's a single source of truth for all valid statuses.
         $shipStatusField = $form->getField('status');
-        if ($shipStatusField) {
+        if ($shipStatusField instanceof ListField) {
             foreach (ShipmentLedger::allStatuses() as $status) {
                 $shipStatusField->addOption(
                     Text::_('COM_ALFA_STATUS_' . strtoupper($status)),
@@ -308,7 +309,7 @@ class OrderModel extends AlfaAdminModel
         // options. Injected from PaymentLedger::recordableTypes(): a reversal or
         // a chargeback is recorded from the payment's actions, never by hand.
         $paymentTypeField = $form->getField('payment_type');
-        if ($paymentTypeField) {
+        if ($paymentTypeField instanceof ListField) {
             foreach (PaymentLedger::recordableTypes() as $type) {
                 $paymentTypeField->addOption(
                     Text::_('COM_ALFA_PAYMENT_TYPE_' . strtoupper($type)),
@@ -322,7 +323,7 @@ class OrderModel extends AlfaAdminModel
         // statuses it may be written with (PaymentLedger::statusesFrom()): a settled refund is
         // never offered pending or authorized; the ledger refuses them in any case.
         $txnStatusField = $form->getField('transaction_status');
-        if ($txnStatusField) {
+        if ($txnStatusField instanceof ListField) {
             $statuses = \is_array($data) && (int) ($data['id'] ?? 0) > 0
                 ? PaymentLedger::statusesFrom(paymentType: (string) ($data['payment_type'] ?? ''), status: (string) ($data['transaction_status'] ?? ''))
                 : PaymentLedger::allStatuses();
@@ -352,7 +353,7 @@ class OrderModel extends AlfaAdminModel
         // Inject refund_type options
         // Empty first option ("-") for non-refund payments, then full/partial.
         $refundTypeField = $form->getField('refund_type');
-        if ($refundTypeField) {
+        if ($refundTypeField instanceof ListField) {
             $refundTypeField->addOption('-', ['value' => '']);
             foreach (PaymentLedger::allRefundTypes() as $type) {
                 $refundTypeField->addOption(
@@ -504,8 +505,8 @@ class OrderModel extends AlfaAdminModel
 
                 $seriesByType[$type][] = ['id' => (int) $series->id, 'label' => $label];
 
-                if ($seriesField) {
-                    $seriesField->addOption($label, ['value' => (int) $series->id]);
+                if ($seriesField instanceof ListField) {
+                    $seriesField->addOption($label, ['value' => (string) (int) $series->id]);
                 }
             }
         }
@@ -517,7 +518,7 @@ class OrderModel extends AlfaAdminModel
         //    refunded by hand.
         $destinationField = $form->getField('credit_destination');
 
-        if ($destinationField) {
+        if ($destinationField instanceof ListField) {
             $destinationField->addOption(Text::_('COM_ALFA_DOCUMENTS_CREDIT_DEST_MANUAL'), ['value' => '']);
 
             $db = $this->getDatabase();
