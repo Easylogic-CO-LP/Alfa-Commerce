@@ -931,7 +931,7 @@ class OrderController extends FormController
      * The popup's preview: a DRY RUN of the save (AJAX, POST).
      *
      * It decodes the same post the save decodes and asks the model the same
-     * question the save asks ({@see OrderModel::planOrderItemLine()}), then
+     * question the save asks ({@see OrderModel::previewOrderItemLine()}), then
      * answers with exactly the columns the save would write, and the figures
      * the line would show, formatted server-side. The popup does no money
      * arithmetic of its own. Nothing is written.
@@ -951,27 +951,13 @@ class OrderController extends FormController
             $this->assertCanEdit();
 
             $write = $this->postedOrderItemWrite(orderId: RequestScalar::int($this->input, 'id_order'));
-            $model = $this->getOrderModel();
-            $plan = $model->planOrderItemLine(
+            $response = ['success' => true] + $this->getOrderModel()->previewOrderItemLine(
                 data: $write['data'],
                 price: $write['price'],
                 manualDiscountPercent: $write['manualDiscountPercent'],
                 configuration: $write['configuration'],
                 manualDiscountScope: $write['manualDiscountScope'],
             );
-
-            $response = [
-                'success' => true,
-                // The columns the save would write: money and units as their exact
-                // texts already; a rate or a percentage (a float here) as its decimal text.
-                'columns' => array_map(
-                    static fn ($value) => \is_float($value)
-                        ? \Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal::decimal(value: \Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount::ofNumber($value))
-                        : $value,
-                    $plan['columns'],
-                ),
-                'display' => $model->describeOrderItemPlan($plan),
-            ];
         } catch (Throwable $e) {
             $response = ['success' => false, 'message' => ErrorText::of($e)];
         }

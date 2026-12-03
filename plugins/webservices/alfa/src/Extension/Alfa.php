@@ -357,6 +357,10 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/orders/:id/payment-link', 'orderscreen.paymentLink', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/orders/:id/status-email', 'orderscreen.statusEmail', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/orders/:id/documents/:documentId/pay-in', 'orderscreen.payIn', ['id' => '\d+', 'documentId' => '\d+'], $defaults),
+
+            // The order line popup's Preview, a dry run of a line's add or change (Orders: Edit).
+            new Route(['POST'], 'v1/alfa/orders/:id/lines/preview', 'orderops.previewNewLine', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/lines/:lineId/preview', 'orderops.previewLine', ['id' => '\d+', 'lineId' => '\d+'], $defaults),
         ]);
     }
 

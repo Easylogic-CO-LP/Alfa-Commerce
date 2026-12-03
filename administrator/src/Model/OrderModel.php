@@ -75,6 +75,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceAction;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
+use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExplicitPriceInstruction;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
@@ -3391,6 +3392,48 @@ class OrderModel extends AlfaAdminModel
         $plan['combinationChanged'] = $oldRow !== null && $combinationChanged;
 
         return $plan;
+    }
+
+    /**
+     * The order-line popup's Preview, for the popup and the REST API alike: a dry run of the save
+     * ({@see self::saveOrderItem()}), asked the same question ({@see self::planOrderItemLine()}). Nothing is written.
+     *
+     * @param array $data As planOrderItemLine() takes it.
+     * @param CustomPriceCommand|null $price Leave (null), Set or Clear.
+     * @param float|null $manualDiscountPercent The manual discount stated, or null.
+     * @param array|null $configuration The configuration chosen, or null.
+     * @param ManualDiscountScope|null $manualDiscountScope The per-line tick stated, or null.
+     *
+     * @return array{columns: array<string, mixed>, display: array<string, string|bool>} The columns the save would
+     *               write (money and units as their exact texts, a rate or a percentage as its decimal text) and the
+     *               figures the line would show, formatted ({@see self::describeOrderItemPlan()}).
+     *
+     * @throws RuntimeException When the edit is refused; the message is for the operator.
+     *
+     * @since  2.3.0
+     */
+    public function previewOrderItemLine(
+        array $data,
+        ?CustomPriceCommand $price = null,
+        ?float $manualDiscountPercent = null,
+        ?array $configuration = null,
+        ?ManualDiscountScope $manualDiscountScope = null,
+    ): array {
+        $plan = $this->planOrderItemLine(
+            data: $data,
+            price: $price,
+            manualDiscountPercent: $manualDiscountPercent,
+            configuration: $configuration,
+            manualDiscountScope: $manualDiscountScope,
+        );
+
+        return [
+            'columns' => array_map(
+                static fn ($value) => \is_float($value) ? PublishedDecimal::decimal(value: ExactAmount::ofNumber($value)) : $value,
+                $plan['columns'],
+            ),
+            'display' => $this->describeOrderItemPlan($plan),
+        ];
     }
 
     /**

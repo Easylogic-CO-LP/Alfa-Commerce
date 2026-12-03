@@ -42,6 +42,10 @@
  *   [SP8]  ★ gap 30, a waiting credit note's Pay in: a document that is not such a note of the order refused (409, the
  *          screen's sentence); an order that does not exist 404 (the pay-in itself is the one Issue Document's credit
  *          to the account runs, order-parity-rest-suite OP7)
+ *   [SP10] ★ gap 24, the order line popup's Preview: a dry run of an add (POST .../lines/preview) and of a change of
+ *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
+ *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
+ *          order's line 404, an add without its product 400)
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -504,6 +508,25 @@ try {
             $errors($notNote), $refusedWith($notNote, 'COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'), $noOrderPayIn['status'],
         ], [['409 '], true, 404]);
 
+        // [SP10] gap 24, the order line popup's Preview: a dry run of a line's add and of a change of the run's line.
+        $line = $db->setQuery("SELECT id, id_combination, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id", 0, 1)->loadObject();
+        $lineRows = static fn (): array => $oracle->setQuery("SELECT id, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id")->loadRowList() ?: [];
+        $linesBefore = $lineRows();
+        $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $product, 'quantity' => 2] + ((int) ($line->id_combination ?? 0) > 0 ? ['id_combination' => (int) $line->id_combination] : []));
+        $changePreview = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 3]);
+        check('[SP10] ★ gap 24: Preview of an add and of a change answer the columns the save would write and the figures the line would show; nothing written', [
+            $addPreview['status'], (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), $attributes($addPreview)['line_id'] ?? 'absent', ($attributes($addPreview)['display'] ?? []) !== [],
+            $changePreview['status'], (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
+            $lineRows() === $linesBefore,
+        ], [200, 2, null, true, 200, 3, (int) ($line->id ?? 0), true, true]);
+
+        $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
+        $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
+        $noProduct = $ask('POST', $orderRoute . '/lines/preview', ['quantity' => 1]);
+        check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (400), a line that is not the order\'s (404), an add without its product (400)', [
+            $zero['status'], $notOurs['status'], $noProduct['status'], $lineRows() === $linesBefore,
+        ], [400, 404, 400, true]);
+
         // [SP6, SP7] The order's customer without an address: Send again still asks it (the staff the status tells get
         // theirs; this status tells none) with the card's warning; Send payment link is refused.
         $db->setQuery("UPDATE `{$p}alfa_orders` SET customer_email = '' WHERE id = {$orderId}")->execute();
@@ -529,6 +552,8 @@ try {
         'POST v1/alfa/orders/:id/payment-link' => ['orderscreen.paymentLink', ['alfa.orders.edit']],
         'POST v1/alfa/orders/:id/status-email' => ['orderscreen.statusEmail', ['alfa.orders.edit']],
         'POST v1/alfa/orders/:id/documents/:documentId/pay-in' => ['orderscreen.payIn', ['alfa.orders.edit', 'alfa.documents.create']],
+        'POST v1/alfa/orders/:id/lines/preview' => ['orderops.previewNewLine', ['alfa.orders.edit']],
+        'POST v1/alfa/orders/:id/lines/:lineId/preview' => ['orderops.previewLine', ['alfa.orders.edit']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

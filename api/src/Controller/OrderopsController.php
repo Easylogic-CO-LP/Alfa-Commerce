@@ -195,23 +195,7 @@ class OrderopsController extends OrdersController
             $body = $this->body();
             $this->loadLineLanguage();
 
-            if ((int) ($body['id_item'] ?? 0) <= 0) {
-                throw new Save('id_item is required', 400);
-            }
-
-            if (!\array_key_exists('quantity', $body)) {
-                throw new Save('quantity is required: a whole number of 1 or more', 400);
-            }
-
-            $data = [
-                'id' => 0,
-                'id_order' => $orderId,
-                'id_item' => (int) $body['id_item'],
-                'quantity' => $this->lineQuantity($body['quantity']),
-                'id_combination' => (int) ($body['id_combination'] ?? 0),
-            ];
-
-            $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)]);
+            $this->runOrderWrite('saveOrderItem', $this->newLineData(orderId: $orderId, body: $body), $this->lineInstructions(body: $body));
 
             return $this->displayItem($orderId);
         });
@@ -263,22 +247,10 @@ class OrderopsController extends OrdersController
             $orderId = $this->requireOrderId();
             $line = $this->requireOwnedLine($orderId);
             $body = $this->body();
-
-            if (isset($body['id_item']) && (int) $body['id_item'] !== (int) $line->id_item) {
-                throw new Save('A line\'s product cannot be changed; remove the line and add the new product', 409);
-            }
-
-            // An omitted quantity keeps the line's own; a sent one must be a
-            // quantity, never coerced into one.
-            $data = [
-                'id' => (int) $line->id,
-                'id_order' => $orderId,
-                'id_item' => (int) $line->id_item,
-                'quantity' => \array_key_exists('quantity', $body) ? $this->lineQuantity($body['quantity']) : (int) $line->quantity,
-            ];
+            $data = $this->changedLineData(orderId: $orderId, line: $line, body: $body);
 
             $this->loadLineLanguage();
-            $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)]);
+            $this->runOrderWrite('saveOrderItem', $data, $this->lineInstructions(body: $body));
 
             return $this->displayItem($orderId);
         });
@@ -2614,5 +2586,157 @@ class OrderopsController extends OrdersController
             : $this->input;
 
         return RequestScalar::int($bag, $name, 0);
+    }
+
+    // The order line popup's Preview (API parity, area 4): a dry run of the line's add or change, by the code the popup's
+    // Preview runs, with the body the add or the change takes.
+
+    /**
+     * POST v1/alfa/orders/:id/lines/preview: what adding the line the body describes would write, as the order line
+     * popup's Preview shows it before Save (OrderModel::previewOrderItemLine()). The body is the add's
+     * ({@see self::addLine()}); nothing is written. Answers the order's id, columns (the columns the save would write:
+     * money and units as their exact texts, a rate or a percentage as its decimal text) and display (the figures the
+     * line would show, formatted in the order's currency). Refused as the add refuses: a field that is not one 400 or
+     * 422 at its pointer, a line the order model refuses 409 with its sentence.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function previewNewLine()
+    {
+        return $this->fieldVerb(function () {
+            $orderId = $this->requireOrderId();
+            $body = $this->body();
+            $this->loadLineLanguage();
+
+            return $this->answerLinePreview(data: $this->newLineData(orderId: $orderId, body: $body), body: $body);
+        });
+    }
+
+    /**
+     * POST v1/alfa/orders/:id/lines/:lineId/preview: what the change the body describes would write on the line, as the
+     * popup's Preview shows it (OrderModel::previewOrderItemLine()). The body is the change's
+     * ({@see self::updateLine()}): a part left out keeps the line's own; nothing is written. Answers as
+     * {@see self::previewNewLine()}, with line_id; a line that is not the order's 404.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function previewLine()
+    {
+        return $this->fieldVerb(function () {
+            $orderId = $this->requireOrderId();
+            $line = $this->requireOwnedLine($orderId);
+            $body = $this->body();
+            $data = $this->changedLineData(orderId: $orderId, line: $line, body: $body);
+            $this->loadLineLanguage();
+
+            return $this->answerLinePreview(data: $data, body: $body);
+        });
+    }
+
+    /**
+     * The line data of an add's body, as the add writes it: id_item and quantity required, id_combination when sent.
+     *
+     * @param int $orderId The order.
+     * @param array $body The decoded request body.
+     *
+     * @return array{id: int, id_order: int, id_item: int, quantity: int, id_combination: int}
+     *
+     * @throws Save 400 when id_item or quantity is missing, or the quantity is not one.
+     *
+     * @since  2.3.0
+     */
+    private function newLineData(int $orderId, array $body): array
+    {
+        if ((int) ($body['id_item'] ?? 0) <= 0) {
+            throw new Save('id_item is required', 400);
+        }
+
+        if (!\array_key_exists('quantity', $body)) {
+            throw new Save('quantity is required: a whole number of 1 or more', 400);
+        }
+
+        return [
+            'id' => 0,
+            'id_order' => $orderId,
+            'id_item' => (int) $body['id_item'],
+            'quantity' => $this->lineQuantity($body['quantity']),
+            'id_combination' => (int) ($body['id_combination'] ?? 0),
+        ];
+    }
+
+    /**
+     * The line data of a change's body, as the change writes it: the line's product, which cannot be changed, and the
+     * quantity sent or the line's own (a sent one must be a quantity, never coerced into one).
+     *
+     * @param int $orderId The order.
+     * @param object $line The order's line.
+     * @param array $body The decoded request body.
+     *
+     * @return array{id: int, id_order: int, id_item: int, quantity: int}
+     *
+     * @throws Save 409 for another product, 400 for a quantity that is not one.
+     *
+     * @since  2.3.0
+     */
+    private function changedLineData(int $orderId, object $line, array $body): array
+    {
+        if (isset($body['id_item']) && (int) $body['id_item'] !== (int) $line->id_item) {
+            throw new Save('A line\'s product cannot be changed; remove the line and add the new product', 409);
+        }
+
+        return [
+            'id' => (int) $line->id,
+            'id_order' => $orderId,
+            'id_item' => (int) $line->id_item,
+            'quantity' => \array_key_exists('quantity', $body) ? $this->lineQuantity($body['quantity']) : (int) $line->quantity,
+        ];
+    }
+
+    /**
+     * A line body's instructions to the order model's line writer: the pricing ({@see self::linePricing()}) and the
+     * configuration ({@see self::lineConfiguration()}), by the writer's argument names.
+     *
+     * @param array $body The decoded request body.
+     *
+     * @return array{price: CustomPriceCommand, manualDiscountPercent: ?float, manualDiscountScope: ?ManualDiscountScope, configuration: ?array}
+     *
+     * @since  2.3.0
+     */
+    private function lineInstructions(array $body): array
+    {
+        return $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)];
+    }
+
+    /**
+     * Answer the dry run of a line's add or change: the order model's preview, a refusal of the model 409 with its
+     * sentence.
+     *
+     * @param array $data The line data.
+     * @param array $body The decoded request body.
+     *
+     * @return static
+     *
+     * @throws Save 409 when the order model refuses the line.
+     *
+     * @since  2.3.0
+     */
+    private function answerLinePreview(array $data, array $body)
+    {
+        try {
+            $preview = $this->orderModel()->previewOrderItemLine(...['data' => $data] + $this->lineInstructions(body: $body));
+        } catch (RuntimeException $e) {
+            throw new Save(ErrorText::of($e), 409, $e);
+        }
+
+        return $this->answer(data: [
+            'id' => (int) $data['id_order'],
+            'line_id' => (int) $data['id'] > 0 ? (int) $data['id'] : null,
+            'columns' => $preview['columns'],
+            'display' => $preview['display'],
+        ]);
     }
 }
