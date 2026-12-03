@@ -9,9 +9,9 @@
  * system plugin as installed and enabled, on a page of the site. The oracle of each part is the product's whole card,
  * {aitem ID} drawn in its own text: the same picture, name, price block and link.
  *
- *   [PP1] ★ the assets: a page whose parts show no price and no button gets none of the cards' styles or scripts; a
- *         price brings the product's styles; a button, while the shop sells online, the buy form's scripts and the
- *         form token.
+ *   [PP1] ★ the assets: a page whose variables draw nothing gets no stylesheet; parts bring the variables' stylesheet
+ *         (com_alfa.variables); parts of no price and no button none of the cards' styles or scripts; a price brings
+ *         the product's styles; a button, while the shop sells online, the buy form's scripts and the form token.
  *   [PP2] ★ each part alone: image (the card's picture, alt the product's name), name (the card's), sku, price (the
  *         card's price block, but for the breakdown), each inside a.product-parts-link to the card's page; button
  *         (the card's add to cart, in div.product-parts-buy with the buy form, outside the link) while the shop sells
@@ -344,15 +344,17 @@ try {
     $missing = (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) + 1000 FROM ' . $db->quoteName('#__alfa_items'))->loadResult();
 
     // [PP1] first, on a page that has drawn no card yet.
+    $prepare('[{aitem ' . $missing . ' show=name}|{aitem ' . $hidden . ' show=name,price,button}]');
+    $unstyled = $assetActive('style', 'com_alfa.variables');
     $prepare('{aitem ' . $own . ' show=image,name,sku}');
-    $nothing = [$assetActive('style', 'com_alfa.list'), $assetActive('style', 'com_alfa.item'), $assetActive('script', 'com_alfa.item.addtocart')];
+    $nothing = [$assetActive('style', 'com_alfa.variables'), $assetActive('style', 'com_alfa.list'), $assetActive('style', 'com_alfa.item'), $assetActive('script', 'com_alfa.item.addtocart')];
     $prepare('{aitem ' . $own . ' show=price}');
     $priced = [$assetActive('style', 'com_alfa.item'), $assetActive('script', 'com_alfa.item.addtocart')];
     $prepare('{aitem ' . $own . ' show=button}');
     check(
-        '[PP1] ★ parts of no price and no button add no asset; a price the product\'s styles; a button, while the shop sells online, the buy form\'s scripts and the form token',
-        [$nothing, $priced, [$assetActive('script', 'com_alfa.item.addtocart'), $assetActive('script', 'com_alfa.item.recalculate'), ($app->getDocument()->getScriptOptions('csrf.token') ?: '') !== '']],
-        [[false, false, false], [true, false], [$sells, $sells, $sells]],
+        '[PP1] ★ nothing drawn: no stylesheet; parts: the variables\' stylesheet, and with no price and no button nothing else; a price the product\'s styles; a button, while the shop sells online, the buy form\'s scripts and the form token',
+        [$unstyled, $nothing, $priced, [$assetActive('script', 'com_alfa.item.addtocart'), $assetActive('script', 'com_alfa.item.recalculate'), ($app->getDocument()->getScriptOptions('csrf.token') ?: '') !== '']],
+        [false, [true, false, false, false], [true, false], [$sells, $sells, $sells]],
     );
 
     // [PP2] Each part alone, against the product's whole card.

@@ -74,7 +74,9 @@ use Throwable;
  * ({@see TextTokens::replace()}). Each variable is drawn by its layout of the component, layouts/tokens/<name>.php
  * ({@see self::draw()}), which a template overrides as html/layouts/com_alfa/tokens/<name>.php; a category's products and its
  * path have layouts of their own, acategory_products.php and acategory_path.php, and a product's parts aitem_parts.php. A
- * product card is the listing's card, overridden as the listing's is. The data of a text is read once per kind, never once per token: the page's product
+ * product card is the listing's card, overridden as the listing's is. The categories' cards, the paths and a product's
+ * parts bring a small stylesheet of their layout (com_alfa.variables, media/css/site/variables.css), once on a page that
+ * draws one of them, which a template replaces by Joomla's media override. The data of a text is read once per kind, never once per token: the page's product
  * from what its page already read, the other products, the cards, the categories' products and the categories shown as
  * cards or paths of the text together, each within its display limit.
  *
@@ -589,7 +591,7 @@ final class TextVariables
      * A product's parts ({aitem 12 show=image,name,price,button}), '' when the product is not shown or none of the parts
      * asked has anything to show: each part asked that has something, in the order written. The picture's alt is the
      * product's name when the name is not shown beside it, empty when it is (the name says it once). The page gets the
-     * price's looks when a price is drawn, and the buy form's scripts when a button is.
+     * variables' stylesheet, the price's looks when a price is drawn, and the buy form's scripts when a button is.
      *
      * @param TextToken $token The variable.
      * @param array<string, mixed> $read What the text's variables name.
@@ -634,7 +636,7 @@ final class TextVariables
             ProductCards::partsAssets(buy: $button);
         }
 
-        return self::draw(name: 'aitem_parts', displayData: [
+        return self::styled(html: self::draw(name: 'aitem_parts', displayData: [
             'itemId' => $itemId,
             'variantId' => $variantId,
             'parts' => $asked,
@@ -646,7 +648,7 @@ final class TextVariables
             'price' => $product['price'],
             'button' => $product['cart'],
             'action' => $product['action'],
-        ]);
+        ]));
     }
 
     /**
@@ -675,13 +677,13 @@ final class TextVariables
             return '';
         }
 
-        return self::draw(name: TextTokens::CATEGORY, displayData: [
+        return self::styled(html: self::draw(name: TextTokens::CATEGORY, displayData: [
             'show' => $token->show(),
             'categoryIds' => $token->ids,
             'cards' => $cards,
             'image' => (string) $token->option('image', '0') === '1',
             'count' => (int) $token->option('count', 0) === 1,
-        ]);
+        ]));
     }
 
     /**
@@ -707,7 +709,30 @@ final class TextVariables
             $parts[] = ['id' => $part['id'], 'name' => $part['name'], 'link' => CategoryCards::link(categoryId: $part['id'])];
         }
 
-        return self::draw(name: TextTokens::CATEGORY . '_path', displayData: ['categoryId' => $token->id, 'parts' => $parts]);
+        return self::styled(html: self::draw(name: TextTokens::CATEGORY . '_path', displayData: ['categoryId' => $token->id, 'parts' => $parts]));
+    }
+
+    /**
+     * A variable's markup, its page given the variables' stylesheet (com_alfa.variables, media/css/site/variables.css)
+     * when it draws anything: the layout of a category's cards, a path and a product's parts, which a template replaces
+     * by Joomla's media override. Asked again by every variable drawn, it is put on the page once.
+     *
+     * @param string $html The variable's markup, '' when it draws nothing.
+     *
+     * @since  2.3.0
+     */
+    private static function styled(string $html): string
+    {
+        $app = Factory::getApplication();
+        $document = $app instanceof SiteApplication ? $app->getDocument() : null;
+
+        if ($html !== '' && $document instanceof HtmlDocument) {
+            $assets = $document->getWebAssetManager();
+            $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+            $assets->useStyle('com_alfa.variables');
+        }
+
+        return $html;
     }
 
     /**

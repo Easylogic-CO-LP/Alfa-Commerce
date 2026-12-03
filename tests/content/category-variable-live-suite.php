@@ -55,6 +55,9 @@
  *          shop's products page) with the grid's filters and order in the page's own form (filter[manufacturer][]=,
  *          filter[fields][N][]=, list[fullordering]=), routed; and the page at that address, read from the request as
  *          a visitor's click reads it, lists the grid's products first, then the rest.
+ *   [CV18] ★ the variables' stylesheet (com_alfa.variables, media/css/site/variables.css): a page whose variables draw
+ *          nothing does not get it; a page that draws a category's cards gets it, registered from the component's
+ *          assets, once.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the
  *          shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -236,6 +239,12 @@ $dom = static function (string $html): DOMXPath {
 
 $class = static fn (string $name): string => 'contains(concat(" ", normalize-space(@class), " "), " ' . $name . ' ")';
 
+$assetActive = static function (string $type, string $name) use ($app): bool {
+    $assets = $app->getDocument()->getWebAssetManager();
+
+    return $assets->assetExists($type, $name) && $assets->isAssetActive($type, $name);
+};
+
 /** The cards of a text, each as its markup holds it: its category, link, the classes inside the link in order, path, separators, name, number, picture. */
 $cards = static function (string $html) use ($dom, $class): array {
     $x = $dom($html);
@@ -395,8 +404,22 @@ try {
         'path' => $path, 'seps' => array_fill(0, max(0, \count($path) - 1), [$separator, 'true']), 'name' => $names[$id], 'count' => null, 'image' => null,
     ];
 
+    // [CV18] first, on a page that has drawn no variable yet.
+    $prepare('[{acategory ' . $missing . '}|{acategory ' . $missing . ' show=path}|{acategory ' . $missing . ' show=children}]');
+    $unstyled = $assetActive('style', 'com_alfa.variables');
+
     // [CV1] One card.
     $one = $prepare('<p>{acategory ' . $c . '}</p>');
+    $prepare('{acategory ' . $a . ' show=path}');
+    $styles = array_filter(
+        $app->getDocument()->getWebAssetManager()->getAssets('style', true),
+        static fn (object $asset): bool => $asset->getName() === 'com_alfa.variables',
+    );
+    check(
+        '[CV18] ★ variables that draw nothing add no stylesheet; a category\'s cards bring the variables\' stylesheet from the component\'s assets, once',
+        [$unstyled, $assetActive('style', 'com_alfa.variables'), \count($styles), str_contains((string) (reset($styles) ?: null)?->getUri(false), 'com_alfa/site/variables')],
+        [false, true, 1, true],
+    );
     check(
         '[CV1] ★ {acategory C}: one list of one card, a link to its page holding the categories above it from the top and its name',
         [$lists($one), $cards($one)],
