@@ -31,9 +31,15 @@
  *         other than the default.
  *   [AF8] ★ a product's, category's or manufacturer's text shown outside its own page never shows a code as typed
  *         (AlfaHelper::withoutPluginTokens(), the search's PlainText::fromHtml(), the search index's document, the
- *         modules and the manufacturers list); the REST API's translated read returns the text as stored. A plugin's
- *         tag is any word in lower case in braces, alone or with what it says after a space or an equals sign, an
- *         extension's {aitem 12} included: "sizes {S M}" and "{1}" stay.
+ *         modules and the manufacturers list); the REST API's translated read returns the text as stored. Exactly the
+ *         tags someone reads are taken out (PluginTokens::strip()): the shop's codes and Joomla's own tags, alone or
+ *         with what they say after a space or an equals sign; "sizes {S M}", "{1}", "{afields x}" and an extension's
+ *         code no extension declares ({aitem 12} without Spotlight) stay.
+ *   [AF15] ★ an extension's codes are taken out only by the names it declares on onAlfaTextCodes (TextCodesEvent):
+ *         declared aitem and acategory, {aitem 12} and {acategory 5 count=2} go, while {aitems 3}, which is no code,
+ *         and {gallery}...{/gallery} of an extension that declares nothing stay; the declaration is asked once in a
+ *         request, whatever the texts; whether a text holds any plugin's tag at all (PluginTokens::holdsAny(), the
+ *         page section trial's note) is any word in lower case in braces.
  *   [AF9] ★ a category's page and a manufacturer's page run their description through the content plugins, in the
  *         contexts com_alfa.category and com_alfa.manufacturer, once in a request, after their meta description; a
  *         code there names no product and prints nothing, one naming a product with item= stays as typed.
@@ -89,6 +95,8 @@ use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
+use Alfa\Component\Alfa\Site\Helper\PluginTokens;
+use Alfa\Component\Alfa\Administrator\Event\Catalog\TextCodesEvent;
 use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
 use Joomla\CMS\Application\SiteApplication;
@@ -461,14 +469,52 @@ try {
     $html = '<p>Soft <b>wool</b> {afield ' . $colourId . '}{loadmoduleid 5}</p><p>{loadposition banner} warm.</p>';
     check('[AF8] ★ the one helper keeps the HTML and takes every variable and plugin token out', AlfaHelper::withoutPluginTokens(html: $html), '<p>Soft <b>wool</b> </p><p> warm.</p>');
     check('[AF8] ★ the search\'s plain text drops them too', PlainText::fromHtml($html), 'Soft wool warm.');
+    PluginTokens::forget();
     check(
-        '[AF8] ★ a plugin\'s tag is a word in lower case in braces, an extension\'s included: text the shop writes in braces otherwise stays',
+        '[AF8] ★ exactly the tags someone reads are taken out: the shop\'s codes and Joomla\'s; text the shop writes in braces, and a code no extension declares, stay',
         [
             AlfaHelper::withoutPluginTokens(html: '<p>Sizes {S M}, {1} and {afields x}{loadposition banner}{aitem 12}{acategory 5 count=2}{apayment}</p>'),
             PlainText::fromHtml('<p>Sizes {S M} {afield ' . $colourId . ' show=value}</p>'),
             AlfaHelper::metaDescription(text: '<p>Sizes {S M}{emailcloak=off}</p>'),
         ],
-        ['<p>Sizes {S M}, {1} and </p>', 'Sizes {S M}', 'Sizes S M'],
+        ['<p>Sizes {S M}, {1} and {afields x}{aitem 12}{acategory 5 count=2}</p>', 'Sizes {S M}', 'Sizes S M'],
+    );
+
+    // [AF15] An extension's codes, by the names it declares: a listener on the shared dispatcher, as a plugin's.
+    $asked = 0;
+    $declares = static function (TextCodesEvent $event) use (&$asked): void {
+        $asked++;
+        $event->codes('system.af15test', ['aitem', 'acategory', 'Bad Name', '']);
+    };
+    $app->getDispatcher()->addListener(PluginTokens::EVENT, $declares);
+    PluginTokens::forget();
+
+    try {
+        $declared = [
+            AlfaHelper::withoutPluginTokens(html: '<p>A {aitem 12} B {acategory 5 count=2} C {aitems 3} D {gallery}stories{/gallery}{loadposition banner}</p>'),
+            AlfaHelper::withoutPluginTokens(html: '<p>{aitem&nbsp;7}{acategory 5}</p>'),
+            AlfaHelper::metaDescription(text: '<p>Soft {aitem 12}wool.</p>'),
+        ];
+    } finally {
+        $app->getDispatcher()->removeListener(PluginTokens::EVENT, $declares);
+        PluginTokens::forget();
+    }
+
+    check(
+        '[AF15] ★ an extension\'s codes go by the names it declares; a word that only begins as one, and the tags of an extension that declares none, stay',
+        $declared,
+        ['<p>A  B  C {aitems 3} D {gallery}stories{/gallery}</p>', '<p></p>', 'Soft wool.'],
+    );
+    check('[AF15] ★ the declaration is asked once in a request, whatever the texts', $asked, 1);
+    check(
+        '[AF15] without the declaration its codes stay as typed again',
+        AlfaHelper::withoutPluginTokens(html: '<p>{aitem 12}</p>'),
+        '<p>{aitem 12}</p>',
+    );
+    check(
+        '[AF15] whether a text holds any plugin\'s tag at all is any word in lower case in braces',
+        [PluginTokens::holdsAny(html: '<p>{gallery}stories{/gallery}</p>'), PluginTokens::holdsAny(html: '<p>{aitems 3}</p>'), PluginTokens::holdsAny(html: '<p>Sizes {S M}, {1}</p>')],
+        [true, true, false],
     );
 
     // The search index's document of the own product, whose short and full descriptions hold tokens in every
