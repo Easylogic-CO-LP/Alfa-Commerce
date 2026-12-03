@@ -23,6 +23,8 @@ use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRefusal;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
+use Alfa\Component\Alfa\Administrator\Service\Maintenance\ResetToDefault;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
@@ -36,7 +38,8 @@ use Throwable;
 /**
  * The Tools page's own buttons over the REST API, each by the code its button runs and with its permission (Use
  * Maintenance Tools): the Background tab's new web-cron address, the Security tab's Recheck and its API routes page,
- * the download store's Check again and Export package. The tools of the tool registry are v1/alfa/tools.
+ * the download store's Check again, Export package, and Reset to default. The tools of the tool registry are
+ * v1/alfa/tools.
  *
  * @since  2.3.0
  */
@@ -61,7 +64,8 @@ class MaintenanceController extends ApiController
     protected $default_view = 'maintenance';
 
     /**
-     * What each task asks: Use Maintenance Tools, as the Tools page and its buttons.
+     * What each task asks: Use Maintenance Tools, as the Tools page and its buttons; Reset to default with Joomla's
+     * Configure of Alfa Commerce too, as its page.
      *
      * @param string $task The task.
      *
@@ -71,6 +75,8 @@ class MaintenanceController extends ApiController
     {
         return match ($task) {
             'cronKey', 'recheckIntegrity', 'checkDownloadStore', 'exportPackage', 'apiRoutes' => ApiTaskAccess::asks(TaskAccess::TOOLS_PERMISSION),
+            // ResetToDefault::permitted(): Tools and Joomla's Configure of Alfa Commerce, the one that guards the Options.
+            'resetPreview', 'resetDefaults' => ApiTaskAccess::asks(TaskAccess::TOOLS_PERMISSION, 'core.admin'),
             default => null,
         };
     }
@@ -290,6 +296,95 @@ class MaintenanceController extends ApiController
                 'accounts' => array_map($account, array_values($holder['accounts'])),
             ], $report['holders']),
         ]);
+    }
+
+    /**
+     * GET v1/alfa/reset-defaults: what Reset to default would change, as its page lists it before the confirmation
+     * (ResetToDefault::preview()): each Option that changes by its key, as v1/config/com_alfa names it, with its value
+     * now and after the reset (null: not set, so it reads its built-in default); each customer group whose price
+     * display changes, with its own display now (enable 1) and the shop's after (enable 0). Nothing listed: every
+     * setting already has its default.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function resetPreview()
+    {
+        $preview = (new ResetToDefault())->preview();
+        $this->contentType = 'resetdefaults';
+
+        return $this->answer(data: ['id' => 1] + self::resetSaid(preview: $preview));
+    }
+
+    /**
+     * POST v1/alfa/reset-defaults {"confirm": true}: Reset to default (ResetToDefault::apply()), the settings GET
+     * v1/alfa/reset-defaults lists given back their defaults through Joomla's own Options save; the shop and its data
+     * are kept. Answers how many Options and customer groups changed and the Options' keys, meta.message the page's
+     * sentence; an audit record that could not be written is a warning, the settings reset all the same. Refused: no
+     * confirmation (422 at /confirm), the shop in maintenance (409); a save that failed is 500 with the page's
+     * sentence.
+     *
+     * @return static
+     *
+     * @throws Save When the reset failed (500).
+     *
+     * @since  2.3.0
+     */
+    public function resetDefaults()
+    {
+        $body = $this->bodyObject(example: '{"confirm": true}');
+        $warnings = $this->unknownKeys(body: $body, keys: ['confirm'], what: 'Reset to default');
+
+        if (($body['confirm'] ?? null) !== true) {
+            return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: 'confirm: send true to reset the settings GET v1/alfa/reset-defaults lists.', pointer: '/confirm')]);
+        }
+
+        try {
+            $done = (new ResetToDefault())->apply(user: $this->app->getIdentity());
+        } catch (RuntimeException $e) {
+            if ($e->getCode() === 409 || $e->getCode() === 403) {
+                return $this->refuse(refusals: [new Refusal(code: $e->getCode() === 409 ? 'maintenance' : 'forbidden', sentence: $e->getMessage(), status: $e->getCode())]);
+            }
+
+            Log::add(entry: 'Reset to default failed: ' . ErrorText::of($e), priority: Log::ERROR, category: 'com_alfa');
+
+            throw new Save(Text::sprintf('COM_ALFA_RESET_FAILED', ErrorText::of($e)), 500, $e);
+        } catch (Throwable $e) {
+            Log::add(entry: 'Reset to default failed: ' . ErrorText::of($e), priority: Log::ERROR, category: 'com_alfa');
+
+            throw new Save(Text::sprintf('COM_ALFA_RESET_FAILED', ErrorText::of($e)), 500, $e);
+        }
+
+        if ($done['audit'] !== null) {
+            $warnings[] = ['code' => 'audit_not_written', 'title' => Text::sprintf('COM_ALFA_RESET_AUDIT_FAILED', $done['audit']), 'pointer' => ''];
+        }
+
+        $this->contentType = 'resetdefaults';
+        $this->app->getDocument()->addMeta('message', Text::sprintf('COM_ALFA_RESET_DONE', $done['options'], $done['groups']));
+
+        return $this->answer(data: ['id' => 1, 'options' => $done['options'], 'groups' => $done['groups'], 'keys' => array_values($done['keys'])], warnings: $warnings);
+    }
+
+    /**
+     * What Reset to default would change, as the answer carries it: a customer group's price display as its settings.
+     *
+     * @param array{options: list<array{key: string, current: mixed, default: mixed}>, groups: list<array{id: int, title: string, current: array{enable: int, display: string}, default: array{enable: int, display: string}}>} $preview ResetToDefault::preview().
+     *
+     * @return array{options: list<array{key: string, current: mixed, default: mixed}>, groups: list<array<string, mixed>>}
+     *
+     * @since  2.3.0
+     */
+    private static function resetSaid(array $preview): array
+    {
+        $display = static fn (array $side): array => ['enable' => (int) $side['enable'], 'display' => (array) (json_decode($side['display'], true) ?: [])];
+
+        return [
+            'options' => $preview['options'],
+            'groups' => array_map(static fn (array $group): array => [
+                'id' => $group['id'], 'title' => $group['title'], 'current' => $display($group['current']), 'default' => $display($group['default']),
+            ], $preview['groups']),
+        ];
     }
 
     /**

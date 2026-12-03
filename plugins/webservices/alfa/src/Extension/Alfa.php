@@ -439,6 +439,10 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
 
             // Tools > Security > API routes: every endpoint and who may call it (Use Maintenance Tools).
             new Route(['GET'], 'v1/alfa/api-routes', 'maintenance.apiRoutes', [], $defaults),
+
+            // Tools > Reset to default: what it would change, and the reset (Use Maintenance Tools and Configure).
+            new Route(['GET'], 'v1/alfa/reset-defaults', 'maintenance.resetPreview', [], $defaults),
+            new Route(['POST'], 'v1/alfa/reset-defaults', 'maintenance.resetDefaults', [], $defaults),
         ]);
     }
 

@@ -73,6 +73,8 @@
  *          or the notice; refused: a variant that is not one (422), a method that does not exist (404)
  *   [SP20] ★ gap 51, the API routes page: its report (counts, sources, endpoints with their permissions), its
  *          filters, a filter that is a list refused (400)
+ *   [SP21] ★ gap 53, Reset to default: the list it shows before its confirmation; refused without a confirmation of
+ *          true (422). The reset itself is not run
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -839,6 +841,23 @@ try {
         $searched['filtered'] ?? null, array_column((array) ($searched['endpoints'] ?? []), 'pattern'), $searched['summary']['addresses'] ?? null, $listFilter['status'],
     ], [true, ['v1/alfa/api-routes'], $report['summary']['addresses'] ?? null, 400]);
 
+    // [SP21] gap 53, Reset to default: what it would change, and its refusals. The reset itself is not run: it gives the
+    // shop's Options back their defaults through Options save, which the catalogue follows.
+    $optionsBefore = (string) $oracle->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult();
+    $resetPreview = $ask('GET', 'v1/alfa/reset-defaults');
+    $resetList = $attributes($resetPreview);
+    check('[SP21] ★ gap 53: the list Reset to default shows before its confirmation: each Option by its key, now and after; each customer group with its display', [
+        $resetPreview['status'], \is_array($resetList['options'] ?? null), \is_array($resetList['groups'] ?? null),
+        array_values(array_filter((array) ($resetList['options'] ?? []), static fn (array $option): bool => (string) ($option['key'] ?? '') === '' || !\array_key_exists('current', $option) || !\array_key_exists('default', $option))),
+        array_values(array_filter((array) ($resetList['groups'] ?? []), static fn (array $group): bool => (int) ($group['id'] ?? 0) <= 0 || !\is_array($group['default']['display'] ?? null) || (int) ($group['default']['enable'] ?? -1) !== 0)),
+    ], [200, true, true, [], []]);
+    $noConfirm = $ask('POST', 'v1/alfa/reset-defaults', ['confirm' => 'yes']);
+    $emptyConfirm = $ask('POST', 'v1/alfa/reset-defaults', []);
+    check('[SP21] refused without a confirmation of true (422 /confirm), the Options as they were', [
+        $errors($noConfirm), $errors($emptyConfirm),
+        (string) $oracle->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult() === $optionsBefore,
+    ], [['422 /confirm'], ['422 /confirm'], true]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -866,6 +885,8 @@ try {
         'POST v1/alfa/setup/provision' => ['setup.provision', ['core.admin']],
         'POST v1/alfa/paymentmethods/:id/checkup' => ['paymentcheckup.check', ['alfa.payments.edit']],
         'GET v1/alfa/api-routes' => ['maintenance.apiRoutes', ['alfa.tools']],
+        'GET v1/alfa/reset-defaults' => ['maintenance.resetPreview', ['alfa.tools', 'core.admin']],
+        'POST v1/alfa/reset-defaults' => ['maintenance.resetDefaults', ['alfa.tools', 'core.admin']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];
