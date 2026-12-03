@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
 use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
 use InvalidArgumentException;
@@ -268,6 +269,31 @@ class ItemConfigurationHelper
         }
 
         return $rules === [] ? [] : SubmitAuthority::hiddenItemFields(rules: $rules, answers: $answers);
+    }
+
+    /**
+     * A cart line's stored rows as its product judges them now ({@see self::hiddenFields()}): the rows of a field the
+     * product's visibility rules hide for what the line holds are left out.
+     *
+     * A line stored before the server applied the rules, or before a rule changed, can hold a value for a field that
+     * is now hidden. Every reading of the line (its summary and its price in the cart, the totals, the order placed
+     * from it, the line opened again for a change) reads it without that value, as the product page would send it
+     * now, so the cart, its totals and the order agree. The stored rows are not changed: a reading writes nothing.
+     *
+     * @param object $item The product as loaded now (its fields, their effective rules, its combinations).
+     * @param array<int, array{value_id: ?int, payload: ?string}> $rows The line's stored rows, by field id.
+     *
+     * @return array<int, array{value_id: ?int, payload: ?string}> The rows of the fields that show, by field id.
+     *
+     * @since  2.3.0
+     */
+    public static function visibleRows(object $item, array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+
+        return array_diff_key($rows, self::hiddenFields(item: $item, request: ItemFieldsSnapshot::selectionOf(item: $item, rows: $rows)));
     }
 
     /**

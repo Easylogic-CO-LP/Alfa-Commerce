@@ -247,6 +247,23 @@ final class PlacementCart
         return $this->cart->configuration->breakdown($item, $lineId, $quantity, $this->cart->hydrator->current()->subject()->priceContext());
     }
 
+    /**
+     * The selection rows the order freezes for a line: its stored rows as its
+     * product judges them now, the same reading the line was priced from (a
+     * field the product's visibility rules hide is left out).
+     *
+     * @param object $item The configured product on the line.
+     * @param int $lineId The line.
+     *
+     * @return array<int, array{value_id: ?int, payload: ?string}>
+     *
+     * @since  2.3.0
+     */
+    public function lineRows(object $item, int $lineId): array
+    {
+        return $this->cart->configuration->rowsOf($item, $lineId);
+    }
+
     // money, rules, contributions
 
     /** @return Money What the carrier charged, before any shipping rule. @since 2.0.0 */

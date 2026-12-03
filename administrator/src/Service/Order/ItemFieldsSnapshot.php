@@ -299,21 +299,45 @@ class ItemFieldsSnapshot
                 ->where($db->quoteName('id_order_item') . ' = ' . $orderItemId),
         )->loadObjectList() ?: [];
 
+        $rows = [];
+
+        foreach ($stored as $row) {
+            $rows[(int) $row->id_item_field] = [
+                'value_id' => $row->id_item_field_value !== null ? (int) $row->id_item_field_value : null,
+                'payload' => $row->payload,
+            ];
+        }
+
+        return self::selectionOf(item: $item, rows: $rows);
+    }
+
+    /**
+     * Stored selection rows (a cart line's or an order line's) in the SAME shape the product page's request parser
+     * produces: variant fields -> selection, plain values -> optionValueIds, plugin fields -> payloads. The one split
+     * of stored rows, for both sides.
+     *
+     * @param object $item The configured item (fields + combinations) to split variant vs option.
+     * @param array<int, array{value_id: ?int, payload: ?string}> $rows The rows, by field id.
+     *
+     * @return array{selection: array, optionValueIds: array, payloads: array}
+     *
+     * @since  2.3.0
+     */
+    public static function selectionOf(object $item, array $rows): array
+    {
         $variantFieldIds = self::variantFieldIds(item: $item);
 
         $selection = [];
         $optionValueIds = [];
         $payloads = [];
 
-        foreach ($stored as $row) {
-            $fieldId = (int) $row->id_item_field;
-
-            if ($row->payload !== null) {
-                $payloads[$fieldId] = $row->payload;
+        foreach ($rows as $fieldId => $row) {
+            if ($row['payload'] !== null) {
+                $payloads[$fieldId] = $row['payload'];
             } elseif (isset($variantFieldIds[$fieldId])) {
-                $selection[$fieldId] = (int) $row->id_item_field_value;
+                $selection[$fieldId] = (int) $row['value_id'];
             } else {
-                $optionValueIds[$fieldId] = (int) $row->id_item_field_value;
+                $optionValueIds[$fieldId] = (int) $row['value_id'];
             }
         }
 
