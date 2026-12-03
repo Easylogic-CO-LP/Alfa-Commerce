@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Api\Model;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\FormfieldModel as AdminFormfieldModel;
 use Alfa\Component\Alfa\Api\Helper\ApiInclude;
@@ -65,8 +66,15 @@ class FormfieldModel extends AdminFormfieldModel
             // The field type's settings, as the form builds the field from them: a choice's options (each a
             // value and its text), min_selections and max_selections, a phone's default_region. A text stored per
             // language reads in the request's language, as the storefront form reads it (FormFieldsPlugin::prepareDom()).
-            // Read only: the field's settings are written on its edit screen.
+            // Read only: the field's settings are written on its edit screen, but for its layout and its rule below.
             $item->params = MultilingualHelper::collapseToCurrent(data: \is_array($item->params ?? null) ? $item->params : []);
+
+            // The layout its value is shown with ('' for the default) and its visibility rule (the rule builder's rule,
+            // null for none), as its form shows them; both live in the field's settings and are written by name
+            // (display_layout, showon).
+            $rule = json_decode((string) ($item->params['showon'] ?? ''), true);
+            $item->display_layout = (string) ($item->params[FieldsHelper::DISPLAY_LAYOUT] ?? '');
+            $item->showon = \is_array($rule) && $rule !== [] ? $rule : null;
         }
 
         return $item;

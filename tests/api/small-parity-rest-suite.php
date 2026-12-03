@@ -1,0 +1,323 @@
+<?php
+
+/**
+ * The administrator's small buttons and reads over REST, each run by the code the screen runs (the API parity audit's
+ * area 4): the reads of the checkout field, method and order status forms, and (as each part of the work lands) the
+ * order screen's small buttons, the queued checks, the reservations, the notifications bell, the setup checklist and
+ * the tools and system pages.
+ *
+ * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
+ * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * reads only what is committed, so the fixtures are committed: a checkout field of the run's own (unpublished, hidden
+ * in every section, its column in the customers' table made by its first save and dropped after) and an order status
+ * of the run's own (unpublished, no role, no e-mail on). Everything is removed by id on every exit path, and every
+ * table is counted again after.
+ *
+ *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
+ *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
+ *          field's settings before); showon null removes the rule alone; a layout name that cannot be one refused
+ *          (422), nothing saved
+ *   [SP2]  ★ gap 16, a payment method's read carries its shipping methods (shipments, as its pivot holds them) and
+ *          its description; a shipping method's read its description
+ *   [SP3]  ★ gap 17, an order status's Documents and Emails tabs: written by PATCH (the rules, the switches, the
+ *          layouts, a language's e-mail parts) and read back; a PATCH of one part keeps the others; parts of a
+ *          language the shop does not have refused (422), nothing saved
+ *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
+ *          held, counted on a second connection, and the run's column is gone from the customers' table
+ *
+ * Run from the site root: php administrator/components/com_alfa/tests/api/small-parity-rest-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or \define('_JEXEC', 1);
+\defined('JPATH_BASE') or \define('JPATH_BASE', getcwd());
+\defined('JDEBUG') or \define('JDEBUG', false);
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['HTTPS'] = 'on';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+CliSessionRow::watch();
+
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Session\Session;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Session\SessionInterface;
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+MailOff::engage();
+
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+// Joomla's own words, as the administrator loads them when it starts (CMSApplication::loadLibraryLanguage()).
+$app->getLanguage()->load('lib_joomla', JPATH_ADMINISTRATOR);
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->createExtensionNamespaceMap();
+
+\defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+
+$db = $container->get('DatabaseDriver');
+$p = $db->getPrefix();
+$conf = $app->getConfig();
+$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
+    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
+    'database' => $conf->get('db'), 'prefix' => $p,
+]);
+
+$pass = 0;
+$fail = 0;
+
+function check(string $what, $got, $want): void
+{
+    global $pass, $fail;
+
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+}
+
+echo "The administrator's small buttons and reads over REST\n", str_repeat('=', 70), "\n";
+
+/** Every table's row count, on the second connection. */
+$census = static function () use ($oracle, $p): array {
+    $out = [];
+
+    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
+        if (str_contains($table, 'session')) {
+            continue;
+        }
+
+        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
+    }
+
+    return $out;
+};
+
+$before = $census();
+$run = 'SP' . strtoupper(bin2hex(random_bytes(3)));
+$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
+$api = ApiCall::open($db, (string) $app->get('secret'));
+register_shutdown_function(static fn () => $api->close());
+$languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
+$defaultTag = MultilingualHelper::getDefaultLanguageTag();
+
+/** The language tables of a record kind: <table>_<language> holding its key. */
+$languageTables = static function (string $table, string $key) use ($db): array {
+    return array_values(array_filter($db->setQuery("SHOW TABLES LIKE '" . $db->getPrefix() . str_replace('_', '\\_', $table) . "\\_%'")->loadColumn() ?: [], static function (string $one) use ($db, $key): bool {
+        if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $one)) {
+            return false;
+        }
+
+        return \in_array($key, $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($one))->loadColumn() ?: [], true);
+    }));
+};
+$fieldTexts = $languageTables('alfa_form_fields', 'id_formfield');
+$statusTexts = $languageTables('alfa_orders_statuses', 'id_orderstatus');
+
+$logs = [];
+
+/** One request as a REST client sends it, its PHP problems kept. */
+$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
+    $answer = $api->request($method, $route, $body, raw: true);
+    $logs[] = $answer['log'];
+
+    return $answer;
+};
+
+$userInfoColumns = static fn (): array => array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM ' . $oracle->quoteName($p . 'alfa_user_info'))->loadColumn() ?: []);
+$fieldColumn = 'sp_' . strtolower($run) . '_note';
+
+// The run's rows, removed by id on every exit path. An empty list skips its statement.
+$owned = ['fields' => [], 'statuses' => []];
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $since, $api, $fieldColumn, $userInfoColumns): void {
+    $logged = [];
+
+    foreach (array_map('intval', $owned['fields']) as $field) {
+        foreach ($fieldTexts as $table) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_formfield = {$field}")->execute();
+        }
+
+        $db->setQuery("DELETE FROM `{$p}alfa_form_fields_users` WHERE field_id = {$field}")->execute();
+        $db->setQuery("DELETE FROM `{$p}alfa_form_fields_usergroups` WHERE field_id = {$field}")->execute();
+        $db->setQuery("DELETE FROM `{$p}alfa_form_fields` WHERE id = {$field}")->execute();
+        $logged[] = $field;
+    }
+
+    $owned['fields'] = [];
+
+    // The column the field's first save made in the customers' table.
+    if (\in_array($fieldColumn, $userInfoColumns(), true)) {
+        $db->setQuery('ALTER TABLE ' . $db->quoteName($p . 'alfa_user_info') . ' DROP COLUMN ' . $db->quoteName($fieldColumn))->execute();
+    }
+
+    foreach (array_map('intval', $owned['statuses']) as $status) {
+        foreach ($statusTexts as $table) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_orderstatus = {$status}")->execute();
+        }
+
+        $db->setQuery("DELETE FROM `{$p}alfa_orderstatus_recipients` WHERE id_orderstatus = {$status}")->execute();
+        $db->setQuery("DELETE FROM `{$p}alfa_orders_statuses` WHERE id = {$status}")->execute();
+        $logged[] = $status;
+    }
+
+    $owned['statuses'] = [];
+
+    // What the API's writes wrote to Joomla's action log as the run's user.
+    if ($logged !== []) {
+        $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $api->userId
+            . ' AND log_date >= ' . $db->quote($since))->execute();
+    }
+};
+register_shutdown_function($teardown);
+
+$attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
+$errors = static fn (array $answer): array => array_map(
+    static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''),
+    (array) ($answer['json']['errors'] ?? []),
+);
+$count = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResult();
+$column = static fn (string $sql): array => array_map('intval', $oracle->setQuery($sql)->loadColumn() ?: []);
+
+try {
+    // [SP1] A checkout field of the run's own: a text field, unpublished, hidden in every section, named in every
+    // language, with a setting of its type's.
+    $field = (object) ['group_id' => 0, 'type' => 'text', 'params' => (string) json_encode(['maxlength' => '40', 'display_layout' => '', 'showon' => '']),
+        'field_name' => $fieldColumn, 'registration' => 0, 'billing' => 0, 'shipping' => 0, 'unique' => 0, 'ordering' => 0, 'created_by' => 0, 'state' => 0];
+    $db->insertObject('#__alfa_form_fields', $field, 'id');
+    $owned['fields'][] = $fieldId = (int) $field->id;
+
+    foreach ($fieldTexts as $table) {
+        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_formfield, name, field_label) VALUES (' . $fieldId . ', ' . $db->quote($run . ' note') . ', ' . $db->quote($run . ' note') . ')')->execute();
+    }
+
+    $fieldRoute = 'v1/alfa/formfields/' . $fieldId;
+    $storedParams = static fn (): array => json_decode((string) $oracle->setQuery("SELECT params FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}")->loadResult(), true) ?: [];
+    $rule = ['action' => 'show', 'match' => 'all', 'rules' => [['operand' => $fieldId . '.value', 'operator' => '=', 'value' => ['yes']]]];
+    $written = $ask('PATCH', $fieldRoute, ['display_layout' => 'suite', 'showon' => $rule]);
+    $read = $attributes($ask('GET', $fieldRoute));
+    check('[SP1] ★ the layout and the rule written by name and read back; the type\'s setting kept', [
+        $written['status'], $errors($written), $read['display_layout'] ?? 'absent', $read['showon'] ?? 'absent', (string) ($read['params']['maxlength'] ?? ''),
+    ], [200, [], 'suite', $rule, '40']);
+
+    $other = $ask('PATCH', $fieldRoute, ['ordering' => 3]);
+    $kept = $storedParams();
+    check('[SP1] ★ a PATCH of another key keeps the layout, the rule and the type\'s setting', [
+        $other['status'], $kept['display_layout'] ?? 'absent', json_decode((string) ($kept['showon'] ?? ''), true), $kept['maxlength'] ?? 'absent',
+    ], [200, 'suite', $rule, '40']);
+
+    $ruleOff = $ask('PATCH', $fieldRoute, ['showon' => null]);
+    $badLayout = $ask('PATCH', $fieldRoute, ['display_layout' => 'no such/layout']);
+    $after = $storedParams();
+    check('[SP1] showon null removes the rule alone; a layout name that cannot be one refused (422), nothing saved', [
+        $ruleOff['status'], $after['showon'] ?? 'absent', $after['display_layout'] ?? 'absent', $badLayout['status'], ApiCall::errorTitle($badLayout) !== '',
+    ], [200, '', 'suite', 422, true]);
+
+    // [SP2] The first payment method and the first shipping method, read as they stand.
+    $payment = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_payments`")->loadResult();
+    $shipment = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_shipments`")->loadResult();
+
+    if ($payment > 0) {
+        $method = $attributes($ask('GET', 'v1/alfa/paymentmethods/' . $payment));
+        $shipments = array_map('intval', (array) ($method['shipments'] ?? []));
+        sort($shipments);
+        check('[SP2] ★ a payment method\'s read: its shipping methods as its pivot holds them, its description', [
+            $shipments, \is_string($method['description'] ?? null),
+        ], [$column("SELECT shipment_id FROM `{$p}alfa_payment_shipments` WHERE payment_id = {$payment} ORDER BY shipment_id"), true]);
+    } else {
+        echo "  note [SP2] the shop has no payment method; the payment arm is not run\n";
+    }
+
+    if ($shipment > 0) {
+        check('[SP2] ★ a shipping method\'s read: its description', \is_string($attributes($ask('GET', 'v1/alfa/shipmentmethods/' . $shipment))['description'] ?? null), true);
+    }
+
+    // [SP3] An order status of the run's own: unpublished, no role, nothing e-mailed, named in every language.
+    $status = (object) ['color' => '#ffffff', 'bg_color' => '#123456', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0, 'is_completed' => 0,
+        'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
+        'email_layout_admin' => 'emails.order.default', 'issues_doc_rules' => '[]', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0,
+        'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0, 'state' => 0, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
+        'modified_by' => 0, 'ordering' => 0];
+    $db->insertObject('#__alfa_orders_statuses', $status, 'id');
+    $owned['statuses'][] = $statusId = (int) $status->id;
+
+    foreach ($statusTexts as $table) {
+        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_orderstatus, name, name_customer) VALUES (' . $statusId . ', ' . $db->quote($run . ' status') . ', ' . $db->quote($run . ' status') . ')')->execute();
+    }
+
+    $statusRoute = 'v1/alfa/orderstatuses/' . $statusId;
+    $parts = ['subject' => $run . ' subject', 'intro' => '<p>' . $run . ' intro</p>'];
+    $settings = ['requires_paid' => 1, 'allow_unpaid_exception' => 1, 'documents_require_paid' => 1, 'attach_document_pdf' => 1, 'grants_downloads' => 1, 'issues_delivery_note' => 1];
+    $patched = $ask('PATCH', $statusRoute, $settings + ['email_layout_admin' => 'emails.order.default', 'email_positions_customer' => [$defaultTag => $parts]]);
+    $statusRead = $attributes($ask('GET', $statusRoute));
+    check('[SP3] ★ the Documents tab\'s switches, the layouts and a language\'s e-mail parts written by PATCH and read back', [
+        $patched['status'], $errors($patched), array_map('intval', array_intersect_key($statusRead, $settings)), $statusRead['issues_doc_rules'] ?? 'absent',
+        [$statusRead['email_layout_customer'] ?? 'absent', $statusRead['email_layout_admin'] ?? 'absent'], $statusRead['email_positions_customer'][$defaultTag] ?? 'absent',
+        \is_array($statusRead['email_positions_admin'] ?? null),
+    ], [200, [], $settings, [], ['emails.order.default', 'emails.order.default'], $parts, true]);
+
+    $onePart = $ask('PATCH', $statusRoute, ['email_positions_customer' => [$defaultTag => ['subject' => $run . ' changed']]]);
+    $foreign = $ask('PATCH', $statusRoute, ['email_positions_customer' => ['xx_yy' => ['subject' => 'x']]]);
+    $flat = $ask('PATCH', $statusRoute, ['email_positions_customer' => ['subject' => 'x']]);
+    check('[SP3] ★ a PATCH of one part keeps the others; a language the shop does not have, or parts without a language, refused (422)', [
+        $onePart['status'], $attributes($ask('GET', $statusRoute))['email_positions_customer'][$defaultTag] ?? 'absent', $foreign['status'], $flat['status'],
+    ], [200, ['subject' => $run . ' changed', 'intro' => '<p>' . $run . ' intro</p>'], 422, 422]);
+} catch (\Throwable $e) {
+    check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
+} finally {
+    $teardown();
+    $api->close();
+}
+
+// [SP9]
+check('[SP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
+$after = $census();
+$moved = [];
+
+foreach ($before as $key => $countBefore) {
+    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
+        $moved[$key] = [$countBefore, $after[$key] ?? null];
+    }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [SP9] {$busy}\n";
+}
+
+check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[SP9] the run\'s column is gone from the customers\' table', \in_array($fieldColumn, $userInfoColumns(), true), false);
+
+echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);

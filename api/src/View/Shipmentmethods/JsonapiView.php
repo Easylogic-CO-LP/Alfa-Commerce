@@ -34,6 +34,7 @@ class JsonApiView extends BaseApiView
     protected $fieldsToRenderItem = [
         'id',
         'name',
+        'description',
         'type',
         'color',
         'bg_color',
