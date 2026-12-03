@@ -25,10 +25,14 @@
  *         ProvidesState, and no layout of a product's field writes data-state-;
  *   [ST5] the rules survive the field loader's guard as drawn (ItemFieldsHelper::resolveEffectiveShowon()), and the
  *         Choice field's list offers Choose with an empty value.
+ *   [ST6] ★ a field whose plugin is unavailable is not drawn, and a condition on it is skipped alike: the browser
+ *         finds no element for it, the server leaves it out of its state (ItemConfigurationHelper::isDrawn()),
+ *         whatever a request sends for it. A field whose rule reads only it shows on both sides on every choice.
  *
  * The product, its fields and its choices are made in memory: nothing is read from or written to a database, no cart
  * is opened and no stock is touched. Joomla is not booted: its vendor folder is read for its framework classes, Text
- * answers the key. Needs node.
+ * answers the key, and the plugin list is tests/item/plugin-list-without-joomla.php (every field plugin boots but the
+ * one named gone, which is not installed). Needs node.
  *
  *   php tests/item/item-showon-twins-suite.php joomla=<docroot>     (from the repository)
  *
@@ -68,7 +72,12 @@ namespace {
 
     $repository = \dirname(__DIR__, 2);
 
+    require_once __DIR__ . '/plugin-list-without-joomla.php';
+
     foreach ([
+        'administrator/src/Plugin/PluginId.php',
+        'administrator/src/Plugin/PluginUnavailable.php',
+        'administrator/src/Plugin/LoadedPlugin.php',
         'site/src/Service/FieldState/StateBag.php',
         'site/src/Service/FieldState/ProvidesState.php',
         'site/src/Service/FieldState/EnumerableFieldState.php',
@@ -95,6 +104,10 @@ namespace {
     use Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder;
     use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
     use Joomla\Registry\Registry;
+
+    // A plugin that is not installed is logged once per request; with no Joomla there is no log to write to, so the
+    // suite's one missing plugin counts as logged already.
+    (new \ReflectionProperty(ItemConfigurationHelper::class, 'unavailableLogged'))->setValue(null, ['gone' => true]);
 
     $pass = 0;
     $fail = 0;
@@ -134,6 +147,9 @@ namespace {
     //   15 Note        radios, shows while Gift wrap is No, or while Ribbon is not Red and Card is Small
     //   16 Seal        radios, shows while Ribbon is ready (a fact no field publishes) and Gift wrap is Yes
     //   17 Packaging   radios, required, no rule
+    //   18 Engraving   a field whose plugin is not installed (type gone): the page does not draw it
+    //   19 Font        radios, shows while Engraving is Yes (a rule on the undrawn field alone)
+    //   20 Gift note   radios, shows while Engraving is not empty and Gift wrap is Yes
     $definitions = [
         10 => ['name' => 'Size', 'mode' => 'radio', 'values' => [1001 => 'S', 1002 => 'M'], 'variant' => true],
         11 => ['name' => 'Gift wrap', 'mode' => 'radio', 'values' => [1101 => 'Yes', 1102 => 'No'], 'required' => true, 'rule' => rule([leaf('10.value', 1001)])],
@@ -143,6 +159,9 @@ namespace {
         15 => ['name' => 'Note', 'mode' => 'radio', 'values' => [1501 => 'Printed', 1502 => 'Handwritten'], 'rule' => rule([leaf('11.value', 1102), rule([leaf('12.value', 1201, '!='), leaf('13.value', 1301)])], 'any')],
         16 => ['name' => 'Seal', 'mode' => 'radio', 'values' => [1601 => 'Wax'], 'rule' => rule([leaf('12.ready', 1), leaf('11.value', 1101)])],
         17 => ['name' => 'Packaging', 'mode' => 'radio', 'values' => [1701 => 'Box', 1702 => 'Bag'], 'required' => true],
+        18 => ['name' => 'Engraving', 'mode' => 'radio', 'values' => [1801 => 'Yes'], 'type' => 'gone'],
+        19 => ['name' => 'Font', 'mode' => 'radio', 'values' => [1901 => 'Serif'], 'rule' => rule([leaf('18.value', 1801)])],
+        20 => ['name' => 'Gift note', 'mode' => 'radio', 'values' => [2001 => 'Card'], 'rule' => rule([leaf('18.value', null, '!empty'), leaf('11.value', 1101)])],
     ];
     $required = [11, 12, 17];
     $rank = 0;
@@ -158,7 +177,7 @@ namespace {
     foreach ($definitions as $fieldId => $definition) {
         $field = (object) [
             'id' => $fieldId,
-            'type' => 'choice',
+            'type' => $definition['type'] ?? 'choice',
             'display_name' => $definition['name'],
             'required' => !empty($definition['required']) ? 1 : 0,
             'informational' => 0,
@@ -177,8 +196,13 @@ namespace {
     is_same(
         '[ST5] the rules survive the field loader\'s guard as drawn',
         array_keys(array_filter($fields, static fn (object $field): bool => isset($field->params_decoded['showon']))),
-        [11, 12, 13, 14, 15, 16],
+        [11, 12, 13, 14, 15, 16, 19, 20],
     );
+
+    // The fields the page draws, as the product page asks each field's plugin to draw it (ItemModel skips one whose
+    // plugin cannot be booted).
+    $drawn = array_filter($fields, static fn (object $field): bool => ItemConfigurationHelper::isDrawn(field: $field));
+    is_same('[ST6] fixture: the page draws every field but Engraving', array_keys(array_diff_key($fields, $drawn)), [18]);
 
     $item = (object) [
         'id' => 1,
@@ -192,14 +216,14 @@ namespace {
     // server for no new page here, the drawn cases are that page.
     $layouts = $repository . '/plugins/alfa-item-fields/choice/tmpl/';
 
-    $page = static function (array $choices) use ($item, $fields, $definitions, $required, $layouts): string {
+    $page = static function (array $choices) use ($item, $drawn, $definitions, $required, $layouts): string {
         $item->variant = (object) ['variantFieldIds' => [10], 'selection' => isset($choices[10]) ? [10 => $choices[10]] : []];
         $item->selectedOptionValueIds = array_values(array_diff_key($choices, [10 => true]));
         $bag = StateBagBuilder::fromItem($item);
         $html = '<div class="item-container" data-item-id="1"><form class="item-buy-form" data-item-form action="add" method="post">'
             . '<input type="hidden" name="item_id" value="1"><div class="item-fields-surfaces">';
 
-        foreach ($fields as $fieldId => $field) {
+        foreach ($drawn as $fieldId => $field) {
             $definition = $definitions[$fieldId];
             $ids = array_keys($definition['values']);
             $displayData = [
@@ -275,7 +299,8 @@ namespace {
     };
 
     // THE GRID. Every answer of the fields the rules read (none, or each value), and a value for every other field,
-    // so each case sends something for every field the rules could hide. Packaging is answered or not.
+    // so each case sends something for every field the rules could hide. Packaging is answered or not; Engraving,
+    // which the page does not draw, is sent or not (a request the page did not make).
     $grid = [];
 
     foreach ([null, 1001, 1002] as $size) {
@@ -283,7 +308,12 @@ namespace {
             foreach ([null, 1201, 1202] as $ribbon) {
                 foreach ([null, 1301, 1302] as $card) {
                     foreach ([null, 1701] as $packaging) {
-                        $grid[] = array_filter([10 => $size, 11 => $wrap, 12 => $ribbon, 13 => $card, 14 => 1401, 15 => 1501, 16 => 1601, 17 => $packaging]);
+                        foreach ([null, 1801] as $engraving) {
+                            $grid[] = array_filter([
+                                10 => $size, 11 => $wrap, 12 => $ribbon, 13 => $card, 14 => 1401, 15 => 1501, 16 => 1601,
+                                17 => $packaging, 18 => $engraving, 19 => 1901, 20 => 2001,
+                            ]);
+                        }
                     }
                 }
             }
@@ -291,15 +321,22 @@ namespace {
     }
 
     $cases = [];
+    $fontPainted = 0;
 
     foreach ($grid as $index => $choices) {
         // Drawn: the page as the server draws it with these choices, the engine starting from its first paint.
-        $cases[] = ['id' => 'drawn-' . $index, 'tree' => $tree($page($choices)), 'choose' => []];
+        $html = $page($choices);
+        $cases[] = ['id' => 'drawn-' . $index, 'tree' => $tree($html), 'choose' => []];
 
-        // Live: a page with no choice, the customer making them in the page's order.
+        // The first paint, before any script runs: Font's rule reads only the undrawn Engraving.
+        if (preg_match('/<div[^>]*data-showon-name="19"[^>]*>/', $html, $wrapper) && str_contains($wrapper[0], 'data-showon-off')) {
+            $fontPainted++;
+        }
+
+        // Live: a page with no choice, the customer making them in the page's order, on the fields it draws.
         $live = [];
 
-        foreach ($choices as $fieldId => $valueId) {
+        foreach (array_intersect_key($choices, $drawn) as $fieldId => $valueId) {
             $live[] = [($fieldId === 10 ? 'sel' : 'opt') . '[' . $fieldId . ']', (string) $valueId];
         }
 
@@ -374,14 +411,15 @@ namespace {
         return $out;
     };
 
-    $tally = ['off' => [0, 0], 'sent' => [0, 0], 'button' => [0, 0], 'hidden' => [], 'dropped' => 0, 'kept' => 0, 'asked' => 0, 'excused' => 0];
+    $tally = ['off' => [0, 0], 'sent' => [0, 0], 'button' => [0, 0], 'hidden' => [], 'dropped' => 0, 'kept' => 0, 'asked' => 0, 'excused' => 0, 'font' => [0, 0], 'note' => [0, 0]];
     $mismatches = [];
 
     foreach ($browser as $result) {
         [$mode, $index] = explode('-', (string) $result['id'], 2);
         $choices = $grid[(int) $index];
         $hidden = ItemConfigurationHelper::hiddenFields(item: $item, request: $request($choices));
-        $kept = $answers(ItemConfigurationHelper::withoutFields(request: $request($choices), fieldIds: $hidden));
+        // What the server keeps of the fields the page draws: a field it does not draw sends nothing from the page.
+        $kept = array_intersect_key($answers(ItemConfigurationHelper::withoutFields(request: $request($choices), fieldIds: $hidden)), $drawn);
         $hiddenIds = array_keys($hidden);
         sort($hiddenIds);
         $missing = [];
@@ -400,7 +438,11 @@ namespace {
 
         sort($missing);
         $tally['asked'] += \count($missing);
-        $tally['dropped'] += \count($answers($request($choices))) - \count($kept);
+        $tally['dropped'] += \count(array_intersect_key($answers($request($choices)), $drawn)) - \count($kept);
+        $tally['font'][0] += \in_array(19, $result['off'], true) ? 1 : 0;
+        $tally['font'][1] += isset($hidden[19]) ? 1 : 0;
+        $tally['note'][0] += \in_array(20, $result['off'], true) ? 1 : 0;
+        $tally['note'][1] += isset($hidden[20]) ? 1 : 0;
         $tally['kept'] += \count($kept);
         $tally['hidden'][implode(',', $hiddenIds)] = true;
 
@@ -428,16 +470,24 @@ namespace {
     is_same('[ST2] ★ what the browser sends is what the server keeps of a request sending every field', $tally['sent'][1], 0);
     is_same('[ST3] ★ the add button asks for the required fields that show and lack a value, and for no hidden one', $tally['button'][1], 0);
     is_same(
-        '[ST1] the grid reaches the cases it is for: values dropped and kept, required fields asked for and excused, a chain of three hidden at once',
-        [$tally['dropped'] > 0, $tally['kept'] > 0, $tally['asked'] > 0, $tally['excused'] > 0, isset($tally['hidden']['12,13,14,16'])],
+        '[ST1] the grid reaches the cases it is for: values dropped and kept, required fields asked for and excused, a chain hiding five at once',
+        [$tally['dropped'] > 0, $tally['kept'] > 0, $tally['asked'] > 0, $tally['excused'] > 0, isset($tally['hidden']['12,13,14,16,20'])],
         [true, true, true, true, true],
+    );
+
+    // [ST6] A condition on Engraving, which the page does not draw, is skipped on both sides: Font, whose rule reads
+    // only Engraving, shows on every choice in the browser and on the server, and Gift note follows Gift wrap.
+    is_same(
+        '[ST6] ★ a field whose rule reads only the undrawn Engraving shows on both sides on every choice, from the first paint; one that also reads Gift wrap hides on both sides alike',
+        [$tally['font'], $fontPainted, $tally['note'][0] === $tally['note'][1], $tally['note'][0] > 0],
+        [[0, 0], 0, true, true],
     );
 
     // [ST4] A fact other than a field's value: skipped on both sides. Seal (16) reads Ribbon's "ready", which neither
     // side has, beside Gift wrap: it shows exactly while Gift wrap is Yes.
     $sealAlone = (object) ['id' => 1, 'combinations' => [], 'fields' => [
-        (object) ['id' => 12, 'values' => [(object) ['id' => 1201]], 'params_decoded' => []],
-        (object) ['id' => 16, 'values' => [(object) ['id' => 1601]], 'params_decoded' => ['showon' => json_encode(rule([leaf('12.ready', 1)]))]],
+        (object) ['id' => 12, 'type' => 'choice', 'values' => [(object) ['id' => 1201]], 'params_decoded' => []],
+        (object) ['id' => 16, 'type' => 'choice', 'values' => [(object) ['id' => 1601]], 'params_decoded' => ['showon' => json_encode(rule([leaf('12.ready', 1)]))]],
     ]];
     is_same(
         '[ST4] ★ a rule on a fact no field publishes is judged by its other conditions; alone, it hides nothing',
