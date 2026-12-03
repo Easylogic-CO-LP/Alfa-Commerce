@@ -23,10 +23,11 @@ use Alfa\Component\Alfa\Api\Helper\ApiInclude;
  *
  * @since  2.3.0
  */
-class PlaceModel extends AdminPlaceModel
+class PlaceModel extends AdminPlaceModel implements AnswersItem
 {
     /**
-     * Get the place with its name resolved to the current language; what the countries and regions list gave it
+     * The record as the REST API answers it (the administrator's getItem() stays the one every method reads):
+     * get the place with its name resolved to the current language; what the countries and regions list gave it
      * (source_record) is the import's and is not answered.
      *
      * @param int|null $pk The record id.
@@ -35,9 +36,9 @@ class PlaceModel extends AdminPlaceModel
      *
      * @since  2.3.0
      */
-    public function getItem($pk = null)
+    public function getApiItem($pk = null)
     {
-        $item = parent::getItem($pk);
+        $item = $this->getItem($pk);
 
         if ($item && !empty($item->id)) {
             unset($item->source_record);

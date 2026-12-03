@@ -11,15 +11,15 @@ namespace Alfa\Component\Alfa\Api\View\Labels;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Labels view: the shop's labels as the Labels screen keeps them.
  *
  * @since  2.3.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
     use ListsTranslations;
 

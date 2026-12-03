@@ -624,7 +624,7 @@ try {
             thrown(static fn () => $read->invoke($itemsController, ['featured' => 'yes'])),
             str_starts_with(thrown(static fn () => $read->invoke($itemsController, ['featured' => ['1']])), RequestValueRefused::class),
         ];
-        $apiItem = $apiFactory->createModel('Item', 'Api', ['ignore_request' => true])->getItem($p1);
+        $apiItem = $apiFactory->createModel('Item', 'Api', ['ignore_request' => true])->getApiItem($p1);
         $rest['item'] = [(int) ($apiItem->featured ?? -1), (int) (($factory->createModel('Category', 'Administrator', ['ignore_request' => true])->getItem($c1))->featured ?? -1)];
     } catch (\Throwable $e) {
         $rest['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();

@@ -19,14 +19,16 @@ use Alfa\Component\Alfa\Api\Helper\ApiInclude;
  * API Tax model: the admin model plus resolved translations.
  *
  * Admin getItem() leaves translatable fields to the form layer (per-language
- * keys); an API item response needs them resolved in the request language.
+ * keys); an API item response needs them resolved in the request language,
+ * which getApiItem() does for the answer alone.
  *
  * @since  2.0.0
  */
-class TaxModel extends AdminTaxModel
+class TaxModel extends AdminTaxModel implements AnswersItem
 {
     /**
-     * Get the item with translatable fields resolved to the current language.
+     * The record as the REST API answers it (the administrator's getItem() stays the one every method reads):
+     * get the item with translatable fields resolved to the current language.
      *
      * @param int|null $pk The record id.
      *
@@ -34,9 +36,9 @@ class TaxModel extends AdminTaxModel
      *
      * @since  2.0.0
      */
-    public function getItem($pk = null)
+    public function getApiItem($pk = null)
     {
-        $item = parent::getItem($pk);
+        $item = $this->getItem($pk);
 
         if ($item && !empty($item->id)) {
             foreach (['name', 'desc'] as $field) {

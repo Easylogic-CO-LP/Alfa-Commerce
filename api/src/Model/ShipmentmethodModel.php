@@ -25,7 +25,7 @@ use Joomla\CMS\Table\Table;
  *
  * @since  2.0.0
  */
-class ShipmentmethodModel extends AdminShipmentModel
+class ShipmentmethodModel extends AdminShipmentModel implements AnswersItem
 {
     /**
      * The shipping method's table: the administrator's Shipment table.
@@ -50,7 +50,8 @@ class ShipmentmethodModel extends AdminShipmentModel
     }
 
     /**
-     * Get the item with the per-language translation map attached.
+     * The record as the REST API answers it (the administrator's getItem() stays the one every method reads):
+     * get the item with the per-language translation map attached.
      *
      * @param int|null $pk The record id.
      *
@@ -58,9 +59,9 @@ class ShipmentmethodModel extends AdminShipmentModel
      *
      * @since  2.0.0
      */
-    public function getItem($pk = null)
+    public function getApiItem($pk = null)
     {
-        $item = parent::getItem($pk);
+        $item = $this->getItem($pk);
 
         // Every content language's texts, only when the read asks for them (include=translations).
         if ($item && !empty($item->id) && ApiInclude::asks(ApiInclude::TRANSLATIONS)) {

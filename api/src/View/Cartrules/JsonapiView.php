@@ -11,18 +11,19 @@ namespace Alfa\Component\Alfa\Api\View\Cartrules;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
 use Alfa\Component\Alfa\Api\View\PublishesStoredFigures;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Cartrules view
  *
  * @since  1.0.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
+
     use ListsRequestTasks;
     use ListsTranslations;
     use PublishesStoredFigures;

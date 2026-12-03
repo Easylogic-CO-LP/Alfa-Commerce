@@ -50,6 +50,9 @@
  *          ActionRegistry), with no PHP problem; refused: no once
  *          (422 /once), fields a list (422 /fields), an action the plugin does not offer (422), a payment of another
  *          order (404)
+ *   [OP12] ★ an order's delivery details changed by PATCH: the order's change history gets the entry the order
+ *          screen's save writes (order.edited, the field from its stored text to the new); GET answers what the PATCH
+ *          answered, and every other attribute as before the change
  *   [OP11] no PHP warning or error in any request; nothing of the run is left: the tables the run reaches hold the rows
  *          they held, and the shop's default series are its own again
  *
@@ -716,6 +719,27 @@ try {
         'an action it does not offer' => 422,
         'a payment of another order' => 404,
     ]);
+
+    // [OP12] o2's delivery details changed by PATCH: the order's change history as the order screen's save writes it
+    // (OrderModel::logOrderChanges(), reading the order as stored before the change), and the read unchanged beside it.
+    $orderRoute = "v1/alfa/orders/{$o2}";
+    $detailed = $ask('PATCH', $orderRoute, [FieldsHelper::FIELDS_KEY => $fields]);
+    $before = $ask('GET', $orderRoute);
+    $edited = $ask('PATCH', $orderRoute, [FieldsHelper::FIELDS_KEY => [$textField => $run . ' moved on']]);
+    $after = $ask('GET', $orderRoute);
+    $entry = $db->setQuery("SELECT event, summary, context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$o2} AND event = 'order.edited' ORDER BY id DESC LIMIT 1")->loadAssoc() ?: [];
+    $context = json_decode((string) ($entry['context'] ?? ''), true);
+    $k->check('[OP12] ★ a PATCH of the delivery details: 200, the history entry the screen writes (order.edited, the field from its stored text to the new)', [
+        (int) $detailed['status'], (int) $edited['status'], (string) ($entry['event'] ?? ''),
+        \in_array($textField, explode(', ', substr((string) ($entry['summary'] ?? ''), \strlen('Edited: '))), true),
+        \is_array($context) ? ($context[$textField] ?? null) : null,
+    ], [200, 200, 'order.edited', true, ['from' => $asStored($run . ' ' . $textField), 'to' => $asStored($run . ' moved on')]]);
+    $unchanged = static fn (array $answer): array => array_diff_key($attributes($answer), array_flip(['delivery_address', 'invoice_address', 'modified', 'modified_by']));
+    $k->check('[OP12] ★ the read: GET answers what the PATCH answered, and every attribute but the details and the time of the change as before it', [
+        json_encode($attributes($after)) === json_encode($attributes($edited)),
+        json_encode($unchanged($after)) === json_encode($unchanged($before)),
+        (string) ($attributes($after)['delivery_address'][$textField] ?? ''),
+    ], [true, true, $asStored($run . ' moved on')]);
 } catch (Throwable $e) {
     $k->check('[run] the run went through', $e::class . ': ' . $e->getMessage(), '');
 }
