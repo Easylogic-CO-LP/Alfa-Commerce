@@ -56,10 +56,10 @@
  *         beside the unit it priced, and the card's price combination is the variant it opens on (the variants are
  *         made of the values of a choice field of the run, so the card resolves one).
  *   [SC14] ★ the reach counts the product for both rules, and the Reach list names the variant each takes alone or
- *         leaves out; two rules stack on the product only through a unit both take in; the saved rule answers its
- *         units; a variant under Products while Except: products names it is saved with the warning that names the
- *         product and the variant, reaches nothing and counts the product as excluded by the rule; a variant that is
- *         not the product's is refused, naming it.
+ *         leaves out, by its values' names as the rule's variant picker shows it; two rules stack on the product only
+ *         through a unit both take in; the saved rule answers its units; a variant under Products while Except:
+ *         products names it is saved with the warning that names the product and the variant, reaches nothing and
+ *         counts the product as excluded by the rule; a variant that is not the product's is refused, naming it.
  *   [SC15] ★ a variant a rule names alone is not removed from under it, naming the rule; a variant a rule only leaves
  *         out, or names beside another product, is removed, its rows going with it and the rule's other rows staying.
  *   [SC16] ★ a save of the Options that changes what makes a product new (A product counts as new for, Counted from)
@@ -758,16 +758,25 @@ try {
     [$vOne, $vTwo] = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$pVar} ORDER BY id")->loadColumn());
 
     // The card resolves the variant it opens on from the values a variant is made of: a choice field of the run, one
-    // value for each variant. A field reaches a product only through the values of its variants, so no other product
-    // is offered it. A docroot that still has the field's key column (NOT NULL, unique) gets a word of the run there.
+    // value for each variant, named in every content language as a value is, so the rule's variant picker, its Reach
+    // list and its warnings call each variant by the name staff gave it. A field reaches a product only through the
+    // values of its variants, so no other product is offered it. A docroot that still has the field's key column
+    // (NOT NULL, unique) gets a word of the run there.
     $fieldKey = \in_array('field_name', $db->setQuery("SHOW COLUMNS FROM `{$p}alfa_item_fields`")->loadColumn(), true) ? ['field_name' => 'ds_' . $run] : [];
     $variantField = (object) ($fieldKey + ['type' => 'choice', 'params' => '{}', 'state' => 1, 'ordering' => 0]);
     $db->insertObject('#__alfa_item_fields', $variantField, 'id');
+    $variantNames = [];
 
     foreach ([$vOne, $vTwo] as $ordering => $variant) {
         $variantValue = (object) ['item_field_id' => (int) $variantField->id, 'params' => '{}', 'state' => 1, 'ordering' => $ordering];
         $db->insertObject('#__alfa_item_field_values', $variantValue, 'id');
         $db->setQuery("INSERT INTO `{$p}alfa_item_combination_values` (combination_id, value_id) VALUES ({$variant}, " . (int) $variantValue->id . ')')->execute();
+        $variantNames[$variant] = 'DS value ' . ($ordering + 1) . ' ' . $run;
+
+        foreach (MultilingualHelper::getLanguageTags() as $tag) {
+            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_item_field_values_' . MultilingualHelper::normaliseTag(tag: $tag)) . ' (id_item_field_value, name, alias) VALUES ('
+                . (int) $variantValue->id . ', ' . $db->quote($variantNames[$variant]) . ', ' . $db->quote('ds-value-' . ($ordering + 1) . '-' . $run) . ')')->execute();
+        }
     }
 
     /** Each unit of the product as the index's path and the cart's path price it: after discounts as a share of its base
@@ -891,6 +900,7 @@ try {
     }
 
     $variantRules['ids'] = ['d7' => $d7, 'd8' => $d8, 'var' => $pVar, 'one' => $vOne, 'two' => $vTwo, 'apply' => $vApply];
+    $variantRules['names'] = [$variantNames[$vOne], $variantNames[$vTwo]];
 
     // [SC16] a save of the Options that changes what makes a product new, as System - Alfa Commerce Sync follows it:
     // the run's products are unmarked, the save followed, and the ones marked owed read. The product made thirty days
@@ -1045,6 +1055,7 @@ if (isset($result['error'])) {
     echo "\na rule naming a variant\n";
     $vr = $result['variantRules'];
     ['d7' => $d7, 'd8' => $d8, 'var' => $pVar, 'one' => $vOne, 'two' => $vTwo, 'apply' => $vApply] = $vr['ids'];
+    [$nameOne, $nameTwo] = $vr['names'];
     check('[SC13] ★ the rule naming the first variant alone (10%) prices that variant: nine tenths of its base after discounts, by that rule alone', $vr['units']['one'], [0.9, [$d7]]);
     check('[SC13] ★ the rule naming the product whole (30%) and excepting the second variant prices the product itself: seven tenths of its base, by that rule alone', $vr['units']['itself'], [0.7, [$d8]]);
     check('[SC13] ★ the second variant takes neither rule and keeps the price it had before them', $vr['units']['two'], [true, []]);
@@ -1064,13 +1075,13 @@ if (isset($result['error'])) {
     }
 
     check('[SC14] ★ the reach counts the product for both rules', $vr['reach'], [true, true]);
-    check('[SC14] ★ the Reach list names the variant the first rule takes alone and the variant the second leaves out', $vr['notes'], [[$pVar => ['only' => ['#' . $vOne], 'except' => []]], [$pVar => ['only' => [], 'except' => ['#' . $vTwo]]]]);
+    check('[SC14] ★ the Reach list names the variant the first rule takes alone and the variant the second leaves out, by its values\' names as the variant picker shows it', $vr['notes'], [[$pVar => ['only' => [$nameOne], 'except' => []]], [$pVar => ['only' => [], 'except' => [$nameTwo]]]]);
     check('[SC14] ★ two rules stack on a product only through a unit both take in: none between the rule naming the first variant and the one naming the second, none between the rule excepting the second and the one naming it, one product between the two rules taking the first',
         $vr['stacks'], [0, 0, 1]);
     check('[SC14] the saved rule answers its units: the product whole, and the variant it leaves out', $vr['saved'], ['items' => [['item_id' => $pVar, 'combination_id' => null]], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vTwo]]]);
     check('[SC14] neither rule is warned: a whole product beside an exception of one of its variants is no clash', $vr['quiet'], [0, 0]);
     check('[SC14] ★ a variant under Products while Except: products names it is saved with the warning that names the product and the variant, and the rule reaches nothing of it',
-        [str_contains($vr['clash']['warning'], 'DS disposable var ' . $result['run'] . ': #' . $vOne), $vr['clash']['reach']], [true, false]);
+        [str_contains($vr['clash']['warning'], 'DS disposable var ' . $result['run'] . ': ' . $nameOne), $vr['clash']['reach']], [true, false]);
     check('[SC14] the rule that names a variant and leaves it out counts the product as excluded by the rule', $vr['clash']['exclusions'], ['by_rule' => 1, 'own' => 0]);
     check('[SC14] ★ a variant of another product is refused, naming it', [str_contains($vr['stranger'], (string) strstr(\Joomla\CMS\Language\Text::_('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT'), '%s', true)), str_contains($vr['stranger'], '#' . $vApply)], [true, true]);
     check('[SC15] ★ the variant a rule names alone is not removed, naming the rule, and its row stays', [str_contains($vr['removal']['named'], 'DS disposable rule D7 ' . $result['run']), $vr['removal']['namedRows']], [true, 1]);
