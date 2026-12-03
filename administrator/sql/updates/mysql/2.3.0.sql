@@ -771,3 +771,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_places_tree` (
 
 ALTER TABLE `#__alfa_form_field_groups` ADD COLUMN `checked_out_time` datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it' AFTER `checked_out` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_form_fields` ADD COLUMN `checked_out_time` datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it' AFTER `checked_out` /** CAN FAIL **/;
+
+-- An image's path and thumbnail hold 2048 characters
+
+-- An outside image (type url) keeps its address whole in path, and an address may be as long as the address an image
+-- was fetched from (source_url, 2048); a file's path is its folder and its name, and its thumbnail's the same. Neither
+-- column is keyed. Widening changes no value, so the statements run again harmlessly; a site that ran an earlier copy
+-- of this file gets them from script.php. The install SQL has the same columns.
+
+ALTER TABLE `#__alfa_media` MODIFY `path` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'The image: its file from the site''s root (images/commerce/photo.jpg), or for type url the outside address whole';
+ALTER TABLE `#__alfa_media` MODIFY `thumbnail` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'The thumbnail file from the site''s root; empty or NULL for none';
