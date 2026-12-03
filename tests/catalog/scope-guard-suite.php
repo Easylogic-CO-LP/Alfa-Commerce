@@ -673,7 +673,7 @@ try {
     )->loadObjectList() ?: [];
     $line = isset($entries[0]) ? OrderHistoryHelper::line(entry: $entries[0], order: (object) ['id' => $orderId]) : '';
     $context = isset($entries[0]) ? (json_decode((string) $entries[0]->context, true) ?: []) : [];
-    $runSource = (string) strstr(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/Task/OrderStatusEmail.php'), 'public function run(TaskRun $run): void');
+    $runSource = (string) strstr(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/Task/OrderStatusEmail.php'), 'protected function work(TaskRun $run): void');
     $settles = [
         strpos($runSource, 'if ($outcome === EmailService::OUTCOME_SKIPPED) {'),
         strpos($runSource, 'self::recordSkipped('),

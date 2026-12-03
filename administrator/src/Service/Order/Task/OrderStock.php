@@ -57,20 +57,18 @@ final class OrderStock extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.1.4
+     * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $payload = $run->payload();
         $failure = null;
 
         try {
-            if (self::currentStatus(orderId: $run->subjectId()) !== null) {
-                Transition::deliverStockOutcome(
-                    taskId: $run->id(),
-                    outcome: Transition::drainFor(orderId: $run->subjectId(), oldStatusId: (int) ($payload['from'] ?? 0), toStatusId: (int) ($payload['to'] ?? 0)),
-                );
-            }
+            Transition::deliverStockOutcome(
+                taskId: $run->id(),
+                outcome: Transition::drainFor(orderId: $run->subjectId(), oldStatusId: (int) ($payload['from'] ?? 0), toStatusId: (int) ($payload['to'] ?? 0)),
+            );
         } catch (Throwable $e) {
             $failure = $e;
         }

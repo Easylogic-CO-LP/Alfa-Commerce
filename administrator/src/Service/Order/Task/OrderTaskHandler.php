@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order\Task;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskFailure;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskHandler;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -56,6 +57,35 @@ abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
      * @since  2.1.4
      */
     abstract protected function what(array $payload): array;
+
+    /**
+     * Run the task: its work, unless its order no longer exists. Then one line in the task's history says so and the
+     * task ends done without its work, the one rule for every waiting task of a deleted order.
+     *
+     * @param TaskRun $run The task.
+     *
+     * @since  2.3.0
+     */
+    final public function run(TaskRun $run): void
+    {
+        if (self::orderGone(run: $run)) {
+            return;
+        }
+
+        $this->work(run: $run);
+    }
+
+    /**
+     * The task's work, for an order that exists when the run starts. An order deleted while the work runs is met as
+     * a failure of the work, and the run after it ends by the rule above.
+     *
+     * @param TaskRun $run The task.
+     *
+     * @throws TaskFailure To end the run failed, retried or held.
+     *
+     * @since  2.3.0
+     */
+    abstract protected function work(TaskRun $run): void;
 
     /**
      * The sentence of a failed run that needs its own, or null for the common ones.
@@ -206,14 +236,13 @@ abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
     }
 
     /**
-     * Whether the task's order no longer exists; when so, one line in the task's history says it, and the task ends
-     * done without its work, as every waiting task of a deleted order does.
+     * Whether the task's order no longer exists; when so, one line in the task's history says it.
      *
      * @param TaskRun $run The task.
      *
      * @since  2.3.0
      */
-    protected static function orderGone(TaskRun $run): bool
+    private static function orderGone(TaskRun $run): bool
     {
         if (self::currentStatus(orderId: $run->subjectId()) !== null) {
             return false;

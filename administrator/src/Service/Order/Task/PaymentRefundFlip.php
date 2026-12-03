@@ -49,14 +49,15 @@ final class PaymentRefundFlip extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.2.0
+     * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $orderId = $run->subjectId();
         $paymentId = (int) ($run->payload()['payment'] ?? 0);
 
-        if (self::currentStatus(orderId: $orderId) === null || PaymentLedger::statusOf(id: $paymentId) === null) {
+        // A payment row removed meanwhile has nothing to flip.
+        if (PaymentLedger::statusOf(id: $paymentId) === null) {
             return;
         }
 

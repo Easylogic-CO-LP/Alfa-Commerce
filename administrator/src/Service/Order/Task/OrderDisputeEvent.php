@@ -79,12 +79,8 @@ final class OrderDisputeEvent extends OrderTaskHandler
      *
      * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
-        if (self::orderGone(run: $run)) {
-            return;
-        }
-
         $payload = $run->payload();
         $disputeId = (int) ($payload['dispute'] ?? 0);
         $record = DisputeLedger::get(disputeId: $disputeId);

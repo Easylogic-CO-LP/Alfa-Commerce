@@ -58,9 +58,9 @@ final class OrderDocumentStock extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.2.1
+     * @since  2.3.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $documentId = (int) ($run->payload()['document'] ?? 0);
         $refusal = self::refusal(documentId: $documentId);
