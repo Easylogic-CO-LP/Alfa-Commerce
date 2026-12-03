@@ -70,6 +70,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -176,8 +177,11 @@ $memberMade = 0;
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 $walletMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`")->loadResult();
 $nameTables = array_values(array_filter(['alfa_payments_en_gb', 'alfa_payments_el_gr'], static fn (string $t): bool => (string) $db->setQuery("SHOW TABLES LIKE '{$p}{$t}'")->loadResult() !== ''));
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$orders, &$methods, &$statuses, &$memberMade, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn, $nameTables, $statusNameTables): void {
+$teardown = static function () use (&$db, &$p, &$orders, &$methods, &$statuses, &$memberMade, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn, $nameTables, $statusNameTables, $since): void {
     if ($torn) {
         return;
     }
@@ -245,10 +249,15 @@ $teardown = static function () use (&$db, &$p, &$orders, &$methods, &$statuses, 
     if ($memberMade > 0) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberMade} AND id > {$walletMark}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberMade}")->execute());
+        // Its addresses by its id: the account is this run's alone, so every address it holds is the run's.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id_user = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_users` WHERE id_user = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = {$memberMade}")->execute());
     }
+
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     $torn = !$failed;
 };
@@ -879,6 +888,7 @@ foreach ($after as $t => $count) {
 
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nrefund-reevaluation: {$pass} passed, {$fail} failed\n";
 

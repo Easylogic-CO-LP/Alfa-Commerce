@@ -81,6 +81,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -285,8 +286,11 @@ $torn = false;
 $orders = [];
 $onceClaims = [];
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$orders, &$onceClaims, &$superId, &$userInfoMark, &$standardLogTable, &$torn, $hasTable, $table): void {
+$teardown = static function () use (&$db, &$p, &$orders, &$onceClaims, &$superId, &$userInfoMark, &$standardLogTable, &$torn, $hasTable, $table, $since): void {
     if ($torn) {
         return;
     }
@@ -351,6 +355,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$onceClaims, &$superId
             ->bind(':hash', $hash);
         $guarded(static fn () => $db->setQuery(query: $query)->execute());
     }
+
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     $torn = !$failed;
 };
@@ -1466,6 +1473,7 @@ foreach ($after as $t => $count) {
 
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nrecord-refund: {$pass} passed, {$fail} failed\n";
 
