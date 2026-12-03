@@ -11,7 +11,8 @@
  *         letters, digits and hyphens.
  *   [PR2] ★ a key another section holds is never taken: the second section of the same title gets -2; a key typed
  *         that another holds is saved with the next free number and the save says so; a key the page gives its own
- *         sections (description) is saved as description-2.
+ *         sections (description) is saved as description-2. The title ends in a number of its own (a year), which
+ *         stays as it is: the counter is put after it, never counted on from it.
  *   [PR3] a section without a title in the default language is refused unless its text there is one variable alone;
  *         nothing is saved by a refusal.
  *   [PR4] ★ a section of {afield N} alone saves without a title, its key made from the field's name; a section that
@@ -172,22 +173,24 @@ $keyOf = static fn (int $id): string => (string) $db->setQuery(
 $count = static fn (): int => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName(PageSectionRecords::TABLE))->loadResult();
 
 try {
-    $title = 'Warranty & Returns ' . $run;
+    // The title ends in a number of its own, as a year: its key keeps it and a counter goes after it.
+    $title = 'Warranty & Returns ' . $run . ' 2026';
+    $titleKey = 'warranty-returns-' . $run . '-2026';
     $text = ['title_' . $default => $title, 'body_' . $default => '<p>Two years.</p>'];
 
     // [PR1] a key made from the title.
     $first = $save($text);
     check('[PR1] fixture: the section was saved', [$first['saved'], $first['error']], [true, '']);
-    check('[PR1] ★ its key is made from its title in the default language', $keyOf($first['id']), 'warranty-returns-' . $run);
+    check('[PR1] ★ its key is made from its title in the default language', $keyOf($first['id']), $titleKey);
 
     // [PR2] a key another section holds.
     $second = $save($text);
-    check('[PR2] ★ a second section of the same title gets -2', [$second['saved'], $keyOf($second['id'])], [true, 'warranty-returns-' . $run . '-2']);
+    check('[PR2] ★ a second section of the same title gets -2', [$second['saved'], $keyOf($second['id'])], [true, $titleKey . '-2']);
 
-    $typed = $save($text + ['section_key' => 'warranty-returns-' . $run]);
-    check('[PR2] ★ a key typed that another section holds is saved with the next free number', [$typed['saved'], $keyOf($typed['id'])], [true, 'warranty-returns-' . $run . '-3']);
-    check('[PR2] and the save says so, naming the key it was saved with', \count(array_filter($typed['said'], static fn (string $message): bool => str_contains($message, 'warranty-returns-' . $run . '-3'))), 1);
-    check('[PR2] the first two keep theirs', [$keyOf($first['id']), $keyOf($second['id'])], ['warranty-returns-' . $run, 'warranty-returns-' . $run . '-2']);
+    $typed = $save($text + ['section_key' => $titleKey]);
+    check('[PR2] ★ a key typed that another section holds is saved with the next free number', [$typed['saved'], $keyOf($typed['id'])], [true, $titleKey . '-3']);
+    check('[PR2] and the save says so, naming the key it was saved with', \count(array_filter($typed['said'], static fn (string $message): bool => str_contains($message, $titleKey . '-3'))), 1);
+    check('[PR2] the first two keep theirs', [$keyOf($first['id']), $keyOf($second['id'])], [$titleKey, $titleKey . '-2']);
 
     $own = $save($text + ['section_key' => 'description']);
     check('[PR2] a key the page gives its own sections is saved with a number', [$own['saved'], $keyOf($own['id']) !== 'description', str_starts_with($keyOf($own['id']), 'description-')], [true, true, true]);
