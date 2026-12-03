@@ -14,8 +14,8 @@
  *   Category card      {acategory 31}, several ticked {acategory 31,32} in the order ticked; Picture image=1, Number of
  *                      products count=1;
  *   Its subcategories  {acategory 30 show=children}, several ticked {acategory 30,40 show=children}, one list;
- *   Its products       {acategory 31 show=products}, How many count=4, the sort order=price; All products
- *                      {acategory all show=products};
+ *   Its products       {acategory 31 show=products}, How many count=4, the sort order=price, no link to the
+ *                      category's page after them link=0; All products {acategory all show=products};
  *   Path               {acategory 31 show=path};
  *   Link               a plain link to the category's page, with the words, title and tab of the Link panel; to all
  *                      the products only where the shop has a page of them (FilterChoices::allProductsPage()).
@@ -105,6 +105,13 @@ $allName = Text::_('COM_ALFA_EDITOR_WINDOW_ALL_PRODUCTS');
                 <input type="number" class="form-control form-control-sm" id="ew-number" min="1" max="<?php echo ProductCards::CATEGORY_COUNT_MAX; ?>"
                        placeholder="<?php echo ProductCards::CATEGORY_COUNT; ?>" data-ew-number aria-describedby="ew-number-desc">
                 <div class="form-text" id="ew-number-desc"><?php echo Text::sprintf('COM_ALFA_EDITOR_WINDOW_HOW_MANY_DESC', ProductCards::CATEGORY_COUNT, ProductCards::CATEGORY_COUNT_MAX); ?></div>
+            </div>
+            <div class="col-6 col-md-4 align-self-center" data-ew-for-show="products">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="ew-option-link" data-ew-option="link" checked aria-describedby="ew-option-link-desc">
+                    <label class="form-check-label" for="ew-option-link"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_AFTER'); ?></label>
+                </div>
+                <div class="form-text" id="ew-option-link-desc"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_AFTER_DESC'); ?></div>
             </div>
             <div class="col-12 col-md-5" data-ew-for-show="<?php echo $onFilters ? 'products link' : 'products'; ?>">
                 <label class="form-label" for="ew-order"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_SORT'); ?></label>

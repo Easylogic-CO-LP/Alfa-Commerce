@@ -15,8 +15,8 @@
  *   Categories   the ticked categories, in the order ticked, shown as Show says: Category card {acategory 31,32},
  *                Its subcategories {acategory 30,40 show=children}, Its products {acategory 31 show=products},
  *                Path {acategory 31 show=path}, or Link, a plain link to the category's page. Picture (image=1) and
- *                Number of products (count=1) are for the cards; How many (count=4) and the sort (order=price) for
- *                the products. Its products, Path and Link take one category: while one of them is chosen a tick
+ *                Number of products (count=1) are for the cards; How many (count=4), the sort (order=price) and the
+ *                link to the page after them (link=0 when unticked) for the products. Its products, Path and Link take one category: while one of them is chosen a tick
  *                replaces the one before. "All products" ({acategory all show=products}) takes Its products, and Link
  *                where the shop has a page of all its products. On the Filters page the choices a shopper has on
  *                the category's page are written into the variable (manufacturer=3,7 price_max=50 field5=12,13) or
@@ -105,8 +105,8 @@
 
     /**
      * The category variable: ids (numbers, or 'all'), the show, and its choices: image and count (booleans) for the
-     * cards; filters, number (how many) and order (a sort's word) for the products. A show of one category takes the
-     * first id. '' with no id.
+     * cards; filters, number (how many), order (a sort's word) and link (false: no link to the page after the products,
+     * link=0) for the products. A show of one category takes the first id. '' with no id.
      */
     const categoryVariable = (ids, show, choices = {}) => {
         if (ids.length === 0) {
@@ -123,7 +123,8 @@
         if (show === 'products') {
             variable += filterWords(choices.filters || [])
                 + (Number(choices.number) > 0 ? ' count=' + Number(choices.number) : '')
-                + (choices.order ? ' order=' + choices.order : '');
+                + (choices.order ? ' order=' + choices.order : '')
+                + (choices.link === false ? ' link=0' : '');
         }
 
         return variable + '}';
@@ -385,6 +386,11 @@
                     box.disabled = !CARDS.includes(state.show);
                 }
             });
+
+            if (option('link')) {
+                option('link').checked = state.link !== false;
+                option('link').disabled = state.show !== 'products';
+            }
             root.querySelectorAll('[data-ew-for-show]').forEach((part) => {
                 part.hidden = !part.getAttribute('data-ew-for-show').split(' ').includes(state.show);
             });
@@ -431,7 +437,7 @@
             }
 
             return [categoryVariable(ids, state.show, {
-                image: state.image, count: state.count, filters, number: state.number, order: state.order,
+                image: state.image, count: state.count, filters, number: state.number, order: state.order, link: state.link !== false,
             }), 'TICK_ONE'];
         };
 
@@ -453,7 +459,7 @@
             state.show = radio.value;
             sync();
         }));
-        ['image', 'count'].forEach((name) => {
+        ['image', 'count', 'link'].forEach((name) => {
             const box = option(name);
 
             if (box) {

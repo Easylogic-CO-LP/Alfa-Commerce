@@ -14,8 +14,8 @@
  *   [EW4] categories, several ticked: cards {acategory 31,32} in the order ticked, subcategories of several in one
  *         list; Picture and Number of products only on the cards; products, path and link take the first.
  *   [EW5] the Filters part: the variable's words (manufacturer=3,7 field5=12,13 ...) and the address's keys
- *         (filter[manufacturer][]=3 ...) exactly as the category's page reads them, with count= and order=, and for
- *         all the products {acategory all show=products ...}.
+ *         (filter[manufacturer][]=3 ...) exactly as the category's page reads them, with count=, order= and link=0,
+ *         and for all the products {acategory all show=products ...}.
  *   [EW6] the filters read from the part: ticked boxes and prices of 0 or more, in the part's order; an empty or a
  *         negative price, an unticked or a disabled box left out.
  *
@@ -119,6 +119,11 @@ check('[EW5] the owner\'s example', w.categoryVariable([31], 'products', { filte
     '{acategory 31 show=products manufacturer=3 price_max=50 count=4 order=price}');
 check('[EW5] all the products', w.categoryVariable(['all'], 'products', { filters: [filters[4]], number: 8 }),
     '{acategory all show=products on_sale=1 count=8}');
+check('[EW5] no link to the page after the products: link=0; the link is the products\' alone', [
+    w.categoryVariable([31], 'products', { number: 4, order: 'price', link: false }),
+    w.categoryVariable([31], 'products', { link: true }),
+    w.categoryVariable([31, 32], 'card', { link: false }),
+], ['{acategory 31 show=products count=4 order=price link=0}', '{acategory 31 show=products}', '{acategory 31,32}']);
 check('[EW5] the link\'s address with the keys the category\'s page reads, and the sort',
     w.categoryAddress(31, filters, 'pf.final_price ASC'),
     'index.php?option=com_alfa&view=items&category_id=31&filter[manufacturer][]=3&filter[manufacturer][]=7&filter[price_min]=10'

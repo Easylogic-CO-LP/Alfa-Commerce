@@ -645,7 +645,7 @@ try {
     );
     $sorts = $elements($categoriesTab['html'], 'data-ew-ordering');
     check(
-        '[EB7] ★ Show: Category card, Its subcategories, Its products, Path, Link; Picture and Number of products; How many up to the cards\' most; the sorts by their words',
+        '[EB7] ★ Show: Category card, Its subcategories, Its products, Path, Link; Picture and Number of products; How many up to the cards\' most, the link after them; the sorts by their words',
         [
             array_column($elements($categoriesTab['html'], 'data-ew-show'), 'value'),
             array_column($elements($categoriesTab['html'], 'data-ew-option'), 'data-ew-option'),
@@ -654,7 +654,7 @@ try {
         ],
         [
             ['card', 'children', 'products', 'path', 'link'],
-            ['image', 'count'],
+            ['image', 'count', 'link'],
             ProductCards::CATEGORY_COUNT_MAX,
             ['' => ''] + array_map(static fn (array $sort): string => $sort['ordering'], FilterChoices::sorts()),
         ],
