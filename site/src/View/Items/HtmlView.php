@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Event\Search\ResultSetRenderEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Search\ResultAttribution;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
@@ -31,6 +32,7 @@ use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\Service\Facet\NarrowingFilters;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
+use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -53,7 +55,13 @@ class HtmlView extends BaseHtmlView
      */
     protected string $pageClass = 'items-list-page';
 
-    protected $app;
+    /**
+     * The site application serving the page, set by the constructor.
+     *
+     * @since  1.0.0
+     */
+    protected CMSApplication $app;
+
     protected $items;
     protected $categories;
     protected $pagination;
@@ -175,7 +183,7 @@ class HtmlView extends BaseHtmlView
     public function __construct($config = [])
     {
         parent::__construct($config);
-        $this->app = Factory::getApplication();
+        $this->app = WebApp::of(Factory::getApplication());
     }
 
     /**

@@ -32,6 +32,7 @@ use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Access\Exception\NotAllowed;
+use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -60,7 +61,12 @@ class HtmlView extends BaseHtmlView
 
     protected $items;
 
-    protected $app;
+    /**
+     * The site application serving the page, set first thing in display().
+     *
+     * @since  1.0.0
+     */
+    protected CMSApplication $app;
 
     protected $payment_methods;
 
@@ -181,11 +187,8 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $app = WebApp::of($this->app);
-
-        $this->app = $app = Factory::getApplication();
+        $this->app = $app = WebApp::of(Factory::getApplication());
         $user = $app->getIdentity();
-        $input = $app->input;
 
         $model = Models::of($this->getModel(), CartModel::class);
 
@@ -408,7 +411,7 @@ class HtmlView extends BaseHtmlView
      */
     private function displayOrderCompleted(?string $tpl): void
     {
-        $app = WebApp::of($this->app);
+        $app = $this->app;
         $input = $app->getInput();
 
         // THE RESPONSE'S PROTECTIONS, on the redirect and on every keyed answer: the key is in the address, so the
@@ -523,7 +526,7 @@ class HtmlView extends BaseHtmlView
      */
     private function arriveAtCompletedOrder(?string $tpl): void
     {
-        $app = WebApp::of($this->app);
+        $app = $this->app;
         $orderId = SessionOrder::id($app);
 
         if ($orderId <= 0) {
@@ -574,17 +577,15 @@ class HtmlView extends BaseHtmlView
      */
     private function displayOrderNotAvailable(?string $tpl): void
     {
-        $app = WebApp::of($this->app);
-
         $this->confirmation = null;
 
         // A customer's order shows only to that customer logged in: a visitor not logged in is offered the login, back
         // to this address, as the keyed page sends one there itself.
-        if ($app->getIdentity()->guest) {
+        if ($this->app->getIdentity()->guest) {
             $this->loginUrl = Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()));
         }
 
-        $app->setHeader('status', 404, true);
+        $this->app->setHeader('status', 404, true);
         $this->getDocument()->setMetaData('robots', 'noindex, nofollow');
         $this->_prepareDocument();
 
@@ -601,13 +602,9 @@ class HtmlView extends BaseHtmlView
      */
     protected function _prepareDocument()
     {
-        $app = WebApp::of(Factory::getApplication());
-        $menus = $app->getMenu();
-        $title = null;
-
         // Because the application sets a default page title,
         // We need to get it from the menu manufacturer itself
-        $menu = $menus->getActive();
+        $menu = $this->app->getMenu()->getActive();
 
         if ($menu) {
             $this->params->def('page_heading', $this->params->get('page_title', $menu->title));
