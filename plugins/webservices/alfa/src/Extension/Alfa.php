@@ -351,6 +351,12 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             // Orders: View).
             new Route(['GET'], 'v1/alfa/orderstatuses/:id/email-preview', 'orderstatuses.emailPreview', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/orderstatuses/:id/test-email', 'orderstatuses.testEmail', ['id' => '\d+'], $defaults),
+
+            // The order screen's small buttons: Send payment link, the Status e-mail card's Send again (Orders: Edit), a
+            // waiting credit note's Pay in (Orders: Edit and Sales Documents: Create).
+            new Route(['POST'], 'v1/alfa/orders/:id/payment-link', 'orderscreen.paymentLink', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/status-email', 'orderscreen.statusEmail', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/documents/:documentId/pay-in', 'orderscreen.payIn', ['id' => '\d+', 'documentId' => '\d+'], $defaults),
         ]);
     }
 

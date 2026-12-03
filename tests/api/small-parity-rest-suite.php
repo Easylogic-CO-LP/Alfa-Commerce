@@ -9,9 +9,10 @@
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
  * reads only what is committed, so the fixtures are committed: a checkout field of the run's own (unpublished, hidden
- * in every section, its column in the customers' table made by its first save and dropped after) and an order status
- * of the run's own (unpublished, no role, no e-mail on). Everything is removed by id on every exit path, and every
- * table is counted again after.
+ * in every section, its column in the customers' table made by its first save and dropped after), two order statuses
+ * of the run's own (unpublished, no role, no e-mail on) and an order of the run's own in the second (a guest's, its
+ * address test@easylogic.gr, one line of a priced product, placed without touching stock). Everything is removed by
+ * id on every exit path, and every table is counted again after.
  *
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
@@ -28,6 +29,19 @@
  *          refuses it, 409 mail_off with Joomla's sentence; an address that is not one and an order id that is not
  *          one refused at their pointers (422); the staff's e-mail, which has no parts, refused (409 at /recipient).
  *          Nothing is sent: the destination is test@easylogic.gr all the same
+ *   [SP5]  ★ gap 22, the order's internal note: written by the order's update (PATCH note) through the order screen's
+ *          save; an update of another key keeps it
+ *   [SP6]  ★ gap 27, the Status e-mail card's Send again, mail off in the request's process: 201 with its task
+ *          (Location), composed for the order's address and refused by the mailer (failed, mail off), the ask and its
+ *          note on the order's history, a row in Joomla's User Actions Log; a note that is not text refused (422 /note),
+ *          an order that does not exist 404; an order with no customer address asked all the same, with the card's
+ *          warning (no_address)
+ *   [SP7]  ★ gap 26, Send payment link: with a published method whose gateway opens a new payment, mail off, refused
+ *          by the mail-off rule (409, the screen's sentence), nothing logged, and with no customer address refused
+ *          (409); with none, the gateway's refusal (409)
+ *   [SP8]  ★ gap 30, a waiting credit note's Pay in: a document that is not such a note of the order refused (409, the
+ *          screen's sentence); an order that does not exist 404 (the pay-in itself is the one Issue Document's credit
+ *          to the account runs, order-parity-rest-suite OP7)
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -63,7 +77,12 @@ CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
+use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
@@ -166,9 +185,46 @@ $userInfoColumns = static fn (): array => array_map('strval', $oracle->setQuery(
 $fieldColumn = 'sp_' . strtolower($run) . '_note';
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['fields' => [], 'statuses' => []];
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $since, $api, $fieldColumn, $userInfoColumns): void {
+$owned = ['fields' => [], 'statuses' => [], 'orders' => []];
+// The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
+$attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $since, $api, $fieldColumn, $userInfoColumns, $attentionBefore): void {
     $logged = [];
+    $orders = array_values(array_filter(array_map('intval', $owned['orders'])));
+
+    // The run's orders and what their requests wrote: lines, history, the e-mail's task, the notices about them.
+    if ($orders !== []) {
+        $list = implode(',', $orders);
+        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $orders)) . ')'
+            . ' OR url IN (' . implode(',', array_map(static fn (int $id): string => $db->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders)) . ')')->execute();
+
+        foreach (['alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
+            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute();
+        }
+
+        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute();
+
+        if (!$attentionBefore) {
+            $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->execute();
+        }
+
+        if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
+            $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})")->execute();
+        }
+
+        $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
+            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list}) UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
+        )->loadColumn() ?: [])));
+        $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute();
+
+        if ($addresses !== []) {
+            $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute();
+        }
+
+        $logged = $orders;
+    }
+
+    $owned['orders'] = [];
 
     foreach (array_map('intval', $owned['fields']) as $field) {
         foreach ($fieldTexts as $table) {
@@ -215,6 +271,26 @@ $errors = static fn (array $answer): array => array_map(
 );
 $count = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResult();
 $column = static fn (string $sql): array => array_map('intval', $oracle->setQuery($sql)->loadColumn() ?: []);
+
+/**
+ * A key's sentence in each language the site has the component's words in: a request answers in the language its own
+ * application loads, so a refusal is matched against every one.
+ */
+$sentences = static function (string $key): array {
+    $out = [];
+
+    foreach (array_merge(glob(JPATH_ADMINISTRATOR . '/language/*/com_alfa.ini') ?: [], glob(JPATH_ADMINISTRATOR . '/components/com_alfa/language/*/com_alfa.ini') ?: []) as $file) {
+        $strings = LanguageHelper::parseIniFile($file);
+
+        if (isset($strings[$key])) {
+            $out[] = (string) $strings[$key];
+        }
+    }
+
+    return array_values(array_unique($out));
+};
+/** Whether an answer's refusal says the key's sentence, in whichever language it answered. */
+$refusedWith = static fn (array $answer, string $key): bool => \in_array(preg_replace('/ Nothing was saved\.$/', '', ApiCall::errorTitle($answer)), $sentences($key), true);
 
 try {
     // [SP1] A checkout field of the run's own: a text field, unpublished, hidden in every section, named in every
@@ -323,10 +399,136 @@ try {
         echo "  note [SP4] the shop has no order; Send test is not run\n";
     }
 
+    // [SP5] An order of the run's own, placed without touching stock: a guest's (the address test@easylogic.gr, its
+    // own), one line of a priced product, in an order status of the run's own that does nothing (unpublished, no role,
+    // nothing e-mailed, no document, no stock operation, no staff told).
+    $quiet = (object) ['color' => '#ffffff', 'bg_color' => '#654321', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0, 'is_completed' => 0,
+        'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
+        'email_layout_admin' => 'emails.order.default', 'issues_doc_rules' => '[]', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0,
+        'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0, 'state' => 0, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
+        'modified_by' => 0, 'ordering' => 0];
+    $db->insertObject('#__alfa_orders_statuses', $quiet, 'id');
+    $owned['statuses'][] = $quietId = (int) $quiet->id;
+
+    foreach ($statusTexts as $table) {
+        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_orderstatus, name, name_customer) VALUES (' . $quietId . ', ' . $db->quote($run . ' quiet') . ', ' . $db->quote($run . ' quiet') . ')')->execute();
+    }
+
+    $product = (int) $db->setQuery(
+        "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
+        0,
+        1,
+    )->loadResult();
+    $methods = $db->setQuery("SELECT id, type FROM `{$p}alfa_payments` WHERE state = 1 ORDER BY id")->loadObjectList() ?: [];
+
+    if ($product <= 0 || $methods === []) {
+        echo "  note [SP5] the shop has no priced product or no published payment method; the order screen's arms are not run\n";
+    } else {
+        $made = OrderCreator::create(draft: [
+            'id_payment_method' => (int) $methods[0]->id,
+            'payment_method_type' => (string) $methods[0]->type,
+            'id_user' => 0,
+            'customer_is_guest' => 1,
+            'customer_name' => $run . ' guest',
+            'customer_email' => 'test@easylogic.gr',
+            'id_currency' => (int) Currency::getDefault()->getId(),
+            'conversion_rate' => 1.0,
+            'id_order_status' => $quietId,
+            'source' => 'admin',
+            'created_by' => 0,
+            'actor_name' => 'small parity ' . $run,
+            'deduct_stock' => false,
+            'lines' => [['id_item' => $product, 'quantity' => 1, 'unit_price_tax_excl' => 25.0, 'unit_price_tax_incl' => 25.0, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
+        ]);
+        $owned['orders'][] = $orderId = (int) $made->orderId;
+        $orderRoute = 'v1/alfa/orders/' . $orderId;
+        $stored = static fn (string $columnName): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($columnName) . " FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadResult();
+
+        // [SP5] gap 22, the internal note.
+        $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);
+        $otherKey = $ask('PATCH', $orderRoute, ['customer_note' => $run . ' customer']);
+        check('[SP5] ★ gap 22: the internal note written by the order\'s update (200); an update of another key keeps it', [
+            $noted['status'], $errors($noted), $stored('note'), $otherKey['status'], $stored('note'), $stored('customer_note'),
+        ], [200, [], $run . ' internal', 200, $run . ' internal', $run . ' customer']);
+
+        // [SP6] gap 27, the Status e-mail card's Send again, mail off in the request's process.
+        $resent = $ask('POST', $orderRoute . '/status-email', ['note' => $run . ' to the customer']);
+        $sent = $attributes($resent);
+        $history = $oracle->setQuery("SELECT context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent' ORDER BY id DESC", 0, 1)->loadResult();
+        check('[SP6] ★ gap 27: Send again answers 201 with its task (Location), composed for the order\'s address and refused by the mailer (failed, mail off); the ask and its note on the history', [
+            $resent['status'], (int) ($sent['task_id'] ?? 0) > 0, str_ends_with((string) ($resent['headers']['location'] ?? ''), '/' . (int) ($sent['task_id'] ?? 0)),
+            $sent['state'] ?? 'absent', str_starts_with((string) ($sent['failure'] ?? ''), OrderStatusEmail::MAIL_OFF), $sent['recipient'] ?? 'absent',
+            (json_decode((string) $history, true) ?: [])['note_to_customer'] ?? 'absent', $count("SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = {$orderId} AND message_language_key = 'COM_ALFA_ACTIONLOG_ORDER_STATUS_EMAIL_RESENT'"),
+        ], [201, true, true, 'failed', true, 'test@easylogic.gr', $run . ' to the customer', 1]);
+
+        $badNote = $ask('POST', $orderRoute . '/status-email', ['note' => ['not' => 'text']]);
+        $noOrder = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/status-email', []);
+        check('[SP6] gap 27 refused: a note that is not text (422 /note), an order that does not exist (404); nothing more on the history', [
+            $errors($badNote), $noOrder['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
+        ], [['422 /note'], 404, 1]);
+
+        // [SP7] gap 26, Send payment link: the order pointed at the first published method whose gateway opens a new
+        // payment, if the shop has one; the verdict is the confirmation page's.
+        $open = false;
+
+        foreach ($methods as $method) {
+            $db->setQuery("UPDATE `{$p}alfa_orders` SET id_payment_method = " . (int) $method->id . ', payment_method_type = ' . $db->quote((string) $method->type) . " WHERE id = {$orderId}")->execute();
+
+            if (PayAgain::verdict(orderId: $orderId) === PayAgain::OPEN) {
+                $open = true;
+
+                break;
+            }
+        }
+
+        $link = $ask('POST', $orderRoute . '/payment-link');
+        $linkLogged = static fn (): int => $count("SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = {$orderId} AND message_language_key = 'COM_ALFA_ACTIONLOG_ORDER_PAYMENT_LINK_SENT'");
+
+        if ($open) {
+            check('[SP7] ★ gap 26: an order its customer may pay again, mail off: refused by the mail-off rule (409, the screen\'s sentence), nothing sent or logged', [
+                $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_MAIL_OFF'), $linkLogged(),
+            ], [['409 '], true, 0]);
+        } else {
+            echo "  note [SP7] no published payment method of the shop opens a new payment; the order may not be paid again\n";
+            check('[SP7] ★ gap 26: an order its customer may not pay again (its gateway): refused 409 with the screen\'s sentence, nothing sent or logged', [
+                $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_GATEWAY'), $linkLogged(),
+            ], [['409 '], true, 0]);
+        }
+
+        // [SP8] gap 30, a waiting credit note's Pay in: a document that is not such a note of the order is refused
+        // with the screen's sentence; an order that does not exist 404.
+        $notNote = $ask('POST', $orderRoute . '/documents/' . ((int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_documents`")->loadResult() + 1000000) . '/pay-in');
+        $noOrderPayIn = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/documents/1/pay-in');
+        check('[SP8] ★ gap 30: Pay in of a document that is not a waiting credit note of the order refused (409, the screen\'s sentence); an order that does not exist 404', [
+            $errors($notNote), $refusedWith($notNote, 'COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'), $noOrderPayIn['status'],
+        ], [['409 '], true, 404]);
+
+        // [SP6, SP7] The order's customer without an address: Send again still asks it (the staff the status tells get
+        // theirs; this status tells none) with the card's warning; Send payment link is refused.
+        $db->setQuery("UPDATE `{$p}alfa_orders` SET customer_email = '' WHERE id = {$orderId}")->execute();
+        $noAddress = $ask('POST', $orderRoute . '/status-email');
+        $noAddressLink = $ask('POST', $orderRoute . '/payment-link');
+        $noAddressWarnings = array_column((array) ($noAddress['json']['meta']['warnings'] ?? []), 'code');
+        check('[SP6] an order with no customer e-mail address: Send again asked all the same (201, no recipient), with the card\'s warning (no_address)', [
+            $noAddress['status'], $attributes($noAddress)['recipient'] ?? 'absent', $noAddressWarnings,
+            $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
+        ], [201, '', ['no_address'], 2]);
+
+        if ($open) {
+            check('[SP7] an order with no customer e-mail address: Send payment link refused (409, the screen\'s sentence)', [
+                $errors($noAddressLink), $refusedWith($noAddressLink, 'COM_ALFA_ORDER_PAYMENT_LINK_NO_ADDRESS'),
+            ], [['409 '], true]);
+        }
+    }
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
         'POST v1/alfa/orderstatuses/:id/test-email' => ['orderstatuses.testEmail', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
+        'POST v1/alfa/orders/:id/payment-link' => ['orderscreen.paymentLink', ['alfa.orders.edit']],
+        'POST v1/alfa/orders/:id/status-email' => ['orderscreen.statusEmail', ['alfa.orders.edit']],
+        'POST v1/alfa/orders/:id/documents/:documentId/pay-in' => ['orderscreen.payIn', ['alfa.orders.edit', 'alfa.documents.create']],
+        'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];
 
