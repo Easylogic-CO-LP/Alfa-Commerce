@@ -689,11 +689,15 @@ try {
 
     // [OP10] The plugins' actions of o1, which holds a payment and, booked over REST, a parcel of the shop's first
     // published shipping method.
+    // The route answers the order (200), its parcels with it, as the order screen shows the order after its parcel form.
     $method = $count("SELECT id FROM `{$p}alfa_shipments` WHERE state = 1 ORDER BY id LIMIT 1");
+    $parcels = static fn (): int => $count("SELECT COUNT(*) FROM `{$p}alfa_order_shipments` WHERE id_order = {$o1}");
+    $parcelsBefore = $parcels();
     $parcel = $ask('POST', "v1/alfa/orders/{$o1}/shipments", ['id_shipment_method' => $method]);
 
-    if ((int) $parcel['status'] !== 201) {
-        throw new RuntimeException('The parcel of o1 was not booked: ' . ApiCall::errorTitle($parcel));
+    if ((int) $parcel['status'] !== 200 || $parcels() !== $parcelsBefore + 1) {
+        throw new RuntimeException('The parcel of o1 (shipping method ' . $method . ') was not booked: ' . (int) $parcel['status'] . ', '
+            . $parcels() . ' parcels where ' . ($parcelsBefore + 1) . ' were meant, the answer ' . substr((string) $parcel['body'], 0, 2000));
     }
 
     $read = $ask('GET', "v1/alfa/orders/{$o1}/actions");
@@ -724,7 +728,7 @@ try {
     // (OrderModel::logOrderChanges(), reading the order as stored before the change), and the read unchanged beside it.
     $orderRoute = "v1/alfa/orders/{$o2}";
     $detailed = $ask('PATCH', $orderRoute, [FieldsHelper::FIELDS_KEY => $fields]);
-    $before = $ask('GET', $orderRoute);
+    $readBefore = $ask('GET', $orderRoute);
     $edited = $ask('PATCH', $orderRoute, [FieldsHelper::FIELDS_KEY => [$textField => $run . ' moved on']]);
     $after = $ask('GET', $orderRoute);
     $entry = $db->setQuery("SELECT event, summary, context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$o2} AND event = 'order.edited' ORDER BY id DESC LIMIT 1")->loadAssoc() ?: [];
@@ -737,7 +741,7 @@ try {
     $unchanged = static fn (array $answer): array => array_diff_key($attributes($answer), array_flip(['delivery_address', 'invoice_address', 'modified', 'modified_by']));
     $k->check('[OP12] ★ the read: GET answers what the PATCH answered, and every attribute but the details and the time of the change as before it', [
         json_encode($attributes($after)) === json_encode($attributes($edited)),
-        json_encode($unchanged($after)) === json_encode($unchanged($before)),
+        json_encode($unchanged($after)) === json_encode($unchanged($readBefore)),
         (string) ($attributes($after)['delivery_address'][$textField] ?? ''),
     ], [true, true, $asStored($run . ' moved on')]);
 } catch (Throwable $e) {
