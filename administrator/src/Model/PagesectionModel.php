@@ -44,6 +44,14 @@ use Throwable;
 class PagesectionModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
+    /**
      * @var string The entity a plugin targets with $context->targets('pagesection').
      * @since  2.3.0
      */

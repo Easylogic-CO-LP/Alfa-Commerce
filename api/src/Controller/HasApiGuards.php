@@ -56,7 +56,8 @@ use RuntimeException;
  *      the stored translations of a required multilingual field it leaves out.
  *
  * Every controller answers as {@see AnswersFromServices} writes, and has the
- * one list's Batch ({@see RunsListBatch}) and the one list's Change status
+ * one list's Batch ({@see RunsListBatch}), the one list's Check-in
+ * ({@see RunsListCheckin}) and the one list's Change status
  * ({@see RunsListStatus}), each routed only for a resource whose list has it.
  *
  * @since  2.0.0
@@ -65,6 +66,7 @@ trait HasApiGuards
 {
     use AnswersFromServices;
     use RunsListBatch;
+    use RunsListCheckin;
     use RunsListStatus;
 
     /**
@@ -333,6 +335,9 @@ trait HasApiGuards
             // The list's Batch (RunsListBatch), routed only for a resource whose list has one: the list's Batch button
             // asks Edit.
             'batch' => ['edit'],
+            // The list's Check-in (RunsListCheckin), routed only for a resource whose list has one: the list's
+            // Check-in button shows to Edit.
+            'checkin' => ['edit'],
             // The list's Change status (RunsListStatus), routed only for a resource whose list has one: its Publish,
             // Unpublish, Archive, Trash, Feature and Unfeature ask Change State alone.
             'changeState' => ['edit.state'],

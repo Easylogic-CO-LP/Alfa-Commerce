@@ -1,49 +1,48 @@
 <?php
 
 /**
- * THE EDITOR BUTTONS: WHAT EACH MODAL PUTS IN A TEXT, FOR THE SCREEN THE EDITOR WRITES ON.
+ * THE EDITOR BUTTON: WHAT ITS WINDOW OFFERS AND PUTS IN A TEXT, FOR THE SCREEN THE EDITOR WRITES ON.
  *
- * Alfa Commerce's system plugin sets up two buttons on the administrator's editors (EditorButtons). The Alfa product
- * button puts {aitem ID}, {aitem ID variant=ID} or {acategory ID ...} where the editor's cursor is, from the products
- * modal and the categories modal. The Product field button puts a field by its number where the editor's cursor is:
- * {afield ID}, or with show=value or show=label. Which product the variable names follows the text: a product's own
- * texts name the page's product (no item=) and the modal shows that product's values beside each field; a page
- * section's body names the product of each page it is drawn on, or one product chosen; any other text (an article, a
- * category's or a manufacturer's description) names the product chosen in the products modal first, by its number
- * (item=ID), and the modal shows its values. Every arm runs the real path: the buttons as the editor asks them, and the
- * modals rendered by their views from a request.
+ * Alfa Commerce's system plugin sets up one button, Alfa Commerce, on the administrator's editors (EditorButtons). It
+ * opens one window (EditorWindow) with a tab per kind of thing a text can hold: Products (a product's Link, Card or
+ * Parts), Categories (cards, subcategories, products, path or a link, with filters) and Fields ({afield 3}, only where a
+ * field variable means something). What a choice puts is written by the window's script into "Will put in the text:";
+ * the script's own output is proven by tests/content/editor-window-output.test.mjs (node). Every arm here runs the real
+ * path: the button as the editor asks it, and the window's pages rendered by their views from a request.
  *
- *   [EB1] ★ the Product field button opens, on a product's screen, the fields of that product; on a page section's,
- *         the fields with no product; in an article and in a category's or a manufacturer's description, the
- *         products first; on a screen whose texts do not run the content plugins it is not offered.
- *   [EB2] ★ the products modal of that first step: a product's name leads to the fields of that product, carrying the
- *         screen and the editor, and sends nothing to the editor itself; its search keeps the step; the same modal
- *         opened by a form's product field still picks the product by its id.
- *   [EB3] ★ the fields modal on a product's screen: each field puts {afield ID} with no item=, its Value and Name
- *         buttons show=value and show=label, and a column shows this product's values of it, in the product's order, or
- *         No value.
- *   [EB4] ★ the fields modal for a product chosen: each field puts {afield ID item=ID}, the note names the product,
- *         the column shows its values, and another product can be chosen.
- *   [EB5] ★ the fields modal in a page section's body: {afield ID} with no item= and no column, and a product can be
- *         chosen; with one chosen there, item=ID, and the page's product can be named again.
- *   [EB6] the fields modal in a text of no product, with no product chosen: no field to put, the products offered.
- *   [EB7] the fields modal's search, ordering and pages keep the screen, the product and the editor.
- *   [EB8] ★ the Alfa product button is offered on every editor of the administrator, an article's, a product's and a
- *         screen's whose texts the Product field button leaves alone, and opens the products for that editor.
- *   [EB9] ★ its products modal: a product's name puts {aitem ID}, by the product's number, and each published variant
- *         under it {aitem ID variant=ID}; an unpublished variant is not offered; the categories are offered for the same
- *         editor; its search keeps the editor.
- *   [EB10] ★ its categories modal: a category's name puts {acategory ID}, by the category's number, and the choices
- *         above the list are written into it by the page's script (each name carries its base, the choices their
- *         options); the products are offered back for the same editor; its search keeps the editor.
- *   [EB11] a button the editor's field leaves out by its name (alfafield, alfaitem) is not offered.
+ *   [EB1] ★ one button on every editor of the administrator, opening the window on its Products tab for that editor
+ *         and screen; the Fields tab only on a product's, a page section's, a category's, a manufacturer's and an
+ *         article's screen, opening there on the product's own fields, each page's product, or the products to choose.
+ *   [EB2] the button is left out where the editor's field leaves it out by its name, and for a user without access to
+ *         Alfa Commerce.
+ *   [EB3] ★ the Products tab: each row carries the product's number, name, plain address in its main category and its
+ *         published variants; Link, Card and Parts per row; the Link and Parts panels; the tabs and the Will put line;
+ *         its search keeps the window; a form's product field still picks a product with no window.
+ *   [EB4] ★ the Fields tab on a product's own texts: "Product: this product (its name)", {afield 3} with no item=, the
+ *         three outputs per field, a column of its values, a field without one printing nothing; a new product.
+ *   [EB5] ★ in a page section: "the product of each page", Choose one product instead, the products to choose from,
+ *         and after a choice the product's name, item=, its values, Change product and Back to each page's product.
+ *   [EB6] ★ in an article, a category's or a manufacturer's text: "Product: none yet", the product list, and after a
+ *         choice the name, Change product and {afield 3 item=12} with its values.
+ *   [EB7] ★ the Categories tab: All products first, then the categories, each with its Filters page; the Show choices,
+ *         Picture, Number of products, How many and the sorts; All products a link only where the shop has a page of
+ *         all its products.
+ *   [EB8] ★ the Filters page of a category: its manufacturers, the fields its filters offer with their values, new,
+ *         featured, and the prices only where the shop shows them, each with the key the category's page reads; the
+ *         Filters page of all the products: every field the filters can use.
+ *   [EB9] ★ a filtered address loads filtered on the server: the storefront's products list, built from a fresh
+ *         request of the address the window writes, reads the filters and lists the matching products alone.
+ *   [EB10] ★ a stored link is shown as the page's address: Joomla's System SEF plugin rewrites the escaped plain
+ *         address on the site, the title, the new tab and the words kept, and the site's router reads it back to the
+ *         product, the category and its filters.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
- * Fixtures: one published category, three products of this run's own (one with a published and an unpublished
- * variant), and two informational choice fields scoped to the category, one with values on the first product and one
- * with none, and a third the variants are made of, a field the customer chooses, which the modal offers too (its
- * variable shows the values the product's variants offer); all written inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The user is the first Super User.
+ * Fixtures: two published categories, four products of this run's own (one with a published and an unpublished
+ * variant, one in the second category), two manufacturers, and informational choice fields scoped to the categories,
+ * Colour and Finish offered by the filters, Size not, and a field the variants are made of; all written inside the
+ * fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The user is the
+ * first Super User.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/editor-buttons-suite.php
  *
@@ -67,11 +66,22 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\EditorButtons;
+use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Model\ItemModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\FilterChoices;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
+use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
+use Alfa\Component\Alfa\Site\Helper\ShopMode;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
 use Joomla\CMS\Editor\Button\Button;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Plugin\PluginHelper;
+use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\Uri\Uri;
+use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
@@ -149,7 +159,7 @@ function check(string $what, $got, $want): void
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
 }
 
-echo "The editor buttons and their modals\n", str_repeat('=', 70), "\n";
+echo "The editor button and its window\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
 $census = static function () use ($oracle, $p): array {
@@ -170,7 +180,7 @@ $census = static function () use ($oracle, $p): array {
 $onScreen = static function (array $request) use ($app): void {
     $input = $app->getInput();
 
-    foreach (['option', 'view', 'layout', 'tmpl', 'modal', 'id', 'context', 'item', 'fields', 'editor', 'filter', 'list'] as $name) {
+    foreach (['option', 'view', 'layout', 'tmpl', 'modal', 'id', 'context', 'item', 'fields', 'filters', 'editor', 'filter', 'list'] as $name) {
         $input->set($name, null);
     }
 
@@ -179,20 +189,7 @@ $onScreen = static function (array $request) use ($app): void {
     }
 };
 
-/** An editor button's link as Alfa Commerce builds it for an editor on the screen of the request, or null for none. */
-$buttonLink = static function (string $name, string $editor, array $disabled = []): ?array {
-    foreach ((new ReflectionMethod(EditorButtons::class, 'buttons'))->invoke(null, $editor, $disabled) as $button) {
-        if ($button instanceof Button && $button->getButtonName() === $name) {
-            parse_str((string) parse_url((string) $button->get('link'), PHP_URL_QUERY), $query);
-
-            return $query;
-        }
-    }
-
-    return null;
-};
-
-/** A modal as its view renders it from the request: its HTML, and the view, or the failure. */
+/** A page of the window as its view renders it from the request: its HTML, and the view, or the failure. */
 $modal = static function (string $name, array $request) use ($app, $onScreen): array {
     $onScreen(['option' => 'com_alfa', 'view' => strtolower($name), 'layout' => 'modal', 'tmpl' => 'component', 'modal' => 1] + $request);
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
@@ -216,65 +213,119 @@ $modal = static function (string $name, array $request) use ($app, $onScreen): a
     }
 };
 
-/** The elements of a modal that carry a token for the editor: data-html => data-id. */
-$tokens = static function (string $html): array {
-    preg_match_all('/<[^>]*\bdata-content-select\b[^>]*>/', $html, $tags);
-    $out = [];
-
-    foreach ($tags[0] as $tag) {
-        preg_match('/data-html="([^"]*)"/', $tag, $token);
-        preg_match('/data-id="(\d+)"/', $tag, $id);
-        $out[html_entity_decode($token[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8')] = (int) ($id[1] ?? 0);
-    }
-
-    return $out;
+/** The Alfa Commerce button as it is built for an editor on the screen of the request, or null where it is not offered. */
+$buttonFor = static function (string $editor, array $disabled = []): ?Button {
+    return (new ReflectionMethod(EditorButtons::class, 'button'))->invoke(null, $editor, $disabled);
 };
 
-/** The query of every link of a modal that leads to a view. */
-$links = static function (string $html, string $view): array {
-    preg_match_all('/href="([^"]*view=' . preg_quote($view, '/') . '[^"]*)"/', $html, $hrefs);
-    $out = [];
-
-    foreach ($hrefs[1] as $href) {
-        parse_str((string) parse_url(html_entity_decode($href, ENT_QUOTES | ENT_HTML5, 'UTF-8'), PHP_URL_QUERY), $query);
-        $out[] = $query;
-    }
-
-    return $out;
-};
-
-/** The query of a modal's form action. */
-$action = static function (string $html): array {
-    preg_match('/<form action="([^"]*)"/', $html, $form);
-    parse_str((string) parse_url(html_entity_decode($form[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8'), PHP_URL_QUERY), $query);
+/** The query of an address, decoded as a browser reads an attribute. */
+$queryOf = static function (string $href): array {
+    parse_str((string) parse_url(html_entity_decode($href, ENT_QUOTES | ENT_HTML5, 'UTF-8'), PHP_URL_QUERY), $query);
 
     return $query;
 };
 
-/** The text of a modal's value cell for a field: what the row of that field holds after its name's buttons. */
-$valueCell = static function (string $html, int $fieldId): ?string {
-    if (preg_match('/data-id="' . $fieldId . '".*?<\/th>\s*<td>(.*?)<\/td>/s', $html, $cell) !== 1) {
+/** Every element of a page that carries an attribute: its attributes, decoded, name => value. */
+$elements = static function (string $html, string $marker): array {
+    preg_match_all('/<[a-z]+\b[^>]*\s' . preg_quote($marker, '/') . '(?=[\s=>\/])[^>]*>/i', $html, $tags);
+    $out = [];
+
+    foreach ($tags[0] as $tag) {
+        preg_match_all('/\s([a-zA-Z][-a-zA-Z0-9_:]*)(?:="([^"]*)")?/', $tag, $pairs, PREG_SET_ORDER);
+        $attributes = [];
+
+        foreach ($pairs as $pair) {
+            $attributes[$pair[1]] = html_entity_decode($pair[2] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
+        $out[] = $attributes;
+    }
+
+    return $out;
+};
+
+/** The window's tabs on a page: the tab => [whether it is the page's, the query of its address]. */
+$tabsOf = static function (string $html) use ($elements, $queryOf): array {
+    $out = [];
+
+    foreach ($elements($html, 'data-ew-tab') as $tab) {
+        $out[$tab['data-ew-tab']] = [isset($tab['aria-current']), $queryOf($tab['href'] ?? '')];
+    }
+
+    return $out;
+};
+
+/** The line that says whose fields these are: its words, and the queries of its buttons, or null where there is none. */
+$productLine = static function (string $html) use ($queryOf): ?array {
+    if (preg_match('/<(div|p)\b[^>]*\sdata-ew-product-line[^>]*>(.*?)<\/\1>/s', $html, $line) !== 1) {
         return null;
     }
 
-    return trim(html_entity_decode(strip_tags($cell[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    preg_match_all('/href="([^"]*)"/', $line[2], $hrefs);
+
+    return [
+        'text' => trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($line[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8'))),
+        'links' => array_map($queryOf, $hrefs[1]),
+    ];
 };
+
+/** A line's words hold a text, the tags of the text left out (a name in <strong>). */
+$says = static fn (?array $line, string $text): bool => $line !== null && str_contains($line['text'], trim(html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+
+/** A link's view, layout, product, fields step, screen and editor. */
+$step = static fn (array $query): array => [
+    $query['view'] ?? '', $query['layout'] ?? '', (int) ($query['item'] ?? 0), (int) ($query['fields'] ?? 0), $query['context'] ?? '', $query['editor'] ?? '',
+];
+
+/** The Fields tab's rows: the field => what its three buttons put, and the words of its values column (null without). */
+$fieldRows = static function (string $html) use ($elements): array {
+    preg_match_all('/<tr\b[^>]*\sdata-ew-field="(\d+)"[^>]*>(.*?)<\/tr>/s', $html, $rows, PREG_SET_ORDER);
+    $out = [];
+
+    foreach ($rows as $row) {
+        $cell = preg_match('/<td\b[^>]*\sdata-ew-values[^>]*>(.*?)<\/td>/s', $row[2], $values) === 1
+            ? trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($values[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8')))
+            : null;
+        $out[(int) $row[1]] = [array_column($elements($row[2], 'data-ew-output'), 'data-ew-output'), $cell];
+    }
+
+    ksort($out);
+
+    return $out;
+};
+
+/** The three variables of a field, with item= for a product chosen. */
+$fieldOutputs = static fn (int $fieldId, int $itemId = 0): array => array_map(
+    static fn (string $show): string => '{afield ' . $fieldId . ($show !== '' ? ' show=' . $show : '') . ($itemId > 0 ? ' item=' . $itemId : '') . '}',
+    ['', 'value', 'label'],
+);
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'EB' . $run);
+$superUser = $app->getIdentity();
 $fx->begin();
 
 try {
     $category = $fx->category(state: 1);
-    $own = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
+    $elsewhere = $fx->category(state: 1);
+    $own = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category, 'featured' => 1]);
     $other = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
     $colour = $fx->choiceField(values: ['Red', 'Blue & Grey'], categoryId: $category);
     $size = $fx->choiceField(values: ['XL'], categoryId: $category);
+    $finish = $fx->choiceField(values: ['Matte'], categoryId: $elsewhere);
+    $colourId = (int) $colour['field_id'];
+    $sizeId = (int) $size['field_id'];
+    $finishId = (int) $finish['field_id'];
 
+    // Colour and Finish are offered by the shop's filters, Size is not.
     $db->setQuery(
         'UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 1'
-        . ' WHERE ' . $db->quoteName('id') . ' IN (' . (int) $colour['field_id'] . ', ' . (int) $size['field_id'] . ')',
+        . ' WHERE ' . $db->quoteName('id') . ' IN (' . $colourId . ', ' . $sizeId . ', ' . $finishId . ')',
+    )->execute();
+    $db->setQuery(
+        'UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('filterable') . ' = 1'
+        . ' WHERE ' . $db->quoteName('id') . ' IN (' . $colourId . ', ' . $finishId . ')',
     )->execute();
 
     $carry = static function (int $itemId, array $valueIds) use ($db): void {
@@ -296,230 +347,594 @@ try {
     $olive = $fx->combination(itemId: $variants, columns: ['state' => 0, 'sku' => 'EB-' . $run . '-OLV']);
     $fx->linkValues(combinationId: $grey, valueIds: [$tone['values']['Grey']]);
     $fx->linkValues(combinationId: $olive, valueIds: [$tone['values']['Olive']]);
-    $colourId = (int) $colour['field_id'];
-    $sizeId = (int) $size['field_id'];
     $toneId = (int) $tone['field_id'];
 
-    // The run's fields, by the token their names carry.
+    $apart = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $elsewhere]);
+    $carry($apart, [$finish['values']['Matte']]);
+
+    // Two manufacturers: the first makes the own product and the variants, the second the other one and the product
+    // of the other category.
+    $now = gmdate('Y-m-d H:i:s');
+    $makers = [];
+
+    foreach (['one', 'two'] as $label) {
+        $row = (object) ['state' => 1, 'modified' => $now];
+        $db->insertObject('#__alfa_manufacturers', $row, 'id');
+        $makers[$label] = (int) $row->id;
+
+        foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_manufacturers\\_%'")->loadColumn() as $table) {
+            if (preg_match('/^' . preg_quote($p, '/') . 'alfa_manufacturers_[a-z]{2,3}_[a-z]{2,3}$/', $table) !== 1) {
+                continue;
+            }
+
+            $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
+            $named = (object) ['id_manufacturer' => $row->id, 'name' => 'EB maker ' . $label . ' ' . $run];
+
+            if (\in_array('alias', $columns, true)) {
+                $named->alias = 'eb-' . $row->id . '-' . $run;
+            }
+
+            $db->insertObject($table, $named);
+        }
+    }
+
+    foreach ([[$own, 'one'], [$variants, 'one'], [$other, 'two'], [$apart, 'two']] as [$itemId, $label]) {
+        $db->setQuery(
+            'INSERT INTO ' . $db->quoteName('#__alfa_items_manufacturers') . ' (' . implode(', ', $db->quoteName(['item_id', 'manufacturer_id'])) . ')'
+            . ' VALUES (' . $itemId . ', ' . $makers[$label] . ')',
+        )->execute();
+    }
+
+    // The filters read the field values from their index, as a product's save leaves it.
+    (new ItemFieldValueProjection())->syncItems([$own, $other, $variants, $apart]);
+
+    $runProducts = [$own, $other, $variants, $apart];
     $mine = ['filter' => ['search' => strtolower('EB' . $run)]];
     $editor = 'jform_articletext';
-
-    // [EB1] The button's first step, per screen.
-    $steps = [];
-
-    foreach ([
+    $ownName = ItemModel::nameForStaff(itemId: $own);
+    $otherName = ItemModel::nameForStaff(itemId: $other);
+    $screens = [
         'product' => ['option' => 'com_alfa', 'view' => 'item', 'layout' => 'edit', 'id' => $own],
         'section' => ['option' => 'com_alfa', 'view' => 'pagesection', 'layout' => 'edit', 'id' => 0],
         'article' => ['option' => 'com_content', 'view' => 'article', 'layout' => 'edit', 'id' => 1],
         'category' => ['option' => 'com_alfa', 'view' => 'category', 'layout' => 'edit', 'id' => $category],
         'manufacturer' => ['option' => 'com_alfa', 'view' => 'manufacturer', 'layout' => 'edit', 'id' => 0],
-    ] as $screen => $request) {
-        $onScreen($request);
-        $query = $buttonLink(EditorButtons::FIELD, $editor);
-        $steps[$screen] = $query === null ? null : [
-            'view' => $query['view'] ?? '',
-            'layout' => $query['layout'] ?? '',
-            'context' => $query['context'] ?? '',
-            'item' => (int) ($query['item'] ?? 0),
-            'fields' => (int) ($query['fields'] ?? 0),
-        ];
-    }
-
-    check('[EB1] ★ on a product\'s screen the button opens the fields of that product', $steps['product'], ['view' => 'itemfields', 'layout' => 'modal', 'context' => 'com_alfa.item', 'item' => $own, 'fields' => 0]);
-    check('[EB1] ★ on a page section\'s screen the fields with no product', $steps['section'], ['view' => 'itemfields', 'layout' => 'modal', 'context' => 'com_alfa.pagesection', 'item' => 0, 'fields' => 0]);
-    check(
-        '[EB1] ★ in an article and in a category\'s or a manufacturer\'s description, the products first',
-        [$steps['article'], $steps['category'], $steps['manufacturer']],
-        [
-            ['view' => 'items', 'layout' => 'modal', 'context' => 'com_content.article', 'item' => 0, 'fields' => 1],
-            ['view' => 'items', 'layout' => 'modal', 'context' => 'com_alfa.category', 'item' => 0, 'fields' => 1],
-            ['view' => 'items', 'layout' => 'modal', 'context' => 'com_alfa.manufacturer', 'item' => 0, 'fields' => 1],
-        ],
-    );
-    $onScreen(['option' => 'com_alfa', 'view' => 'orders']);
-    check('[EB1] on a screen whose texts do not run the content plugins it is not offered', $buttonLink(EditorButtons::FIELD, $editor), null);
-
-    // [EB2] The products of the first step.
-    $chooser = $modal('Items', ['fields' => 1, 'context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => 'id:' . $own]]);
-    check('[EB2] fixture: the products modal draws in this process', $chooser['error'], null);
-    check(
-        '[EB2] ★ a product\'s name leads to the fields of that product, carrying the screen and the editor',
-        array_map(static fn (array $query): array => [$query['layout'] ?? '', (int) ($query['item'] ?? 0), $query['context'] ?? '', $query['editor'] ?? ''], $links($chooser['html'], 'itemfields')),
-        [['modal', $own, 'com_content.article', $editor]],
-    );
-    check('[EB2] ★ and sends nothing to the editor itself', $tokens($chooser['html']), []);
-    check(
-        '[EB2] its search keeps the step: the form posts to the same products, for the same screen and editor',
-        [($action($chooser['html'])['fields'] ?? ''), ($action($chooser['html'])['context'] ?? ''), ($action($chooser['html'])['editor'] ?? '')],
-        ['1', 'com_content.article', $editor],
-    );
-    check('[EB2] the note says what the step is for', str_contains($chooser['html'], Text::_('COM_ALFA_ITEMS_MODAL_FIELDS_NOTE')), true);
-
-    $record = $modal('Items', ['filter' => ['search' => 'id:' . $own]]);
-    check(
-        '[EB2] the same modal opened by a form\'s product field still picks the product by its id, and leads nowhere',
-        [$record['error'], array_values($tokens($record['html'])), $links($record['html'], 'itemfields')],
-        [null, [$own], []],
-    );
-
-    // [EB3] A product's own texts.
-    $ownFields = $modal('Itemfields', ['context' => 'com_alfa.item', 'item' => $own, 'editor' => $editor] + $mine);
-    check('[EB3] fixture: the fields modal draws in this process', $ownFields['error'], null);
-    check(
-        '[EB3] ★ each field, the one the customer chooses included, puts {afield ID} with no item=, its Value and Name buttons show=value and show=label',
-        $tokens($ownFields['html']),
-        [
-            '{afield ' . $colourId . '}' => $colourId, '{afield ' . $colourId . ' show=value}' => $colourId, '{afield ' . $colourId . ' show=label}' => $colourId,
-            '{afield ' . $sizeId . '}' => $sizeId, '{afield ' . $sizeId . ' show=value}' => $sizeId, '{afield ' . $sizeId . ' show=label}' => $sizeId,
-            '{afield ' . $toneId . '}' => $toneId, '{afield ' . $toneId . ' show=value}' => $toneId, '{afield ' . $toneId . ' show=label}' => $toneId,
-        ],
-    );
-    check(
-        '[EB3] ★ a column shows this product\'s saved values in its order, or No value',
-        [str_contains($ownFields['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES')), $valueCell($ownFields['html'], $colourId), $valueCell($ownFields['html'], $sizeId)],
-        [true, 'Blue & Grey, Red', Text::_('COM_ALFA_ITEMFIELDS_MODAL_NO_VALUE')],
-    );
-    check('[EB3] the note says the page\'s product shows its values', str_contains($ownFields['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_NOTE_OWN')), true);
-
-    $newProduct = $modal('Itemfields', ['context' => 'com_alfa.item', 'item' => 0, 'editor' => $editor] + $mine);
-    check(
-        '[EB3] a product not saved yet: the same variables, and no column',
-        [array_keys($tokens($newProduct['html'])), str_contains($newProduct['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES'))],
-        [array_keys($tokens($ownFields['html'])), false],
-    );
-
-    // [EB4] A product chosen.
-    $chosen = $modal('Itemfields', ['context' => 'com_content.article', 'item' => $other, 'editor' => $editor] + $mine);
-    check(
-        '[EB4] ★ each field puts {afield ID item=ID}',
-        array_keys($tokens($chosen['html'])),
-        [
-            '{afield ' . $colourId . ' item=' . $other . '}', '{afield ' . $colourId . ' show=value item=' . $other . '}', '{afield ' . $colourId . ' show=label item=' . $other . '}',
-            '{afield ' . $sizeId . ' item=' . $other . '}', '{afield ' . $sizeId . ' show=value item=' . $other . '}', '{afield ' . $sizeId . ' show=label item=' . $other . '}',
-            '{afield ' . $toneId . ' item=' . $other . '}', '{afield ' . $toneId . ' show=value item=' . $other . '}', '{afield ' . $toneId . ' show=label item=' . $other . '}',
-        ],
-    );
-    check(
-        '[EB4] ★ the column shows the chosen product\'s values',
-        [$valueCell($chosen['html'], $colourId), $valueCell($chosen['html'], $sizeId)],
-        ['Red', 'XL'],
-    );
-    check(
-        '[EB4] the note names the product, and another product can be chosen for the same screen and editor',
-        [
-            str_contains($chosen['html'], htmlspecialchars((string) ($chosen['view']->modalItemName ?? '#'), ENT_QUOTES, 'UTF-8')),
-            array_map(static fn (array $query): array => [(int) ($query['fields'] ?? 0), $query['context'] ?? '', $query['editor'] ?? ''], $links($chosen['html'], 'items')),
-        ],
-        [true, [[1, 'com_content.article', $editor]]],
-    );
-
-    // [EB5] A page section's body.
-    $section = $modal('Itemfields', ['context' => 'com_alfa.pagesection', 'item' => 0, 'editor' => $editor] + $mine);
-    check(
-        '[EB5] ★ a section\'s field names the page\'s product: no item=, no column, and a product can be chosen',
-        [
-            array_keys($tokens($section['html'])),
-            str_contains($section['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES')),
-            \count($links($section['html'], 'items')),
-        ],
-        [array_keys($tokens($ownFields['html'])), false, 1],
-    );
-
-    $sectionChosen = $modal('Itemfields', ['context' => 'com_alfa.pagesection', 'item' => $other, 'editor' => $editor] + $mine);
-    check(
-        '[EB5] ★ with one product chosen there, item=ID, and the page\'s product can be named again',
-        [
-            array_keys($tokens($sectionChosen['html'])),
-            array_map(static fn (array $query): int => (int) ($query['item'] ?? 0), $links($sectionChosen['html'], 'itemfields')),
-        ],
-        [array_keys($tokens($chosen['html'])), [0]],
-    );
-
-    // [EB6] A text of no product, no product chosen.
-    $none = $modal('Itemfields', ['context' => 'com_content.article', 'item' => 0, 'editor' => $editor] + $mine);
-    check(
-        '[EB6] no field to put, and the products offered for the same screen and editor',
-        [$tokens($none['html']), array_map(static fn (array $query): array => [(int) ($query['fields'] ?? 0), $query['context'] ?? ''], $links($none['html'], 'items'))],
-        [[], [[1, 'com_content.article']]],
-    );
-
-    // [EB7] The fields modal's own address.
-    check(
-        '[EB7] the fields modal\'s search, ordering and pages keep the screen, the product and the editor',
-        [($action($chosen['html'])['context'] ?? ''), (int) ($action($chosen['html'])['item'] ?? 0), ($action($chosen['html'])['editor'] ?? ''), ($action($chosen['html'])['modal'] ?? '')],
-        ['com_content.article', $other, $editor, '1'],
-    );
-
-    // [EB8] The Alfa product button.
-    $offered = [];
-
-    foreach ([
-        'article' => ['option' => 'com_content', 'view' => 'article', 'layout' => 'edit', 'id' => 1],
-        'product' => ['option' => 'com_alfa', 'view' => 'item', 'layout' => 'edit', 'id' => $own],
         'module' => ['option' => 'com_modules', 'view' => 'module', 'layout' => 'edit', 'id' => 1],
-    ] as $screen => $request) {
+    ];
+
+    // [EB1] One button, its window's tabs per screen.
+    $buttons = [];
+    $tabs = [];
+    $fieldsStart = [];
+
+    foreach ($screens as $screen => $request) {
         $onScreen($request);
-        $query = $buttonLink(EditorButtons::PRODUCT, $editor);
-        $offered[$screen] = $query === null ? null : [$query['view'] ?? '', $query['layout'] ?? '', (int) ($query['fields'] ?? 0), $query['editor'] ?? ''];
+        $button = $buttonFor($editor);
+        $buttons[$screen] = $button === null ? null : [
+            $button->getButtonName(), $button->get('action'), $button->get('text'), $step($queryOf((string) $button->get('link'))),
+        ];
+        $window = new EditorWindow(screen: $request['option'] . '.' . $request['view'], editor: $editor, ownItem: $screen === 'product' ? $own : 0);
+        $tabs[$screen] = array_keys($window->tabs(user: $superUser));
+        $fieldsStart[$screen] = $window->takesFields() ? $step($queryOf($window->fieldsStart())) : null;
     }
 
+    $products = static fn (string $context, int $item = 0): array => ['items', 'modal', $item, 0, $context, $editor];
     check(
-        '[EB8] ★ the Alfa product button is offered on every editor of the administrator, and opens the products for that editor',
-        $offered,
-        ['article' => ['items', 'modal', 0, $editor], 'product' => ['items', 'modal', 0, $editor], 'module' => ['items', 'modal', 0, $editor]],
+        '[EB1] ★ one button, Alfa Commerce, on every editor of the administrator, opening the window on its Products tab for that editor and screen',
+        $buttons,
+        [
+            'product' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.item', $own)],
+            'section' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.pagesection')],
+            'article' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_content.article')],
+            'category' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.category')],
+            'manufacturer' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_alfa.manufacturer')],
+            'module' => [EditorButtons::NAME, EditorButtons::ACTION, Text::_('COM_ALFA_EDITOR_BUTTON'), $products('com_modules.module')],
+        ],
+    );
+    check(
+        '[EB1] ★ the Fields tab only where a field variable means something: a product, a page section, a category, a manufacturer, an article',
+        $tabs,
+        [
+            'product' => ['products', 'categories', 'fields'], 'section' => ['products', 'categories', 'fields'],
+            'article' => ['products', 'categories', 'fields'], 'category' => ['products', 'categories', 'fields'],
+            'manufacturer' => ['products', 'categories', 'fields'], 'module' => ['products', 'categories'],
+        ],
+    );
+    check(
+        '[EB1] ★ the Fields tab opens on a product\'s own fields, in a page section on each page\'s product, elsewhere on the products to choose from',
+        $fieldsStart,
+        [
+            'product' => ['itemfields', 'modal', $own, 0, 'com_alfa.item', $editor],
+            'section' => ['itemfields', 'modal', 0, 0, 'com_alfa.pagesection', $editor],
+            'article' => ['items', 'modal', 0, 1, 'com_content.article', $editor],
+            'category' => ['items', 'modal', 0, 1, 'com_alfa.category', $editor],
+            'manufacturer' => ['items', 'modal', 0, 1, 'com_alfa.manufacturer', $editor],
+            'module' => null,
+        ],
     );
 
-    // [EB9] Its products.
-    $products = $modal('Items', ['editor' => $editor, 'filter' => ['search' => 'id:' . $own]]);
-    check('[EB9] fixture: the products modal draws in this process', $products['error'], null);
-    check('[EB9] ★ a product\'s name puts {aitem ID}, by the product\'s number', $tokens($products['html']), ['{aitem ' . $own . '}' => $own]);
-    $withVariants = $modal('Items', ['editor' => $editor, 'filter' => ['search' => 'id:' . $variants]]);
+    // [EB2] Who is offered it.
+    $onScreen($screens['article']);
+    $app->loadIdentity(new User());
+    $guest = $buttonFor($editor);
+    $app->loadIdentity($superUser);
     check(
-        '[EB9] ★ each published variant under it puts {aitem ID variant=ID}; an unpublished one is not offered',
-        $tokens($withVariants['html']),
-        ['{aitem ' . $variants . '}' => $variants, '{aitem ' . $variants . ' variant=' . $grey . '}' => $variants],
-    );
-    check(
-        '[EB9] ★ the categories are offered for the same editor, and the search keeps the editor',
-        [
-            array_map(static fn (array $query): array => [$query['layout'] ?? '', $query['editor'] ?? ''], $links($products['html'], 'categories')),
-            ($action($products['html'])['editor'] ?? ''),
-            ($action($products['html'])['fields'] ?? ''),
-        ],
-        [[['modal', $editor]], $editor, ''],
-    );
-    check('[EB9] the note says what the token shows', str_contains($products['html'], Text::_('COM_ALFA_ITEMS_MODAL_TOKEN_NOTE')), true);
-
-    // [EB10] Its categories.
-    $categories = $modal('Categories', ['editor' => $editor, 'filter' => ['search' => 'id:' . $category]]);
-    check('[EB10] fixture: the categories modal draws in this process', $categories['error'], null);
-    check('[EB10] ★ a category\'s name puts {acategory ID}, by the category\'s number', $tokens($categories['html']), ['{acategory ' . $category . '}' => $category]);
-    check(
-        '[EB10] ★ the choices above the list are written into it by the page\'s script: the name carries its base, the choices their options',
-        [
-            str_contains($categories['html'], 'data-variable-base="acategory ' . $category . '"'),
-            preg_match_all('/data-variable-option="(count|order|featured|link)"/', $categories['html']),
-            $app->getDocument()->getWebAssetManager()->isAssetActive('script', 'com_alfa.variable-options'),
-        ],
-        [true, 4, true],
-    );
-    check(
-        '[EB10] ★ the products are offered back for the same editor, and the search keeps the editor',
-        [
-            array_map(static fn (array $query): array => [$query['layout'] ?? '', $query['editor'] ?? '', (int) ($query['fields'] ?? 0)], $links($categories['html'], 'items')),
-            ($action($categories['html'])['editor'] ?? ''),
-        ],
-        [[['modal', $editor, 0]], $editor],
-    );
-
-    // [EB11] A button the editor's field leaves out.
-    $onScreen(['option' => 'com_alfa', 'view' => 'item', 'layout' => 'edit', 'id' => $own]);
-    check(
-        '[EB11] a button the editor\'s field leaves out by its name is not offered',
-        [$buttonLink(EditorButtons::FIELD, $editor, [EditorButtons::FIELD]), $buttonLink(EditorButtons::PRODUCT, $editor, [EditorButtons::PRODUCT]), $buttonLink(EditorButtons::PRODUCT, $editor, [EditorButtons::FIELD]) !== null],
+        '[EB2] the button the editor\'s field leaves out by its name is not offered, nor to a user without access to Alfa Commerce; the old names leave it be',
+        [$buttonFor($editor, [EditorButtons::NAME]), $guest, $buttonFor($editor, ['alfafield', 'alfaitem']) !== null],
         [null, null, true],
     );
+
+    // [EB3] The Products tab.
+    $productsTab = $modal('Items', ['context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => 'id:' . $own]]);
+    check('[EB3] fixture: the Products tab draws in this process', $productsTab['error'], null);
+    $rows = $elements($productsTab['html'], 'data-ew-product');
+    check(
+        '[EB3] ★ a product\'s row carries its number, its name and its page\'s plain address in its main category',
+        array_map(static fn (array $row): array => [(int) $row['data-ew-id'], $row['data-ew-name'], $row['data-ew-href']], $rows),
+        [[$own, $ownName, 'index.php?option=com_alfa&view=item&id=' . $own . '&category_id=' . $category]],
+    );
+    check(
+        '[EB3] ★ each row offers Link, Card and Parts; the window has the tabs, Products the page\'s, and the line Will put in the text',
+        [
+            array_column($elements($productsTab['html'], 'data-ew-action'), 'data-ew-action'),
+            array_map(static fn (array $tab): bool => $tab[0], $tabsOf($productsTab['html'])),
+            str_contains($productsTab['html'], Text::_('COM_ALFA_EDITOR_WINDOW_WILL_PUT')),
+            \count($elements($productsTab['html'], 'data-ew-insert')),
+            $app->getDocument()->getWebAssetManager()->isAssetActive('script', 'com_alfa.editor-window'),
+        ],
+        [['link', 'card', 'parts'], ['products' => true, 'categories' => false, 'fields' => false], true, 1, true],
+    );
+    check(
+        '[EB3] the Link panel asks the words (required), a title and a new tab; the Parts panel ticks the parts, Links to the product ticked',
+        [
+            array_column($elements($productsTab['html'], 'data-ew-link'), 'data-ew-link'),
+            isset($elements($productsTab['html'], 'data-ew-link')[0]['required']),
+            array_column($elements($productsTab['html'], 'data-ew-part'), 'data-ew-part'),
+            isset($elements($productsTab['html'], 'data-ew-part-link')[0]['checked']),
+            \count($elements($productsTab['html'], 'data-ew-combination')),
+        ],
+        [['words', 'title', 'blank'], true, ['image', 'name', 'sku', 'price', 'cart'], true, 1],
+    );
+    $withVariants = $modal('Items', ['context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => 'id:' . $variants]]);
+    $variantRow = $elements($withVariants['html'], 'data-ew-product')[0] ?? [];
+    check(
+        '[EB3] ★ a product\'s published variants, each a card of its own and a combination for Parts; an unpublished one is not offered',
+        [
+            array_map(static fn (array $variant): int => (int) $variant['data-ew-variant'], $elements($withVariants['html'], 'data-ew-variant')),
+            array_map(static fn (array $variant): int => (int) $variant['id'], (array) json_decode($variantRow['data-ew-variants'] ?? '[]', true)),
+        ],
+        [[$grey], [$grey]],
+    );
+    check(
+        '[EB3] its search keeps the window: the form posts to the Products tab for the same screen and editor',
+        $step($queryOf((string) (preg_match('/<form action="([^"]*)"/', $productsTab['html'], $form) === 1 ? $form[1] : ''))),
+        ['items', 'modal', 0, 0, 'com_content.article', $editor],
+    );
+    $record = $modal('Items', ['filter' => ['search' => 'id:' . $own]]);
+    check(
+        '[EB3] the same list opened by a form\'s product field still picks the product by its number, with no window',
+        [$record['error'], array_map(static fn (array $pick): int => (int) $pick['data-id'], $elements($record['html'], 'data-content-select')), $tabsOf($record['html']), $productLine($record['html'])],
+        [null, [$own], [], null],
+    );
+
+    // [EB4] The Fields tab, a product's own texts.
+    $ownFields = $modal('Itemfields', ['context' => 'com_alfa.item', 'item' => $own, 'editor' => $editor] + $mine);
+    check('[EB4] fixture: the Fields tab draws in this process', $ownFields['error'], null);
+    $line = $productLine($ownFields['html']);
+    check(
+        '[EB4] ★ the line: "Product: this product" with its name, and no other product to choose',
+        [$says($line, Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_OWN', $ownName)), $line['links'] ?? null],
+        [true, []],
+    );
+    check(
+        '[EB4] ★ each field puts {afield 3} with no item=: Name and values, Values only, Name only; a column of this product\'s values in its order, or that it prints nothing',
+        $fieldRows($ownFields['html']),
+        [
+            $colourId => [$fieldOutputs($colourId), 'Blue & Grey, Red'],
+            $sizeId => [$fieldOutputs($sizeId), Text::_('COM_ALFA_EDITOR_WINDOW_NO_VALUE')],
+            $finishId => [$fieldOutputs($finishId), Text::_('COM_ALFA_EDITOR_WINDOW_NO_VALUE')],
+            $toneId => [$fieldOutputs($toneId), Text::_('COM_ALFA_EDITOR_WINDOW_NO_VALUE')],
+        ],
+    );
+    $newProduct = $modal('Itemfields', ['context' => 'com_alfa.item', 'item' => 0, 'editor' => $editor] + $mine);
+    check(
+        '[EB4] a product not saved yet: the line says so, the same variables, and no column',
+        [$says($productLine($newProduct['html']), Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_OWN_NEW')), array_map(static fn (array $row): array => [$row[0], $row[1]], $fieldRows($newProduct['html']))],
+        [true, array_map(static fn (array $row): array => [$row[0], null], $fieldRows($ownFields['html']))],
+    );
+
+    // [EB5] The Fields tab, a page section's body.
+    $section = $modal('Itemfields', ['context' => 'com_alfa.pagesection', 'item' => 0, 'editor' => $editor] + $mine);
+    $line = $productLine($section['html']);
+    check(
+        '[EB5] ★ the line: "the product of each page this section is shown on", with Choose one product instead',
+        [$says($line, Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_SECTION')), $says($line, Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_ONE_INSTEAD')), array_map($step, $line['links'] ?? [])],
+        [true, true, [['items', 'modal', 0, 1, 'com_alfa.pagesection', $editor]]],
+    );
+    check(
+        '[EB5] ★ each field puts {afield 3} with no item=, its column says each page\'s own product',
+        $fieldRows($section['html'])[$colourId] ?? null,
+        [$fieldOutputs($colourId), Text::_('COM_ALFA_EDITOR_WINDOW_EACH_PAGE')],
+    );
+    $sectionChooser = $modal('Items', ['fields' => 1, 'context' => 'com_alfa.pagesection', 'editor' => $editor, 'filter' => ['search' => 'id:' . $other]]);
+    check(
+        '[EB5] the products to choose from say whose values follow, offer Back to each page\'s product, and a product\'s Choose opens its fields',
+        [
+            $says($productLine($sectionChooser['html']), Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOOSE_SECTION')),
+            array_map($step, $productLine($sectionChooser['html'])['links'] ?? []),
+            array_values(array_unique(array_map(static fn (array $link): int => (int) $link['item'], array_filter(array_map($queryOf, array_column($elements($sectionChooser['html'], 'href'), 'href')), static fn (array $query): bool => ($query['view'] ?? '') === 'itemfields' && (int) ($query['item'] ?? 0) > 0)))),
+        ],
+        [true, [['itemfields', 'modal', 0, 0, 'com_alfa.pagesection', $editor]], [$other]],
+    );
+    $sectionChosen = $modal('Itemfields', ['context' => 'com_alfa.pagesection', 'item' => $other, 'editor' => $editor] + $mine);
+    $line = $productLine($sectionChosen['html']);
+    check(
+        '[EB5] ★ after a choice: "Product: <name>", item=, its values, Change product and Back to each page\'s product',
+        [
+            $says($line, Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', $otherName)),
+            array_map($step, $line['links'] ?? []),
+            $fieldRows($sectionChosen['html'])[$colourId] ?? null,
+        ],
+        [
+            true,
+            [['items', 'modal', 0, 1, 'com_alfa.pagesection', $editor], ['itemfields', 'modal', 0, 0, 'com_alfa.pagesection', $editor]],
+            [$fieldOutputs($colourId, $other), 'Red'],
+        ],
+    );
+
+    // [EB6] The Fields tab in an article, a category's or a manufacturer's text.
+    foreach (['com_content.article', 'com_alfa.category', 'com_alfa.manufacturer'] as $context) {
+        $none = $modal('Itemfields', ['context' => $context, 'item' => 0, 'editor' => $editor] + $mine);
+        $line = $productLine($none['html']);
+        check(
+            '[EB6] ★ ' . $context . ': "Product: none yet. Here a field needs a product.", Choose a product, and no field to put',
+            [$says($line, Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NONE')), array_map($step, $line['links'] ?? []), $fieldRows($none['html'])],
+            [true, [['items', 'modal', 0, 1, $context, $editor]], []],
+        );
+    }
+
+    $chooser = $modal('Items', ['fields' => 1, 'context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => 'id:' . $other]]);
+    check(
+        '[EB6] ★ the product list (the Products tab\'s search and pages) under the same line; Choose opens the product\'s fields; its search keeps the step',
+        [
+            $says($productLine($chooser['html']), Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NONE')),
+            $tabsOf($chooser['html'])['fields'][0] ?? null,
+            array_values(array_unique(array_map($step, array_filter(array_map($queryOf, array_column($elements($chooser['html'], 'href'), 'href')), static fn (array $query): bool => ($query['view'] ?? '') === 'itemfields')), SORT_REGULAR)),
+            $step($queryOf((string) (preg_match('/<form action="([^"]*)"/', $chooser['html'], $form) === 1 ? $form[1] : ''))),
+            $elements($chooser['html'], 'data-ew-product'),
+        ],
+        [true, true, [['itemfields', 'modal', $other, 0, 'com_content.article', $editor]], ['items', 'modal', 0, 1, 'com_content.article', $editor], []],
+    );
+    $chosen = $modal('Itemfields', ['context' => 'com_content.article', 'item' => $other, 'editor' => $editor] + $mine);
+    $line = $productLine($chosen['html']);
+    check(
+        '[EB6] ★ after a choice: "Product: <name>", Change product, {afield 3 item=12} with its values, or that it prints nothing',
+        [
+            $says($line, Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', $otherName)),
+            array_map($step, $line['links'] ?? []),
+            $fieldRows($chosen['html']),
+        ],
+        [
+            true,
+            [['items', 'modal', 0, 1, 'com_content.article', $editor]],
+            [
+                $colourId => [$fieldOutputs($colourId, $other), 'Red'],
+                $sizeId => [$fieldOutputs($sizeId, $other), 'XL'],
+                $finishId => [$fieldOutputs($finishId, $other), Text::_('COM_ALFA_EDITOR_WINDOW_NO_VALUE')],
+                $toneId => [$fieldOutputs($toneId, $other), Text::_('COM_ALFA_EDITOR_WINDOW_NO_VALUE')],
+            ],
+        ],
+    );
+    check(
+        '[EB6] the Fields tab\'s search, ordering and pages keep the screen, the product and the editor',
+        $step($queryOf((string) (preg_match('/<form action="([^"]*)"/', $chosen['html'], $form) === 1 ? $form[1] : ''))),
+        ['itemfields', 'modal', $other, 0, 'com_content.article', $editor],
+    );
+
+    // [EB7] The Categories tab.
+    $categoriesTab = $modal('Categories', ['context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => 'id:' . $category]]);
+    check('[EB7] fixture: the Categories tab draws in this process', $categoriesTab['error'], null);
+    $ticks = $elements($categoriesTab['html'], 'data-ew-category');
+    check(
+        '[EB7] ★ All products first, then the categories, each ticked by its number with its Filters page',
+        array_map(static fn (array $tick) => [$tick['value'], $tick['data-ew-name'], $step($queryOf($tick['data-ew-filters-address'])), $queryOf($tick['data-ew-filters-address'])['filters'] ?? ''], $ticks),
+        [
+            ['all', Text::_('COM_ALFA_EDITOR_WINDOW_ALL_PRODUCTS'), ['categories', 'modal', 0, 0, 'com_content.article', $editor], 'all'],
+            [(string) $category, (string) MultilingualHelper::getTranslatedValue(id: $category, tableName: '#__alfa_categories', primaryColumnName: 'id_category', field: 'name'), ['categories', 'modal', 0, 0, 'com_content.article', $editor], (string) $category],
+        ],
+    );
+    $sorts = $elements($categoriesTab['html'], 'data-ew-ordering');
+    check(
+        '[EB7] ★ Show: Category card, Its subcategories, Its products, Path, Link; Picture and Number of products; How many up to the cards\' most, the link after them; the sorts by their words',
+        [
+            array_column($elements($categoriesTab['html'], 'data-ew-show'), 'value'),
+            array_column($elements($categoriesTab['html'], 'data-ew-option'), 'data-ew-option'),
+            (int) ($elements($categoriesTab['html'], 'data-ew-number')[0]['max'] ?? 0),
+            array_combine(array_column($sorts, 'value'), array_column($sorts, 'data-ew-ordering')),
+        ],
+        [
+            ['card', 'children', 'products', 'path', 'link'],
+            ['image', 'count', 'link'],
+            ProductCards::CATEGORY_COUNT_MAX,
+            ['' => ''] + array_map(static fn (array $sort): string => $sort['ordering'], FilterChoices::sorts()),
+        ],
+    );
+    check(
+        '[EB7] the sorts are words {acategory} takes, with the order the category\'s page reads',
+        array_diff_assoc(array_map(static fn (array $sort): string => $sort['ordering'], FilterChoices::sorts()), TextTokens::ORDERS),
+        [],
+    );
+
+    // All products is a link only where the shop has a page of all its products: a published menu item of the general
+    // listing. Read here on the second connection.
+    $generalListing = false;
+
+    foreach ($oracle->setQuery(
+        "SELECT link FROM `{$p}menu` WHERE client_id = 0 AND published = 1 AND type = 'component' AND link LIKE 'index.php?option=com_alfa&view=items%'",
+    )->loadColumn() as $link) {
+        parse_str((string) parse_url((string) $link, PHP_URL_QUERY), $menuQuery);
+        $generalListing = $generalListing || (int) ($menuQuery['category_id'] ?? 0) <= 0;
+    }
+
+    $root = $elements($categoriesTab['html'], 'data-ew-editor')[0] ?? [];
+    check(
+        '[EB7] ★ All products may be a link only where the shop has a page of all its products (' . ($generalListing ? 'this site has one' : 'this site has none') . ')',
+        [$root['data-ew-all-link'] ?? null, $root['data-ew-editor'] ?? null, isset($root['data-ew-filters-for'])],
+        [$generalListing ? '1' : '0', $editor, false],
+    );
+
+    // [EB8] The Filters page.
+    $filtersPage = $modal('Categories', ['context' => 'com_content.article', 'editor' => $editor, 'filters' => (string) $category]);
+    check('[EB8] fixture: the Filters page draws in this process', $filtersPage['error'], null);
+    $filterBoxes = static function (string $html) use ($elements): array {
+        $out = [];
+
+        foreach ($elements($html, 'data-ew-filter') as $input) {
+            $out[$input['data-ew-filter']][] = [$input['data-ew-param'], $input['value'] ?? ''];
+        }
+
+        return $out;
+    };
+    $boxes = $filterBoxes($filtersPage['html']);
+    $root = $elements($filtersPage['html'], 'data-ew-editor')[0] ?? [];
+    $sorted = static function (array $pairs): array {
+        sort($pairs);
+
+        return $pairs;
+    };
+    check(
+        '[EB8] ★ a category\'s Filters page names it and offers Its products and Link, the sort for both',
+        [
+            $root['data-ew-filters-for'] ?? null,
+            $root['data-ew-filters-name'] ?? null,
+            array_column($elements($filtersPage['html'], 'data-ew-show'), 'value'),
+            $elements($filtersPage['html'], 'data-ew-order')[0]['id'] ?? null,
+            str_contains($filtersPage['html'], 'data-ew-for-show="products link"'),
+            $elements($filtersPage['html'], 'data-ew-category'),
+        ],
+        [(string) $category, (string) MultilingualHelper::getTranslatedValue(id: $category, tableName: '#__alfa_categories', primaryColumnName: 'id_category', field: 'name'), ['products', 'link'], 'ew-order', true, []],
+    );
+    check(
+        '[EB8] ★ the manufacturers of its products, with the keys the category\'s page reads: filter[manufacturer][]',
+        $sorted($boxes['manufacturer'] ?? []),
+        $sorted([['filter[manufacturer][]', (string) $makers['one']], ['filter[manufacturer][]', (string) $makers['two']]]),
+    );
+    check(
+        '[EB8] ★ only the fields its filters offer, with their values: filter[fields][5][]; a field the filters leave out, or another category\'s, is not offered',
+        [
+            $sorted($boxes['field' . $colourId] ?? []),
+            isset($boxes['field' . $sizeId]),
+            isset($boxes['field' . $finishId]),
+        ],
+        [
+            $sorted([['filter[fields][' . $colourId . '][]', (string) $colour['values']['Red']], ['filter[fields][' . $colourId . '][]', (string) $colour['values']['Blue & Grey']]]),
+            false,
+            false,
+        ],
+    );
+    $sells = ShopMode::sellsOnline();
+    check(
+        '[EB8] ★ new and featured; the prices and on sale only where the shop shows prices (' . ($sells ? 'this one does' : 'this one does not') . ')',
+        [
+            $boxes['new'] ?? null, $boxes['featured'] ?? null,
+            $boxes['price_min'] ?? null, $boxes['price_max'] ?? null, $boxes['on_sale'] ?? null,
+        ],
+        [
+            [['filter[new]', '1']], [['filter[featured]', '1']],
+            $sells ? [['filter[price_min]', '']] : null, $sells ? [['filter[price_max]', '']] : null, $sells ? [['filter[on_sale]', '1']] : null,
+        ],
+    );
+    $allPage = $modal('Categories', ['context' => 'com_content.article', 'editor' => $editor, 'filters' => 'all']);
+    $allBoxes = $filterBoxes($allPage['html']);
+    $root = $elements($allPage['html'], 'data-ew-editor')[0] ?? [];
+    check(
+        '[EB8] ★ All products\' Filters page offers every field the filters can use, this category\'s and the other\'s, and the shop\'s manufacturers',
+        [
+            $root['data-ew-filters-for'] ?? null,
+            isset($allBoxes['field' . $colourId]), isset($allBoxes['field' . $finishId]), isset($allBoxes['field' . $sizeId]),
+            array_values(array_intersect([(string) $makers['one'], (string) $makers['two']], array_column($allBoxes['manufacturer'] ?? [], 1))),
+        ],
+        ['all', true, true, false, [(string) $makers['one'], (string) $makers['two']]],
+    );
+
+    // [EB9] A filtered address loads filtered on the server: the storefront's products list, as the category's page
+    // builds it from a fresh request, before any script. The address is the one the window writes (the window's
+    // categoryAddress(), proven by tests/content/editor-window-output.test.mjs), read as PHP reads a query string.
+    $siteApp = $container->get(\Joomla\CMS\Application\SiteApplication::class);
+    $listed = static function (string $address) use ($siteApp, $runProducts): array {
+        parse_str((string) parse_url($address, PHP_URL_QUERY), $request);
+        $input = $siteApp->getInput();
+
+        foreach (['option', 'view', 'layout', 'category_id', 'filter', 'list', 'limitstart', 'Itemid', 'id'] as $name) {
+            $input->set($name, null);
+        }
+
+        foreach ($request as $name => $value) {
+            $input->set($name, $value);
+        }
+
+        $model = $siteApp->bootComponent('com_alfa')->getMVCFactory()->createModel('Items', 'Site', []);
+        // The first read of the state populates it from the request.
+        $state = [
+            (int) $model->getState('filter.category_id'),
+            array_map('intval', (array) $model->getState('filter.manufacturer', [])),
+            array_map(static fn ($values): array => array_map('intval', (array) $values), (array) $model->getState('filter.fields', [])),
+            (int) $model->getState('filter.featured'),
+        ];
+        // The run's products only, whatever the shop holds besides.
+        $model->setState('filter.id', $runProducts);
+        $model->setState('plugin.layouts', false);
+        $model->setState('list.media', false);
+        $model->setState('list.price', false);
+        $model->setState('list.limit', 0);
+        $model->setState('list.start', 0);
+        $ids = array_map(static fn (object $item): int => (int) $item->id, $model->getItems() ?: []);
+        sort($ids);
+
+        return [$state, $ids];
+    };
+    $red = (int) $colour['values']['Red'];
+    $base = 'index.php?option=com_alfa&view=items&category_id=' . $category;
+    $makerOne = $makers['one'];
+    $makerTwo = $makers['two'];
+    $filtered = $base . '&filter[manufacturer][]=' . $makerOne . '&filter[fields][' . $colourId . '][]=' . $red;
+    $serverSide = ['error' => null];
+
+    try {
+        Factory::$application = $siteApp;
+        $siteApp->loadLanguage($app->getLanguage());
+        $siteApp->loadIdentity($superUser);
+        $siteApp->loadDocument();
+        $everyOne = [$own, $other, $variants];
+        sort($everyOne);
+        $serverSide['plain'] = $listed($base);
+        $serverSide['filtered'] = $listed($filtered);
+        $serverSide['featured'] = $listed($base . '&filter[manufacturer][]=' . $makerOne . '&filter[manufacturer][]=' . $makerTwo . '&filter[featured]=1');
+        $serverSide['all'] = $listed('index.php?option=com_alfa&view=items&filter[manufacturer][]=' . $makerTwo);
+    } catch (\Throwable $e) {
+        $serverSide['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
+    } finally {
+        Factory::$application = $app;
+    }
+
+    $apartAndOther = [$other, $apart];
+    sort($apartAndOther);
+    check('[EB9] fixture: the storefront\'s list reads in this process', $serverSide['error'], null);
+    check(
+        '[EB9] ★ the category\'s address unfiltered lists its products',
+        $serverSide['plain'] ?? null,
+        [[$category, [], [], 0], $everyOne ?? []],
+    );
+    check(
+        '[EB9] ★ filter[manufacturer][]=' . $makerOne . '&filter[fields][' . $colourId . '][]=' . $red . ' is read from the address on the server and lists the one product that matches',
+        $serverSide['filtered'] ?? null,
+        [[$category, [$makerOne], [$colourId => [$red]], 0], [$own]],
+    );
+    check(
+        '[EB9] ★ two manufacturers count as either, featured narrows to the featured one',
+        $serverSide['featured'] ?? null,
+        [[$category, [$makerOne, $makerTwo], [], 1], [$own]],
+    );
+    check(
+        '[EB9] the address of all the products, filtered, lists the shop\'s products of every category that match',
+        $serverSide['all'] ?? null,
+        [[0, [$makerTwo], [], 0], $apartAndOther],
+    );
+
+    // [EB10] A stored link is shown as the page's address: Joomla's System SEF plugin rewrites the plain address the
+    // window put, escaped as the window escapes it, as it does a link of Joomla's Article button, on the site.
+    $ownHref = (string) (($rows[0] ?? [])['data-ew-href'] ?? '');
+    $stored = [
+        'product' => $ownHref,
+        'category' => $base,
+        'filtered' => $filtered,
+    ];
+
+    if ($generalListing) {
+        $stored['all'] = 'index.php?option=com_alfa&view=items';
+    }
+
+    $escape = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+    $anchor = static fn (string $href): string => '<a href="' . $escape($href) . '" title="' . $escape('Front & "rear"') . '" target="_blank" rel="noopener">' . $escape('Pads <for> you') . '</a>';
+    $sef = ['error' => null];
+
+    try {
+        Factory::$application = $siteApp;
+        $siteApp->setBody('<body><p>' . implode('</p><p>', array_map($anchor, $stored)) . '</p></body>');
+        $plugin = $siteApp->bootPlugin('sef', 'system');
+        (new ReflectionProperty($plugin, 'isRewritten'))->setValue($plugin, false);
+        (new ReflectionMethod($plugin, 'rewriteUrls'))->invoke($plugin, $siteApp);
+        preg_match_all('/<a href="([^"]*)"([^>]*)>([^<]*)<\/a>/', (string) $siteApp->getBody(), $shown, PREG_SET_ORDER);
+        $sef['on'] = (bool) $siteApp->get('sef');
+        $sef['enabled'] = PluginHelper::isEnabled('system', 'sef');
+        $sef['shown'] = [];
+        $sef['built'] = [];
+        $sef['parsed'] = [];
+        $keptScript = $_SERVER['SCRIPT_FILENAME'] ?? null;
+        $_SERVER['SCRIPT_FILENAME'] = (\defined('JPATH_PUBLIC') ? JPATH_PUBLIC : JPATH_ROOT) . '/index.php';
+
+        try {
+            foreach (array_keys($stored) as $i => $kind) {
+                $sef['shown'][$kind] = [$shown[$i][1] ?? null, $shown[$i][2] ?? null, $shown[$i][3] ?? null];
+                $sef['built'][$kind] = Route::_($stored[$kind]);
+
+                try {
+                    $uri = new Uri('http://localhost' . html_entity_decode((string) ($shown[$i][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                    $vars = $siteApp->getRouter()->parse($uri, false);
+                    $sef['parsed'][$kind] = [$vars['option'] ?? '', $vars['view'] ?? '', (int) ($vars['id'] ?? 0), (int) ($vars['category_id'] ?? 0), $vars['filter'] ?? []];
+                } catch (\Throwable $e) {
+                    $sef['parsed'][$kind] = \get_class($e) . ': ' . $e->getMessage();
+                }
+            }
+        } finally {
+            $_SERVER['SCRIPT_FILENAME'] = $keptScript;
+        }
+    } catch (\Throwable $e) {
+        $sef['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
+    } finally {
+        Factory::$application = $app;
+    }
+
+    check('[EB10] fixture: the SEF plugin rewrites a page in this process', $sef['error'], null);
+
+    if (empty($sef['enabled']) || empty($sef['on'])) {
+        echo '  note [EB10] this site ' . (empty($sef['enabled']) ? 'has the System SEF plugin off' : 'keeps search engine friendly addresses off')
+            . ": its pages show the plain address, as Joomla's own links\n";
+    }
+
+    check(
+        '[EB10] ★ each stored link is shown with the address Joomla\'s router builds for it on the site, its title, new tab and words kept',
+        $sef['shown'] ?? null,
+        array_map(
+            static fn (string $built): array => [$built, ' title="' . $escape('Front & "rear"') . '" target="_blank" rel="noopener"', $escape('Pads <for> you')],
+            $sef['built'] ?? [],
+        ),
+    );
+
+    if (!empty($sef['on'])) {
+        check(
+            '[EB10] ★ with search engine friendly addresses on, none of them is the plain address any more',
+            array_filter(array_map(static fn (array $shown): bool => str_contains((string) $shown[0], 'option=com_alfa'), $sef['shown'] ?? [])),
+            [],
+        );
+        $wanted = [
+            'product' => ['com_alfa', 'item', $own, $category, []],
+            'category' => ['com_alfa', 'items', 0, $category, []],
+            'filtered' => ['com_alfa', 'items', 0, $category, ['manufacturer' => [(string) $makerOne], 'fields' => [$colourId => [(string) $red]]]],
+        ];
+
+        if ($generalListing) {
+            $wanted['all'] = ['com_alfa', 'items', 0, 0, []];
+        }
+
+        check(
+            '[EB10] ★ and each address leads back to the product or the category, the filters kept, as the site\'s router reads it',
+            $sef['parsed'] ?? null,
+            $wanted,
+        );
+    }
 } finally {
+    Factory::$application = $app;
     $fx->rollback();
 }
 
@@ -540,6 +955,6 @@ if ($busy !== '') {
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
 
-echo "\neditor buttons: {$pass} passed, {$fail} failed\n";
+echo "\neditor button: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

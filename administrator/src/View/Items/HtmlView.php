@@ -14,7 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -64,16 +64,16 @@ class HtmlView extends BaseHtmlView
     public const PICK_RECORD = 'record';
 
     /**
-     * The modal layout is the first step of an editor's Product field button, in a text of no product: a product's name
-     * opens the fields modal for that product ({@see EditorModals::fields()}).
+     * The modal layout is the Fields tab of the editor's Alfa Commerce window in a text of no product: a product's
+     * Choose opens the fields of that product ({@see EditorWindow::fields()}).
      *
      * @since  2.3.0
      */
     public const PICK_FOR_FIELDS = 'fields';
 
     /**
-     * The modal layout is the editor's Alfa product button's: a product's name puts {aitem ID} in the text, and the
-     * categories are a link away ({@see EditorModals::categories()}).
+     * The modal layout is the Products tab of the editor's Alfa Commerce window: a product's Link, Card and Parts, and
+     * its variants' cards.
      *
      * @since  2.3.0
      */
@@ -87,14 +87,16 @@ class HtmlView extends BaseHtmlView
     public string $pick = self::PICK_RECORD;
 
     /**
-     * Whether the modal layout of the Alfa product button offers the categories: to a user who may open them.
+     * The tabs of the editor's window the user may open, the tab => its address ({@see EditorWindow::tabs()}); none
+     * for a form's product field.
      *
+     * @var array<string, string>
      * @since  2.3.0
      */
-    public bool $pickCategories = false;
+    public array $windowTabs = [];
 
     /**
-     * The published variants of the products of the modal's page, by product id, for the Alfa product button: each
+     * The published variants of the products of the modal's page, by product id, for the Products tab: each
      * variant's number, name and SKU ({@see \Alfa\Component\Alfa\Administrator\Model\ItemsModel::pickerVariants()}).
      *
      * @var array<int, list<array{id: int, label: string, sku: string}>>
@@ -103,18 +105,12 @@ class HtmlView extends BaseHtmlView
     public array $pickVariants = [];
 
     /**
-     * The editor the modal layout works for, as the editor button named it; '' for a form's product field.
+     * The editor button's window the modal layout is a page of: its editor ('' for a form's product field), the screen
+     * the editor writes on and, on a product's own screen, the product being edited.
      *
      * @since  2.3.0
      */
-    public string $pickEditor = '';
-
-    /**
-     * The screen the editor writes on (option.view), carried to the fields modal of the product chosen.
-     *
-     * @since  2.3.0
-     */
-    public string $pickScreen = '';
+    public EditorWindow $window;
 
     /**
      * The Reach layout's heading: the rule, its standing (DiscountReach::standing()) and the bounded live count of the
@@ -269,25 +265,27 @@ class HtmlView extends BaseHtmlView
 
     /**
      * The modal layout: what choosing a product does, by what opened the modal. A form's product field opens it with
-     * no editor; the Product field button opens it with its editor and fields=1, the editor's screen travelling to the
-     * fields modal of the product chosen; the Alfa product button opens it with its editor alone.
+     * no editor; the editor's Alfa Commerce window opens it as its Products tab, and with fields=1 as its Fields tab in
+     * a text of no product, to choose whose fields.
      *
      * @since  2.3.0
      */
     private function preparePicker(): void
     {
         $input = Factory::getApplication()->getInput();
-        $this->pickEditor = RequestScalar::cmd(input: $input, name: 'editor');
-        $this->pickScreen = RequestScalar::cmd(input: $input, name: 'context');
+        $this->window = EditorWindow::fromRequest(input: $input);
 
         $this->pick = match (true) {
-            $this->pickEditor === '' => self::PICK_RECORD,
+            $this->window->editor === '' => self::PICK_RECORD,
             RequestScalar::int(input: $input, name: 'fields') === 1 => self::PICK_FOR_FIELDS,
             default => self::PICK_TOKEN,
         };
-        $this->pickCategories = $this->pick === self::PICK_TOKEN && AlfaHelper::mayOpenScreen(view: 'categories', layout: 'modal', user: $this->getCurrentUser());
 
-        // The Alfa product button lists each product's variants under it, each its own choice.
+        if ($this->pick !== self::PICK_RECORD) {
+            $this->windowTabs = $this->window->tabs(user: $this->getCurrentUser());
+        }
+
+        // The Products tab lists each product's variants under it, each a card of its own and a combination of Parts.
         if ($this->pick === self::PICK_TOKEN) {
             $this->pickVariants = Models::of($this->getModel(), ItemsModel::class)->pickerVariants(
                 itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
@@ -303,24 +301,14 @@ class HtmlView extends BaseHtmlView
     public function pickAddress(): string
     {
         return match ($this->pick) {
-            self::PICK_FOR_FIELDS => EditorModals::productsForFields(screen: $this->pickScreen, editor: $this->pickEditor),
-            self::PICK_TOKEN => EditorModals::products(editor: $this->pickEditor),
+            self::PICK_FOR_FIELDS => $this->window->productsForFields(),
+            self::PICK_TOKEN => $this->window->products(),
             default => 'index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1&' . Session::getFormToken() . '=1',
         };
     }
 
     /**
-     * The categories modal of the Alfa product button, for the same editor.
-     *
-     * @since  2.3.0
-     */
-    public function categoriesAddress(): string
-    {
-        return EditorModals::categories(editor: $this->pickEditor);
-    }
-
-    /**
-     * Where a product's name leads in the first step of the Product field button: the fields modal for that product.
+     * Where a product's Choose leads in the Fields tab: the fields of that product.
      *
      * @param int $itemId The product.
      *
@@ -328,7 +316,30 @@ class HtmlView extends BaseHtmlView
      */
     public function fieldsAddress(int $itemId): string
     {
-        return EditorModals::fields(screen: $this->pickScreen, itemId: $itemId, editor: $this->pickEditor);
+        return $this->window->fields(itemId: $itemId);
+    }
+
+    /**
+     * A product's page as a link in a text stores it: the plain address of the product in its main category (else its
+     * first), index.php?option=com_alfa&view=item&id=12&category_id=3. Joomla's System SEF plugin turns it into the
+     * page's address when the text is shown, in the reader's language: a product has one number in every language,
+     * so the address names no language (the router builds the alias of the language the page is shown in), unlike
+     * Joomla's article links, which name the article's own language.
+     *
+     * @param object $item A row of the list.
+     *
+     * @since  2.3.0
+     */
+    public function productAddress(object $item): string
+    {
+        $categoryId = (int) ($item->id_category_default ?? 0);
+
+        if ($categoryId <= 0) {
+            $first = array_key_first((array) ($item->categories ?? []));
+            $categoryId = (int) ($first ?? 0);
+        }
+
+        return 'index.php?option=com_alfa&view=item&id=' . (int) $item->id . ($categoryId > 0 ? '&category_id=' . $categoryId : '');
     }
 
     /**

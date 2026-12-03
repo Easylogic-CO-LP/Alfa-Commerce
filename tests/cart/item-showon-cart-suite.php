@@ -22,12 +22,17 @@
  *         a required field with no rule blocks as before: no Packaging is refused, naming Packaging.
  *   [SC5] ★ an edit of a line goes the same way: a line of Gift wrap Yes and Ribbon Red edited to Gift wrap No, with
  *         Ribbon still sent, keeps no Ribbon and costs what the line with no Ribbon costs.
+ *   [SC6] ★ a line stored while Ribbon showed, after its rule changed (Ribbon now shows only while Gift wrap is No):
+ *         its rows are left as they are, and the cart reads it without Ribbon (CartLineConfiguration::rowsOf()): its
+ *         summary has no Ribbon, it costs what the line with no Ribbon costs and the cart's total is that cost; the
+ *         order placed from it (the placement's own freeze of the line's money and of its fields, on an order of this
+ *         run) holds that cost and no Ribbon; an add of what the line now is merges into it.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
  *
  * Fixtures: a published category, a published product priced 10 that manages no stock, three choice fields scoped
- * to the category with their option rows, and one cart of this run's own per case, all written inside the fixture
- * transaction and rolled back. No shop product is read or changed and no stock is read or moved. The browser's half
+ * to the category with their option rows, one cart of this run's own per case and, for [SC6], an order of this run
+ * (InventoryFixtures::order()), all written inside the fixture transaction and rolled back. No shop product is read or changed and no stock is read or moved. The browser's half
  * of the same rules (the same fields hidden, the same values sent) is tests/item/item-showon-twins-suite.php.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-showon-cart-suite.php
@@ -55,6 +60,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\AddToCartCommand;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\OpenedCart;
+use Alfa\Component\Alfa\Site\Service\Checkout\OrderPlacement;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -271,7 +277,7 @@ try {
     $plainCost = $cost($plainCart);
     $hiddenCost = $cost($hiddenCart);
     $shownCost = $cost($shownCart);
-    check('[SC2] fixture: Gift wrap Yes with Ribbon Red is added and keeps Ribbon', [$shown['line'] > 0, $stored($shown['line'])], [true, [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]]);
+    check('[SC2] fixture: Gift wrap Yes with Ribbon Red is added and keeps Ribbon (what the add was told: none)', [$shown['line'] > 0, $shown['told'], $stored($shown['line'])], [true, [], [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]]);
     check('[SC2] fixture: every line is priced', [$plainCost !== null, $hiddenCost !== null, $shownCost !== null], [true, true, true]);
     check('[SC2] ★ the hidden Ribbon\'s price is not added: the line costs what the line with no Ribbon costs', $hiddenCost, $plainCost);
     check('[SC2] ★ while Ribbon shows, its +5 is counted: that line costs more', (float) $shownCost > (float) $plainCost, true);
@@ -294,12 +300,75 @@ try {
     // [SC5]
     $editCart = $cart();
     $first = $add($editCart, [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]);
+
+    // Read before the edit: the edit is what takes Ribbon off this line.
+    check(
+        '[SC5] fixture: the line of Gift wrap Yes and Ribbon Red is added and keeps Ribbon (what the add was told: none)',
+        [$first['line'] > 0, $first['told'], $stored($first['line'])[$ribbonId] ?? null],
+        [true, [], $red],
+    );
     $edited = $add($editCart, [$wrapId => $no, $ribbonId => $red, $packagingId => $box], $first['line']);
-    check('[SC5] fixture: the line of Gift wrap Yes and Ribbon Red is added', $stored($first['line'])[$ribbonId] ?? null, $red);
     check(
         '[SC5] ★ edited to Gift wrap No with Ribbon still sent, the same line keeps no Ribbon and costs what the line with no Ribbon costs',
         [$edited['line'] === $first['line'], $edited['told'], $stored($first['line']), $cost($editCart), $lineCount($editCart)],
         [true, [], [$wrapId => $no, $packagingId => $box], $plainCost, 1],
+    );
+
+    // [SC6] A line stored while Ribbon showed. Then Ribbon's rule changes: it shows only while Gift wrap is No. The
+    // product is read again, as the next request reads it; the line's rows are not touched.
+    $staleCart = $cart();
+    $stale = $add($staleCart, [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]);
+    $staleBefore = $cost($staleCart);
+    check(
+        '[SC6] fixture: the line of Gift wrap Yes and Ribbon Red is added, keeps Ribbon and costs more than the line with no Ribbon (what the add was told: none)',
+        [$stale['line'] > 0, $stale['told'], $stored($stale['line'])[$ribbonId] ?? null, (float) $staleBefore > (float) $plainCost],
+        [true, [], $red, true],
+    );
+
+    $changed = ['match' => 'all', 'action' => 'show', 'rules' => [['operand' => $wrapId . '.value', 'operator' => '=', 'value' => $no]]];
+    $db->setQuery(
+        'UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET params = '
+        . $db->quote((string) json_encode(['showon' => json_encode($changed), 'showon_effect' => 'hide']))
+        . ' WHERE id = ' . (int) $ribbonId,
+    )->execute();
+    ItemFieldsHelper::clearCache();
+
+    $read = $open($staleCart);
+    $lines = $read->hydrator->current()->lines();
+    $line = reset($lines);
+    $listed = \is_object($line) ? array_map(static fn (object $entry): int => (int) $entry->field_id, (array) ($line->fields ?? [])) : [];
+    sort($listed);
+    $expectedListed = [$wrapId, $packagingId];
+    sort($expectedListed);
+    check('[SC6] ★ the line\'s rows are left as they are: Ribbon is still stored', $stored($stale['line'])[$ribbonId] ?? null, $red);
+    check(
+        '[SC6] ★ the cart reads the line without Ribbon: its summary lists Gift wrap and Packaging, it costs what the line with no Ribbon costs, and the cart\'s total is that cost',
+        [$listed, $cost($staleCart), sprintf('%.4f', $read->computation->totals()->total()->getAmount())],
+        [$expectedListed, $plainCost, $plainCost],
+    );
+
+    // The order placed from it: the placement's own freeze of each line's money and of its fields, on an order of
+    // this run whose one line stands for the line placed.
+    $placement = new OrderPlacement(CartInternals::placement($open($staleCart)), null, CartSubject::shopper(new User(0)));
+    $freezeLine = \Closure::bind(static fn (OrderPlacement $o, object $l): array => $o->freezeLineFromCartItem($l), null, OrderPlacement::class);
+    $freezeFields = \Closure::bind(static fn (OrderPlacement $o, array $ids, int $orderId) => $o->freezeCartLineExtras($ids, $orderId), null, OrderPlacement::class);
+    $order = $fx->order([['item_id' => $itemId, 'combination_id' => null, 'quantity' => 1]]);
+    $frozen = $freezeLine($placement, $line);
+    $freezeFields($placement, $order['line_ids'], (int) $order['order_id']);
+    $orderFields = array_map('intval', $db->setQuery(
+        "SELECT id_item_field FROM `{$p}alfa_order_item_fields` WHERE id_order_item = " . (int) $order['line_ids'][0] . ' ORDER BY id_item_field',
+    )->loadColumn() ?: []);
+    check(
+        '[SC6] ★ the order holds the line at that cost and with Gift wrap and Packaging, no Ribbon',
+        [sprintf('%.4f', (float) ($frozen['total_price_tax_incl'] ?? 0)), $orderFields],
+        [$plainCost, $expectedListed],
+    );
+
+    $merged = $add($staleCart, [$wrapId => $yes, $packagingId => $box]);
+    check(
+        '[SC6] ★ an add of what the line now is (Gift wrap Yes, Packaging Box) merges into it',
+        [$merged['line'] === $stale['line'], $merged['told'], $lineCount($staleCart)],
+        [true, [], 1],
     );
 } catch (\Throwable $thrown) {
     check('the suite ran to its end', \get_class($thrown) . ': ' . $thrown->getMessage() . ' @ ' . basename($thrown->getFile()) . ':' . $thrown->getLine(), null);

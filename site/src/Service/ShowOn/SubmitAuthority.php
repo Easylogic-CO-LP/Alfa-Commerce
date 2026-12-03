@@ -124,13 +124,15 @@ final class SubmitAuthority
      * The fields of one product that its visibility rules hide for these answers, as field number => true: the
      * product's half of {@see self::hiddenFields()}, settled by the same passes and the same evaluator.
      *
-     * The buy form is one scope and every field of the product answers in it under its number, so a condition on a
-     * field of the product is always decisive: a field with no answer is "not set". A field the rules hide gives no
+     * The buy form is one scope and every field the page draws answers in it under its number, so a condition on
+     * such a field is always decisive: a field with no answer is "not set". A field the page does not draw (its
+     * plugin is unavailable) is not in $answers: a condition on it reads an address the state does not hold and is
+     * skipped, as the engine skips one whose field it does not find on the page. A field the rules hide gives no
      * answer to the next pass, as the engine disables its inputs before it reads the form again.
      *
      * @param array<int, array> $rules Field number => its rule, for the fields that carry one.
-     * @param array<int, mixed> $answers Every field of the product: its number => its answer (a value's number, a
-     *                                   composition, a list of them, or null).
+     * @param array<int, mixed> $answers Every field of the product the page draws: its number => its answer (a
+     *                                   value's number, a composition, a list of them, or null).
      *
      * @return array<int, true> The hidden fields, by number.
      *
@@ -138,16 +140,14 @@ final class SubmitAuthority
      */
     public static function hiddenItemFields(array $rules, array $answers): array
     {
+        if ($rules === []) {
+            return [];
+        }
+
         $addresses = [];
 
         foreach (array_keys($answers) as $fieldId) {
             $addresses[(int) $fieldId] = (string) (int) $fieldId;
-        }
-
-        $rules = array_intersect_key($rules, $addresses);
-
-        if ($rules === []) {
-            return [];
         }
 
         $hidden = [];

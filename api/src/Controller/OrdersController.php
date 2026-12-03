@@ -123,7 +123,7 @@ class OrdersController extends ApiController
     /**
      * The tasks of an order and what each asks: the tasks every Alfa resource maps (view, create, edit, delete), and
      * the Orders list's Trash and Restore (RunsListStatus, POST v1/alfa/orders/state), which ask Change State alone, as
-     * the list's buttons do.
+     * the list's buttons do, and the list's Check-in, which asks Edit.
      *
      * @return array<string, list<string>>
      *
@@ -138,6 +138,8 @@ class OrdersController extends ApiController
             'edit' => ['edit'],
             'delete' => ['delete'],
             'changeState' => ['edit.state'],
+            // The list's Check-in (RunsListCheckin): the Orders list's Check-in button shows to Edit.
+            'checkin' => ['edit'],
         ];
     }
 

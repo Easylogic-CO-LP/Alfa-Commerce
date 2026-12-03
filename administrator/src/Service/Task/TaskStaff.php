@@ -62,7 +62,7 @@ final class TaskStaff
     public const REFUSED_NOT_OFFERED = 2;
 
     /**
-     * Refusal: Mark resolved was asked with no reason.
+     * Refusal: Mark resolved or Cancel was asked with no reason.
      *
      * @since  2.1.4
      */
@@ -74,6 +74,14 @@ final class TaskStaff
      * @since  2.2.0
      */
     public const REFUSED_ACTIVE = 4;
+
+    /**
+     * Refusal: the work cannot be cancelled now (WorkCancel::refusal() says why: finished, never cancelled, a task
+     * that runs, being started).
+     *
+     * @since  2.3.0
+     */
+    public const REFUSED_NOT_CANCELLABLE = 5;
 
     /**
      * The longest reason kept.
@@ -282,7 +290,8 @@ final class TaskStaff
             $row['work'] = (string) ($row['work'] ?? self::work(row: $row));
             $row['waits'] = $owner === DueRead::CORE_OWNER || !$isJob || $row['state'] !== Tasks::STATE_PENDING ? '' : self::waitReason(row: $row);
             $row['resultLines'] = $owner === DueRead::CORE_OWNER ? [] : self::resultLines(result: (string) ($row['result'] ?? ''));
-            $row['cancellable'] = \in_array($row['state'], [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], true) && (int) $row['cancel_requested'] === 0 && WorkCancel::cancellable(row: $row);
+            // Cancel is offered where it can work (WorkCancel::refusal(), the rule its refusal is), until it is asked.
+            $row['cancellable'] = (int) $row['cancel_requested'] === 0 && WorkCancel::refusal(row: $row) === '';
             $row['percent'] = TaskDocument::percent(row: $row);
             $row['action'] = $policy instanceof TaskPolicy && \in_array($row['state'], [Tasks::STATE_FAILED, Tasks::STATE_HELD], true) ? $policy->staffAction : '';
             $row['history'] = $isJob ? [] : Tasks::decodeHistory($row['history']);
@@ -793,8 +802,8 @@ final class TaskStaff
      * @param int $userId Who cancels it.
      * @param string $reason Why.
      *
-     * @throws DomainException When no reason is given, or it cannot be cancelled (finished, running task, core's
-     *                         correctness work); the message is a language key.
+     * @throws DomainException When no reason is given, or it cannot be cancelled (WorkCancel::refusal(): finished,
+     *                         core's correctness work, a running task, being started); the message is a language key.
      *
      * @since  2.3.0
      */
@@ -803,11 +812,13 @@ final class TaskStaff
         $reason = mb_substr(trim($reason), 0, self::REASON_MAX);
 
         if ($reason === '') {
-            throw new DomainException('COM_ALFA_TASKS_REASON_REQUIRED', self::REFUSED_NO_REASON);
+            throw new DomainException('COM_ALFA_TASKS_CANCEL_REASON_REQUIRED', self::REFUSED_NO_REASON);
         }
 
-        if (!WorkCancel::cancel(id: $id, owner: null, trigger: 'staff', userId: $userId, reason: $reason)) {
-            throw new DomainException('COM_ALFA_TASKS_ACTION_GONE', self::REFUSED_GONE);
+        $refusal = WorkCancel::ask(id: $id, owner: null, trigger: 'staff', userId: $userId, reason: $reason);
+
+        if ($refusal !== '') {
+            throw new DomainException($refusal, self::REFUSED_NOT_CANCELLABLE);
         }
 
         Tasks::log(entry: 'Task #' . $id . ' was cancelled by user ' . $userId . ': ' . $reason, priority: Log::INFO);
@@ -1065,7 +1076,7 @@ final class TaskStaff
     public static function isRefusal(Throwable $e): bool
     {
         return $e instanceof DomainException
-            && \in_array($e->getCode(), [self::REFUSED_GONE, self::REFUSED_NOT_OFFERED, self::REFUSED_NO_REASON, self::REFUSED_ACTIVE], true);
+            && \in_array($e->getCode(), [self::REFUSED_GONE, self::REFUSED_NOT_OFFERED, self::REFUSED_NO_REASON, self::REFUSED_ACTIVE, self::REFUSED_NOT_CANCELLABLE], true);
     }
 
     /**

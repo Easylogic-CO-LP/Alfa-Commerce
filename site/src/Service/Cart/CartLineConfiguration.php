@@ -29,6 +29,12 @@ defined('_JEXEC') or die;
  * already carries it. Framework-free: what the shopper is told about a
  * refusal is returned, not spoken.
  *
+ * A stored line is read as its product judges it now: a field the product's
+ * visibility rules hide for what the line holds is no part of it, whatever its
+ * rows still say ({@see ItemConfigurationHelper::visibleRows()}). Its summary,
+ * its price, its tax breakdown, the order placed from it and the line opened
+ * again for a change all read it so.
+ *
  * @since  2.0.0
  */
 final class CartLineConfiguration
@@ -60,7 +66,26 @@ final class CartLineConfiguration
     }
 
     /**
-     * What a stored line is configured as, against its product.
+     * The stored selection rows of a line as its product judges them now: the
+     * rows of a field the product's visibility rules hide are left out
+     * ({@see ItemConfigurationHelper::visibleRows()}). What the line is, for
+     * every reading of it: its price, its summary, the order placed from it.
+     *
+     * @param object $item The line's product as loaded now.
+     * @param int $lineId The line.
+     *
+     * @return array<int, array{value_id: ?int, payload: ?string}>
+     *
+     * @since  2.3.0
+     */
+    public function rowsOf(object $item, int $lineId): array
+    {
+        return ItemConfigurationHelper::visibleRows(item: $item, rows: $this->rows($lineId));
+    }
+
+    /**
+     * What a stored line is configured as, against its product: its rows as the
+     * product judges them now ({@see self::rowsOf()}).
      *
      * @return array{0: array, 1: array, 2: array, 3: array} [selection, optionValueIds, payloads, summary]
      *
@@ -68,8 +93,7 @@ final class CartLineConfiguration
      */
     public function of(object $item, int $lineId): array
     {
-        $rows = $this->rows($lineId);
-        $variantFieldIds = ItemFieldsSnapshot::variantFieldIds(item: $item);
+        $rows = $this->rowsOf($item, $lineId);
         $fieldName = [];
         $valueName = [];
 
@@ -81,20 +105,10 @@ final class CartLineConfiguration
             }
         }
 
-        $selection = [];
-        $optionValueIds = [];
-        $payloads = [];
+        $request = ItemFieldsSnapshot::selectionOf(item: $item, rows: $rows);
         $summary = [];
 
         foreach ($rows as $fieldId => $row) {
-            if ($row['payload'] !== null) {
-                $payloads[$fieldId] = $row['payload'];
-            } elseif (isset($variantFieldIds[$fieldId])) {
-                $selection[$fieldId] = (int) $row['value_id'];
-            } else {
-                $optionValueIds[$fieldId] = (int) $row['value_id'];
-            }
-
             $summary[] = (object) [
                 'field_id' => $fieldId,
                 'field' => $fieldName[$fieldId] ?? '',
@@ -103,7 +117,7 @@ final class CartLineConfiguration
             ];
         }
 
-        return [$selection, $optionValueIds, $payloads, $summary];
+        return [$request['selection'], $request['optionValueIds'], $request['payloads'], $summary];
     }
 
     /**
@@ -247,14 +261,21 @@ final class CartLineConfiguration
     }
 
     /**
-     * The line of this cart that already carries a signature, or 0.
+     * The line of this cart that already carries a signature, or 0. Each line of
+     * the product is read as the product judges it now ({@see self::rowsOf()}),
+     * so a line still holding a value for a field now hidden is the line an add
+     * of what it now is merges into.
+     *
+     * @param int $cartId The cart.
+     * @param object $item The product being added, as loaded now.
+     * @param string $signature The signature of what is being added.
      *
      * @since  2.0.0
      */
-    public function find(int $cartId, int $itemId, string $signature): int
+    public function find(int $cartId, object $item, string $signature): int
     {
-        foreach ($this->repository->findLinesForItem($cartId, $itemId) as $candidate) {
-            $rows = $this->rows((int) $candidate->id);
+        foreach ($this->repository->findLinesForItem($cartId, (int) $item->id) as $candidate) {
+            $rows = $this->rowsOf($item, (int) $candidate->id);
             $comboId = $candidate->id_combination !== null ? (int) $candidate->id_combination : null;
 
             if ($this->signature($comboId, $rows) === $signature) {

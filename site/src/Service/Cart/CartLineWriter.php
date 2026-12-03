@@ -253,7 +253,7 @@ final class CartLineWriter
             }
 
             $signature = $this->configuration->signature($combinationId, $rows);
-            $existingId = $this->configuration->find($this->cartId(), $command->itemId, $signature);
+            $existingId = $this->configuration->find($this->cartId(), $item, $signature);
 
             try {
                 if ($existingId > 0) {

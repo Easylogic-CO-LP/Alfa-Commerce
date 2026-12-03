@@ -9,6 +9,8 @@
 
 namespace Alfa\Component\Alfa\Site\Service\FieldState;
 
+use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+
 defined('_JEXEC') or die;
 
 /**
@@ -42,7 +44,9 @@ final class StateBagBuilder
         foreach ($item->fields ?? [] as $field) {
             $id = (int) ($field->id ?? 0);
 
-            if ($id <= 0) {
+            // A field the page does not draw (its plugin is unavailable) is in no state: the browser has no element
+            // for it, and a condition on it is skipped on both sides.
+            if ($id <= 0 || !ItemConfigurationHelper::isDrawn(field: $field)) {
                 continue;
             }
 

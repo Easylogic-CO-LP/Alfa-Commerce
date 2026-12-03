@@ -12,13 +12,13 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiListActions;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
-use Doctrine\Inflector\InflectorFactory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 
 /**
- * A list's Change status over the REST API, the one of every resource whose list has one (ApiListStatus): the states
+ * A list's Change status over the REST API, the one of every resource whose list has one (ApiListActions): the states
  * its buttons set (Publish 1, Unpublish 0, Archive 2, Trash -2, as each list offers them: a webhook's Enable and Pause
  * are 1 and 0, an order's Trash and Restore -2 and 1) and, where the list has them, Feature and Unfeature. Each runs the
  * model the list's buttons run through the method they call, AdminModel::publish() for a state and the model's
@@ -126,7 +126,7 @@ trait RunsListStatus
      */
     private function listModel(): AlfaAdminModel
     {
-        $model = $this->getModel(InflectorFactory::create()->build()->singularize($this->contentType), '', ['ignore_request' => true]);
+        $model = $this->getModel(ApiListActions::modelName(resource: $this->contentType), '', ['ignore_request' => true]);
 
         if (!$model instanceof AlfaAdminModel) {
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);

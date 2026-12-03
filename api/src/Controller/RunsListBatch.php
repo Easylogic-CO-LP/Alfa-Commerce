@@ -12,7 +12,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
-use Alfa\Component\Alfa\Administrator\Service\Api\ApiBatch;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiListActions;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Language\Text;
@@ -20,9 +20,9 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
- * A list's Batch over the REST API, the one batch of every resource whose list has one (ApiBatch): as a save goes
- * through Joomla's ApiController to the resource's model, the batch goes to the model the list's Batch button runs,
- * through Joomla's AdminModel::batch() with that model's batch commands (AlfaAdminModel::batch()).
+ * A list's Batch over the REST API, the one batch of every resource whose list has one (ApiListActions): as a save
+ * goes through Joomla's ApiController to the resource's model, the batch goes to the model the list's Batch button
+ * runs, through Joomla's AdminModel::batch() with that model's batch commands (AlfaAdminModel::batch()).
  *
  * POST v1/alfa/<resource>/batch takes the Batch dialog's post as JSON, {"cid": [12, 14], "batch": {...}}: the records
  * ticked and the dialog's fields by their names in the dialog, every record and value named by its id. Joomla's web
@@ -53,8 +53,11 @@ trait RunsListBatch
      */
     public function batch()
     {
-        $name = ApiBatch::modelName(resource: $this->contentType) ?? throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
-        $model = $this->getModel($name, 'Administrator', ['ignore_request' => true]);
+        if (!ApiListActions::batches(resource: $this->contentType)) {
+            throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
+        }
+
+        $model = $this->getModel(ApiListActions::modelName(resource: $this->contentType), 'Administrator', ['ignore_request' => true]);
 
         if (!$model instanceof AlfaAdminModel) {
             throw new Save(Text::_('JLIB_APPLICATION_ERROR_MODEL_CREATE'), 500);
@@ -116,9 +119,9 @@ trait RunsListBatch
     }
 
     /**
-     * The records a list's action names, cid as the list posts the ticked rows (the Batch, the Change status): a list of
-     * 1 to BATCH_MOST ids, and a refusal at the pointer of each one that is not an id. The model refuses an id that is
-     * not one of its records.
+     * The records a list's action names, cid as the list posts the ticked rows (the Batch, the Check-in, the Change
+     * status): a list of 1 to BATCH_MOST ids, and a refusal at the pointer of each one that is not an id. The model
+     * refuses an id that is not one of its records (AlfaAdminModel::judgeSelection()).
      *
      * @param mixed $value The list sent.
      * @param string $purpose What the records are, for the refusal of a list that is not one ('the records the batch

@@ -69,6 +69,7 @@ class TasksController extends ApiController
         TaskStaff::REFUSED_NOT_OFFERED => 'not_offered',
         TaskStaff::REFUSED_NO_REASON => 'reason_required',
         TaskStaff::REFUSED_ACTIVE => 'job_active',
+        TaskStaff::REFUSED_NOT_CANCELLABLE => 'not_cancellable',
     ];
 
     /**
@@ -243,7 +244,9 @@ class TasksController extends ApiController
      * The Background screen's Cancel: an extension's job that waits or runs stopped, a waiting one at once, a running
      * one once its step has ended. Core's own work is never cancelled.
      *
-     * POST v1/alfa/tasks/{id}/cancel {"reason": "Started by mistake"}. 200 with the job.
+     * POST v1/alfa/tasks/{id}/cancel {"reason": "Started by mistake"}. 200 with the job. No reason: 422 at /reason. Work
+     * that cannot be cancelled now (finished, core's own, a task that runs, being started): 409 not_cancellable with
+     * the sentence the screen shows (WorkCancel::refusal()).
      *
      * @return static
      *

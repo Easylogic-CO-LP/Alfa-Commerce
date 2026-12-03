@@ -48,7 +48,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Site\Service\Checkout\OrderPlacement;
@@ -165,8 +164,12 @@ register_shutdown_function(static function () use ($db, $p, $cartId): void {
 echo "fixture ids: product {$itemId}, cart {$cartId}, cart line {$lineId}\n";
 
 // What a placement writes, counted before and after: the order and its parts, the address, the cart, and every
-// inventory table (the stock).
-$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_cart', 'alfa_cart_items', ...OwnProduct::INVENTORY];
+// inventory table the shop has (the stock), as its schema holds them.
+$inventoryTables = array_map(
+    static fn (string $table): string => substr($table, \strlen($p)),
+    $db->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "alfa\\_inventory\\_%'")->loadColumn() ?: [],
+);
+$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_cart', 'alfa_cart_items', ...$inventoryTables];
 $census = static function () use ($db, $p, $tables): array {
     $out = [];
 

@@ -2079,7 +2079,9 @@ class OrderPlacement
      * Freeze a cart line's item-field selection onto the placed order line.
      *
      * Source-specific half of the freeze: reads the live cart selection
-     * (#__alfa_cart_item_fields), prices it through the SAME engine as the live
+     * (#__alfa_cart_item_fields) as the cart read it when it priced the line
+     * (a field the product's visibility rules now hide is left out, see
+     * PlacementCart::lineRows()), prices it through the SAME engine as the live
      * cart, resolves the order currency, then hands everything to the shared
      * ItemFieldsSnapshot::freezeSelection, the ONE freeze path shared with
      * the admin order-line re-configure. Non-fatal: the order line is already
@@ -2100,30 +2102,12 @@ class OrderPlacement
         }
 
         try {
-            // Authoritative stored selection: the soft foreign keys + opaque
-            // payload, in the canonical field-id-keyed shape the freezer takes.
-            $stored = $this->db->setQuery(
-                $this->db->getQuery(true)
-                    ->select([
-                        $this->db->quoteName('id_item_field'),
-                        $this->db->quoteName('id_item_field_value'),
-                        $this->db->quoteName('payload'),
-                    ])
-                    ->from($this->db->quoteName('#__alfa_cart_item_fields'))
-                    ->where($this->db->quoteName('id_cart_item') . ' = ' . $cartItemId),
-            )->loadObjectList() ?: [];
+            // The line's selection as the cart priced it: the soft foreign keys +
+            // opaque payload, in the canonical field-id-keyed shape the freezer takes.
+            $rows = $this->cart->lineRows($cartItem->data, $cartItemId);
 
-            if (!$stored) {
+            if ($rows === []) {
                 return;
-            }
-
-            $rows = [];
-
-            foreach ($stored as $row) {
-                $rows[(int) $row->id_item_field] = [
-                    'value_id' => $row->id_item_field_value !== null ? (int) $row->id_item_field_value : null,
-                    'payload' => $row->payload,
-                ];
             }
 
             // Analytical price breakdown (same engine as live pricing); pricing

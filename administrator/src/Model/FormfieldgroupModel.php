@@ -20,6 +20,14 @@ use Joomla\CMS\Language\Text;
 class FormfieldgroupModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
+    /**
      * The admin-contract entity this model serves.
      *
      *
