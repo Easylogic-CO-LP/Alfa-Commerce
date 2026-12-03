@@ -11,8 +11,12 @@
  *        defaults, read from the form (ComponentOptions::defaults()), hold each such setting with the form's default,
  *        media_mime as the list of image types its empty form default means, and the Options with no field
  *        (ComponentOptions::NOT_ON_FORM) beside them.
- *   [U2] ★ entry 5: Address, City and Postcode are each one checkout field (the field of that role, or a field of the
- *        shop's own with that name), each with its #__alfa_user_info column.
+ *   [U2] ★ entry 5: Address, City and Postcode are each at most one checkout field (the field of that role, or a field
+ *        of the shop's own with that name), and one that is there has its #__alfa_user_info column, on every shop.
+ *        Whether each is there is the shop's history, not the code's: the update adds a field once, on the update from
+ *        a version below 2.3.0 to a shop that has none, and staff may delete it afterwards. A shop without one is said,
+ *        not judged; only a clean install or update proves the fields are there (the final gate's lanes cf220, cf221,
+ *        cf220own and cffresh), and setup/address-fields-update-suite.php proves they are a new shop's fields.
  *   [U3] ★ entry 155: every product, category and manufacturer with a name in a language has a web address there; and
  *        in each language no two records of one scope (a category's parent; every product; every manufacturer) are
  *        routed by the same address (their own there, else the default language's), as a save makes it. A record is
@@ -187,19 +191,29 @@ try {
         $byName = $role;
         $rows = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'role']))
+                ->select($db->quoteName(['id', 'role', 'field_name']))
                 ->from($db->quoteName('#__alfa_form_fields'))
                 ->where('(' . $db->quoteName('role') . ' = :role OR LOWER(' . $db->quoteName('field_name') . ') = :name)')
                 ->bind(':role', $byRole)
                 ->bind(':name', $byName),
         )->loadObjectList() ?: [];
-        $check("[U2] ★ {$role}: exactly one checkout field is it, by its role or its name", \count($rows), 1);
+        $check("[U2] ★ {$role}: at most one checkout field is it, by its role or its name", \count($rows) <= 1, true);
 
-        if (\count($rows) === 1 && (string) ($rows[0]->role ?? '') !== $role) {
+        if ($rows === []) {
+            // The shop's history: the update adds the field once, from a version below 2.3.0, and staff may delete it.
+            echo "  note {$role}: this shop has no checkout field of it. The update adds one once, on the update from a version"
+                . " below 2.3.0 to a shop that has none, and staff may delete it afterwards, so this is the shop's history:"
+                . " only a clean install or update proves the field is there (the final gate's lanes cf220, cf221, cf220own"
+                . " and cffresh)\n";
+
+            continue;
+        }
+
+        if ((string) ($rows[0]->role ?? '') !== $role) {
             echo "  note {$role}: the one field is the shop's own of that name (#" . (int) $rows[0]->id . "), kept as it was\n";
         }
 
-        $check("[U2] ★ {$role}: its #__alfa_user_info column is there", isset($userColumns[$role]), true);
+        $check("[U2] ★ {$role}: the field's #__alfa_user_info column is there", isset($userColumns[strtolower((string) $rows[0]->field_name)]), true);
     }
 } catch (Throwable $e) {
     $check('[U2] the address fields were read', $failed($e), 'no Throwable');

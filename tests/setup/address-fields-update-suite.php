@@ -37,6 +37,11 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Setup\AddressFieldsUpdate;
 
+// The component's classes are found through Joomla's map of extension namespaces, which an application makes when it
+// starts; this suite starts none, so it makes the map as the application would (createExtensionNamespaceMap()).
+\JLoader::register('JNamespacePsr4Map', JPATH_LIBRARIES . '/namespacemap.php');
+(new \JNamespacePsr4Map())->load();
+
 $pass = 0;
 $fail = 0;
 $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {

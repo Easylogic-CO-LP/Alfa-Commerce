@@ -425,6 +425,9 @@ register_shutdown_function($teardown);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
 $title = static fn (array $answer): string => ApiCall::errorTitle($answer);
+// A key's value as the answer carries it: null when it is there as null, 'absent' when the answer leaves it out. The
+// null coalescing operator reads a key sent as null as one left out, so it is not used for these reads.
+$keyed = static fn (array $values, string $key): mixed => \array_key_exists($key, $values) ? $values[$key] : 'absent';
 $count = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResult();
 // An amount as the read gives it: a money block's amount, or the figure itself.
 $money = static fn (mixed $value): string => \is_array($value) ? (string) ($value['amount'] ?? '') : (string) $value;
@@ -632,18 +635,38 @@ try {
     };
     $delivery = $details('cart.shipping', 'd');
     $billing = $details('cart.billing', 'b');
-    // A text field of the delivery section that is not the name or the e-mail: the one a PATCH changes.
+    // A text field of the delivery section that is not the name, the e-mail or the postcode, and whose filter keeps a
+    // value as it is written: the one a PATCH changes. A field's filter is the shop's choice and the write applies it,
+    // so a field kept to letters and digits (alnum), whole numbers, numbers or a phone stores what its filter leaves
+    // ("a b" as "ab"), which these arms do not judge; such a field is passed over and named.
+    $keepsText = ['', '0', 'string', 'raw', 'safehtml', '\\Joomla\\CMS\\Component\\ComponentHelper::filterText'];
     $textColumn = '';
+    $textFilter = '';
+    $passedOver = [];
 
     foreach (FieldsHelper::getFields('cart.shipping', null, (int) $api->userId) as $field) {
-        if (\in_array((string) ($field->type ?? ''), ['text', 'textarea'], true) && !\in_array((string) ($field->role ?? ''), [RoleRegistry::NAME, RoleRegistry::EMAIL, RoleRegistry::POSTCODE], true)) {
-            $textColumn = (string) $field->field_name;
-
-            break;
+        if (!\in_array((string) ($field->type ?? ''), ['text', 'textarea'], true) || \in_array((string) ($field->role ?? ''), [RoleRegistry::NAME, RoleRegistry::EMAIL, RoleRegistry::POSTCODE], true)) {
+            continue;
         }
+
+        $params = \is_string($field->params ?? null) ? (json_decode($field->params, true) ?: []) : (array) ($field->params ?? []);
+        $filter = (string) ($params['filter'] ?? '');
+
+        if (!\in_array($filter, $keepsText, true)) {
+            $passedOver[] = $field->field_name . ' (filter ' . $filter . ')';
+
+            continue;
+        }
+
+        $textColumn = (string) $field->field_name;
+        $textFilter = $filter;
+
+        break;
     }
 
     $textColumn = $textColumn !== '' ? $textColumn : (string) $nameColumn;
+    echo '  note the details arms write the delivery field ' . $textColumn . ' (filter ' . ($textFilter !== '' ? $textFilter : 'as the field has it') . ')'
+        . ($passedOver !== [] ? '; passed over, their filter changing what is written: ' . implode(', ', $passedOver) : '') . "\n";
     /** A create's body: the customer's details, the run's quiet status, nobody told; $more laid over it. */
     $order = static fn (string $note, array $more = []): array => array_replace([
         FieldsHelper::FIELDS_KEY => $delivery, 'customer_note' => $note, 'id_order_status' => $q1, 'silent' => true,
@@ -695,7 +718,7 @@ try {
         (string) ($payment['transaction_id'] ?? ''),
     ], [1, $payOne, 1.0, 'pending', $run . '-tx1']);
     check('[OC1] ★ entries 92, 199, 198, 83 and 66: customer_note kept, source and the pair kept, the order\'s methods the parcel\'s and the payment\'s, the default currency', [
-        $read['customer_note'] ?? 'absent', $stored($o1, 'customer_note'), $read['source'] ?? 'absent', [$read['external_source'] ?? 'absent', $read['external_reference'] ?? 'absent'],
+        $keyed($read, 'customer_note'), $stored($o1, 'customer_note'), $keyed($read, 'source'), [$keyed($read, 'external_source'), $keyed($read, 'external_reference')],
         [(int) ($read['id_payment_method'] ?? 0), (string) ($read['payment_method_name'] ?? '')], [(int) ($read['id_shipment_method'] ?? 0), (string) ($read['shipment_method_name'] ?? '')],
         (int) ($read['id_currency'] ?? 0),
     ], [$o1Note, $o1Note, 'suite_' . $tag, ['ext-' . $tag, $run . '-1'], [$payOne, $run . ' pay one'], [$methodA, $run . ' method A'], $defaultCurrency]);
@@ -750,7 +773,7 @@ try {
     check('[OC4] ★ row 104, entries 195, 66 and 199: a create sent twice makes two orders, each in the published currency it names at rate 1, its source api', [
         [$first['status'], $second['status']], $o2 > 0 && $o2b > 0 && $o2 !== $o2b, $madeWith($twiceNote),
         [(int) ($attributes($first)['id_currency'] ?? 0), $figure($attributes($first)['conversion_rate'] ?? null), (int) ($attributes($second)['id_currency'] ?? 0)],
-        [$attributes($first)['source'] ?? 'absent', $stored($o2, 'source')],
+        [$keyed($attributes($first), 'source'), $stored($o2, 'source')],
     ], [[201, 201], true, 2, [$published, 1.0, $published], ['api', 'api']]);
 
     // [OC5] Currencies the shop does not publish.
@@ -790,7 +813,7 @@ try {
     $given = $ask('PATCH', 'v1/alfa/orders/' . $o2, ['external_source' => 'ext-' . $tag, 'external_reference' => $run . '-2']);
     $changed = $ask('PATCH', 'v1/alfa/orders/' . $o2, ['external_source' => 'ext-' . $tag, 'external_reference' => $run . '-3']);
     check('[OC6] ★ entry 198: PATCH with another order\'s pair 409 (meta.existing_id); a pair given once 200; a change of it 422; the stored pair the one given', [
-        $taken['status'], (int) ($taken['json']['meta']['existing_id'] ?? 0), $given['status'], [$attributes($given)['external_source'] ?? 'absent', $attributes($given)['external_reference'] ?? 'absent'],
+        $taken['status'], (int) ($taken['json']['meta']['existing_id'] ?? 0), $given['status'], [$keyed($attributes($given), 'external_source'), $keyed($attributes($given), 'external_reference')],
         $changed['status'], str_starts_with($title($changed), '/external_reference: '), $stored($o2, 'external_reference'),
     ], [409, $o1, 200, ['ext-' . $tag, $run . '-2'], 422, true, $run . '-2']);
 
@@ -878,7 +901,7 @@ try {
 
     $toDelivery = $ask('PATCH', 'v1/alfa/orders/' . $o1, ['invoice_differs' => 0, FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' third move']]);
     check('[OC10] ★ entry 97: invoice_differs 0 invoices the order to its delivery details', [
-        $toDelivery['status'], $attributes($toDelivery)['invoice_address'] ?? 'absent', (int) $stored($o1, 'id_address_invoice') === (int) $stored($o1, 'id_address_delivery'),
+        $toDelivery['status'], $keyed($attributes($toDelivery), 'invoice_address'), (int) $stored($o1, 'id_address_invoice') === (int) $stored($o1, 'id_address_delivery'),
     ], [200, null, true]);
 
     // [OC11] [OC12] [OC13] [OC14] [OC15] An order of one line, its payments and its parcel added over REST.
@@ -968,7 +991,7 @@ try {
     $history = (array) ($attributes($back)['history'] ?? []);
     $step = static fn (array $entry): array => [
         (string) ($entry['kind'] ?? ''), (int) (($entry['from_status'] ?? [])['id'] ?? 0), (string) (($entry['from_status'] ?? [])['name'] ?? ''),
-        (int) (($entry['to_status'] ?? [])['id'] ?? 0), (string) (($entry['to_status'] ?? [])['name'] ?? ''), $entry['note'] ?? 'absent', $entry['customer_emailed'] ?? 'absent',
+        (int) (($entry['to_status'] ?? [])['id'] ?? 0), (string) (($entry['to_status'] ?? [])['name'] ?? ''), $keyed($entry, 'note'), $keyed($entry, 'customer_emailed'),
         isset($entry['id'], $entry['created']),
     ];
     $kinds = array_values(array_unique(array_map(static fn (array $entry): string => (string) ($entry['kind'] ?? ''), $history)));
