@@ -70,6 +70,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -253,10 +254,15 @@ $census = static function () use ($db, $p, $tables): array {
 };
 
 $before = $census();
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
 // ── what the fixtures need ─────────────────────────────────────────────────
 $shopCurrency = Currency::getDefault();
-$memberId     = (int) $db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id")->loadResult();
+// The customer the fixture orders are placed for, and whose total [RC19] reads: an account of this run alone, made
+// once the teardown is registered (below), never an account of the shop's.
+$memberId     = 0;
 $superId      = (int) $db->setQuery(
     "SELECT u.id FROM `{$p}users` u JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id
       WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id ASC",
@@ -314,7 +320,7 @@ $owned        = ['orders' => [], 'methods' => [], 'users' => [], 'userinfo' => [
 $torn         = false;
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 
-$teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, $transactionDepth, $languageTables): void {
+$teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, &$torn, $transactionDepth, $languageTables): void {
     if ($torn) {
         return;
     }
@@ -456,10 +462,34 @@ $teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, 
         }
     }
 
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
+
     $torn = true;
 };
 
 register_shutdown_function($teardown);
+
+// The customer of the fixture orders: a registered account of this run alone, no password, so it cannot sign in.
+// Recorded with the run's users before anything is written for it, so the teardown removes its wallet rows, credit
+// account, group link and the account itself, by its id, after the orders that name it.
+$memberRow = (object) [
+    'name'         => 'Ledger RC Member ' . $run,
+    'username'     => 'ledger.rc.member.' . strtolower($run),
+    'email'        => 'ledger.rc.member.' . strtolower($run) . '@example.test',
+    'password'     => '',
+    'block'        => 0,
+    'sendEmail'    => 0,
+    'registerDate' => Factory::getDate()->toSql(),
+    'params'       => '{}',
+];
+$db->insertObject('#__users', $memberRow, 'id');
+$memberId = (int) ($memberRow->id ?? 0);
+
+if ($memberId > 0) {
+    $owned['users'][] = FixtureIds::id('users', $memberId);
+    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberId}, 2)")->execute();
+}
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rrc' . bin2hex(random_bytes(4))) : 0;
@@ -1954,6 +1984,7 @@ $check('[X1] non-vacuous: before the teardown this run had committed claims, eve
 $check('[X1] no one-time key claim of this run is left, under any user (non-vacuous: its action pages presented keys)',
     [$owned['once'] !== [], $runClaims(false)], [true, 0]);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nrefund-reversal-chargeback: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 

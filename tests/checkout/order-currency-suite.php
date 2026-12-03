@@ -81,6 +81,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
@@ -268,6 +269,9 @@ $census = static function () use ($oracle, $p, $tables): array {
 };
 
 $before = $census();
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
 $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
 $tag = strtolower($run);
@@ -280,7 +284,7 @@ $owned = [
 $seriesCodes = ['OCS' . $run, 'OCC' . $run];
 $torn = false;
 
-$teardown = static function () use (&$db, &$p, &$owned, &$torn, $transactionDepth, $seriesCodes): void {
+$teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transactionDepth, $seriesCodes): void {
     if ($torn) {
         return;
     }
@@ -419,6 +423,9 @@ $teardown = static function () use (&$db, &$p, &$owned, &$torn, $transactionDept
     } catch (\Throwable $e) {
         echo '  teardown: session — ', $e->getMessage(), "\n";
     }
+
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
 
     $torn = true;
 };
@@ -3117,6 +3124,7 @@ foreach ($before as $table => $count) {
 }
 
 $check('[OCZ] every table the run can write holds exactly the rows it did (' . \count($before) . ' tables)', $drift, []);
+$check('[OCZ] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 $check('[OC9] ★ no order on this install is without a currency: the whole table, read before the run\'s first fixture and again after its last, holds no order whose currency is empty or names no currency row',
     ['before' => $missingAtStart, 'after' => $missingCurrency(), 'orders' => $ordersAtStart > 0],

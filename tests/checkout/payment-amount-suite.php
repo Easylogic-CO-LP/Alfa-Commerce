@@ -51,6 +51,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -179,7 +180,12 @@ $items = [$fxFirst, $fxSecond];
 foreach ($items as $fxIndexed) {
     (new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService())->syncItem($fxIndexed);
 }
-$couponCode = (string) $db->setQuery("SELECT code FROM `{$p}alfa_cart_rules` WHERE code IS NOT NULL AND state = 1 ORDER BY id")->loadResult();
+// Arm 5's coupon is the run's own, never one of the shop's: 5.00 off the order, tax included, with no condition, no
+// minimum and no limit, so it comes off a cart of the run's own products above on every install. Its code carries the
+// run token, so only a cart holding it gets it. The fixture helper removes it, its names and every row that hangs off
+// it, by its id, with the products.
+$couponCode = InventoryFixtures::MARKER . '-' . $fx->token() . '-ARM5';
+FixtureIds::id('alfa_cart_rules', $fx->coupon(code: $couponCode, name: 'Payment amount coupon', value: 5.0));
 // 2026-10-09 (final gate, Lane DEMO; main's finding C): the wallet member was the site's first unblocked
 // user, a real account (the owner's), and every run moved its credit account's modified time. It is now a
 // disposable user of this run, made once the teardown is registered (below).
@@ -211,6 +217,9 @@ $counts = static function () use ($db, $p): array {
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 
 $before = $counts();
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
 $details = [
     'name' => 'Amount', 'epitheto' => 'Probe', 'email' => 'amount@example.test',
@@ -228,7 +237,7 @@ $created = [];
 // clean table. The flag makes the second call a no-op.
 $teardownDone = false;
 
-$teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$items, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
+$teardown = static function () use ($since, &$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$items, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
     if ($teardownDone) {
         return;
     }
@@ -442,6 +451,9 @@ $teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = " . (int) $cartId)->execute());
     }
 
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
+
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $teardownDone = !$sweepFailed;
 };
@@ -592,12 +604,11 @@ check('3. two lines', $r['lines'], 2);
 check('   asks for the sum of both plus shipping', cents($r['paid']), cents($r['goods'] + $r['shipping']));
 
 // ── 5. a discount comes off what is asked for ──────────────────────────────
-if ($couponCode !== '') {
-    $r = $place([$items[0] => 2], 84, $couponCode);
-    check('5. a coupon is frozen onto the order', $r['discount'] > 0, true);
-    check('   and the payment is goods + shipping MINUS the discount', cents($r['paid']), cents($r['goods'] + $r['shipping'] - $r['discount']));
-    check('   which is less than the undiscounted total', $r['paid'] < $r['goods'] + $r['shipping'], true);
-}
+// The run's own coupon (made with the products), so this arm runs on every install.
+$r = $place([$items[0] => 2], 84, $couponCode);
+check('5. a coupon is frozen onto the order', $r['discount'] > 0, true);
+check('   and the payment is goods + shipping MINUS the discount', cents($r['paid']), cents($r['goods'] + $r['shipping'] - $r['discount']));
+check('   which is less than the undiscounted total', $r['paid'] < $r['goods'] + $r['shipping'], true);
 
 // ── 2. zero shipping still produces a payment for the goods ────────────────
 // Before the fix a free-shipping order produced NO payment row at all, because
@@ -4278,6 +4289,7 @@ foreach ($end as $table => $count) {
 
 check('the suite destroyed nothing that was there before it', $destroyed, []);
 check('the suite left nothing behind', $leftBehind, []);
+check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 // Added 2026-10-01 (unit P-W3 fix pass; review F2): the census above counts
 // no session row, since every visitor of the site adds one. This run's own is
