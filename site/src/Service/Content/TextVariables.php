@@ -51,12 +51,13 @@ use Throwable;
  *                             the cards of the categories inside it, in the tree's order; {acategory 30,40
  *                             show=children} those inside 30, then those inside 40, in one list
  *   {acategory 31 show=products}
- *                             the category's first products as cards, with a link to it; count=, order=, link=0, and
- *                             the filters of its page: manufacturer=3,7, price_min=10, price_max=50, on_sale=1, new=1,
- *                             featured=1, field5=12,13
+ *                             the category's first products as cards, with a link to its page; count=, order=,
+ *                             link=0, and the filters of its page: manufacturer=3,7, price_min=10, price_max=50,
+ *                             on_sale=1, new=1, featured=1, field5=12,13; the link carries the filters and the order,
+ *                             so it opens the list the grid shows the start of
  *   {acategory all show=products}
  *                             the whole shop's first products, with the same options, and a link to the shop's
- *                             products page
+ *                             products page, carrying them the same way
  *   {acategory 31 show=path}  the categories from the top down to it, each a link to its page
  *
  * In a product's own texts and in the sections of its page (the context com_alfa.item) a field, a detail or the methods

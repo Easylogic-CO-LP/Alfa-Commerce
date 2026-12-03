@@ -18,6 +18,9 @@
  *         and for all the products {acategory all show=products ...}.
  *   [EW6] the filters read from the part: ticked boxes and prices of 0 or more, in the part's order; an empty or a
  *         negative price, an unticked or a disabled box left out.
+ *   [EW7] ★ the window and the shop agree: for the same choices, the address of the link under a products grid,
+ *         which the shop writes from the variable the window puts (TextTokens, run by PHP: TextTokens::address()), is
+ *         the window's Link address, key for key. Needs php on the path (or PHP=/path/to/php).
  *
  *   node tests/content/editor-window-output.test.mjs        (from the repository, or from the site's com_alfa folder
  *                                                             with the path to the media script as the argument)
@@ -27,7 +30,8 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -152,5 +156,37 @@ check('[EW6] ticked boxes and prices of 0 or more, in the part\'s order', w.read
 ]);
 check('[EW6] no part: no filter', w.readFilters(null), []);
 
+// [EW7] The window and the shop's reader.
+const catalog = [resolve(here, '../../administrator/src/Service/Catalog'), resolve(here, '../../src/Service/Catalog')]
+    .find((folder) => existsSync(resolve(folder, 'TextTokens.php')));
+/** Each variable as the shop reads it: the address of its products grid's link, or why it is refused. */
+const shopReads = (variables) => JSON.parse(execFileSync(process.env.PHP || 'php', ['-r', `
+    define('_JEXEC', 1);
+    require ${JSON.stringify(resolve(catalog, 'TextToken.php'))};
+    require ${JSON.stringify(resolve(catalog, 'TextTokens.php'))};
+    use Alfa\\Component\\Alfa\\Administrator\\Service\\Catalog\\TextToken;
+    use Alfa\\Component\\Alfa\\Administrator\\Service\\Catalog\\TextTokens;
+    $out = [];
+    foreach (json_decode(stream_get_contents(STDIN), true) as $typed) {
+        preg_match('/^\\{([a-z]+)([^{}]*)\\}$/i', $typed, $p);
+        $t = TextTokens::parse(name: $p[1], said: $p[2], typed: $typed);
+        $order = $t instanceof TextToken ? (string) $t->option('order', '') : '';
+        $out[] = !$t instanceof TextToken ? $t : TextTokens::address(categoryId: $t->id, filters: TextTokens::filters(token: $t), ordering: $order !== '' ? TextTokens::ORDERS[$order] : '');
+    }
+    echo json_encode($out);
+`], { input: JSON.stringify(variables), encoding: 'utf8' }));
+
+const sorts = { price: 'pf.final_price ASC', 'name-desc': 'name DESC', oldest: 'a.id ASC' };
+const asked = [
+    [31, filters, 'price', 4],
+    [31, [filters[0], filters[3]], 'name-desc', 0],
+    ['all', [filters[4], filters[7]], 'oldest', 8],
+    [31, [], '', 0],
+    [31, [filters[1], filters[7], filters[8]], '', 2],
+];
+const shop = catalog === undefined ? null : shopReads(asked.map(([id, chosen, order, number]) => w.categoryVariable([id], 'products', { filters: chosen, number, order })));
+check('[EW7] ★ the shop\'s reader is found beside this test', catalog !== undefined, true);
+check('[EW7] ★ for the same choices, the link under the products grid is the window\'s Link address',
+    shop, asked.map(([id, chosen, order]) => w.categoryAddress(id, chosen, order ? sorts[order] : '')));
 console.log("\neditor window output: " + pass + ' passed, ' + fail + ' failed');
 process.exit(fail === 0 ? 0 : 1);

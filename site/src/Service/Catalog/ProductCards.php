@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Views;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
@@ -35,8 +36,9 @@ use Joomla\Database\ParameterType;
  * {aitem sku=AB-12}, {acategory 5 show=products count=4 order=price on_sale=1}): each product's card as the shop's
  * lists draw it, the listing's own card (html/com_alfa/items/default_item.php when the template overrides it) with its
  * price, its stock line and its add to cart, opening on the variant named; and each category's first products in the
- * order asked, after the filters of its page asked, with its name and its link. The whole shop ({acategory all
- * show=products}) is category 0: its first products, of every category, linked to the shop's products page.
+ * order asked, after the filters of its page asked, with its name and a link to its page with those filters and that
+ * order, the list the grid shows the start of. The whole shop ({acategory all show=products}) is category 0: its
+ * first products, of every category, linked to the shop's products page the same way.
  *
  * A product or a variant is named by its number or by its SKU: the shop's SKU registry (#__alfa_skus) holds every SKU
  * once, a product's own or a variant's, so a SKU names one product, and its card opens on the variant when the SKU is a
@@ -96,10 +98,9 @@ final class ProductCards
     private static array $skus = [];
 
     /**
-     * The categories read in this request, by id: name, link (not escaped) and listing options, or null for one not
-     * shown.
+     * The categories read in this request, by id: name and listing options, or null for one not shown.
      *
-     * @var array<int, array{name: string, link: string, options: array<string, mixed>}|null>
+     * @var array<int, array{name: string, options: array<string, mixed>}|null>
      *
      * @since  2.3.0
      */
@@ -195,7 +196,7 @@ final class ProductCards
             ), static fn (string $card): bool => $card !== ''));
 
             if ($read !== null && $cards !== []) {
-                $out['categories'][$key] = ['name' => $read['name'], 'link' => $read['link'], 'cards' => $cards];
+                $out['categories'][$key] = ['name' => $read['name'], 'link' => self::link(category: $category), 'cards' => $cards];
             }
         }
 
@@ -242,6 +243,21 @@ final class ProductCards
     }
 
     /**
+     * The address a category's grid links to: the category's page (the page of all the products for category 0) with
+     * the filters and the sort the grid was read with, as the page writes them in its address ({@see TextTokens::address()}),
+     * routed. The page reads them as the grid read them, so the link opens the list the grid shows the start of; a
+     * grid of no filter and its category's own order links to the plain page.
+     *
+     * @param array{id: int, count: int, order: string, filters: array<string, mixed>} $category The category asked.
+     *
+     * @since  2.3.0
+     */
+    private static function link(array $category): string
+    {
+        return Route::_(TextTokens::address(categoryId: (int) $category['id'], filters: (array) $category['filters'], ordering: (string) $category['order']), false);
+    }
+
+    /**
      * The unit of each SKU not read yet, in one read of the SKU registry: the product, and the variant when the SKU is
      * a variant's. The registry compares a SKU as its column does (letter case does not count). Visibility is the card
      * read's.
@@ -281,8 +297,7 @@ final class ProductCards
      * The categories not read yet, in one read: those the visitor may open (published and allowed to the visitor),
      * with their name in the page's language and their listing options; then each is kept only when every category
      * above it is one too, as the shop's navigation and the category's address need ({@see CategoryHelper::getCategoryPath()},
-     * the router's own cached read), and given its link. Category 0, the whole shop, is read from nothing: its link is
-     * the shop's products page.
+     * the router's own cached read). Category 0, the whole shop, is read from nothing: no name, the Options' order.
      *
      * @param list<int> $categoryIds The categories, 0 for the whole shop.
      *
@@ -292,9 +307,9 @@ final class ProductCards
     {
         $pending = array_values(array_filter($categoryIds, static fn (int $id): bool => !\array_key_exists($id, self::$categories)));
 
-        // The whole shop: its products page, no name, the Options' order.
+        // The whole shop: no name, the Options' order.
         if (\in_array(0, $pending, true)) {
-            self::$categories[0] = ['name' => '', 'link' => Route::_('index.php?option=com_alfa&view=items', false), 'options' => []];
+            self::$categories[0] = ['name' => '', 'options' => []];
             $pending = array_values(array_diff($pending, [0]));
         }
 
@@ -336,7 +351,6 @@ final class ProductCards
 
             self::$categories[$categoryId] = [
                 'name' => trim((string) ($row->name ?? '')),
-                'link' => Route::_('index.php?option=com_alfa&view=items&category_id=' . $categoryId, false),
                 'options' => (array) (json_decode((string) ($row->list_options ?? ''), true) ?: []),
             ];
         }

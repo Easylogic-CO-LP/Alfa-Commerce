@@ -103,6 +103,15 @@ final class TextTokens
     public const PRODUCT_FILTERS = ['manufacturer', 'price_min', 'price_max', 'on_sale', 'new', 'featured'];
 
     /**
+     * The filters of {@see self::PRODUCT_FILTERS} that hold a list of values: the page's address writes each value under
+     * the key, filter[manufacturer][]=3&filter[manufacturer][]=7, as a field's values ({@see self::address()}).
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    private const LIST_FILTERS = ['manufacturer'];
+
+    /**
      * Every variable's name.
      *
      * @var list<string>
@@ -874,6 +883,66 @@ final class TextTokens
         }
 
         return $filters;
+    }
+
+    /**
+     * The address of the page a products grid's link opens, not yet routed: the category's page (category 0: the page
+     * of all the products) with the filters and the sort its grid was read with, written as the page's own filters write
+     * them in its address and as the editor window's Link writes them (editor-window.js, categoryAddress()): a list one
+     * key per value, filter[manufacturer][]=3&filter[manufacturer][]=7 and filter[fields][5][]=12, a single value
+     * filter[price_max]=50, the sort list[fullordering]=. The page reads it as the grid read them, so the link opens
+     * the list the grid shows the start of.
+     *
+     * Category 31 with ['manufacturer' => '3,7', 'price_max' => '50', 'fields' => [5 => '12']] and the sort by price
+     * is index.php?option=com_alfa&view=items&category_id=31&filter[manufacturer][]=3&filter[manufacturer][]=7
+     * &filter[price_max]=50&filter[fields][5][]=12&list[fullordering]=pf.final_price%20ASC.
+     *
+     * @param int $categoryId The category, 0 for the whole shop.
+     * @param array<string, string|array<int, string>> $filters The filters, as {@see self::filters()} gives them.
+     * @param string $ordering The shop's sort the grid is in ({@see self::ORDERS}), '' for the category's own.
+     *
+     * @since  2.3.0
+     */
+    public static function address(int $categoryId, array $filters, string $ordering = ''): string
+    {
+        $address = 'index.php?option=com_alfa&view=items' . ($categoryId > 0 ? '&category_id=' . $categoryId : '');
+
+        foreach ($filters as $name => $value) {
+            if ($name === 'fields') {
+                foreach ((array) $value as $fieldId => $values) {
+                    $address .= self::addressList(key: 'filter[fields][' . (int) $fieldId . '][]', values: (string) $values);
+                }
+
+                continue;
+            }
+
+            $address .= \in_array($name, self::LIST_FILTERS, true)
+                ? self::addressList(key: 'filter[' . $name . '][]', values: (string) $value)
+                : '&filter[' . $name . ']=' . rawurlencode((string) $value);
+        }
+
+        return $address . ($ordering !== '' ? '&list[fullordering]=' . rawurlencode($ordering) : '');
+    }
+
+    /**
+     * A list of values joined by commas as an address writes it: the key once per value, in their order.
+     *
+     * @param string $key The key, brackets included: filter[manufacturer][].
+     * @param string $values The values joined by commas: 3,7.
+     *
+     * @since  2.3.0
+     */
+    private static function addressList(string $key, string $values): string
+    {
+        $out = '';
+
+        foreach (explode(',', $values) as $value) {
+            if ($value !== '') {
+                $out .= '&' . $key . '=' . rawurlencode($value);
+            }
+        }
+
+        return $out;
     }
 
     /**

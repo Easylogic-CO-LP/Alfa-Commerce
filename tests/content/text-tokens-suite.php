@@ -51,6 +51,10 @@
  *         filter[fields][5]), a switch at 0 none. {acategory all show=products} names the whole shop (id 0, detail
  *         all). Refused: a filter without show=products, a bad value (manufacturer=0, manufacturer=3,,7, price_min=-1,
  *         price_min=1,5, on_sale=2, field5=0, field0=, fieldx=), all without show=products or in a list.
+ *   [TT13] ★ the address a products grid links to (TextTokens::address()): the category's page, or the page of all
+ *         the products, with the variable's filters and sort in the page's own form, each value of a list its own key
+ *         (filter[manufacturer][]=3&filter[manufacturer][]=7, filter[fields][5][]=12) and list[fullordering]=, exactly
+ *         as the editor window's Link writes the same choices; no filter and no order is the plain page.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/text-tokens-suite.php
  *
@@ -391,6 +395,37 @@ $check('[TT12] the save names a refused filter with its reason',
         ['typed' => '{acategory 31 show=products price_min=-1}', 'reason' => TextTokens::BAD_VALUE],
         ['typed' => '{acategory all}', 'reason' => TextTokens::BAD_VALUE],
     ]);
+
+echo "\nthe address a products grid links to\n";
+/** The address of a recognised {acategory ... show=products} variable's page, as its grid's link writes it before routing. */
+$address = static function (string $typed): string {
+    preg_match('/^\{([a-z]+)([^{}]*)\}$/i', $typed, $parts);
+    $token = TextTokens::parse(name: $parts[1], said: $parts[2], typed: $typed);
+    $order = (string) $token->option('order', '');
+
+    return TextTokens::address(categoryId: $token->id, filters: TextTokens::filters(token: $token), ordering: $order !== '' ? TextTokens::ORDERS[$order] : '');
+};
+$check('[TT13] ★ every filter and the sort, in the page\'s own form, exactly as the editor window\'s Link writes them (editor-window-output [EW5])',
+    $address('{acategory 31 show=products manufacturer=3,7 price_min=10 price_max=50 on_sale=1 new=1 featured=1 field5=12,13 count=4 order=price}'),
+    'index.php?option=com_alfa&view=items&category_id=31&filter[manufacturer][]=3&filter[manufacturer][]=7&filter[price_min]=10'
+    . '&filter[price_max]=50&filter[on_sale]=1&filter[new]=1&filter[featured]=1&filter[fields][5][]=12&filter[fields][5][]=13'
+    . '&list[fullordering]=pf.final_price%20ASC');
+$check('[TT13] ★ all the products filtered; no filter and no order: the plain page; a switch at 0, count= and link= add nothing',
+    [
+        $address('{acategory all show=products on_sale=1 count=8}'),
+        $address('{acategory 31 show=products}'),
+        $address('{acategory 31 show=products count=4 on_sale=0 link=0}'),
+        $address('{acategory all show=products}'),
+    ],
+    [
+        'index.php?option=com_alfa&view=items&filter[on_sale]=1',
+        'index.php?option=com_alfa&view=items&category_id=31',
+        'index.php?option=com_alfa&view=items&category_id=31',
+        'index.php?option=com_alfa&view=items',
+    ]);
+$check('[TT13] several fields by their numbers, each value its own key; the order\'s space written %20',
+    $address('{acategory 31 show=products field8=40 field5=12 order=name-desc}'),
+    'index.php?option=com_alfa&view=items&category_id=31&filter[fields][5][]=12&filter[fields][8][]=40&list[fullordering]=name%20DESC');
 
 echo "\ntext tokens: {$pass} passed, {$fail} failed\n";
 
