@@ -17,6 +17,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
  *   {afield 3 item=2542 show=value}   name afield, id 3, options item 2542 and show value
  *   {aproduct weight show=label}      name aproduct, detail weight, option show label
  *   {aitem sku=PLK-GRY-M}             name aitem, id 0, option sku PLK-GRY-M
+ *   {acategory 31,32 image=1}         name acategory, id 31, ids 31 and 32, option image 1
  *
  * Every option a variable may carry is checked by the parser, so a token read here is always one the shop may show.
  *
@@ -30,6 +31,8 @@ final class TextToken
      * @param int $id The number it names (a field, a method, a product or a category); 0 when it names none.
      * @param string $detail The product detail {aproduct} names, lower case; '' for the other variables.
      * @param array<string, int|string> $options Its options by name, lower case, each the first one written.
+     * @param list<int> $ids Every number it names, in the order written, each once: {acategory 31,32} names 31 and 32;
+     *                       a variable of one number names that one, and one of none names none. Its id is the first.
      *
      * @since  2.3.0
      */
@@ -39,6 +42,7 @@ final class TextToken
         public readonly int $id,
         public readonly string $detail,
         public readonly array $options,
+        public readonly array $ids = [],
     ) {
     }
 

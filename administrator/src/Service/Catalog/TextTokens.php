@@ -27,12 +27,20 @@ use Joomla\CMS\Language\Text;
  *                                  show=content its description
  *   {aitem 2531}                   product 2531's card; variant=17 with its variant 17 chosen; {aitem sku=AB-12} the
  *                                  product or the variant whose SKU is AB-12
- *   {acategory 5}                  category 5's first products as cards; count=, order= ({@see self::ORDERS}),
+ *   {acategory 31}                 category 31's card: a link to its page, with the categories above it and its
+ *                                  name; {acategory 31,32,33} the cards of several, in the order written; image=1 adds
+ *                                  each one's picture, count=1 the number of its products
+ *   {acategory 30 show=children}   the cards of the published categories inside 30, in the tree's order;
+ *                                  {acategory 30,40 show=children} those of 30, then those of 40, in one list
+ *   {acategory 31 show=products}   category 31's first products as cards; count=, order= ({@see self::ORDERS}),
  *                                  featured=1 and link=0 change which and how
+ *   {acategory 31 show=path}       the categories from the top down to 31, each a link to its page
  *
  * Everything is named by its number, never by a key: a key is a label the shop may change. An option is written
  * name=value; a value with spaces stands in quotes. When an option is written twice, or a product is named both by
- * its number and by sku=, the first one written counts and the other is ignored. A variable that says anything else
+ * its number and by sku=, the first one written counts and the other is ignored. Several categories are named as one
+ * list of numbers joined by commas (31,32,33), for the cards and the subcategories only; a number written twice in it
+ * counts once. A variable that says anything else
  * (an option it does not take, a value it does not know) is not recognised: it prints nothing, and the save of a
  * text that holds one says so ({@see self::unrecognised()}).
  *
@@ -58,8 +66,17 @@ final class TextTokens
     /** A product's card. */
     public const ITEM = 'aitem';
 
-    /** A category's first products as cards. */
+    /** A category: its card, the cards of the categories inside it, its products or its path. */
     public const CATEGORY = 'acategory';
+
+    /** A category's show= for the cards of the categories inside it. */
+    public const SHOW_CHILDREN = 'children';
+
+    /** A category's show= for its first products as cards. */
+    public const SHOW_PRODUCTS = 'products';
+
+    /** A category's show= for the path down to it, each category a link. */
+    public const SHOW_PATH = 'path';
 
     /**
      * Every variable's name.
@@ -141,8 +158,9 @@ final class TextTokens
     private const DROPPED = "\u{E001}";
 
     /**
-     * The options each variable takes, with what each accepts: a whole number over 0, one of a list of words, or any
-     * text (a SKU).
+     * The options each variable takes, with what each accepts: a whole number over 0 (id), a whole number (number),
+     * one of a list of words, or any text (a SKU). A category's options are checked again by the way it is shown
+     * ({@see self::CATEGORY_SHOWS}).
      *
      * @var array<string, array<string, string|list<string>>>
      * @since  2.3.0
@@ -153,7 +171,30 @@ final class TextTokens
         self::PAYMENT => ['show' => ['label', 'content']],
         self::SHIPPING => ['show' => ['label', 'content']],
         self::ITEM => ['variant' => 'id', 'sku' => 'text'],
-        self::CATEGORY => ['count' => 'id', 'order' => 'order', 'featured' => ['0', '1'], 'link' => ['0', '1']],
+        self::CATEGORY => [
+            'show' => [self::SHOW_CHILDREN, self::SHOW_PRODUCTS, self::SHOW_PATH],
+            'image' => ['0', '1'],
+            'count' => 'number',
+            'order' => 'order',
+            'featured' => ['0', '1'],
+            'link' => ['0', '1'],
+        ],
+    ];
+
+    /**
+     * What each way of showing a category takes besides show=: its options, what its count= says, and whether it takes
+     * a list of categories. The cards (no show=) and the subcategories' cards take image= and count=, count=1 adding
+     * each card's number of products (a flag, 0 or 1); the products take count= as how many (a whole number over 0),
+     * order=, featured= and link=; the path takes nothing more. Only the cards and the subcategories take a list.
+     *
+     * @var array<string, array{options: list<string>, count: string, list: bool}>
+     * @since  2.3.0
+     */
+    private const CATEGORY_SHOWS = [
+        '' => ['options' => ['image', 'count'], 'count' => 'flag', 'list' => true],
+        self::SHOW_CHILDREN => ['options' => ['image', 'count'], 'count' => 'flag', 'list' => true],
+        self::SHOW_PRODUCTS => ['options' => ['count', 'order', 'featured', 'link'], 'count' => 'id', 'list' => false],
+        self::SHOW_PATH => ['options' => [], 'count' => '', 'list' => false],
     ];
 
     /**
@@ -222,6 +263,11 @@ final class TextTokens
             return self::NOT_A_VARIABLE;
         }
 
+        // A list of categories is one word, however it is spaced: {acategory 31, 32} is {acategory 31,32}.
+        if ($name === self::CATEGORY) {
+            $said = (string) preg_replace('/\s*,\s*/u', ',', $said);
+        }
+
         $words = self::words(said: $said);
 
         if ($words === null) {
@@ -266,6 +312,7 @@ final class TextTokens
         }
 
         $id = 0;
+        $ids = [];
         $detail = '';
 
         if ($name === self::PRODUCT) {
@@ -275,11 +322,17 @@ final class TextTokens
                 return self::NAMES_NOTHING;
             }
         } elseif ($subject !== null) {
-            if (preg_match('/^\d+$/', $subject) !== 1 || (int) $subject <= 0) {
-                return self::BAD_VALUE;
+            // One number; a category takes a list of them, joined by commas.
+            $numbers = $name === self::CATEGORY ? explode(',', $subject) : [$subject];
+
+            foreach ($numbers as $number) {
+                if (preg_match('/^\d+$/', $number) !== 1 || (int) $number <= 0) {
+                    return self::BAD_VALUE;
+                }
             }
 
-            $id = (int) $subject;
+            $ids = array_values(array_unique(array_map('intval', $numbers)));
+            $id = $ids[0];
         }
 
         if ($name === self::ITEM) {
@@ -299,7 +352,15 @@ final class TextTokens
             return self::NAMES_NOTHING;
         }
 
-        return new TextToken(name: $name, typed: $typed, id: $id, detail: $detail, options: $options);
+        if ($name === self::CATEGORY) {
+            $refused = self::categoryRefusal(options: $options, ids: $ids);
+
+            if ($refused !== null) {
+                return $refused;
+            }
+        }
+
+        return new TextToken(name: $name, typed: $typed, id: $id, detail: $detail, options: $options, ids: $id > 0 ? $ids : []);
     }
 
     /**
@@ -636,9 +697,47 @@ final class TextTokens
     }
 
     /**
+     * Why a category variable is refused by the way it is shown, null when it is not ({@see self::CATEGORY_SHOWS}): an
+     * option that way does not take, a list where it takes one category, a count= it does not take.
+     *
+     * {acategory 31 image=1 count=1}, {acategory 30,40 show=children} and {acategory 31 show=products count=4} are
+     * taken; {acategory 31 order=price} (an order without show=products), {acategory 31,32 show=path} (a list) and
+     * {acategory 31 count=4} (a card's count= is 0 or 1) are refused.
+     *
+     * @param array<string, int|string> $options Its options, each accepted by its option.
+     * @param list<int> $ids The categories it names.
+     *
+     * @since  2.3.0
+     */
+    private static function categoryRefusal(array $options, array $ids): ?string
+    {
+        $shown = self::CATEGORY_SHOWS[(string) ($options['show'] ?? '')];
+
+        foreach (array_keys($options) as $option) {
+            if ($option !== 'show' && !\in_array($option, $shown['options'], true)) {
+                return self::UNKNOWN_OPTION;
+            }
+        }
+
+        if (\count($ids) > 1 && !$shown['list']) {
+            return self::BAD_VALUE;
+        }
+
+        if (isset($options['count'])) {
+            $count = (int) $options['count'];
+
+            if ($shown['count'] === 'id' ? $count < 1 : $count > 1) {
+                return self::BAD_VALUE;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * An option's value as the variable keeps it, or null when the option does not take it.
      *
-     * @param string|list<string> $accepts What the option takes: id, text, order, or a list of words.
+     * @param string|list<string> $accepts What the option takes: id, number, text, order, or a list of words.
      * @param string $value The value as written.
      *
      * @since  2.3.0
@@ -653,6 +752,7 @@ final class TextTokens
 
         return match ($accepts) {
             'id' => preg_match('/^\d+$/', $value) === 1 && (int) $value > 0 ? (int) $value : null,
+            'number' => preg_match('/^\d+$/', $value) === 1 ? (int) $value : null,
             'order' => isset(self::ORDERS[strtolower($value)]) ? strtolower($value) : null,
             default => $value !== '' ? $value : null,
         };

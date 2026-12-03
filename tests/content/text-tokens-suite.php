@@ -4,7 +4,7 @@
  * THE SHOP'S VARIABLES IN A TEXT: HOW THEY ARE WRITTEN AND READ, AND THE LINES THEY LEAVE EMPTY.
  *
  * TextTokens is the one reader of {afield 3}, {aproduct weight}, {apayment}, {ashipping}, {aitem 2531} and
- * {acategory 5}: every caller (the storefront's drawing, the save's warning, the editor's buttons) reads a variable
+ * {acategory 31}: every caller (the storefront's drawing, the save's warning, the editor's buttons) reads a variable
  * through it. Everything is named by its number, never by a key; an option is name=value; when an option is written
  * twice, or a product is named both by its number and by sku=, the first one written counts and the other is ignored.
  * A variable that prints nothing takes its line with it when nothing else of the line shows.
@@ -21,7 +21,7 @@
  *   [TT4] ★ variant= and sku=: {aitem 2531 variant=17} names variant 17 of product 2531; sku= takes a SKU as written,
  *         in quotes with spaces; a variant= without a product's number is ignored with the SKU's precedence.
  *   [TT5] item= on a field and a product detail; count=, order= (the shop's sorts only), featured= and link= on a
- *         category; an option a variable does not take is refused.
+ *         category's products; an option a variable does not take is refused.
  *   [TT6] the name ends where the word ends ({afield-3}, {afieldx 3} are not variables); markup an editor put inside the
  *         braces and a non-breaking space are read as plain words.
  *   [TT7] ★ empty lines: a variable that prints nothing takes its paragraph, its list item or its line between line
@@ -36,6 +36,13 @@
  *         section of it needs no title); words around it, a second variable, or one not recognised are not. ★ The
  *         block: {ashipping} holds the shipping block, {ashipping show=label} and {ashipping 2} do not, nor does
  *         {apayment} the shipping one.
+ *   [TT11] ★ a category's ways: {acategory 31,32,33} names its categories in the order written, spaces around the
+ *         commas read through and a number written twice counted once; show=children takes a list too
+ *         ({acategory 30,40 show=children}), show=products and show=path one category; show= takes children, products
+ *         or path in any letter case. The cards and the subcategories take image= and count= as 0 or 1, the products
+ *         count= as how many, order=, featured= and link=, the path nothing more. Refused: a list with show=products or
+ *         show=path, a 0 or a word in a list, count=4 on a card, count=0 on the products, order= or link= on a card,
+ *         image= on the products or the path, show=grid.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/text-tokens-suite.php
  *
@@ -155,9 +162,9 @@ echo "\nother options\n";
 $check('[TT5] item= on a field and a product detail',
     [$read('{afield 3 item=2542}'), $read('{aproduct weight item=12 show=value}')],
     [[3, '', ['item' => 2542]], [0, 'weight', ['item' => 12, 'show' => 'value']]]);
-$check('[TT5] a category takes count=, order= of the shop\'s sorts, featured= and link=',
-    $read('{acategory 5 count=4 order=Price-Desc featured=1 link=0}'),
-    [5, '', ['count' => 4, 'order' => 'price-desc', 'featured' => '1', 'link' => '0']]);
+$check('[TT5] a category\'s products take count=, order= of the shop\'s sorts, featured= and link=',
+    $read('{acategory 5 show=products count=4 order=Price-Desc featured=1 link=0}'),
+    [5, '', ['show' => 'products', 'count' => 4, 'order' => 'price-desc', 'featured' => '1', 'link' => '0']]);
 $check('[TT5] an order the shop does not sort by, and an option a variable does not take, are refused',
     [$read('{acategory 5 order=cheap}'), $read('{afield 3 field=3}'), $read('{aitem 12 item=3}'), $read('{apayment 2 item=12}')],
     [TextTokens::BAD_VALUE, TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION]);
@@ -251,6 +258,42 @@ $check('[TT10] ★ {ashipping} holds the shipping block; show=label, a method\'s
         TextTokens::holdsBlock('<p>{afield 3}</p>', TextTokens::FIELD),
     ],
     [true, false, false, false, true, false]);
+
+echo "\na category's ways\n";
+/** The categories a category variable names, in order, or the reason it is refused. */
+$ids = static function (string $typed): array|string {
+    preg_match('/^\{([a-z]+)([^{}]*)\}$/i', $typed, $parts);
+    $token = TextTokens::parse(name: $parts[1], said: $parts[2], typed: $typed);
+
+    return $token instanceof TextToken ? $token->ids : $token;
+};
+$check('[TT11] ★ a list names its categories in the order written; spaces around the commas are read through; a number written twice counts once',
+    [$ids('{acategory 31}'), $ids('{acategory 33,31,32}'), $ids('{acategory 31, 32 ,33}'), $ids('{acategory 31,32,31}'), $read('{acategory 31,32}')[0]],
+    [[31], [33, 31, 32], [31, 32, 33], [31, 32], 31]);
+$check('[TT11] ★ show=children takes a list too: the subcategories of 30, then those of 40',
+    [$ids('{acategory 30,40 show=children}'), $read('{acategory 30,40,30 show=children}')],
+    [[30, 40], [30, '', ['show' => 'children']]]);
+$check('[TT11] ★ show= takes children, products or path, in any letter case; any other value is refused',
+    [$read('{acategory 30 show=Children}'), $read('{acategory 31 show=PRODUCTS}'), $read('{acategory 31 show=path}'), $read('{acategory 31 show=grid}'), $read('{acategory 31 show=card}')],
+    [[30, '', ['show' => 'children']], [31, '', ['show' => 'products']], [31, '', ['show' => 'path']], TextTokens::BAD_VALUE, TextTokens::BAD_VALUE]);
+$check('[TT11] ★ the cards and the subcategories take image= and count= as 0 or 1',
+    [$read('{acategory 31,32 image=1 count=1}'), $read('{acategory 30 show=children image=1 count=0}')],
+    [[31, '', ['image' => '1', 'count' => 1]], [30, '', ['show' => 'children', 'image' => '1', 'count' => 0]]]);
+$check('[TT11] ★ a list with show=products or show=path is refused, as a 0 or a word in a list is',
+    [$read('{acategory 31,32 show=products}'), $read('{acategory 31,32 show=path}'), $read('{acategory 31,0}'), $read('{acategory 31,x}'), $read('{acategory ,31}')],
+    [TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE]);
+$check('[TT11] ★ a count a way does not take is refused: count=4 on a card or the subcategories, count=0 on the products',
+    [$read('{acategory 31 count=4}'), $read('{acategory 30 show=children count=2}'), $read('{acategory 31 show=products count=0}')],
+    [TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE]);
+$check('[TT11] ★ an option a way does not take is refused: order= or link= on a card, image= on the products, anything on the path',
+    [$read('{acategory 31 order=price}'), $read('{acategory 31 link=0}'), $read('{acategory 31 show=products image=1}'), $read('{acategory 31 show=path image=1}'), $read('{acategory 31 show=path count=1}')],
+    [TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION]);
+$check('[TT11] a list is for the category only: {afield 3,4} and {aitem 12,13} are refused',
+    [$read('{afield 3,4}'), $read('{aitem 12,13}')],
+    [TextTokens::BAD_VALUE, TextTokens::BAD_VALUE]);
+$check('[TT11] the save names a refused category variable with its reason',
+    TextTokens::unrecognised('<p>{acategory 31 order=price} {acategory 31,32 show=path} {acategory 31,32}</p>'),
+    [['typed' => '{acategory 31 order=price}', 'reason' => TextTokens::UNKNOWN_OPTION], ['typed' => '{acategory 31,32 show=path}', 'reason' => TextTokens::BAD_VALUE]]);
 
 echo "\ntext tokens: {$pass} passed, {$fail} failed\n";
 
