@@ -535,6 +535,13 @@ class OrderPlacement
                 // names at the worst possible moment.
                 Log::add('Error: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
 
+                // A line that reached the order with no price: the shopper reads what an unavailable line says.
+                if ($e instanceof UnpricedLineException) {
+                    $this->refuseUnavailableLine(cartItem: $e->cartLine);
+
+                    return false;
+                }
+
                 // A stock plugin that refused the reservation on purpose (InventoryRefusedException, thrown by a
                 // listener of onInventoryBeforeReserve) wrote its sentence for people to read: the shopper reads it,
                 // as a plugin's refusal at onOrderPlaceValidate is read, its words only. Any other failure
@@ -822,6 +829,26 @@ class OrderPlacement
         if (!$this->subject->isOperatorPlacement()) {
             $this->app->enqueueMessage($message ?? Text::_($code), $type);
         }
+    }
+
+    /**
+     * Refuse the placement for a line that cannot be ordered as it stands, naming its product, as the shopper reads
+     * it: a line the cart marked unavailable, and one that reached the order with no price.
+     *
+     * @param object $cartItem The cart line (CartItem wrapper).
+     *
+     * @since  2.3.0
+     */
+    private function refuseUnavailableLine(object $cartItem): void
+    {
+        $lineName = ($cartItem->data->name ?? '') !== '' ? (string) $cartItem->data->name : ('#' . (int) ($cartItem->id_item ?? 0));
+
+        $this->fail(
+            'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE',
+            ['line' => $lineName],
+            '',
+            Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $lineName),
+        );
     }
 
     /**
@@ -1194,16 +1221,7 @@ class OrderPlacement
                         continue;
                     }
 
-                    $lineName = ($cartItem->data->name ?? '') !== ''
-                        ? $cartItem->data->name
-                        : ('#' . (int) ($cartItem->id_item ?? 0));
-
-                    $this->fail(
-                        'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE',
-                        ['line' => $lineName],
-                        '',
-                        Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $lineName),
-                    );
+                    $this->refuseUnavailableLine(cartItem: $cartItem);
                 }
 
                 return false;
@@ -1958,6 +1976,9 @@ class OrderPlacement
      *
      * @return array One OrderCreator draft line.
      *
+     * @throws UnpricedLineException When the line carries no PriceResult: the placement is refused, never ordered at
+     *                               nothing.
+     *
      * @since  2.0.0
      */
     protected function freezeLineFromCartItem(object $item): array
@@ -1973,57 +1994,52 @@ class OrderPlacement
             'quantity' => (int) $item->quantity,
         ];
 
-        $price = $item->data->price;
+        $price = $item->data->price ?? null;
 
-        if ($price && is_object($price)) {
-            $taxes = $price->getTaxes();
-            $appliedTaxes = $taxes->getApplied();
-
-            // THE WHOLE LINE'S MONEY, READ OFF THE ENGINE AND WRITTEN DOWN.
-            //
-            // RETIRED HERE, and named so it cannot come
-            // back as an unnamed compatibility path:
-            //
-            //   $divisor  = 1 + $taxRate / 100;
-            //   $baseIncl = round($baseExcl * $divisor, 6);
-            //
-            // That reconstructed the undiscounted gross by multiplying a
-            // whole-line net by a BLENDED rate, at six decimals, never
-            // quantised to the currency's scale. Measured: on a two-decimal
-            // currency at 24% it disagreed with the money that was actually
-            // charged on 96% of cent values, bound 0.0048, and it stored
-            // fractions of a cent in a currency that has no such unit. On a
-            // multi-rate chain the blend was a percentage NO RATE EVER CHARGED.
-            //
-            // The gross now comes from TaxChain::chargeForward(), the same
-            // ordered per-rate charge the customer paid, and every figure below
-            // is a whole-line Money the engine already computed.
-            //
-            // THE hasDiscount() GATE IS GONE TOO. It decided whether the three
-            // discount columns were written at all, so an undiscounted line
-            // left them to default, indistinguishable from a line whose
-            // saving was authoritatively zero. The saving is now always
-            // written, because base - final is a fact whether or not it is
-            // positive.
-            $money = OrderLineMoney::fromPriceResult($price);
-
-            foreach ($money->toColumns() as $column => $value) {
-                $line[$column] = $value;
-            }
-
-            $line['tax_rate'] = $taxes->getEffectiveRate();
-            $line['tax_name'] = !empty($appliedTaxes) ? ($appliedTaxes[0]->name ?? '') : '';
-        } else {
-            // No PriceResult: zero everything (same behaviour as before).
-            Log::add('No PriceResult for item ' . ($item->id_item ?? '?'), Log::WARNING, 'com_alfa.orders');
-            $line['unit_price_tax_excl'] = 0;
-            $line['unit_price_tax_incl'] = 0;
-            $line['total_price_tax_excl'] = 0;
-            $line['total_price_tax_incl'] = 0;
-            $line['original_product_price'] = 0;
-            $line['tax_rate'] = 0;
-            $line['tax_name'] = '';
+        // A line is never ordered at nothing: the cart marks a line it cannot price unavailable and
+        // validateOrderPrerequisites() refuses it; one that reaches the freeze all the same refuses the placement, and
+        // the transaction it runs in writes nothing.
+        if (!$price instanceof PriceResult) {
+            throw new UnpricedLineException(cartLine: $item);
         }
+
+        $taxes = $price->getTaxes();
+        $appliedTaxes = $taxes->getApplied();
+
+        // THE WHOLE LINE'S MONEY, READ OFF THE ENGINE AND WRITTEN DOWN.
+        //
+        // RETIRED HERE, and named so it cannot come
+        // back as an unnamed compatibility path:
+        //
+        //   $divisor  = 1 + $taxRate / 100;
+        //   $baseIncl = round($baseExcl * $divisor, 6);
+        //
+        // That reconstructed the undiscounted gross by multiplying a
+        // whole-line net by a BLENDED rate, at six decimals, never
+        // quantised to the currency's scale. Measured: on a two-decimal
+        // currency at 24% it disagreed with the money that was actually
+        // charged on 96% of cent values, bound 0.0048, and it stored
+        // fractions of a cent in a currency that has no such unit. On a
+        // multi-rate chain the blend was a percentage NO RATE EVER CHARGED.
+        //
+        // The gross now comes from TaxChain::chargeForward(), the same
+        // ordered per-rate charge the customer paid, and every figure below
+        // is a whole-line Money the engine already computed.
+        //
+        // THE hasDiscount() GATE IS GONE TOO. It decided whether the three
+        // discount columns were written at all, so an undiscounted line
+        // left them to default, indistinguishable from a line whose
+        // saving was authoritatively zero. The saving is now always
+        // written, because base - final is a fact whether or not it is
+        // positive.
+        $money = OrderLineMoney::fromPriceResult($price);
+
+        foreach ($money->toColumns() as $column => $value) {
+            $line[$column] = $value;
+        }
+
+        $line['tax_rate'] = $taxes->getEffectiveRate();
+        $line['tax_name'] = !empty($appliedTaxes) ? ($appliedTaxes[0]->name ?? '') : '';
 
         return $line;
     }

@@ -255,7 +255,7 @@ final class CoreToolProvider
                 ->css('btn-secondary')
                 ->priority(95)
                 ->meta('surface', 'maintenance')
-                ->meta('link', Route::_('index.php?option=com_alfa&view=priceaudit', false))
+                ->meta('link', Route::link('administrator', 'index.php?option=com_alfa&view=priceaudit', false))
                 ->meta('button_label', 'COM_ALFA_TOOLS_PRICE_AUDIT_BTN')
                 ->meta('status', self::priceAuditStatus())
                 ->meta('description', 'COM_ALFA_TOOLS_PRICE_AUDIT_DESC');
@@ -1568,7 +1568,7 @@ final class CoreToolProvider
             return;
         }
 
-        $event->setLocation(Route::_('index.php?option=com_alfa&view=tasks&job=' . (int) $job['id'], false));
+        $event->setLocation(Route::link('administrator', 'index.php?option=com_alfa&view=tasks&job=' . (int) $job['id'], false));
         $event->setJob((int) $job['id']);
 
         if ($joined && \in_array($job['state'], [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], true)) {

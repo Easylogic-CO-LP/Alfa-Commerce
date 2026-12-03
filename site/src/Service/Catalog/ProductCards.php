@@ -32,10 +32,11 @@ use Joomla\Database\ParameterType;
 
 /**
  * The shop's cards of the products and the categories a text names ({aitem 2531}, {aitem 2531 variant=17},
- * {aitem sku=AB-12}, {acategory 5 count=4 order=price}): each product's card as the shop's lists draw it, the listing's
- * own card (html/com_alfa/items/default_item.php when the template overrides it) with its price, its stock line and its
- * add to cart, opening on the variant named; and each category's first products in the order asked, with its name and
- * its link.
+ * {aitem sku=AB-12}, {acategory 5 show=products count=4 order=price on_sale=1}): each product's card as the shop's
+ * lists draw it, the listing's own card (html/com_alfa/items/default_item.php when the template overrides it) with its
+ * price, its stock line and its add to cart, opening on the variant named; and each category's first products in the
+ * order asked, after the filters of its page asked, with its name and its link. The whole shop ({acategory all
+ * show=products}) is category 0: its first products, of every category, linked to the shop's products page.
  *
  * A product or a variant is named by its number or by its SKU: the shop's SKU registry (#__alfa_skus) holds every SKU
  * once, a product's own or a variant's, so a SKU names one product, and its card opens on the variant when the SKU is a
@@ -48,7 +49,8 @@ use Joomla\Database\ParameterType;
  * (published, allowed to the visitor, under published categories).
  *
  * Bounded by kind, whatever the number of tokens: one read for the SKUs, one for the categories, one statement for the
- * categories' first products ({@see ItemsModel::firstOfCategories()}) for each way of asking (a count, featured only),
+ * categories' first products ({@see ItemsModel::firstOfCategories()}) for each way of asking (a count, the filters;
+ * a category filtered by a field's values, and the whole shop, in a statement of their own),
  * and one read of the listing for every card, a product named twice on different variants in a further read for each.
  * A unit, a SKU or a category read once is not read again in the request. The caller bounds how many it names.
  *
@@ -118,8 +120,10 @@ final class ProductCards
      * @param list<array{0: int, 1: int}> $units The products named by their number: [product id, variant id], 0 for
      *                                           no variant.
      * @param list<string> $skus The products named by their SKU.
-     * @param list<array{id: int, count: int, order: string, featured: bool}> $categories The categories, each with how
-     *        many of its products, in which of the shop's orders ('' for the category's own) and whether only featured.
+     * @param list<array{id: int, count: int, order: string, filters: array<string, mixed>}> $categories The categories,
+     *        each with how many of its products, in which of the shop's orders ('' for the category's own) and after
+     *        which filters of its page, as its address gives them (filter[...], {@see ItemsModel::filterAs()}); id 0 is
+     *        the whole shop.
      *
      * @return array{
      *     units: array<string, string>,
@@ -138,7 +142,7 @@ final class ProductCards
             array_filter($units, static fn (array $unit): bool => (int) $unit[0] > 0),
         )));
         $skus = array_values(array_unique(array_filter(array_map(static fn (mixed $sku): string => mb_strtolower(trim((string) $sku)), $skus), static fn (string $sku): bool => $sku !== '')));
-        $categories = array_values(array_filter($categories, static fn (array $category): bool => (int) $category['id'] > 0));
+        $categories = array_values(array_filter($categories, static fn (array $category): bool => (int) $category['id'] >= 0));
 
         if (($units === [] && $skus === [] && $categories === []) || MaintenanceState::active()) {
             return $none;
@@ -199,15 +203,16 @@ final class ProductCards
     }
 
     /**
-     * The key of a category as a text asks for it: its number, how many, the order and whether only featured.
+     * The key of a category as a text asks for it: its number (0 for the whole shop), how many, the order and the
+     * filters, the same filters in the same order being the same key.
      *
-     * @param array{id: int, count: int, order: string, featured: bool} $category The category asked.
+     * @param array{id: int, count: int, order: string, filters: array<string, mixed>} $category The category asked.
      *
      * @since  2.3.0
      */
     public static function categoryKey(array $category): string
     {
-        return (int) $category['id'] . '|' . self::count(count: (int) $category['count']) . '|' . $category['order'] . '|' . (int) $category['featured'];
+        return (int) $category['id'] . '|' . self::count(count: (int) $category['count']) . '|' . $category['order'] . '|' . json_encode($category['filters']);
     }
 
     /**
@@ -276,15 +281,22 @@ final class ProductCards
      * The categories not read yet, in one read: those the visitor may open (published and allowed to the visitor),
      * with their name in the page's language and their listing options; then each is kept only when every category
      * above it is one too, as the shop's navigation and the category's address need ({@see CategoryHelper::getCategoryPath()},
-     * the router's own cached read), and given its link.
+     * the router's own cached read), and given its link. Category 0, the whole shop, is read from nothing: its link is
+     * the shop's products page.
      *
-     * @param list<int> $categoryIds The categories.
+     * @param list<int> $categoryIds The categories, 0 for the whole shop.
      *
      * @since  2.3.0
      */
     private static function readCategories(array $categoryIds): void
     {
         $pending = array_values(array_filter($categoryIds, static fn (int $id): bool => !\array_key_exists($id, self::$categories)));
+
+        // The whole shop: its products page, no name, the Options' order.
+        if (\in_array(0, $pending, true)) {
+            self::$categories[0] = ['name' => '', 'link' => Route::_('index.php?option=com_alfa&view=items', false), 'options' => []];
+            $pending = array_values(array_diff($pending, [0]));
+        }
 
         if ($pending === []) {
             return;
@@ -332,16 +344,24 @@ final class ProductCards
 
     /**
      * The first products of the categories shown and not ranked yet for the way they are asked: one statement
-     * ({@see ItemsModel::firstOfCategories()}) for the categories asked with the same count and the same featured
-     * choice, each category once in it, in the order asked (the category's own when none).
+     * ({@see ItemsModel::firstOfCategories()}) for the categories asked with the same count and the same filters, each
+     * category once in it, in the order asked (the category's own when none). The filters are handed to the listing as
+     * its page's address gives them ({@see ItemsModel::filterAs()}), so it reads them as the page reads them. A category
+     * filtered by a field's values is ranked in a statement of its own, since the page decides which fields' filters
+     * apply from the facets of that category's products (a field's ShowOn rule); so is the whole shop, which is no
+     * category's.
      *
-     * @param list<array{id: int, count: int, order: string, featured: bool}> $categories The categories asked.
+     * @param list<array{id: int, count: int, order: string, filters: array<string, mixed>}> $categories The categories
+     *        asked.
      *
      * @since  2.3.0
      */
     private static function readFirst(array $categories): void
     {
+        // Each statement: how many, the filters, and the categories it ranks; $shared holds, by count and filters, the
+        // statements other categories asked the same way may join.
         $rounds = [];
+        $shared = [];
 
         foreach ($categories as $category) {
             $key = self::categoryKey(category: $category);
@@ -364,27 +384,40 @@ final class ProductCards
             }
 
             // A category asked twice the same way is ranked once; asked in two orders, in two statements.
-            $round = 0;
-            $way = self::count(count: (int) $category['count']) . '|' . (int) $category['featured'];
+            $count = self::count(count: (int) $category['count']);
+            $filters = (array) $category['filters'];
+            $alone = $categoryId === 0 || isset($filters['fields']);
+            $way = $count . '|' . json_encode($filters);
+            $round = null;
 
-            while (isset($rounds[$way][$round][$categoryId])) {
-                $round++;
+            foreach ($alone ? [] : ($shared[$way] ?? []) as $index) {
+                if (!isset($rounds[$index]['asked'][$categoryId])) {
+                    $round = $index;
+
+                    break;
+                }
             }
 
-            $rounds[$way][$round][$categoryId] = ['key' => $key, 'options' => $options];
+            if ($round === null) {
+                $round = \count($rounds);
+                $rounds[] = ['count' => $count, 'filters' => $filters, 'asked' => []];
+
+                if (!$alone) {
+                    $shared[$way][] = $round;
+                }
+            }
+
+            $rounds[$round]['asked'][$categoryId] = ['key' => $key, 'options' => $options];
         }
 
-        foreach ($rounds as $way => $byRound) {
-            [$count, $featured] = array_map('intval', explode('|', (string) $way));
+        foreach ($rounds as $round) {
+            $first = self::model()->filterAs(filters: $round['filters'])->firstOfCategories(
+                listOptions: array_map(static fn (array $one): array => $one['options'], $round['asked']),
+                count: $round['count'],
+            );
 
-            foreach ($byRound as $asked) {
-                $model = self::model();
-                $model->setState('filter.featured', $featured === 1);
-                $first = $model->firstOfCategories(listOptions: array_map(static fn (array $one): array => $one['options'], $asked), count: $count);
-
-                foreach ($asked as $categoryId => $one) {
-                    self::$first[$one['key']] = array_map('intval', $first[$categoryId] ?? []);
-                }
+            foreach ($round['asked'] as $categoryId => $one) {
+                self::$first[$one['key']] = array_map('intval', $first[$categoryId] ?? []);
             }
         }
     }

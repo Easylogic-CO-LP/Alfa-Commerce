@@ -32,14 +32,18 @@ use Joomla\Database\DatabaseInterface;
  * For the storefront catalogue an ancestor the visitor may not see is listed by its id and state only, its name and
  * alias null: a restricted category is never named to someone it is restricted from (CatalogAccessPolicy).
  *
+ * The storefront's own reads come from the same two reads: the categories a page shows the visitor, each with the
+ * categories above it ({@see self::shown()}), and the ones shown inside a category, in the tree's order
+ * ({@see self::shownChildren()}).
+ *
  * @since  2.3.0
  */
 final class CategoryAncestry
 {
     /**
-     * Every category of this request, by language: id => [parent_id, state, name, alias].
+     * Every category of this request, by language: id => [parent_id, state, name, alias, ordering].
      *
-     * @var array<string, array<int, array{0: int, 1: int, 2: string, 3: string}>>
+     * @var array<string, array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}>>
      *
      * @since  2.3.0
      */
@@ -162,9 +166,109 @@ final class CategoryAncestry
     }
 
     /**
+     * The categories the storefront shows the visitor, of these: each with its name in the request's language and the
+     * categories above it, from the top-level one down to its parent. A category is shown when it and every category
+     * above it are published and the visitor may see them (CatalogAccessPolicy), as its page needs; one that is not,
+     * that does not exist, or whose chain loops or reaches a parent that no longer exists, is absent. Category 31
+     * under 30 under 1 answers 31 => [name, path [1, 30]] when all three are published and allowed to the visitor, and
+     * nothing when 30 is unpublished.
+     *
+     * Read from the request's one read of the categories and its one read of what the visitor may see, whatever the
+     * number asked.
+     *
+     * @param int[] $categoryIds The categories.
+     *
+     * @return array<int, array{name: string, path: list<array{id: int, name: string}>}> By category id, in the order
+     *                                                                                    asked, each once.
+     *
+     * @since  2.3.0
+     */
+    public static function shown(array $categoryIds): array
+    {
+        $all = self::all();
+        $visible = self::visible();
+        $shown = [];
+
+        foreach (array_map('intval', $categoryIds) as $categoryId) {
+            if (isset($shown[$categoryId])) {
+                continue;
+            }
+
+            $chain = [];
+            $seen = [];
+
+            for ($id = $categoryId; $id !== 0; $id = $all[$id][0]) {
+                if (!isset($all[$id]) || isset($seen[$id]) || $all[$id][1] !== 1 || !isset($visible[$id])) {
+                    continue 2;
+                }
+
+                $seen[$id] = true;
+                array_unshift($chain, ['id' => $id, 'name' => $all[$id][2]]);
+            }
+
+            $self = array_pop($chain);
+
+            if ($self !== null) {
+                $shown[$categoryId] = ['name' => $self['name'], 'path' => $chain];
+            }
+        }
+
+        return $shown;
+    }
+
+    /**
+     * The categories shown directly inside each of these ({@see self::shown()}), in the order of the Categories list:
+     * its ordering, then its number. A parent that is not shown has none shown inside it.
+     *
+     * @param int[] $parentIds The parents.
+     *
+     * @return array<int, list<int>> By parent id; a parent with none shown inside it is absent.
+     *
+     * @since  2.3.0
+     */
+    public static function shownChildren(array $parentIds): array
+    {
+        $parents = self::shown(categoryIds: $parentIds);
+
+        if ($parents === []) {
+            return [];
+        }
+
+        $visible = self::visible();
+        $rows = [];
+
+        foreach (self::all() as $id => [$parentId, $state, , , $ordering]) {
+            if (isset($parents[$parentId]) && $state === 1 && isset($visible[$id])) {
+                $rows[$parentId][] = [$ordering, $id];
+            }
+        }
+
+        $children = [];
+
+        foreach ($rows as $parentId => $list) {
+            sort($list);
+            $children[$parentId] = array_column($list, 1);
+        }
+
+        return $children;
+    }
+
+    /**
+     * Forget what this request read: the next question reads the categories again. For a run that changes the
+     * categories and reads them again in the same request.
+     *
+     * @since  2.3.0
+     */
+    public static function forget(): void
+    {
+        self::$categories = [];
+        self::$visible = [];
+    }
+
+    /**
      * Every category, read once per request and language.
      *
-     * @return array<int, array{0: int, 1: int, 2: string, 3: string}>
+     * @return array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}>
      *
      * @since  2.3.0
      */
@@ -178,7 +282,7 @@ final class CategoryAncestry
 
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.parent_id', 'a.state']))
+            ->select($db->quoteName(['a.id', 'a.parent_id', 'a.state', 'a.ordering']))
             ->from($db->quoteName('#__alfa_categories', 'a'));
 
         MultilingualHelper::addMultilingualJoinToQuery(
@@ -193,7 +297,7 @@ final class CategoryAncestry
         $map = [];
 
         foreach ($db->setQuery($query)->loadAssocList() ?: [] as $row) {
-            $map[(int) $row['id']] = [(int) $row['parent_id'], (int) $row['state'], (string) ($row['name'] ?? ''), (string) ($row['alias'] ?? '')];
+            $map[(int) $row['id']] = [(int) $row['parent_id'], (int) $row['state'], (string) ($row['name'] ?? ''), (string) ($row['alias'] ?? ''), (int) $row['ordering']];
         }
 
         return self::$categories[$language] = $map;

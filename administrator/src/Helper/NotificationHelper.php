@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Task\NoticeTask;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use DateInterval;
+use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Date\Date;
@@ -1291,6 +1292,32 @@ class NotificationHelper
             ->bind(':id', $id, ParameterType::INTEGER);
 
         return $db->setQuery($query)->loadObject() ?: null;
+    }
+
+    /**
+     * The notification a reader marks read or dismisses, by id: the bell's buttons and the REST API ask through here.
+     * The reader must hold both permissions (view, and mark read and dismiss) and see the row: the id is only a number
+     * in the request, and without the row check anyone holding the permission could retire a notice meant for another
+     * group.
+     *
+     * @param int $id The notification id.
+     * @param mixed $user A user object, or null for the current identity.
+     *
+     * @return object|null The row ({@see self::find()}), or null when there is none.
+     *
+     * @throws NotAllowed When a permission is missing or the row is hidden from the reader (403).
+     *
+     * @since  2.3.0
+     */
+    public static function changeable(int $id, $user = null): ?object
+    {
+        $row = self::find(id: $id);
+
+        if (!self::canChangeState(user: $user) || ($row !== null && !self::canSee(notification: $row, user: $user))) {
+            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+        }
+
+        return $row;
     }
 
     /**

@@ -309,7 +309,7 @@ final class StockWindow
      */
     public function productLink(): string
     {
-        return Route::_(AlfaHelper::withReturn(
+        return Route::link('administrator', AlfaHelper::withReturn(
             url: 'index.php?option=com_alfa&task=item.edit&id=' . $this->itemId,
             return: base64_encode('index.php?option=com_alfa&view=items'),
         ), false) . '#' . ($this->variants === self::VARIANTS_NONE ? self::PRODUCT_TAB_STOCK : self::PRODUCT_TAB_VARIANTS);

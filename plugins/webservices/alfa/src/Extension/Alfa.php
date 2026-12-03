@@ -304,6 +304,18 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/priceaudit/findings', 'priceaudit.findings', [], $defaults),
             new Route(['POST'], 'v1/alfa/priceaudit/recheck', 'priceaudit.recheck', [], $defaults),
 
+            // The stock check (Super User, as its page): where it stands, a section's findings, Check again, and the
+            // page's audited actions: Repair figures of one product, of a section or of the products named, Write off,
+            // Resolve an order line's stock identity and Serve an order first.
+            new Route(['GET'], 'v1/alfa/inventoryaudit', 'inventoryaudit.displayItem', [], $defaults),
+            new Route(['GET'], 'v1/alfa/inventoryaudit/findings', 'inventoryaudit.findings', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/recheck', 'inventoryaudit.recheck', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/repair', 'inventoryaudit.repair', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/repair-all', 'inventoryaudit.repairAll', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/write-off', 'inventoryaudit.writeOff', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/resolve-line', 'inventoryaudit.resolveLine', [], $defaults),
+            new Route(['POST'], 'v1/alfa/inventoryaudit/serve-first', 'inventoryaudit.serveFirst', [], $defaults),
+
             // Tools > Media (Use Maintenance Tools): the media rows and the untracked files, deleted one by one or all of
             // a kind.
             new Route(['GET'], 'v1/alfa/media', 'media.displayList', [], $defaults),
@@ -317,6 +329,14 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['GET'], 'v1/alfa/dashboard', 'dashboard.displayItem', [], $defaults),
             new Route(['POST'], 'v1/alfa/dashboard/update', 'dashboard.update', [], $defaults),
             new Route(['POST'], 'v1/alfa/dashboard/tiles/:tile/recheck', 'dashboard.recheck', ['tile' => '[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+'], $defaults),
+
+            // Tools > Extensions (Use Maintenance Tools, and what each action asks beside it): Alfa's extensions as the
+            // screen lists them, Clear Data, Remove extension only, Remove extension and its data, and Try loading again.
+            new Route(['GET'], 'v1/alfa/extensions', 'extensions.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/extensions/clear', 'extensions.clear', [], $defaults),
+            new Route(['POST'], 'v1/alfa/extensions/remove', 'extensions.remove', [], $defaults),
+            new Route(['POST'], 'v1/alfa/extensions/remove-data', 'extensions.removeData', [], $defaults),
+            new Route(['POST'], 'v1/alfa/extensions/:id/retry-load', 'extensions.retryLoad', ['id' => '\d+'], $defaults),
 
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
@@ -413,6 +433,39 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
 
             // The Reservations screen's list (Inventory Movements: View).
             new Route(['GET'], 'v1/alfa/inventory/reservations', 'reservations.displayList', [], $defaults),
+
+            // The Tools page's own buttons (Use Maintenance Tools): a new web-cron address, the integrity Recheck, the
+            // download store's Check again and Export package.
+            new Route(['POST'], 'v1/alfa/runner/cron-key', 'maintenance.cronKey', [], $defaults),
+            new Route(['POST'], 'v1/alfa/integrity/recheck', 'maintenance.recheckIntegrity', [], $defaults),
+            new Route(['POST'], 'v1/alfa/downloads/protection/check', 'maintenance.checkDownloadStore', [], $defaults),
+            new Route(['GET'], 'v1/alfa/package', 'maintenance.exportPackage', [], $defaults),
+
+            // The bell: its notifications (Notifications: View), Mark read and Dismiss (and Mark read and dismiss).
+            new Route(['GET'], 'v1/alfa/notifications', 'notifications.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/notifications/:id/read', 'notifications.markRead', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/notifications/:id/dismiss', 'notifications.dismiss', ['id' => '\d+'], $defaults),
+
+            // The setup checklist: read (entry to Alfa Commerce), Check again, and a step ignored, shown again or fixed
+            // (Super User).
+            new Route(['GET'], 'v1/alfa/setup', 'setup.checklist', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/check', 'checks.setupChecklist', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/ignore', 'setup.ignore', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/show-again', 'setup.showAgain', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/provision', 'setup.provision', [], $defaults),
+
+            // A payment method's checkup: Check connection (Payment Methods: Edit).
+            new Route(['POST'], 'v1/alfa/paymentmethods/:id/checkup', 'paymentcheckup.check', ['id' => '\d+'], $defaults),
+
+            // Tools > Security > API routes: every endpoint and who may call it (Use Maintenance Tools).
+            new Route(['GET'], 'v1/alfa/api-routes', 'maintenance.apiRoutes', [], $defaults),
+
+            // Tools > Reset to default: what it would change, and the reset (Use Maintenance Tools and Configure).
+            new Route(['GET'], 'v1/alfa/reset-defaults', 'maintenance.resetPreview', [], $defaults),
+            new Route(['POST'], 'v1/alfa/reset-defaults', 'maintenance.resetDefaults', [], $defaults),
+
+            // The Options' Permissions tab, read (core.admin): Joomla's PATCH v1/config/com_alfa writes it.
+            new Route(['GET'], 'v1/alfa/permissions', 'permissions.rules', [], $defaults),
         ]);
     }
 
