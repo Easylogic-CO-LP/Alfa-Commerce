@@ -423,7 +423,6 @@ class UsersController extends ApiController
                 'id' => (int) $entry->id,
                 'created' => (string) $entry->created,
                 'amount' => PublishedDecimal::money(Money::of((string) $entry->amount, $wallet)),
-                'balance_after' => PublishedDecimal::money(Money::of((string) $entry->balance_after, $wallet)),
                 'source_type' => (string) $entry->source_type,
                 'source_id' => $entry->source_id !== null ? (int) $entry->source_id : null,
                 'note' => (string) $entry->note,
