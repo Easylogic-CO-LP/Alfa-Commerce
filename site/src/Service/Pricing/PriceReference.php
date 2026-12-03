@@ -46,6 +46,8 @@ final class PriceReference
      * @param DiscountSummary $discounts The discounts it applied: superseded by an
      *                                   override, readable, never re-applied.
      * @param PriceBreakdown $breakdown Its narrative, unchanged.
+     * @param string $exactTotalWithTax The whole-line gross it would have charged, exact, as decimal text: the figure
+     *                                  $total is rounded from.
      */
     public function __construct(
         private readonly Money $subtotal,
@@ -53,6 +55,7 @@ final class PriceReference
         private readonly Money $total,
         private readonly DiscountSummary $discounts,
         private readonly PriceBreakdown $breakdown,
+        private readonly string $exactTotalWithTax,
     ) {
     }
 
@@ -87,6 +90,18 @@ final class PriceReference
     public function getTotal(): Money
     {
         return $this->total;
+    }
+
+    /**
+     * The whole-line gross the ordinary pricing would have charged, exact: the figure getTotal() is rounded from
+     * (28.277208 for a rule of 10% on 25.338 with 24% tax, charged 28.28). An order line keeps it per piece, so a
+     * manual discount taken off the line and cleared again returns to the exact figure, not to its cents.
+     *
+     * @since  2.3.0
+     */
+    public function getExactTotalWithTax(): ExactAmount
+    {
+        return ExactAmount::of($this->exactTotalWithTax);
     }
 
     /**

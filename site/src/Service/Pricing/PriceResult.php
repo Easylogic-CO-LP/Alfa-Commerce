@@ -257,7 +257,7 @@ class PriceResult
             $discounts,
             new TaxSummary($zero, 0.0, []),
             $breakdown,
-            new PriceReference($zero, $zero, $zero, $discounts, $breakdown),
+            new PriceReference($zero, $zero, $zero, $discounts, $breakdown, '0'),
             '0',
             $zero,
             [],
