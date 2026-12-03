@@ -30,8 +30,9 @@ use Throwable;
 
 /**
  * The order screen's small buttons over REST, each by the code the button runs and asking what it asks: Send payment
- * link, the Status e-mail card's Send again, and a waiting credit note's Pay in. An order's internal note is written by
- * its update (PATCH v1/alfa/orders/{id}, note), as the order screen saves it.
+ * link, the Status e-mail card's Send again, and a waiting credit note's Pay in. An order's internal note is read in its
+ * answer (GET v1/alfa/orders/{id}, note) and written by its update (PATCH, note), as the order screen shows and saves
+ * it.
  *
  * @since  2.3.0
  */

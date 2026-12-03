@@ -5,7 +5,8 @@
  *
  * A status change made on the order screen carries a note to the customer and the choice whether the customer is
  * e-mailed; the status e-mail can be sent again with a note; the internal note is staff's own. Every one of them is on
- * the order's history, and the internal note is never in an e-mail or in what the API publishes.
+ * the order's history, and the internal note is never in an e-mail; the API publishes it in one order's answer, to staff,
+ * as the order screen shows it.
  *
  *   [P1] the e-mail layout's discovery lists intro and outro and never the note position: no editor is offered for
  *        a note that is typed per send.
@@ -22,7 +23,7 @@
  *   [A1] ★ the status e-mail sent again by staff with a note: recorded in the operator's name with the note, a new
  *        single carrying the note and the ask, and the History line says the note.
  *   [I1] ★ the internal note saved on the order is stored, its save reads as "Internal note saved" on the History,
- *        and the text is in no e-mail and in no attribute the API renders; the API refuses the key.
+ *        and the text is in no e-mail; the API renders it for one order (not in the list) and writes the key.
  *   [I2] the API's history for the order lists the status changes with their notes to the customer and the e-mail
  *        sent again with its note, and nothing of the internal note.
  *   [S4] ★ the order screen's form posted with the e-mail box unticked (a tick box that is not ticked posts nothing):
@@ -450,11 +451,11 @@ try {
     $check('[I1] while the note to the customer is', str_contains($mail, $againNote), true);
 
     $view = new \ReflectionProperty(\Alfa\Component\Alfa\Api\View\Orders\JsonapiView::class, 'fieldsToRenderItem');
-    $check('[I1] the API renders no note attribute for one order', \in_array('note', $view->getDefaultValue(), true), false);
+    $check('[I1] the API renders the note for one order, as the order screen shows it', \in_array('note', $view->getDefaultValue(), true), true);
     $list = new \ReflectionProperty(\Alfa\Component\Alfa\Api\View\Orders\JsonapiView::class, 'fieldsToRenderList');
-    $check('[I1] nor in the list', \in_array('note', $list->getDefaultValue(), true), false);
+    $check('[I1] not in the list', \in_array('note', $list->getDefaultValue(), true), false);
     $controller = SourceFile::read(JPATH_ROOT . '/api/components/com_alfa/src/Controller/OrdersController.php');
-    $check('[I1] the API refuses the key on a create and an update', str_contains($controller, "protected function unwrittenKeys(): array\n    {\n        return ['note'];"), true);
+    $check('[I1] the API takes the key on a create and an update', str_contains($controller, "return ['note'];"), false);
 
     // I2: the API's history
     $apiModel = $factory->createModel('Order', 'Api', ['ignore_request' => true]);

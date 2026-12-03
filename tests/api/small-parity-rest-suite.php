@@ -30,7 +30,7 @@
  *          one refused at their pointers (422); the staff's e-mail, which has no parts, refused (409 at /recipient).
  *          Nothing is sent: the destination is test@easylogic.gr all the same
  *   [SP5]  ★ gap 22, the order's internal note: written by the order's update (PATCH note) through the order screen's
- *          save; an update of another key keeps it
+ *          save and read back in the order's answer (note); an update of another key keeps it
  *   [SP6]  ★ gap 27, the Status e-mail card's Send again, mail off in the request's process: 201 with its task
  *          (Location), composed for the order's address and refused by the mailer (failed, mail off), the ask and its
  *          note on the order's history, a row in Joomla's User Actions Log; a note that is not text refused (422 /note),
@@ -447,9 +447,10 @@ try {
         // [SP5] gap 22, the internal note.
         $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);
         $otherKey = $ask('PATCH', $orderRoute, ['customer_note' => $run . ' customer']);
-        check('[SP5] ★ gap 22: the internal note written by the order\'s update (200); an update of another key keeps it', [
-            $noted['status'], $errors($noted), $stored('note'), $otherKey['status'], $stored('note'), $stored('customer_note'),
-        ], [200, [], $run . ' internal', 200, $run . ' internal', $run . ' customer']);
+        check('[SP5] ★ gap 22: the internal note written by the order\'s update (200) and read in its answer; an update of another key keeps it', [
+            $noted['status'], $errors($noted), $stored('note'), $attributes($noted)['note'] ?? 'absent', $otherKey['status'], $stored('note'),
+            $attributes($ask('GET', $orderRoute))['note'] ?? 'absent', $stored('customer_note'),
+        ], [200, [], $run . ' internal', $run . ' internal', 200, $run . ' internal', $run . ' internal', $run . ' customer']);
 
         // [SP6] gap 27, the Status e-mail card's Send again, mail off in the request's process.
         $resent = $ask('POST', $orderRoute . '/status-email', ['note' => $run . ' to the customer']);
