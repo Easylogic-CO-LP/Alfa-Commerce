@@ -56,8 +56,8 @@ use RuntimeException;
  *      the stored translations of a required multilingual field it leaves out.
  *
  * Every controller answers as {@see AnswersFromServices} writes, and has the
- * one list's Batch ({@see RunsListBatch}), routed only for a resource whose
- * list has one.
+ * one list's Batch ({@see RunsListBatch}) and the one list's Check-in
+ * ({@see RunsListCheckin}), each routed only for a resource whose list has it.
  *
  * @since  2.0.0
  */
@@ -65,6 +65,7 @@ trait HasApiGuards
 {
     use AnswersFromServices;
     use RunsListBatch;
+    use RunsListCheckin;
 
     /**
      * The most records one page of a list answers: a page size limit, shared by the lists that read every row of a
@@ -331,6 +332,9 @@ trait HasApiGuards
             // The list's Batch (RunsListBatch), routed only for a resource whose list has one: the list's Batch button
             // asks Edit.
             'batch' => ['edit'],
+            // The list's Check-in (RunsListCheckin), routed only for a resource whose list has one: the list's
+            // Check-in button shows to Edit.
+            'checkin' => ['edit'],
         ];
     }
 

@@ -57,6 +57,14 @@ use Joomla\CMS\Log\Log;
 class OrderstatusModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
+    /**
      * @var string The entity a plugin targets with $context->targets('orderstatus').
      * @since  2.0.0
      */

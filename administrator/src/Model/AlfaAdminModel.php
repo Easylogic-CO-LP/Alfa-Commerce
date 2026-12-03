@@ -33,6 +33,7 @@ use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeDeleteEvent;
@@ -164,6 +165,16 @@ abstract class AlfaAdminModel extends AdminModel
     protected $batch_commands = [];
 
     /**
+     * Whether the records carry an edit lock (checked_out): their form takes it and the list's Check-in releases it.
+     * Off by default: a model whose table has the lock says so. The REST API offers POST <resource>/checkin for such a
+     * model alone.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = false;
+
+    /**
      * Whether this model runs a list's Batch: it declares batch commands of its own. Read from the class, without a
      * model made.
      *
@@ -172,6 +183,17 @@ abstract class AlfaAdminModel extends AdminModel
     public static function hasBatch(): bool
     {
         return (new ReflectionClass(static::class))->getDefaultProperties()['batch_commands'] !== [];
+    }
+
+    /**
+     * Whether this model's list has a Check-in: its records carry an edit lock. Read from the class, without a model
+     * made.
+     *
+     * @since  2.3.0
+     */
+    public static function hasCheckin(): bool
+    {
+        return (new ReflectionClass(static::class))->getDefaultProperties()['checks_out'] === true;
     }
 
     /**
@@ -379,7 +401,9 @@ abstract class AlfaAdminModel extends AdminModel
      * Release edit locks: part of editing, so it needs the entity's edit or create permission.
      *
      * Create counts because saving a new record checks it back in straight away. A form closed
-     * before its record ever existed has nothing to release and is never refused.
+     * before its record ever existed has nothing to release and is never refused. A key that is
+     * no record of the entity is refused by its place in the keys sent (a RefusedException, at
+     * /cid/<n> for the REST API) before any lock is released.
      *
      * @param mixed $pks The primary key or keys to check in.
      *
@@ -390,15 +414,30 @@ abstract class AlfaAdminModel extends AdminModel
     public function checkin($pks = [])
     {
         $user = $this->getCurrentUser();
+        $keys = array_values(array_map('intval', (array) $pks));
+
+        if (array_filter($keys) === []) {
+            return parent::checkin($pks);
+        }
 
         if (
-            array_filter((array) $pks) !== []
-            && !AlfaHelper::can(section: $this->alfaEntity, action: 'edit', user: $user)
+            !AlfaHelper::can(section: $this->alfaEntity, action: 'edit', user: $user)
             && !AlfaHelper::can(section: $this->alfaEntity, action: 'create', user: $user)
         ) {
             $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
 
             return false;
+        }
+
+        $table = $this->getTable();
+        $found = $this->batchRowsOf(table: $table->getTableName(), ids: $keys, key: $table->getKeyName());
+
+        foreach ($keys as $index => $key) {
+            if (!\in_array($key, $found, true)) {
+                $this->setError(RefusedException::invalid(code: 'not_found', sentence: Text::sprintf('COM_ALFA_CHECKIN_NO_RECORD', $key), pointer: '/cid/' . $index));
+
+                return false;
+            }
         }
 
         return parent::checkin($pks);

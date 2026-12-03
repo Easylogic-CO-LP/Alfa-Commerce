@@ -68,6 +68,14 @@ use Throwable;
 class DiscountModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
+    /**
      * The admin-contract entity of this screen.
      *
      *

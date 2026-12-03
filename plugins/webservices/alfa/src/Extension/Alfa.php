@@ -12,6 +12,7 @@ namespace Alfa\Plugin\WebServices\Alfa\Extension;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiBatch;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiCheckin;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Joomla\CMS\Access\Exception\AuthenticationFailed;
@@ -473,7 +474,9 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * A resource's routes: Joomla's CRUD routes, and POST v1/alfa/<resource>/batch when its list has a Batch, its
      * administrator model declaring batch commands (ApiBatch), in the shape the Batch dialog posts it
      * ({"cid": [...], "batch": {...}}), run by that model's batch commands with the list's permission (Edit).
-     * Joomla's web services have no batch of their own.
+     * Joomla's web services have no batch of their own. POST v1/alfa/<resource>/checkin when its list has a Check-in,
+     * its records carrying an edit lock (ApiCheckin), {"cid": [...]}, released by the model's checkin() with the
+     * list's permission (Edit).
      *
      * @param ApiRouter $router The router.
      * @param string $resource The resource (items, categories, ...).
@@ -486,6 +489,10 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
 
         if (ApiBatch::modelName(resource: $resource) !== null) {
             $router->addRoute(new Route(['POST'], 'v1/alfa/' . $resource . '/batch', $resource . '.batch', [], ['component' => 'com_alfa', 'public' => false]));
+        }
+
+        if (ApiCheckin::modelName(resource: $resource) !== null) {
+            $router->addRoute(new Route(['POST'], 'v1/alfa/' . $resource . '/checkin', $resource . '.checkin', [], ['component' => 'com_alfa', 'public' => false]));
         }
     }
 
