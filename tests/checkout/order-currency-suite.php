@@ -82,9 +82,12 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 
+use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
+use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
@@ -105,8 +108,12 @@ use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFigures;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardStatsService;
 use Alfa\Component\Alfa\Administrator\Service\Stats\StatsCards;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Table\CurrencyTable;
 use Alfa\Component\Alfa\Administrator\Table\OrderTable;
 use Alfa\Component\Alfa\Site\Service\Order\Order as OrderValue;
@@ -240,6 +247,8 @@ $tables = [
     'alfa_inventory_movements', 'alfa_inventory_effect_outbox', 'alfa_customer_credit_transactions',
     'alfa_customer_credit_accounts', 'alfa_documents', 'alfa_document_items', 'alfa_document_taxes',
     'alfa_document_series', 'alfa_document_types', 'alfa_items', 'alfa_items_prices', 'alfa_user_info', 'users',
+    // An order created or moved is told to the shop's webhook receivers: a row of the outgoing queue for each.
+    'alfa_outbound_deliveries',
 ];
 
 foreach (['alfa_action_once'] as $optional) {
@@ -356,6 +365,8 @@ $teardown = static function () use (&$db, &$p, &$owned, &$torn, $transactionDept
         $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_inventory_movements` WHERE source_type = 'order' AND source_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})");
+        // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
+        $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");
     }
 
@@ -1041,23 +1052,31 @@ try {
 
     $creator = SourceFile::code($root . '/administrator/components/com_alfa/src/Service/Order/OrderCreator.php');
 
-    $check('[OC2] ★ one statement in the shipped code inserts an order, in OrderCreator, and the three paths that create one (the back office and the API, the checkout, a renewal) all call it; it stamps the three currency columns unconditionally',
+    // The renewal path is the subscriptions plugin's, which the component does not ship: it is a caller only where
+    // that plugin is installed.
+    $renewalEngine = 'plugins/alfa/subscriptions/src/Engine/SubscriptionEngine.php';
+    $expectedCallers = [
+        'administrator/components/com_alfa/src/Model/OrderModel.php',
+        'components/com_alfa/src/Service/Checkout/OrderPlacement.php',
+    ];
+
+    if (is_file($root . '/' . $renewalEngine)) {
+        $expectedCallers[] = $renewalEngine;
+    }
+
+    $check('[OC2] ★ one statement in the shipped code inserts an order, in OrderCreator, and the paths that create one (the back office and the API, the checkout, and a renewal where the subscriptions plugin is installed) all call it; it stamps the three currency columns unconditionally, the scale from the currency it resolved once for the order',
         [
             'inserts' => $inserts,
             'callers' => $callers,
             'stamps'  => [
                 substr_count($creator, '$order->id_currency = $currencyId;'),
-                substr_count($creator, '$order->currency_scale = Currency::loadById($currencyId)->getDecimalPlaces();'),
+                substr_count($creator, '$order->currency_scale = $currency->getDecimalPlaces();'),
                 substr_count($creator, '$order->id_payment_currency = $currencyId;'),
             ],
         ],
         [
             'inserts' => ['administrator/components/com_alfa/src/Service/Order/OrderCreator.php'],
-            'callers' => [
-                'administrator/components/com_alfa/src/Model/OrderModel.php',
-                'components/com_alfa/src/Service/Checkout/OrderPlacement.php',
-                'plugins/alfa/subscriptions/src/Engine/SubscriptionEngine.php',
-            ],
+            'callers' => $expectedCallers,
             'stamps'  => [1, 1, 1],
         ]);
 } catch (\Throwable $e) {
@@ -2334,20 +2353,41 @@ try {
     // repair. Added 2026-10-01 (review OC-RV-3: an order that names no
     // currency has no facts, so it carried no attention reason and the
     // fact-driven filter left it out).
-    $needsRepair = (static function () use ($listModel): array {
-        $list = $listModel();
-        $list->setState('filter.reconciliation', '1');
+    // The filter lists the orders the reconciliation check kept, never a reading of its own: the check's job is run
+    // here to its end, as the runner runs it, and the filter read after it. Both in a transaction rolled back through
+    // the component's own level, so the result the shop keeps, and the bell the run may ring, are as they were.
+    $needsRepair = (static function () use ($db, $listModel): array {
+        $job = new ReconciliationJob();
+        $jobRun = new JobRun(id: 0, handler: ReconciliationJob::NAME, scopeKey: ReconciliationJob::NAME, payload: [], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite');
+        $db->transactionStart();
 
-        return array_map(static fn (object $row): int => (int) $row->id, $list->getItems() ?: []);
+        try {
+            for ($steps = 0; $steps < 100000; $steps++) {
+                $chunk = $job->chunk($jobRun, 500);
+
+                if ($chunk->finished) {
+                    break;
+                }
+
+                $jobRun = $jobRun->at(checkpoint: $chunk->checkpoint, doneUnits: $jobRun->doneUnits + $chunk->units, totalUnits: $jobRun->totalUnits);
+            }
+
+            $list = $listModel();
+            $list->setState('filter.reconciliation', '1');
+
+            return array_map(static fn (object $row): int => (int) $row->id, $list->getItems() ?: []);
+        } finally {
+            TransactionState::rollBackLevel($db);
+        }
     })();
 
     $check('[OC6] ★ and the list does not leave such an order out of what needs attention: its row carries a reason of its own, the page marks it in plain words, and the "needs reconciliation" filter lists it, whether its currency is empty or names no row; the ordinary order beside it has no mark and is not listed',
         [
             'reasons' => [$listed[$zRead]->attention_reasons ?? 'unset', $listed[$zRead]->needs_attention ?? null, $listed[$cRead]->attention_reasons ?? 'unset', $listed[$cRead]->needs_attention ?? null],
             'mark'    => [
-                str_contains($zRow, 'data-alfa-attention="no_currency"'),
+                str_contains($zRow, 'data-attention="no_currency"'),
                 str_contains($zRow, 'title="' . htmlspecialchars((string) ($english['COM_ALFA_ATTENTION_NO_CURRENCY'] ?? 'no such key'), ENT_QUOTES, 'UTF-8') . '"'),
-                str_contains($cRow, 'data-alfa-attention='),
+                str_contains($cRow, 'data-attention='),
             ],
             'filter'  => [\in_array($zRead, $needsRepair, true), \in_array($dReader ?? 0, $needsRepair, true), \in_array($cRead, $needsRepair, true)],
             'words'   => $english['COM_ALFA_ATTENTION_NO_CURRENCY'] ?? null,
@@ -2548,16 +2588,28 @@ try {
 try {
     $app->loadIdentity($super);
 
-    $figures = static function (): array {
+    /**
+     * Core's tile of a finding as the Dashboard's attention strip draws it: the tile core declares for it, read from
+     * figures in the shape the Dashboard's job keeps them, holding the finding the service answers now (the job keeps
+     * each signal() as it answers). The tile's row, or null when it is not drawn.
+     */
+    $tileOf = static function (string $id, ?array $finding): ?array {
+        $tile    = AttentionStrip::find(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD), key: CoreCardProvider::ID . ':' . $id);
+        $found   = $finding === null ? [] : [$finding];
+        $figures = \in_array($id, DashboardStatsService::SIGNALS_ANY_PERIOD, true)
+            ? ['any' => $found]
+            : ['periods' => [(new DashboardStatsService(DashboardPeriod::days()))->days() => ['signals' => $found]]];
+
+        return $tile?->resolve(['summary' => ['figures' => $figures]]);
+    };
+
+    $figures = static function () use ($tileOf): array {
         $stats  = new DashboardStatsService(30);
-        $unpaid = array_values(array_filter($stats->attention(DashboardStatsService::STALE_HOURS), static fn (array $f): bool => $f['key'] === 'unpaid'))[0] ?? null;
+        $unpaid = $stats->signal('unpaid', DashboardStatsService::STALE_HOURS);
         $trend  = (new StatsCards($stats))->trend();
         $label  = Text::_('COM_ALFA_DASHCARD_TREND_NO_CURRENCY');
         $figure = array_values(array_filter((array) ($trend['figures'] ?? []), static fn (array $f): bool => ($f['label'] ?? '') === $label))[0] ?? null;
-        $tile   = array_values(array_filter(
-            (array) ((new \ReflectionMethod(CoreCardProvider::class, 'attentionCard'))->invoke(new CoreCardProvider())['rows'] ?? []),
-            static fn (array $row): bool => ($row['kind'] ?? '') === Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNPAID'),
-        ))[0] ?? null;
+        $tile   = $tileOf('unpaid', $unpaid);
 
         return [
             'window'  => $stats->money()['noCurrency'] ?? null,
@@ -2612,19 +2664,18 @@ try {
     // the shop's stamp, and one whose order row is then removed, which leaves
     // a payment of no order. The stamp is set by a raw UPDATE of the
     // fixture's own payment rows; the ledger never writes one that differs.
-    $paidFigures = static function (): array {
+    $paidFigures = static function () use ($tileOf): array {
         $stats = new DashboardStatsService(30);
         $money = $stats->money();
-        $tile  = array_values(array_filter($stats->attention(DashboardStatsService::STALE_HOURS), static fn (array $f): bool => $f['key'] === 'unfulfilled'))[0] ?? null;
-        $row   = array_values(array_filter(
-            (array) ((new \ReflectionMethod(CoreCardProvider::class, 'attentionCard'))->invoke(new CoreCardProvider())['rows'] ?? []),
-            static fn (array $row): bool => ($row['kind'] ?? '') === Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNFULFILLED'),
-        ))[0] ?? null;
+        $tile  = $stats->signal('unfulfilled', DashboardStatsService::STALE_HOURS);
+        $row   = $tileOf('unfulfilled', $tile);
 
         return [
             'takings' => round((float) $money['total'], 2),
             'paid'    => (int) $money['paidOrders'],
-            'today'   => (string) (new \ReflectionMethod(CoreCardProvider::class, 'takingsToday'))->invoke(new CoreCardProvider()),
+            // Today's takings as the Dashboard's job keeps them for its tile: the shop currency's amount and the
+            // other currencies that also took money today.
+            'today'   => DashboardFigures::takingsToday(),
             'tile'    => [(int) ($tile['count'] ?? 0), round((float) ($tile['money'] ?? 0), 2), (int) ($tile['extra']['others'] ?? 0), $tile['extra']['noCurrency'] ?? null],
             'text'    => (string) ($row['text'] ?? ''),
             'none'    => (int) ($money['noCurrency'] ?? 0),
@@ -2802,6 +2853,14 @@ try {
         // 2026-10-06 API-DECIMAL (owner ruling: published amounts are exact decimal strings): a catalogue rule's amount and a price row
         // naming no currency are published at the scale of the shop's currency they are stated in.
         'api/components/com_alfa/src/View/PublishesStoredFigures.php'              => 'catalogue price rows',
+        // What a visitor pays, as a guest at no place reads it in the shop's currency: the REST list of stock and
+        // prices, the price told to an outgoing notice's receivers, the price check and its page, and the products
+        // list's Price column.
+        'administrator/components/com_alfa/src/Service/Catalog/StockPriceList.php'  => 'catalogue price rows',
+        'administrator/components/com_alfa/src/Service/Outbound/OutboundValues.php' => 'catalogue price rows',
+        'administrator/components/com_alfa/src/Service/Pricing/PriceAudit.php'      => 'catalogue price rows',
+        'administrator/components/com_alfa/src/View/Priceaudit/HtmlView.php'        => 'catalogue price rows',
+        'administrator/components/com_alfa/src/View/Items/HtmlView.php'             => 'catalogue price rows',
         // The currency list: the default currency cannot be unpublished or removed.
         'administrator/components/com_alfa/src/Model/CurrencyModel.php'            => 'the shop default itself',
         // The wallet is held in the shop's currency.
@@ -2811,10 +2870,16 @@ try {
         'administrator/components/com_alfa/tmpl/order/edit_payments.php'           => 'wallet figures',
         'administrator/components/com_alfa/tmpl/user/edit_credit.php'              => 'wallet figures',
         'components/com_alfa/src/Service/Checkout/OrderPlacement.php'              => 'wallet figures',
+        // The REST API's credit account: an entry's amount, the account's figures, and the amount an order is paid
+        // from the account with, which is the account's money; the ledger refuses an order in another currency.
+        'api/components/com_alfa/src/Controller/UsersController.php'               => 'wallet figures',
+        'api/components/com_alfa/src/Controller/OrderopsController.php'            => 'wallet figures',
         // The dashboard reports the store's own currency and counts the rest.
         'administrator/components/com_alfa/src/Service/Stats/DashboardStatsService.php' => 'store figures',
         'administrator/components/com_alfa/src/Service/Card/CoreCardProvider.php'  => 'store figures',
         'administrator/components/com_alfa/src/Helper/ChartHelper.php'             => 'store figures',
+        // The figures the Dashboard's job keeps for its tiles: today's takings in the store's own currency.
+        'administrator/components/com_alfa/src/Service/Stats/DashboardFigures.php' => 'store figures',
         // A cart has no order yet: it is priced in the visitor's currency, or the shop's.
         'components/com_alfa/src/Service/Cart/CartRowWriter.php'                   => 'cart',
         'components/com_alfa/src/Service/Cart/HydratedCart.php'                    => 'cart',
@@ -2849,7 +2914,7 @@ try {
     $expected = array_keys($classified);
     sort($expected);
 
-    $check('[OC7] ★ every read of the shop\'s default currency in the three core trees is one of twenty classified files: catalogue price rows and rule amounts, the default currency\'s own protection, wallet figures, store figures on the dashboard, the cart, and the currency a new order takes; no order, payment, shipment, document or email service is among them',
+    $check('[OC7] ★ every read of the shop\'s default currency in the three core trees is one of twenty-eight classified files: catalogue price rows and rule amounts, the default currency\'s own protection, wallet figures, store figures on the dashboard, the cart, and the currency a new order takes; no order, payment, shipment, document or email service is among them',
         ['unclassified' => array_values(array_diff($found, $expected)), 'gone' => array_values(array_diff($expected, $found))],
         ['unclassified' => [], 'gone' => []]);
 
@@ -2871,10 +2936,12 @@ try {
     ksort($newOrderReads);
 
     // Re-counted 2026-10-01 (review OC-RV-5): the ledger's three sum readers
-    // answer zero for no order as its balance does, so it asks seven times.
+    // answer zero for no order as its balance does. It asks eight times: what
+    // an open payment may still collect answers zero for a payment id with no
+    // row, as its refundable remainder does.
     $check('[OC7] the currency a new order takes is asked for in six files, each where there is no order to ask: the new-order form and its line form, the facts and the reconciliation of no order, the ledger\'s zero for no order or a missing row, a missing document, and the email preview\'s stand-in',
         $newOrderReads,
-        ['DocumentMoney' => 1, 'EmailService' => 1, 'OrderFacts' => 1, 'OrderModel' => 2, 'PaymentLedger' => 7, 'ReconciliationFacts' => 1]);
+        ['DocumentMoney' => 1, 'EmailService' => 1, 'OrderFacts' => 1, 'OrderModel' => 2, 'PaymentLedger' => 8, 'ReconciliationFacts' => 1]);
 
     // Added 2026-10-01 (review OC-RV-4 and OC-RV-2). The first three stood
     // unreached: a currency NUMBER as the default of a field that holds a row

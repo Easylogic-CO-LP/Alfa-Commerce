@@ -24,8 +24,11 @@
  * combined rule joins every additive rate with ' + ' — and it lands in a column
  * under strict mode, where a name that does not fit is error 1406 inside the
  * placement transaction and the whole sale is lost. So the same pair is proved
- * for it: the column holds the catalogue's own name width, and the writers cut
- * a label only when it genuinely cannot fit, saying so in the log when they do.
+ * for it: the order line's column is text, which holds the label whole however
+ * many names it joins, and no core writer cuts it. The shared clamp stays for a
+ * plugin that copies the name into a column of the catalogue's own width: it
+ * cuts a label only when it genuinely cannot fit, saying so in the log when it
+ * does.
  *
  * Run from the site root as the site user.
  *
@@ -178,6 +181,28 @@ $width = static function (string $table, string $column) use ($installSql): int 
     }
 
     return (int) $m[1];
+};
+
+/**
+ * The declared type of one column of one installer table, in lower case: varchar(255), text.
+ *
+ * Throws rather than answering nothing, for the reason the width reader does.
+ */
+$columnType = static function (string $table, string $column) use ($installSql): string {
+    $start = strpos($installSql, 'CREATE TABLE IF NOT EXISTS `' . $table . '` (');
+
+    if ($start === false) {
+        throw new \RuntimeException('install.mysql.utf8.sql declares no ' . $table);
+    }
+
+    $end = strpos($installSql, "\n) ENGINE=", $start);
+    $block = substr($installSql, $start, $end === false ? null : $end - $start);
+
+    if (!preg_match('/^\s*`' . preg_quote($column, '/') . '`\s+([a-z]+(?:\(\d+\))?)/mi', $block, $m)) {
+        throw new \RuntimeException('install.mysql.utf8.sql declares no column ' . $table . '.' . $column);
+    }
+
+    return strtolower($m[1]);
 };
 
 foreach (['sku', 'gtin', 'mpn'] as $identifier) {
@@ -675,7 +700,7 @@ try {
     check('   totalling the quoted line total',
         Money::of((float) ($frozenLine['total_price_tax_incl'] ?? 0), $currency)->getMinorUnits(), $lineTotal->getMinorUnits());
     check('   the order total is the line plus the carriage, to the cent',
-        Money::of(OrderTotalHelper::getOrderTotal($orderId), $currency)->getMinorUnits(), $expected->getMinorUnits());
+        Money::of(OrderTotalHelper::getOrderTotal($orderId)->getAmount(), $currency)->getMinorUnits(), $expected->getMinorUnits());
     check('   and the payment row asks for exactly that',
         Money::of((float) $db->setQuery("SELECT COALESCE(SUM(amount), 0) FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId}")->loadResult(), $currency)->getMinorUnits(),
         $expected->getMinorUnits());
@@ -700,27 +725,37 @@ try {
 
     // ══ THE TAX LABEL THE LINE FREEZES ══════════════════════════════════════
     // Same contract, a different column. The label is produced by the pricing
-    // layer, handed to the writer unchanged, and stored; the only place it may
-    // be cut is where it no longer fits, and a cut has to be findable
+    // layer, handed to the writer unchanged, and stored whole: the order line's
+    // column is text. The only place it may be cut is a plugin's own column of
+    // the catalogue width that it no longer fits, and a cut has to be findable
     // afterwards.
 
     // ── 10. what the schema says ────────────────────────────────────────────
     // The catalogue's own tax name is a per-language column built at runtime,
-    // not declared in the installer — so the width the line has to match is
-    // read from the helper that builds it, not asserted from memory.
+    // not declared in the installer, so the width one catalogue name can reach
+    // is read from the helper that builds it, not asserted from memory. The
+    // rule states the width as a number, or names a constant of the helper
+    // that holds it.
     $multilingual = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Helper/MultilingualHelper.php');
     $columnRule = substr($multilingual, (int) strpos($multilingual, 'function columnTypeForField'));
-    $catalogueWidth = preg_match('/VARCHAR\((\d+)\) NOT NULL DEFAULT/i', $columnRule, $rule) ? (int) $rule[1] : 0;
-    $taxNameWidth = $width('#__alfa_order_items', 'tax_name');
+    $catalogueWidth = 0;
+
+    if (preg_match('/VARCHAR\((?:(\d+)|\'\s*\.\s*self::([A-Z_]+)\s*\.\s*")\) NOT NULL DEFAULT/i', $columnRule, $rule)) {
+        $catalogueWidth = ($rule[1] ?? '') !== ''
+            ? (int) $rule[1]
+            : (preg_match('/\bconst\s+' . $rule[2] . '\s*=\s*(\d+)\s*;/', $multilingual, $named) ? (int) $named[1] : 0);
+    }
+
+    $taxNameType = $columnType('#__alfa_order_items', 'tax_name');
     $liveTaxName = strtolower((string) ($observer->setQuery(
         "SHOW COLUMNS FROM `{$p}alfa_order_items` LIKE 'tax_name'",
     )->loadAssoc()['Type'] ?? ''));
 
     check('10. a catalogue tax name is 255 characters wide', $catalogueWidth, 255);
-    check('    and the installer declares the order line just as wide', $taxNameWidth, $catalogueWidth);
-    check('10b. the live column is exactly what the installer declares', $liveTaxName, 'varchar(' . $taxNameWidth . ')');
-    check('     which is the catalogue name width', $liveTaxName, 'varchar(' . $catalogueWidth . ')');
-    check('10c. and the writers clamp at exactly that width',
+    check('    and the installer declares the order line as text, which holds any label whole', $taxNameType, 'text');
+    check('10b. the live column is exactly what the installer declares', $liveTaxName, $taxNameType);
+    check('     which is text, not a varchar a combined name can outgrow', $liveTaxName, 'text');
+    check('10c. the shared clamp, kept for a plugin column of the catalogue width, clamps at exactly that width',
         \defined(OrderCreator::class . '::TAX_NAME_MAX') ? OrderCreator::TAX_NAME_MAX : null, $catalogueWidth);
 
     // ── the tax fixtures ────────────────────────────────────────────────────
@@ -945,7 +980,7 @@ try {
             : null,
         $soldNormal['unit']?->getMinorUnits());
     check('     and the order total is still the line plus the carriage',
-        $soldNormal['order'] > 0 ? Money::of(OrderTotalHelper::getOrderTotal($soldNormal['order']), $currency)->getMinorUnits() : null,
+        $soldNormal['order'] > 0 ? Money::of(OrderTotalHelper::getOrderTotal($soldNormal['order'])->getAmount(), $currency)->getMinorUnits() : null,
         $soldNormal['expected']?->getMinorUnits());
 
     // ── 12. the boundary: a label exactly as wide as the column ──────────────
@@ -1004,7 +1039,7 @@ try {
         skip('13b. a checkout whose quote exceeds ' . $catalogueWidth . ' characters: rule(s) #'
             . implode(', #', $onlyThisTax) . ' apply to every product and say "only this tax", so the'
             . " ' + ' join that is the only producer of a longer label never runs, and one catalogue name"
-            . ' cannot exceed ' . $catalogueWidth . '. The clamp on the writer checkout uses is driven at 14.');
+            . ' cannot exceed ' . $catalogueWidth . '. A longer label on the writer checkout uses is driven at 14.');
     } else {
         skip('13b. a checkout whose quote exceeds ' . $catalogueWidth . ' characters: NO "only this tax"'
             . ' rule applies to every product on this shop any more, so an additive rule can reach a cart'
@@ -1015,8 +1050,8 @@ try {
     // ── 14. the writer checkout uses, driven directly ───────────────────────
     // OrderCreator::insertLine() is the line writer behind checkout, renewals
     // and the admin shell alike. Driven through the public create(), with a
-    // label longer than any column, it is the proof that a label never costs
-    // the sale.
+    // label longer than any catalogue name, it is the proof that a label never
+    // costs the sale and is stored whole.
     $quiet = (int) $db->setQuery(
         "SELECT id FROM `{$p}alfa_orders_statuses`
           WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -1082,17 +1117,17 @@ try {
 
     check('14b. a 403-character label still produces an order',
         $over['order'] > 0 ?: $over['error'], true);
-    check('14c. stored cut to exactly the column width', $overStored === null ? null : mb_strlen($overStored), $catalogueWidth);
-    check('     cut on characters, not on bytes', $overStored, mb_substr($overLabel, 0, $catalogueWidth));
-    check('     leaving valid UTF-8', $overStored === null ? null : mb_check_encoding($overStored, 'UTF-8'), true);
-    check('14d. and the cut was written down once, as a warning', \count($clampWarnings()), 1);
-    check('     naming the length that did not fit',
-        (bool) preg_match('/\b403\b/', implode(' ', $clampWarnings())), true);
+    check('14c. stored whole, all 403 characters', $overStored === null ? null : mb_strlen($overStored), 403);
+    check('     byte for byte', $overStored, $overLabel);
+    check('     as valid UTF-8', $overStored === null ? null : mb_check_encoding($overStored, 'UTF-8'), true);
+    check('14d. and nothing was cut, so nothing was logged about clamping', $clampWarnings(), []);
 
     // ── 15. the clamp itself, both directions ───────────────────────────────
-    // The shared helper the two writers and the subscriptions engine call. Read
-    // directly, because "it did not cut what fits" is as much of the contract
-    // as "it cut what does not".
+    // The shared helper a plugin calls for its own copy of the name in a column
+    // of the catalogue width (the Subscriptions plugin does); core's writers
+    // store the name whole and no longer call it. Read directly, because "it
+    // did not cut what fits" is as much of the contract as "it cut what does
+    // not".
     $hasClamp = method_exists(OrderCreator::class, 'clampTaxName');
 
     check('15. the writers share one clamp', $hasClamp, true);
@@ -1118,6 +1153,8 @@ try {
     check('     cut on characters, not on bytes', $cut, mb_substr($overLabel, 0, $catalogueWidth));
     check('     leaving valid UTF-8', $cut !== '' && mb_check_encoding($cut, 'UTF-8'), true);
     check('15d. and the cut was logged once, as a warning', \count($clampWarnings()), 1);
+    check('     naming the length that did not fit',
+        (bool) preg_match('/\b403\b/', implode(' ', $clampWarnings())), true);
     check('     naming where it happened',
         str_contains(implode(' ', $clampWarnings()), 'identifier snapshot suite'), true);
 
@@ -1134,8 +1171,10 @@ try {
 
     check('16. a line added from the back office freezes the whole label', [$adminSaved, $adminStored], [true, $boundaryLabel]);
     check('    with nothing clamped on the way', $clampWarnings(), []);
-    check('16b. the back-office writer routes the label through the shared clamp',
-        str_contains(SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php'), 'OrderCreator::clampTaxName('), true);
+    // The back-office writer stores the quote whole into the text column, as
+    // checkout does: nothing on its path may cut it.
+    check('16b. the back-office writer stores the label whole, never through the clamp',
+        str_contains(SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php'), 'clampTaxName('), false);
     check('16c. and the REST line endpoints are that same writer',
         substr_count(SourceFile::code(JPATH_SITE . '/api/components/com_alfa/src/Controller/OrderopsController.php'), "runOrderWrite('saveOrderItem'"), 2);
 

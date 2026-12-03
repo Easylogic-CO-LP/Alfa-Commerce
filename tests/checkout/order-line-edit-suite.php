@@ -289,7 +289,7 @@ final class LineEditProbeController extends OrderController
         $this->emitted = $response;
     }
 
-    protected function getOrderModel()
+    protected function getOrderModel(): \Alfa\Component\Alfa\Administrator\Model\OrderModel
     {
         return self::$orderModel !== null ? (self::$orderModel)() : parent::getOrderModel();
     }
@@ -945,7 +945,7 @@ try {
     $created['locations'][] = FixtureIds::id('alfa_inventory_locations', (int) $location->id);
     $db->setQuery("UPDATE `{$p}alfa_items` SET stock = 0, available_quantity = 0 WHERE id = {$managedId}")->execute();
 
-    if ((new InventoryService())->receive(itemId: $managedId, combinationId: null, quantity: 100.0, locationId: (int) $location->id, sourceType: 'test_fixture', sourceId: $managedId) === null) {
+    if ((new InventoryService())->adjust(itemId: $managedId, combinationId: null, quantityDelta: 100.0, locationId: (int) $location->id, sourceType: 'test_fixture', sourceId: $managedId) === null) {
         throw new \RuntimeException('the stock of the run\'s own product was not received');
     }
 
@@ -5985,8 +5985,11 @@ try {
             $field = new \Alfa\Component\Alfa\Administrator\Field\DocumentLinesField($form);
             $field->setup(new \SimpleXMLElement('<field name="lines" type="documentlines"/>'), null);
             $cells = [];
+            // The HTML is read as any caller of a form field reads it: FormField gives its
+            // protected input through __get(), which draws it on the first read.
+            $inputOf = static fn (\Joomla\CMS\Form\FormField $formField): string => (string) $formField->input;
 
-            preg_match_all('/<table[^>]*data-corrects="(\d+)"[^>]*>(.*?)<\/table>/s', (string) $field->input, $groups, PREG_SET_ORDER);
+            preg_match_all('/<table[^>]*data-corrects="(\d+)"[^>]*>(.*?)<\/table>/s', $inputOf($field), $groups, PREG_SET_ORDER);
 
             foreach ($groups as [, $corrects, $body]) {
                 preg_match_all('/<tr data-line-id="(\d+)"[^>]*>.*?<td class="text-end">([^<]*)<\/td>/s', $body, $rows, PREG_SET_ORDER);

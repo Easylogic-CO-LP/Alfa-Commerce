@@ -282,6 +282,9 @@ $run = bin2hex(random_bytes(4));
 // 2026-10-05 (SUITE-HAZARD-2): the group is stored in this process's copy of the group
 // tree, never the shop's (storing one rebuilds the whole nested set); the seam throws
 // rather than answer an id that is not positive.
+// The same actor voids a document the suite issued (section 8d), and a void asks the
+// actor for Sales Documents: Change State, alfa.documents.edit.state, so the group
+// holds that too.
 $group = (object) ['id' => ProcessSeam::group('Alfa atomicity actor ' . $run, 1)];
 $created['groups'][] = (int) $group->id;
 
@@ -303,7 +306,7 @@ $asset = $db->setQuery("SELECT id, rules FROM `{$p}assets` WHERE name = 'com_alf
 $rulesBefore = (string) ($asset['rules'] ?? '{}');
 $rules = json_decode($rulesBefore, true) ?: [];
 
-foreach (['alfa.orders.edit', 'alfa.orders.edit.state'] as $action) {
+foreach (['alfa.orders.edit', 'alfa.orders.edit.state', 'alfa.documents.edit.state'] as $action) {
     $rules[$action][(string) $group->id] = 1;
 }
 
@@ -1451,7 +1454,8 @@ try {
 
     $historyTab = $renderInDebug('edit_history.php');
     $check('[order screens] non-vacuous: the history tab rendered its filters and a Details toggle', [
-        str_contains($historyTab, 'tl-filter'), str_contains($historyTab, 'alfa-tl-toggle'), str_contains($historyTab, '!!RAISED'),
+        // The toggle is an element carrying the tl-toggle class; the tab's script names the class too, so the attribute is read.
+        str_contains($historyTab, 'tl-filter'), (bool) preg_match('/class="[^"]*\btl-toggle\b[^"]*"/', $historyTab), str_contains($historyTab, '!!RAISED'),
     ], [true, true, false]);
     $check('[order screens] THE HISTORY TAB HAS NO UNTRANSLATED LABEL', $missed($historyTab, ['History', 'All', 'Details', 'Order', 'Items', 'Payments', 'Shipments']), []);
 
@@ -1496,7 +1500,7 @@ try {
         [
             // The generic list prints the entries as JSON, escaped.
             'raw_json'   => preg_match('/\{(?:"|&quot;)line_type/', $chargesTab) === 1,
-            'table'      => str_contains($chargesTab, 'alfa-credit-charges'),
+            'table'      => str_contains($chargesTab, 'credit-charges'),
             'raised'     => str_contains($chargesTab, '!!RAISED'),
             'summary'    => str_contains($chargesTab, '**Shipping and fee choices on CN-0091 (corrects INV-0090)**'),
             'labels'     => array_values(array_filter(
@@ -1670,7 +1674,7 @@ try {
         "SELECT rules FROM `{$p}assets` WHERE id = " . (int) $asset['id'],
     )->loadResult(), true) ?: [];
 
-    foreach (['alfa.orders.edit', 'alfa.orders.edit.state'] as $action) {
+    foreach (['alfa.orders.edit', 'alfa.orders.edit.state', 'alfa.documents.edit.state'] as $action) {
         foreach ($created['groups'] as $groupId) {
             unset($restore[$action][(string) $groupId]);
         }
