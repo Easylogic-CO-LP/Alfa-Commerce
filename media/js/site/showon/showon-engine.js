@@ -197,10 +197,16 @@
         return { scopes: scopes, states: states };
     };
 
-    /** One full evaluation, repeated until visibility settles (chained rules). */
+    /**
+     * One full evaluation, repeated until visibility settles (chained rules). When a
+     * field was shown or hidden, the root announces it (`alfa:showon-change`, bubbling),
+     * so a script that judges the form (the add to cart's required fields) reads the
+     * settled state.
+     */
     Engine.prototype.evaluate = function () {
         var passes = 0;
         var changed = true;
+        var flipped = false;
 
         while (changed && passes++ < MAX_PASSES) {
             changed = false;
@@ -224,11 +230,33 @@
                 // 'disable' keeps a non-matching field visible but inert; default hides.
                 if (this.apply(el, this.ev.isVisible(rule, state), el.getAttribute('data-showon-effect'))) {
                     changed = true;
+                    flipped = true;
                 }
             }
         }
 
         this.syncGroups();
+
+        if (flipped && typeof CustomEvent === 'function' && typeof this.root.dispatchEvent === 'function') {
+            this.root.dispatchEvent(new CustomEvent('alfa:showon-change', { bubbles: true }));
+        }
+    };
+
+    /**
+     * Park the inputs of every target the server painted off, before the first pass
+     * reads the form. The server paints a field off without touching its inputs (a
+     * plugin draws them), so a value chosen for it (an edited line, a variant reload
+     * that kept it) would otherwise answer the first pass, and a field whose rule
+     * reads it would stay as that value says while the field itself is off. Parked,
+     * the form starts as the engine leaves a hidden field, and the passes settle as the
+     * server's do.
+     */
+    Engine.prototype.parkPainted = function () {
+        var painted = this.root.querySelectorAll('[data-showon-rule][data-showon-off]');
+
+        for (var i = 0; i < painted.length; i++) {
+            this.toggleInputs(painted[i], true);
+        }
     };
 
     /**
@@ -292,6 +320,7 @@
             self.root.addEventListener(type, schedule, true);
         });
 
+        this.parkPainted();
         this.evaluate();
 
         return this;
