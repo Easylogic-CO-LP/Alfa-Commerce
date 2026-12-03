@@ -490,7 +490,9 @@ class FormfieldModel extends AlfaAdminModel
         // field_name is the machine key / DB column (NOT translatable). When the
         // user leaves it blank, derive it from the name, preferring the default
         // language, then any other language that actually has a value.
-        if (empty($data['field_name'])) {
+        $fromName = empty($data['field_name']);
+
+        if ($fromName) {
             $candidates = [$data['name_' . MultilingualHelper::getDefaultLanguageTag()] ?? ''];
 
             foreach ($data as $dataKey => $dataValue) {
@@ -509,6 +511,12 @@ class FormfieldModel extends AlfaAdminModel
 
         $typedName = trim((string) $data['field_name']);
         $data['field_name'] = self::columnName($typedName);
+
+        // A name made from the field's name is cut to the column's length, by whole letters, as an address is; a name
+        // the merchant typed is his, and a longer one is refused below.
+        if ($fromName) {
+            $data['field_name'] = FreeName::after(name: $data['field_name'], taken: static fn (string $name): bool => false, limit: self::COLUMN_NAME_MAX);
+        }
 
         // A field_name is mandatory: it becomes the #__alfa_user_info column.
         // Bail out with a friendly message rather than letting an empty
