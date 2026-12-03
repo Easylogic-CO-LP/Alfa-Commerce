@@ -11,10 +11,13 @@ namespace Alfa\Component\Alfa\Api\View\Items;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
@@ -165,7 +168,7 @@ class JsonApiView extends ApiItemView
      */
     public function displayList(?array $items = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemsModel::class);
 
         // The search runs with the list's read: read first, so what it says is known before the document is written.
         if ($items === null) {
@@ -176,7 +179,7 @@ class JsonApiView extends ApiItemView
 
         if ($notice !== null) {
             // addMeta() replaces a key: the warnings already given are kept before this one.
-            $document = $this->getDocument();
+            $document = ApiDocument::of($this->getDocument());
             $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
                 'code' => $notice === 'COM_ALFA_ITEMS_LIST_SEARCH_PARTIAL' ? 'search_partial' : 'search_cut',
                 'detail' => Text::sprintf($notice, WordIndex::LIVE_ITEMS, WordIndex::WORD_ROWS),

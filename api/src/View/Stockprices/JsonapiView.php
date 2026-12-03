@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Api\View\Stockprices;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 use Joomla\CMS\Uri\Uri;
 use stdClass;
@@ -81,7 +82,7 @@ class JsonApiView extends BaseApiView
         }
 
         $current = Uri::getInstance();
-        $this->getDocument()->addLink('self', (string) $current)->addMeta('prices', $priced ? 'read' : 'not prepared');
+        ApiDocument::of($this->getDocument())->addLink('self', (string) $current)->addMeta('prices', $priced ? 'read' : 'not prepared');
 
         if ($next !== null) {
             // The request's own query, its page continued after the last key of this one.
@@ -92,11 +93,11 @@ class JsonApiView extends BaseApiView
             $query['page'] = $page;
             $nextPage = clone $current;
             $nextPage->setQuery($query);
-            $this->getDocument()->addLink('next', $this->queryEncode((string) $nextPage));
+            ApiDocument::of($this->getDocument())->addLink('next', $this->queryEncode((string) $nextPage));
         }
 
         $collection = (new Collection($items, $this->serializer))->fields([$this->type => $this->fieldsToRenderList]);
-        $this->getDocument()->setData($collection);
+        ApiDocument::of($this->getDocument())->setData($collection);
 
         return $this->getDocument()->render();
     }

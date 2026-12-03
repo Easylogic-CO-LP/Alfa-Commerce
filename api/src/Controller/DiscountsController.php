@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
@@ -131,7 +132,7 @@ class DiscountsController extends ApiController
             return $this->answer(data: ['id' => $id, 'reached' => $reach->reached(discountId: $id), 'standing' => $reach->standing(discountId: $id), 'check' => self::shownCheck(check: $answer['reach'])]);
         }
 
-        $this->app->getDocument()->addMeta('reach', ['state' => 'working', 'job_id' => $answer['job_id'], 'percent' => $answer['percent']]);
+        ApiDocument::of($this->app->getDocument())->addMeta('reach', ['state' => 'working', 'job_id' => $answer['job_id'], 'percent' => $answer['percent']]);
         // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx.
         $this->app->setHeader('Location', TaskDocument::path(id: (int) $answer['job_id']), true);
         $this->app->setHeader('Retry-After', (string) max(1, (int) $answer['retry_after']), true);

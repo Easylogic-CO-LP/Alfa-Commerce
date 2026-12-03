@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Service\Document\PdfLibraryMissingExceptio
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -303,7 +304,7 @@ class DocumentsController extends ApiController
         $this->displayItem((int) $replacement->id);
 
         if ($paidIn !== null) {
-            $this->app->getDocument()->addMeta('credit_pay_in', [
+            ApiDocument::of($this->app->getDocument())->addMeta('credit_pay_in', [
                 'state' => $paidIn->state,
                 'balance_after' => $paidIn->entry !== null ? PublishedDecimal::decimal((string) $paidIn->entry->balance_after) : null,
                 'reason' => $paidIn->reason !== '' ? $paidIn->reason : null,

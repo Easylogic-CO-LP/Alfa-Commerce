@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldActions;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -226,7 +227,7 @@ class ProductfieldsController extends ApiController
             return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $sentence !== '' ? $sentence : 'The field\'s plugin refused the action.')]);
         }
 
-        $this->app->getDocument()->addMeta('action', $answer);
+        ApiDocument::of($this->app->getDocument())->addMeta('action', $answer);
         $this->app->setHeader('status', '200', true);
 
         return $this;

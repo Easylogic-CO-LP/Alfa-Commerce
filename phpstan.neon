@@ -29,6 +29,11 @@ parameters:
     bootstrapFiles:
         - .github/phpstan-bootstrap.php
 
+    # Where a Joomla docblock states a type its code does not take, a stub states the one it does; each stub says
+    # which docblock and why.
+    stubFiles:
+        - .github/phpstan-stubs/JsonapiDocument.stub
+
     # JDEBUG is the site's Debug System option: Joomla defines it from configuration.php when it boots. The bootstrap
     # defines it only so the code loads; its 0 is not the value the code runs with.
     dynamicConstantNames:

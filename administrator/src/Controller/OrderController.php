@@ -304,7 +304,7 @@ class OrderController extends FormController
 
             // Parse JSON body
             $json = json_decode(file_get_contents('php://input'), true) ?: [];
-            $orderId = (int) ($json['order_id'] ?? RequestScalar::int($app->input, 'order_id'));
+            $orderId = (int) ($json['order_id'] ?? RequestScalar::int($app->getInput(), 'order_id'));
             $data = $json['data'] ?? [];
 
             if ($orderId <= 0) {
@@ -450,7 +450,7 @@ class OrderController extends FormController
             // rather than buttons that always 403.
             $this->assertCanEdit(action: 'edit');
 
-            $orderId = RequestScalar::int($app->input, 'order_id');
+            $orderId = RequestScalar::int($app->getInput(), 'order_id');
 
             if ($orderId <= 0) {
                 throw new Exception(Text::_('COM_ALFA_ORDER_INVALID_ID'));

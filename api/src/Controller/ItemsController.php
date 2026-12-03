@@ -26,6 +26,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedExcepti
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\UnitBatch;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Closure;
 use Joomla\CMS\Document\JsonapiDocument;
@@ -355,13 +356,13 @@ class ItemsController extends ApiController
         }
 
         if ($warnings !== []) {
-            $this->app->getDocument()->addMeta('warnings', $warnings);
+            ApiDocument::of($this->app->getDocument())->addMeta('warnings', $warnings);
         }
 
         // What a write with the product's graph wrote, part by part: each with its place in the request, its id and
         // whether it was created.
         if ($written !== []) {
-            $this->app->getDocument()->addMeta('written', $written);
+            ApiDocument::of($this->app->getDocument())->addMeta('written', $written);
         }
 
         return $answer;
