@@ -292,7 +292,8 @@ namespace {
         eval(
             'namespace ModuleTitleProbes; use Joomla\\Registry\\Registry; final class ' . $probe
             . ' { public function __construct(public object $module, public object $app) {}'
-            . ' public function run(): void { $params = new Registry($this->module->params); ' . $found[1] . ' } }'
+            // The dispatcher's application, as its own code names it: $this->app, or a local $app it took from it.
+            . ' public function run(): void { $app = $this->app; $params = new Registry($this->module->params); ' . $found[1] . ' } }'
         );
         $probe = 'ModuleTitleProbes\\' . $probe;
         $titled = static function (string $tag, array|string $params) use ($probe): string {
