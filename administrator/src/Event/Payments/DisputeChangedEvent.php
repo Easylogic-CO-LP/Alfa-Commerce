@@ -16,7 +16,9 @@ use Joomla\CMS\Event\AbstractImmutableEvent;
 /**
  * onAlfaDisputeChanged: a card dispute moved or its facts changed, told once after the committed save to every listener
  * of the alfa group (an ERP that must learn an order is owed again after a loss, a report). Listeners observe the books as
- * committed. A listener that throws is recorded and retried alone by staff (Run again under Background).
+ * committed. A listener that throws is recorded and retried alone by staff (Run again under Background). An order deleted
+ * before the event's task ran is never told: like every waiting task of a deleted order, the task ends done without
+ * calling a listener, one line in its history saying why, so a listener always has the dispute's record.
  *
  *     public function onAlfaDisputeChanged(DisputeChangedEvent $event): void
  *
@@ -34,17 +36,15 @@ final class DisputeChangedEvent extends AbstractImmutableEvent
     /**
      * The dispute's record as committed: the whole row of #__alfa_order_disputes (among its columns id, id_order,
      * id_payment, state, outcome, stage, amount, stated_amount, stated_currency, reference, evidence_due_by, decided_at,
-     * and gateway_response, the provider's last answer as stored); null when it no longer exists.
+     * and gateway_response, the provider's last answer as stored).
      *
      * @api READ ONLY: the record.
      *
      * @since  2.3.0
      */
-    public function getDispute(): ?object
+    public function getDispute(): object
     {
-        $record = $this->arguments['dispute'] ?? null;
-
-        return $record === null ? null : (object) $record;
+        return (object) $this->arguments['dispute'];
     }
 
     /**
