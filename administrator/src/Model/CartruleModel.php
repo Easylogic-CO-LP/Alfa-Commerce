@@ -44,6 +44,14 @@ class CartruleModel extends AlfaAdminModel
     protected string $alfaEntity = 'cartrule';
 
     /**
+     * The states its list's Change status sets: Publish, Unpublish and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, -2];
+
+    /**
      * @var string The prefix to use with controller messages.
      * @since  2.0.0
      */

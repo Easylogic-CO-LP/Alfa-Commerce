@@ -175,6 +175,54 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
+     * The states the record's list's Change status sets, as its buttons set them: Publish 1, Unpublish 0, Archive 2,
+     * Trash -2, each one its list offers. None by default: a model whose list has a Change status declares its own. The
+     * REST API offers POST <resource>/state for such a model alone, taking these values only.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [];
+
+    /**
+     * The states the record's list's Change status sets ({@see self::$listStates}); none for a list without one. Read
+     * from the class, without a model made.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    public static function listStates(): array
+    {
+        return (new ReflectionClass(static::class))->getDefaultProperties()['listStates'];
+    }
+
+    /**
+     * A list's selection (cid) judged: the records that are the list's ({@see self::listRows()}), and the refusal of each
+     * one that is not, at its place in the post (/cid/<n>). The list's Batch and its Change status over the REST API name their
+     * records by id.
+     *
+     * @param list<int> $records The records, as posted.
+     *
+     * @return array{0: list<int>, 1: list<Refusal>} The rows, and the refusals.
+     *
+     * @since  2.3.0
+     */
+    public function judgeSelection(array $records): array
+    {
+        $found = $this->listRows(ids: $records);
+        $refusals = [];
+
+        foreach ($records as $index => $id) {
+            if (!\in_array($id, $found, true)) {
+                $refusals[] = new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_BATCH_NO_RECORD', $id), pointer: '/cid/' . $index);
+            }
+        }
+
+        return [$found, $refusals];
+    }
+
+    /**
      * The fields of the list's Batch dialog: one a command; a model whose commands read a field beside them adds it.
      *
      * @return list<string>
@@ -205,15 +253,7 @@ abstract class AlfaAdminModel extends AdminModel
         $commands = \is_array($commands) ? $commands : [];
         $fields = $this->batchFields();
         $records = array_values(array_map('intval', (array) $pks));
-        $table = $this->getTable();
-        $found = $this->batchRowsOf(table: $table->getTableName(), ids: $records, key: $table->getKeyName());
-        $refusals = [];
-
-        foreach ($records as $index => $id) {
-            if (!\in_array($id, $found, true)) {
-                $refusals[] = new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_BATCH_NO_RECORD', $id), pointer: '/cid/' . $index);
-            }
-        }
+        [$found, $refusals] = $this->judgeSelection(records: $records);
 
         if (array_intersect_key($commands, array_flip($fields)) === []) {
             $refusals[] = new Refusal(code: 'invalid', sentence: Text::sprintf('COM_ALFA_BATCH_NO_FIELD', implode(', ', $fields)), pointer: '/batch');
@@ -311,6 +351,23 @@ abstract class AlfaAdminModel extends AdminModel
         }
 
         return \is_string($value) && preg_match('/^[1-9][0-9]{0,9}$/D', $value) === 1 ? (int) $value : null;
+    }
+
+    /**
+     * Which of the ids are records of the list: rows of the model's table. A model whose table also holds rows its list
+     * does not show keeps to its own.
+     *
+     * @param array<int> $ids The ids.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    protected function listRows(array $ids): array
+    {
+        $table = $this->getTable();
+
+        return $this->batchRowsOf(table: $table->getTableName(), ids: $ids, key: $table->getKeyName());
     }
 
     /**

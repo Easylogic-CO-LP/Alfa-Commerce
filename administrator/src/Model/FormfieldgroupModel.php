@@ -28,6 +28,14 @@ class FormfieldgroupModel extends AlfaAdminModel
     protected string $alfaEntity = 'formfieldgroup';
 
     /**
+     * The states its list's Change status sets: Publish, Unpublish and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, -2];
+
+    /**
      * CONTRACT COVERAGE NOTES:
      * - save() calls getForm() again (multilingual merge of the raw per-language keys)
      *   BEFORE parent::save(), so the main form's Form/PrepareData events fire a second

@@ -60,6 +60,14 @@ class PaymentModel extends AlfaAdminModel
     protected string $alfaEntity = 'payment';
 
     /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
+    /**
      * Per-request getItem() cache, keyed by the loaded item's id.
      *
      * @var object|null

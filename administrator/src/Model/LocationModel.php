@@ -44,6 +44,14 @@ class LocationModel extends AlfaAdminModel
      */
     protected string $alfaEntity = 'location';
 
+    /**
+     * The states its list's Change status sets: Publish and Unpublish.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0];
+
     /*
      * CONTRACT COVERAGE NOTES:
      * - save() normalises capabilities, strips the protected ownership columns and

@@ -61,6 +61,14 @@ class CategoryModel extends AlfaAdminModel
      */
     protected string $alfaEntity = 'category';
 
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
     /*
      * CONTRACT COVERAGE NOTES:
      * - delete() guards (a child left behind, or a category still set as an item's

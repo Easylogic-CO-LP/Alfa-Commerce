@@ -181,6 +181,14 @@ class ItemModel extends AlfaAdminModel
     protected string $alfaEntity = 'item';
 
     /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
+    /**
      * How many times publish() judges a selection that crosses the archive when
      * another request keeps moving one of its products into or out of the archive
      * meanwhile.

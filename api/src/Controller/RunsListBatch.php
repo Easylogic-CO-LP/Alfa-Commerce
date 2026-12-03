@@ -72,7 +72,7 @@ trait RunsListBatch
         }
 
         array_push($warnings, ...$this->unknownKeys(body: $fields, keys: $dialog, what: 'the Batch dialog', pointer: '/batch'));
-        [$ids, $idRefusals] = $this->batchRecords(value: $body['cid'] ?? null);
+        [$ids, $idRefusals] = $this->listRecords(value: $body['cid'] ?? null, purpose: 'the records the batch changes');
         array_push($refusals, ...$idRefusals);
 
         if ($refusals !== []) {
@@ -91,15 +91,7 @@ trait RunsListBatch
         // The messages the commands say are the batch's answer; the ones queued before are not.
         $told = \count($this->app->getMessageQueue());
         $done = $model->batch($commands, $ids, $contexts);
-        $messages = [];
-
-        foreach (\array_slice($this->app->getMessageQueue(), $told) as $message) {
-            $text = trim(html_entity_decode(strip_tags((string) ($message['message'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-
-            if ($text !== '') {
-                $messages[] = ['type' => (string) ($message['type'] ?? 'message'), 'title' => $text];
-            }
-        }
+        $messages = $this->listMessages(told: $told);
 
         if (!$done) {
             $error = $model->getError(null, false);
@@ -108,9 +100,7 @@ trait RunsListBatch
                 return $this->refuse(refusals: $error->refusals);
             }
 
-            $sentence = trim(html_entity_decode(strip_tags($error instanceof \Throwable ? $error->getMessage() : (string) $error), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $sentence !== '' ? $sentence : 'The batch was refused.', status: Refusal::CONFLICT)]);
+            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: self::listRefusal(error: $error, otherwise: 'The batch was refused.'), status: Refusal::CONFLICT)]);
         }
 
         $document = $this->app->getDocument();
@@ -126,19 +116,22 @@ trait RunsListBatch
     }
 
     /**
-     * The records a batch names, cid as the dialog posts the ticked rows: a list of 1 to BATCH_MOST ids, and a refusal
-     * at the pointer of each one that is not an id. The model refuses an id that is not one of its records.
+     * The records a list's action names, cid as the list posts the ticked rows (the Batch, the Change status): a list of
+     * 1 to BATCH_MOST ids, and a refusal at the pointer of each one that is not an id. The model refuses an id that is
+     * not one of its records.
      *
      * @param mixed $value The list sent.
+     * @param string $purpose What the records are, for the refusal of a list that is not one ('the records the batch
+     *                        changes').
      *
      * @return array{0: list<int>, 1: list<Refusal>}
      *
      * @since  2.3.0
      */
-    private function batchRecords(mixed $value): array
+    protected function listRecords(mixed $value, string $purpose): array
     {
         if (!\is_array($value) || !array_is_list($value) || $value === []) {
-            return [[], [new Refusal(code: 'invalid', sentence: 'send cid, the list of the records the batch changes, [12, 14].', pointer: '/cid')]];
+            return [[], [new Refusal(code: 'invalid', sentence: 'send cid, the list of ' . $purpose . ', [12, 14].', pointer: '/cid')]];
         }
 
         if (\count($value) > self::BATCH_MOST) {
@@ -159,5 +152,45 @@ trait RunsListBatch
         }
 
         return [$ids, $refusals];
+    }
+
+    /**
+     * What a list's model said while it ran a list's action, each {type, title} in plain words: the messages queued since
+     * the queue held $told of them, which are the action's answer; the ones queued before are not.
+     *
+     * @param int $told How many messages the queue held before the action.
+     *
+     * @return list<array{type: string, title: string}>
+     *
+     * @since  2.3.0
+     */
+    protected function listMessages(int $told): array
+    {
+        $messages = [];
+
+        foreach (\array_slice($this->app->getMessageQueue(), $told) as $message) {
+            $text = self::plain(text: (string) ($message['message'] ?? ''));
+
+            if ($text !== '') {
+                $messages[] = ['type' => (string) ($message['type'] ?? 'message'), 'title' => $text];
+            }
+        }
+
+        return $messages;
+    }
+
+    /**
+     * The sentence a list's model refused an action with, in plain words; $otherwise when it gave none.
+     *
+     * @param mixed $error The model's error (a sentence or a throwable).
+     * @param string $otherwise The sentence when the model gave none.
+     *
+     * @since  2.3.0
+     */
+    protected static function listRefusal(mixed $error, string $otherwise): string
+    {
+        $sentence = self::plain(text: $error instanceof \Throwable ? $error->getMessage() : (string) $error);
+
+        return $sentence !== '' ? $sentence : $otherwise;
     }
 }

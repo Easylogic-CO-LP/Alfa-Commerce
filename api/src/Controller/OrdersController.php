@@ -26,7 +26,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use Joomla\CMS\MVC\Model\AdminModel;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use RuntimeException;
@@ -123,8 +122,8 @@ class OrdersController extends ApiController
 
     /**
      * The tasks of an order and what each asks: the tasks every Alfa resource maps (view, create, edit, delete), and
-     * the change of an order's state (to the trash and back, inside a PATCH), which asks Edit and Change State, as the
-     * administrator's Orders list does.
+     * the Orders list's Trash and Restore (RunsListStatus, POST v1/alfa/orders/state), which ask Change State alone, as
+     * the list's buttons do.
      *
      * @return array<string, list<string>>
      *
@@ -138,7 +137,7 @@ class OrdersController extends ApiController
             'add' => ['create'],
             'edit' => ['edit'],
             'delete' => ['delete'],
-            'state' => ['edit', 'edit.state'],
+            'changeState' => ['edit.state'],
         ];
     }
 
@@ -300,13 +299,10 @@ class OrdersController extends ApiController
             throw new Save('id_order_status cannot be changed via PATCH; use POST v1/alfa/orders/:id/status.', 422);
         }
 
-        // The resource publishes state, the order row's trash flag: a PATCH of it moves the order to the trash (-2) or
-        // back (1), as the administrator's Orders list does, and changes nothing else.
+        // The resource publishes state, the order row's trash flag, which the order's screen does not write: the Orders
+        // list's Trash and Restore change it, over REST their route.
         if (array_key_exists('state', $rawBody) || array_key_exists('state', $bodyData)) {
-            return $this->changeTrashState(
-                orderId: (int) ($id ?? RequestScalar::read($this->input, 'id', null, 'int')),
-                body:    array_key_exists('state', $bodyData) ? $bodyData : $rawBody,
-            );
+            throw new Save('state cannot be changed via PATCH; use POST v1/alfa/orders/state with {"cid": [<order id>], "state": -2} to move the order to the trash, or 1 to take it out, as the Orders list\'s Trash and Restore do. Nothing was saved.', 422);
         }
 
         $this->refuseUnshapedDetails();
@@ -604,69 +600,9 @@ class OrdersController extends ApiController
     }
 
     /**
-     * Move an order to the trash (-2) or take it out (1), as the administrator's Orders list does: the state alone, with
-     * the edit.state permission; Joomla changes no order another user has open (409). Stock, payments, shipments and
-     * documents stay as they are; a trashed order is left out of the order list unless filter[show_trashed] asks for
-     * the trash, and only a trashed order is deleted.
-     *
-     * @param int $orderId The order id.
-     * @param array $body The PATCH's attributes.
-     *
-     * @return mixed The order, as a GET answers it.
-     *
-     * @throws Save When the state is not -2 or 1, comes with other attributes (422), or was not changed (409).
-     *
-     * @since  2.3.0
-     */
-    private function changeTrashState(int $orderId, array $body)
-    {
-        $state = $body['state'];
-
-        if (!\in_array($state, [-2, 1, '-2', '1'], true)) {
-            throw new Save('state takes -2 (moves the order to the trash) or 1 (takes it out of the trash).', 422);
-        }
-
-        $others = array_diff(array_keys($body), ['state', 'id', 'type']);
-
-        if ($others !== []) {
-            throw new Save('state is changed on its own: send it alone, then the other attributes in a PATCH of their own ('
-                . implode(', ', $others) . ').', 422);
-        }
-
-        $this->assertAuthorisedForTask('state');
-        $this->refuseMissingOrder(orderId: $orderId);
-
-        $model = $this->getModel('order', '', ['ignore_request' => true]);
-
-        if (!$model instanceof AdminModel) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_MODEL_CREATE'));
-        }
-
-        $pks = [$orderId];
-        $model->publish($pks, (int) $state);
-
-        $db = Factory::getContainer()->get(DatabaseInterface::class);
-        $now = (int) $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName('state'))
-                ->from($db->quoteName('#__alfa_orders'))
-                ->where($db->quoteName('id') . ' = :id')
-                ->bind(':id', $orderId, ParameterType::INTEGER),
-        )->loadResult();
-
-        // Joomla changes no row that another user has open (checked out): the order keeps its state.
-        if ($now !== (int) $state) {
-            $reason = (string) $model->getError();
-
-            throw new Save('The order\'s state was not changed' . ($reason !== '' ? ': ' . $reason : ': it is open for editing by another user.'), 409);
-        }
-
-        return $this->displayItem($orderId);
-    }
-
-    /**
      * An order is deleted from the trash only, as the administrator's Orders list deletes it (Empty trash): a DELETE of
-     * an order that is not in the trash answers 409; a PATCH of state -2 moves it there first.
+     * an order that is not in the trash answers 409; the list's Trash, POST v1/alfa/orders/state with state -2, moves it
+     * there first.
      *
      * @since  2.3.0
      */

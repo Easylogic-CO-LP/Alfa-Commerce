@@ -62,6 +62,14 @@ class OrderstatusModel extends AlfaAdminModel
      */
     protected string $alfaEntity = 'orderstatus';
 
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
     /*
      * CONTRACT COVERAGE NOTES:
      * - save(): the role-invariant guard (canSaveStatus) returns before parent::save(),

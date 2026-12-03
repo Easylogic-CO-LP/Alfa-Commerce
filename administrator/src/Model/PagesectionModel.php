@@ -50,6 +50,14 @@ class PagesectionModel extends AlfaAdminModel
     protected string $alfaEntity = 'pagesection';
 
     /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
+    /**
      * @var string The prefix to use with controller messages.
      * @since  2.3.0
      */
