@@ -23,8 +23,9 @@ use Throwable;
  * The editor button of Alfa Commerce, "Alfa Commerce", set up for every editor of the administrator by the Alfa
  * Commerce system plugin ({@see self::setup()}). It opens one window ({@see EditorWindow}) with a tab per kind of thing
  * a text can hold: Products (a link to a product, its card {aitem 12}, its parts), Categories (their cards
- * {acategory 31,32}, a category's subcategories, products or path, a link to one) and Fields ({afield 3}, only on the
- * screens whose texts take a field variable). What the window puts goes where the editor's cursor is, as Joomla's own
+ * {acategory 31,32}, a category's subcategories, products or path, a link to one), Manufacturers (their cards
+ * {amanufacturer 3,5}, a manufacturer's products, a link to one) and Fields ({afield 3}, only on the screens whose
+ * texts take a field variable). What the window puts goes where the editor's cursor is, as Joomla's own
  * buttons do.
  *
  * The button opens the window through its own action (ACTION, media/js/admin/editor-button.js), which keeps the words

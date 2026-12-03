@@ -9,7 +9,7 @@
 
 /**
  * The tabs of the Alfa Commerce editor window (EditorWindow::tabs()), at the top of each of its pages: Products,
- * Categories, Fields, those the user may open, each a link to its page for the same editor; the page's own tab is
+ * Categories, Manufacturers, Fields, those the user may open, each a link to its page for the same editor; the page's own tab is
  * marked as the current one. Overridable as html/layouts/com_alfa/editorwindow/tabs.php.
  *
  * @var array{tabs: array<string, string>, active: string} $displayData
@@ -25,6 +25,7 @@ use Joomla\CMS\Router\Route;
 $labels = [
     'products' => 'COM_ALFA_EDITOR_WINDOW_TAB_PRODUCTS',
     'categories' => 'COM_ALFA_EDITOR_WINDOW_TAB_CATEGORIES',
+    'manufacturers' => 'COM_ALFA_EDITOR_WINDOW_TAB_MANUFACTURERS',
     'fields' => 'COM_ALFA_EDITOR_WINDOW_TAB_FIELDS',
 ];
 ?>
