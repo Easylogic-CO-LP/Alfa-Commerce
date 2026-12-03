@@ -35,6 +35,7 @@ class JsonApiView extends ApiItemView
     protected $fieldsToRenderItem = [
         'id',
         'name',
+        'description',
         'type',
         'color',
         'bg_color',
@@ -44,6 +45,8 @@ class JsonApiView extends ApiItemView
         'places',
         'users',
         'usergroups',
+        // The shipping methods it may be paid with (0 for every one), as its form's Shipping methods field.
+        'shipments',
         // The method's fee: a fixed amount and a percentage, what they mean and the tax rules the fee carries.
         'fee_amount',
         'fee_percent',

@@ -63,6 +63,16 @@ class PaymentmethodModel extends AdminPaymentModel implements AnswersItem
     {
         $item = $this->getItem($pk);
 
+        // Its description in the request's language, as its name: what the checkout shows under the method.
+        if ($item && !empty($item->id)) {
+            $item->description = MultilingualHelper::getTranslatedValue(
+                id:                (int) $item->id,
+                tableName:         '#__alfa_payments',
+                primaryColumnName: 'id_payment',
+                field:             'description',
+            );
+        }
+
         // Every content language's texts, only when the read asks for them (include=translations).
         if ($item && !empty($item->id) && ApiInclude::asks(ApiInclude::TRANSLATIONS)) {
             // Full per-language map ({"en_gb": {...}, "el_gr": {...}}) so API

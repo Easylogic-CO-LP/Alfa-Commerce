@@ -27,10 +27,8 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Background\WorkState;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
-use Alfa\Component\Alfa\Administrator\Helper\ActionLogHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -56,11 +54,10 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
-use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderMailActions;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Service\CartRules\CouponOutcome;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
-use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceAction;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
@@ -71,7 +68,6 @@ use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
-use Joomla\CMS\Form\FormFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\FormController;
@@ -1617,32 +1613,15 @@ class OrderController extends FormController
         $orderId = RequestScalar::int($this->input, 'id_order');
         $this->setRedirect(Route::_('index.php?option=com_alfa&view=order&layout=edit&id=' . $orderId, false));
 
-        $verdict = PayAgain::verdict(orderId: $orderId);
-
-        if ($verdict !== PayAgain::OPEN) {
-            $app->enqueueMessage(Text::_(match ($verdict) {
-                PayAgain::NOTHING_DUE => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_NOTHING_DUE',
-                PayAgain::CLOSED => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_CLOSED',
-                PayAgain::HELD => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_HELD',
-                PayAgain::REFUND => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_REFUND',
-                PayAgain::GATEWAY => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_GATEWAY',
-                default => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_NOT_AVAILABLE',
-            }), 'warning');
-
-            return;
-        }
-
         // The operator's sentences are read now: the e-mail loads the order's language over this request's.
-        $said = [
-            EmailService::OUTCOME_SENT => Text::_('COM_ALFA_ORDER_PAYMENT_LINK_SENT'),
-            EmailService::OUTCOME_UNKNOWN => Text::_('COM_ALFA_ORDER_PAYMENT_LINK_UNKNOWN'),
-            EmailService::OUTCOME_MAIL_OFF => Text::_('COM_ALFA_ORDER_PAYMENT_LINK_MAIL_OFF'),
-            EmailService::OUTCOME_FAILED => Text::_('COM_ALFA_ORDER_PAYMENT_LINK_FAILED'),
-            'no_address' => Text::_('COM_ALFA_ORDER_PAYMENT_LINK_NO_ADDRESS'),
-        ];
+        $said = OrderMailActions::paymentLinkSentences();
 
         try {
-            $sent = EmailService::sendPaymentLink(orderId: $orderId);
+            $sent = OrderMailActions::sendPaymentLink(orderId: $orderId, actor: $app->getIdentity());
+        } catch (RefusedException $e) {
+            $app->enqueueMessage($e->refusal->sentence, 'warning');
+
+            return;
         } catch (Throwable $e) {
             $app->enqueueMessage(sprintf($said[EmailService::OUTCOME_FAILED], htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8')), 'error');
 
@@ -1650,24 +1629,6 @@ class OrderController extends FormController
         }
 
         $recipient = htmlspecialchars($sent['recipient'], ENT_QUOTES, 'UTF-8');
-
-        // Sent, or handed over with no answer and so perhaps delivered: either is on the record.
-        if ($sent['outcome'] === EmailService::OUTCOME_SENT || $sent['outcome'] === EmailService::OUTCOME_UNKNOWN) {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $order = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__alfa_orders') . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId)->loadObject();
-
-            ActionLogHelper::write(
-                extension: 'com_alfa',
-                languageKey: 'COM_ALFA_ACTIONLOG_ORDER_PAYMENT_LINK_SENT',
-                facts: [
-                    'title' => \is_object($order) ? EmailService::orderNumber(order: $order) : '#' . $orderId,
-                    'itemlink' => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
-                    'email' => $sent['recipient'],
-                ],
-                itemId: $orderId,
-                actor: $app->getIdentity(),
-            );
-        }
 
         match (true) {
             $sent['outcome'] === EmailService::OUTCOME_SENT => $app->enqueueMessage(sprintf($said[EmailService::OUTCOME_SENT], $recipient), 'success'),
@@ -1698,77 +1659,34 @@ class OrderController extends FormController
         $orderId = RequestScalar::int($this->input, 'id_order');
         $this->setRedirect(Route::_('index.php?option=com_alfa&view=order&layout=edit&id=' . $orderId, false));
 
-        // The note as the card's form defines it: filtered and validated through the one definition.
-        $form = Factory::getContainer()->get(FormFactoryInterface::class)->createForm('com_alfa.order.status_email', ['control' => 'status_email']);
-        $form->loadFile(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/order_status_email.xml');
-        $data = $form->filter((array) $this->input->post->get('status_email', [], 'array'));
-
-        if (!$form->validate($data)) {
-            foreach ($form->getErrors() as $error) {
-                $app->enqueueMessage(ErrorText::of($error), 'error');
-            }
-
-            return;
-        }
-
-        $note = trim((string) ($data['note'] ?? ''));
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $order = $db->setQuery(
-            $db->getQuery(true)
-                ->select('*')
-                ->from($db->quoteName('#__alfa_orders'))
-                ->where($db->quoteName('id') . ' = ' . $orderId),
-        )->loadObject();
-        $statusId = (int) ($order->id_order_status ?? 0);
-
-        if ($order === null || $statusId <= 0) {
-            $app->enqueueMessage(Text::_('COM_ALFA_ORDER_NOT_FOUND'), 'error');
-
-            return;
-        }
-
-        $statusName = (string) (AlfaHelper::getOrderStatuses()[$statusId]->name ?? '#' . $statusId);
-        $recipient = OrderIdentity::notificationEmail($order);
-
-        if ($recipient === '') {
-            $app->enqueueMessage(Text::_('COM_ALFA_ORDER_STATUS_EMAIL_NO_ADDRESS'), 'warning');
-
-            return;
-        }
-
         try {
-            $taskId = OrderStatusEmail::sendAgain(orderId: $orderId, statusId: $statusId, note: $note, userId: (int) $app->getIdentity()->id);
+            $sent = OrderMailActions::resendStatusEmail(orderId: $orderId, posted: (array) $this->input->post->get('status_email', [], 'array'), actor: $app->getIdentity());
+        } catch (RefusedException $e) {
+            $app->enqueueMessage(htmlspecialchars($e->refusal->sentence, ENT_QUOTES, 'UTF-8'), 'error');
+
+            return;
         } catch (Throwable $e) {
             $app->enqueueMessage(Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_FAILED', htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8')), 'error');
 
             return;
         }
 
-        ActionLogHelper::write(
-            extension: 'com_alfa',
-            languageKey: 'COM_ALFA_ACTIONLOG_ORDER_STATUS_EMAIL_RESENT',
-            facts: [
-                'title' => EmailService::orderNumber(order: $order),
-                'itemlink' => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
-                'email' => $recipient,
-            ],
-            itemId: $orderId,
-            actor: $app->getIdentity(),
-        );
+        if ($sent['recipient'] === '') {
+            $app->enqueueMessage(Text::_('COM_ALFA_ORDER_STATUS_EMAIL_NO_ADDRESS'), 'warning');
+        }
 
         // The single ran at the commit when nothing held it; the operator reads where it ended. One still waiting
         // (a lock scope held it) is reported as such, and the history shows its outcome.
-        $status = BackgroundWork::core()->find($taskId);
-        $said = htmlspecialchars($statusName, ENT_QUOTES, 'UTF-8');
-        $to = htmlspecialchars($recipient, ENT_QUOTES, 'UTF-8');
+        $said = htmlspecialchars($sent['status'], ENT_QUOTES, 'UTF-8');
+        $to = htmlspecialchars($sent['recipient'], ENT_QUOTES, 'UTF-8');
 
-        match ($status?->state) {
+        match ($sent['state']) {
             WorkState::Done => $app->enqueueMessage(Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_SENT', $said, $to), 'success'),
             WorkState::Failed, WorkState::Held => $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_NOT_SENT', $said, htmlspecialchars($status->failure, ENT_QUOTES, 'UTF-8'), $taskId),
+                Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_NOT_SENT', $said, htmlspecialchars($sent['failure'], ENT_QUOTES, 'UTF-8'), $sent['task']),
                 'error',
             ),
-            default => $app->enqueueMessage(Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_PENDING', $said, $taskId), 'message'),
+            default => $app->enqueueMessage(Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_PENDING', $said, $sent['task']), 'message'),
         };
     }
 
@@ -1954,28 +1872,10 @@ class OrderController extends FormController
      */
     private function creditToAccount(object $document): void
     {
-        $app = Factory::getApplication();
         $payIn = OrderDocumentIssue::payIn(document: $document);
-        $money = DocumentMoney::formatter($document);
+        [$sentence, $kind] = OrderDocumentIssue::payInSaid(payIn: $payIn, document: $document, html: true);
 
-        match ($payIn->state) {
-            OrderDocumentIssue::PAID_IN => $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_CREDITED', $money((float) $document->total_tax_incl), $money((float) $payIn->entry->balance_after)),
-                'success',
-            ),
-            OrderDocumentIssue::ALREADY_PAID_IN => $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_ALREADY_PAID_IN', htmlspecialchars((string) $document->number_formatted, ENT_QUOTES, 'UTF-8')),
-                'notice',
-            ),
-            OrderDocumentIssue::WAITS => $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', htmlspecialchars(rtrim($payIn->reason, '.'), ENT_QUOTES, 'UTF-8')),
-                'warning',
-            ),
-            default => $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_CREDIT_WALLET_REFUSED', htmlspecialchars($payIn->reason, ENT_QUOTES, 'UTF-8')),
-                'warning',
-            ),
-        };
+        Factory::getApplication()->enqueueMessage($sentence, $kind);
     }
 
     /**
@@ -2011,12 +1911,10 @@ class OrderController extends FormController
         // Back to the order's own form, as a save goes back to it: its id is held.
         $this->setRedirect($this->getRedirectUrlToItem($orderId));
 
-        $document = DocumentHelper::getById(RequestScalar::int($this->input, 'id_document'));
-
-        if ($document === null
-            || (int) $document->id_order !== $orderId
-            || ($document->credit_destination ?? null) !== CustomerCreditLedger::CREDIT_NOTE_DESTINATION) {
-            $app->enqueueMessage(Text::_('COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'), 'warning');
+        try {
+            $document = OrderDocumentIssue::waitingCreditNote(orderId: $orderId, documentId: RequestScalar::int($this->input, 'id_document'));
+        } catch (RefusedException $e) {
+            $app->enqueueMessage($e->refusal->sentence, 'warning');
 
             return;
         }

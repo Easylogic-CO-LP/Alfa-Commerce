@@ -48,6 +48,20 @@ class JsonApiView extends ApiItemView
         // Whether entering the status mails one of its administrator recipients, and who they are (Joomla user ids).
         'notifies_staff',
         'admin_recipient_ids',
+        // The Documents tab: the sales-document rules, the delivery note, what the status asks of the payments, the
+        // document attached to its e-mail and the downloads it opens.
+        'issues_doc_rules',
+        'issues_delivery_note',
+        'requires_paid',
+        'allow_unpaid_exception',
+        'documents_require_paid',
+        'attach_document_pdf',
+        'grants_downloads',
+        // The Emails tab: each e-mail's layout and its parts by language.
+        'email_layout_customer',
+        'email_positions_customer',
+        'email_layout_admin',
+        'email_positions_admin',
         'ordering',
         'state',
         'translations',

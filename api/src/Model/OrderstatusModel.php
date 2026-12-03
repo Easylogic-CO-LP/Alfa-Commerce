@@ -53,9 +53,8 @@ class OrderstatusModel extends AdminOrderstatusModel implements AnswersItem
         }
 
         if ($item && !empty($item->id)) {
-            // Per-language map pruned to the status labels: the lang rows also
-            // carry email subject/body templates: internal automation config
-            // that must not ride along on API responses.
+            // Per-language map pruned to the status labels: the lang rows also carry the e-mails' parts, which read
+            // under their own keys (email_positions_customer, email_positions_admin) in the shape their write takes.
             // Every content language's texts, only when the read asks for them (include=translations).
             if (ApiInclude::asks(ApiInclude::TRANSLATIONS)) {
                 $item->translations = array_map(
@@ -72,8 +71,46 @@ class OrderstatusModel extends AdminOrderstatusModel implements AnswersItem
             // status's administrator recipients (admin_recipient_ids, hydrated by the parent) may receive mail, by
             // the definition the status e-mail reads.
             $item->notifies_staff = (int) EmailService::notifiesForStatus(statusId: (int) $item->id, customer: false);
+
+            // The sales-document rules (rows of doc_type, id_series and their groups, the first matching row wins), as
+            // its Documents tab keeps them.
+            $rules = \is_string($item->issues_doc_rules ?? null) ? json_decode($item->issues_doc_rules, true) : ($item->issues_doc_rules ?? []);
+            $item->issues_doc_rules = \is_array($rules) ? array_values($rules) : [];
+
+            // The e-mails' parts in every content language, as its Emails tab keeps them: {"en_gb": {"subject": ...,
+            // "<position>": html, "_show_<part>": "1" or "0"}}, the customer's and the staff's.
+            foreach (self::emailPositionsOf(statusId: (int) $item->id) as $field => $languages) {
+                $item->$field = $languages;
+            }
         }
 
         return $item;
+    }
+
+    /**
+     * A status's e-mail parts by language, the customer's and the staff's: each language's stored parts, a language
+     * with none left out.
+     *
+     * @param int $statusId The status.
+     *
+     * @return array{email_positions_customer: array<string, array<string, string>>, email_positions_admin: array<string, array<string, string>>}
+     *
+     * @since  2.3.0
+     */
+    public static function emailPositionsOf(int $statusId): array
+    {
+        $positions = ['email_positions_customer' => [], 'email_positions_admin' => []];
+
+        foreach (MultilingualHelper::getMultilingualData(currentId: $statusId, primaryColumnName: 'id_orderstatus', tableName: '#__alfa_orders_statuses') as $language => $row) {
+            foreach (array_keys($positions) as $field) {
+                $parts = json_decode((string) ($row[$field] ?? ''), true);
+
+                if (\is_array($parts) && $parts !== []) {
+                    $positions[$field][(string) $language] = array_map('strval', $parts);
+                }
+            }
+        }
+
+        return $positions;
     }
 }
