@@ -77,6 +77,8 @@
  *          filters, a filter that is a list refused (400)
  *   [SP21] ★ gap 53, Reset to default: the list it shows before its confirmation; refused without a confirmation of
  *          true (422). The reset itself is not run
+ *   [SP22] ★ gap 54, the Options' Permissions tab read: the rules stored (what PATCH v1/config/com_alfa takes),
+ *          every permission once with its title, each group with what it holds
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -894,6 +896,20 @@ try {
         (string) $oracle->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult() === $optionsBefore,
     ], [['422 /confirm'], ['422 /confirm'], true]);
 
+    // [SP22] gap 54, the Options' Permissions tab read: the rules as Alfa Commerce stores them, the shape Joomla's PATCH
+    // v1/config/com_alfa takes; every permission of the tab; each group and what it holds. Nothing is written.
+    $permissionsAnswer = $ask('GET', 'v1/alfa/permissions');
+    $tab = $attributes($permissionsAnswer);
+    $storedRules = json_decode((string) $oracle->setQuery("SELECT rules FROM `{$p}assets` WHERE name = 'com_alfa'")->loadResult(), true) ?: [];
+    $tabNames = array_column((array) ($tab['permissions'] ?? []), 'name');
+    $superGroups = array_values(array_filter((array) ($tab['groups'] ?? []), static fn (array $group): bool => !empty($group['super_users'])));
+    check('[SP22] ★ gap 54: the tab as it stands: the rules stored, every permission once with its title, each group with what it holds (a Super Users group every one)', [
+        $permissionsAnswer['status'], (array) ($tab['rules'] ?? []) == $storedRules,
+        \in_array('alfa.orders.view', $tabNames, true) && \in_array('alfa.tools', $tabNames, true), \count($tabNames) === \count(array_unique($tabNames)),
+        array_values(array_filter((array) ($tab['permissions'] ?? []), static fn (array $row): bool => (string) ($row['title'] ?? '') === '')),
+        $superGroups !== [] && array_values(array_filter($superGroups, static fn (array $group): bool => \count((array) $group['holds']) !== \count($tabNames))) === [],
+    ], [200, true, true, true, [], true]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -923,6 +939,7 @@ try {
         'GET v1/alfa/api-routes' => ['maintenance.apiRoutes', ['alfa.tools']],
         'GET v1/alfa/reset-defaults' => ['maintenance.resetPreview', ['alfa.tools', 'core.admin']],
         'POST v1/alfa/reset-defaults' => ['maintenance.resetDefaults', ['alfa.tools', 'core.admin']],
+        'GET v1/alfa/permissions' => ['permissions.rules', ['core.admin']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

@@ -70,9 +70,6 @@ class AlfarulesField extends RulesField
             return $return;
         }
 
-        $event = new GetAccessActionsEvent('onAlfaGetAccessActions', []);
-        PanelDispatcher::broadcast($event);
-
         $existing = [];
 
         foreach ($this->element->children() as $child) {
@@ -81,7 +78,7 @@ class AlfarulesField extends RulesField
             }
         }
 
-        foreach ($event->all() as $action) {
+        foreach (self::pluginActions() as $action) {
             // The element is shared with the Form's XML tree, so a second setup
             // of the same field would otherwise add every action twice.
             if (isset($existing[$action->name])) {
@@ -97,6 +94,22 @@ class AlfarulesField extends RulesField
         }
 
         return $return;
+    }
+
+    /**
+     * The permissions the plugins add to the tab, as each declares them on {@see GetAccessActionsEvent}: the field's
+     * rows and the REST API's GET v1/alfa/permissions read them here.
+     *
+     * @return list<object> Each with name, title and description.
+     *
+     * @since  2.3.0
+     */
+    public static function pluginActions(): array
+    {
+        $event = new GetAccessActionsEvent('onAlfaGetAccessActions', []);
+        PanelDispatcher::broadcast($event);
+
+        return $event->all();
     }
 
     /**

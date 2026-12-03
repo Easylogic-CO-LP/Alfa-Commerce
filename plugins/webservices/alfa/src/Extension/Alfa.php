@@ -443,6 +443,9 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             // Tools > Reset to default: what it would change, and the reset (Use Maintenance Tools and Configure).
             new Route(['GET'], 'v1/alfa/reset-defaults', 'maintenance.resetPreview', [], $defaults),
             new Route(['POST'], 'v1/alfa/reset-defaults', 'maintenance.resetDefaults', [], $defaults),
+
+            // The Options' Permissions tab, read (core.admin): Joomla's PATCH v1/config/com_alfa writes it.
+            new Route(['GET'], 'v1/alfa/permissions', 'permissions.rules', [], $defaults),
         ]);
     }
 
