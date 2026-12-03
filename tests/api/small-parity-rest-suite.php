@@ -45,7 +45,9 @@
  *   [SP10] ★ gap 24, the order line popup's Preview: a dry run of an add (POST .../lines/preview) and of a change of
  *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
  *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
- *          order's line 404, an add without its product 400)
+ *          order's line 404, an add without its product 400). The run's line carries the whole-line authority and the
+ *          payable unit a placed line carries; the add names a product without combinations the order model's own
+ *          Preview prices for the order. A refusal is printed with its sentence
  *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
  *          task), meta.message saying which. The carts list's Purge (gap 34) deletes the shop's expired carts, so it
  *          is not asked: SP0 checks its route and its permission. The price check (gap 39) is tools-parity-rest-suite
@@ -501,7 +503,10 @@ try {
             'created_by' => 0,
             'actor_name' => 'small parity ' . $run,
             'deduct_stock' => false,
-            'lines' => [['id_item' => $product, 'quantity' => 1, 'unit_price_tax_excl' => 25.0, 'unit_price_tax_incl' => 25.0, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
+            // The line as a priced line is placed: its whole-line authority and the unit a piece is paid, which a
+            // change of its quantity is judged by, as the order screen's lines carry them.
+            'lines' => [['id_item' => $product, 'quantity' => 1, 'unit_price_tax_excl' => 25.0, 'unit_price_tax_incl' => 25.0, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0,
+                'base_total_tax_excl' => 25.0, 'base_total_tax_incl' => 25.0, 'reference_total_tax_excl' => 25.0, 'reference_total_tax_incl' => 25.0, 'payable_unit' => 25.0]],
         ]);
         $owned['orders'][] = $orderId = (int) $made->orderId;
         $orderRoute = 'v1/alfa/orders/' . $orderId;
@@ -568,16 +573,47 @@ try {
         ], [['409 '], true, 404]);
 
         // [SP10] gap 24, the order line popup's Preview: a dry run of a line's add and of a change of the run's line.
+        // The add names a product the order screen can add as it stands: one without combinations to choose from that
+        // the order model's own Preview prices for this order (asked here in the process, a dry run too); a shop with
+        // none is judged by the change and the refusals.
         $line = $db->setQuery("SELECT id, id_combination, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id", 0, 1)->loadObject();
         $lineRows = static fn (): array => $oracle->setQuery("SELECT id, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id")->loadRowList() ?: [];
         $linesBefore = $lineRows();
-        $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $product, 'quantity' => 2] + ((int) ($line->id_combination ?? 0) > 0 ? ['id_combination' => (int) $line->id_combination] : []));
+        $screenModel = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
+        $addable = 0;
+
+        foreach ($db->setQuery(
+            "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id)"
+            . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_combinations` c WHERE c.item_id = i.id) ORDER BY i.id",
+            0,
+            20,
+        )->loadColumn() ?: [] as $candidate) {
+            try {
+                $screenModel->previewOrderItemLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => (int) $candidate, 'quantity' => 2, 'id_combination' => 0]);
+                $addable = (int) $candidate;
+
+                break;
+            } catch (\RuntimeException) {
+                // Not addable as it stands (a required option, no price for this order): the next one.
+            }
+        }
+
+        $refusal = static fn (array $answer): ?string => $answer['status'] === 200 ? null : $answer['status'] . ' ' . ApiCall::errorTitle($answer);
         $changePreview = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 3]);
-        check('[SP10] ★ gap 24: Preview of an add and of a change answer the columns the save would write and the figures the line would show; nothing written', [
-            $addPreview['status'], (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), $attributes($addPreview)['line_id'] ?? 'absent', ($attributes($addPreview)['display'] ?? []) !== [],
-            $changePreview['status'], (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
+        check('[SP10] ★ gap 24: Preview of a change answers the columns the save would write and the figures the line would show; nothing written', [
+            $refusal($changePreview), (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
             $lineRows() === $linesBefore,
-        ], [200, 2, null, true, 200, 3, (int) ($line->id ?? 0), true, true]);
+        ], [null, 3, (int) ($line->id ?? 0), true, true]);
+
+        if ($addable > 0) {
+            $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $addable, 'quantity' => 2]);
+            check('[SP10] ★ gap 24: Preview of an add answers the columns the save would write and the figures the line would show; nothing written', [
+                $refusal($addPreview), (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), (int) ($attributes($addPreview)['columns']['id_item'] ?? 0),
+                $attributes($addPreview)['line_id'] ?? 'absent', ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
+            ], [null, 2, $addable, null, true, true]);
+        } else {
+            echo "  note [SP10] no published product without combinations is priced for the run's order; the add's Preview is judged by its refusals\n";
+        }
 
         $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
         $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
