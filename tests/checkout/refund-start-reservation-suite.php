@@ -63,6 +63,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCal
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/JournalNotices.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
@@ -1754,7 +1755,7 @@ $R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $bey
 
     $title = (string) (\JournalNotices::row($db, 'payments.refund.beyond.' . $pay2 . '.' . (int) $further['refund_id'])['title'] ?? '');
 
-    return [$further['outcome'], $told, $again['outcome'], $afterAgain, [$idless['outcome'], $idlessAgain['outcome'], $idlessAgain['refund_id'] === $idless['refund_id']], $beyondTold($order2), $poolOf($order2), str_contains($title, 'the provider refunded beyond the staff decision')];
+    return [$further['outcome'], $told, $again['outcome'], $afterAgain, [$idless['outcome'], $idlessAgain['outcome'], $idlessAgain['refund_id'] === $idless['refund_id']], $beyondTold($order2), $poolOf($order2), $title === NotificationText::snapshot(NotificationText::of('COM_ALFA_NOTIFY_REFUND_BEYOND_TITLE', $pay2))];
 });
 $check(
     '[RQ25] after a used-up reservation (40.00 settled), the provider refunds 15.00 more under the same key: booked (the books hold it) and surfaced once (one timeline entry, one danger notification); the same report again is a duplicate and tells nobody again; an id-less 5.00 more under the key: booked and surfaced, its resend a duplicate of the same row; 40.00 left',
@@ -1897,7 +1898,7 @@ $R = $isolated(static function () use ($pay2, $order2, $money, $run, $reported, 
         $entry($other, 'rq27x-' . $run, null, '12.00', '2026-10-16 08:05', 'settled'),
     ]]);
     $blocked = PaymentLedger::refundStartRefusal(orderId: $order2) !== null;
-    $first = [$events(), $notice($exact) === null ? null : [$notice($exact)['severity'], str_contains((string) $notice($exact)['title'], 'not in the books'), $notice($exact)['dismissed']], $notice($other) !== null];
+    $first = [$events(), $notice($exact) === null ? null : [$notice($exact)['severity'], (string) $notice($exact)['title'] === NotificationText::snapshot(NotificationText::of('COM_ALFA_NOTIFY_REFUND_UNBOOKED_TITLE', $pay2)), $notice($exact)['dismissed']], $notice($other) !== null];
     PaymentLedger::refundStartRefusal(orderId: $order2);
     PaymentLedger::unbookedProviderRefundsOfPayment($pay2);
     $relisted = [$events(), \JournalNotices::count($db, 'payments.unbooked.' . $pay2 . '.')];
