@@ -15,7 +15,7 @@ namespace Alfa\Component\Alfa\Api\Model;
  * A REST model whose answer is more than the administrator's record: the record as its form loads it (getItem(), the
  * administrator model's own, which every method of the model reads, its save among them) with what the API adds or
  * reshapes for the wire (a translated name, the translations asked for, money as amounts). The resource's view answers
- * a read with getApiItem() ({@see \Alfa\Component\Alfa\Api\View\ShowsApiItem}); nothing else reads it.
+ * a read with getApiItem() ({@see \Alfa\Component\Alfa\Api\View\ApiItemView}); nothing else reads it.
  *
  * @since  2.3.0
  */

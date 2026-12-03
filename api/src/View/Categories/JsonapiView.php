@@ -13,16 +13,16 @@ namespace Alfa\Component\Alfa\Api\View\Categories;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Categories view
  *
  * @since  1.0.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
     use ListsRequestTasks;
     use ListsTranslations {
