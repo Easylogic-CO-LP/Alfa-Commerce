@@ -92,9 +92,21 @@
       ]
     },
     {
-      "name": "com_alfa.variable-options",
+      "name": "com_alfa.editor-button",
       "type": "script",
-      "uri": "com_alfa/admin/variable-options.min.js",
+      "uri": "com_alfa/admin/editor-button.min.js",
+      "dependencies": [
+        "core",
+        "editors"
+      ],
+      "attributes": {
+        "type": "module"
+      }
+    },
+    {
+      "name": "com_alfa.editor-window",
+      "type": "script",
+      "uri": "com_alfa/admin/editor-window.min.js",
       "dependencies": [
         "core"
       ],

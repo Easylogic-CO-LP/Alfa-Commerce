@@ -14,7 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
@@ -99,18 +99,21 @@ class HtmlView extends BaseHtmlView
     public string $modalMode = self::MODAL_CHOOSE;
 
     /**
-     * The screen the editor writes on, as option.view, as the editor button named it.
+     * The editor button's window the modal is a page of: the editor, the screen it writes on, the product being edited
+     * on a product's own screen.
      *
      * @since  2.3.0
      */
-    public string $modalScreen = '';
+    public EditorWindow $window;
 
     /**
-     * The editor the modal puts a token in.
+     * The tabs of the editor's window the user may open, the tab => its address ({@see EditorWindow::tabs()}).
+     *
+     * @var array<string, string>
      *
      * @since  2.3.0
      */
-    public string $modalEditor = '';
+    public array $windowTabs = [];
 
     /**
      * The product whose values the modal shows: the product of the texts on its own screen, or the product chosen; 0
@@ -186,7 +189,7 @@ class HtmlView extends BaseHtmlView
 
     /**
      * What a field's token names in the modal, from the screen the editor writes on and the product it carries
-     * ({@see EditorModals::fields()}): on a product's own screen the page's product, with its values beside each
+     * ({@see EditorWindow::fields()}): on a product's own screen the page's product, with its values beside each
      * field; for a product chosen that product, by item=, with its values; in a page section's body, no product chosen,
      * the product of each page the section is drawn on; in any other text (an article, a category's or a manufacturer's
      * description), no product chosen yet, nothing until one is.
@@ -196,15 +199,15 @@ class HtmlView extends BaseHtmlView
     private function prepareModal(): void
     {
         $input = Factory::getApplication()->getInput();
-        $this->modalScreen = RequestScalar::cmd(input: $input, name: 'context');
-        $this->modalEditor = RequestScalar::cmd(input: $input, name: 'editor');
+        $this->window = EditorWindow::fromRequest(input: $input);
+        $this->windowTabs = $this->window->tabs(user: $this->getCurrentUser());
         $this->modalMayChoose = AlfaHelper::mayOpenScreen(view: 'items', layout: 'modal', user: $this->getCurrentUser());
         $itemId = max(0, RequestScalar::int(input: $input, name: 'item'));
 
         $this->modalMode = match (true) {
-            $this->modalScreen === EditorModals::PRODUCT_SCREEN => self::MODAL_OWN,
+            $this->window->screen === EditorWindow::PRODUCT_SCREEN => self::MODAL_OWN,
             $itemId > 0 => self::MODAL_PRODUCT,
-            $this->modalScreen === EditorModals::SECTION_SCREEN => self::MODAL_SECTION,
+            $this->window->screen === EditorWindow::SECTION_SCREEN => self::MODAL_SECTION,
             default => self::MODAL_CHOOSE,
         };
         $this->modalItem = \in_array($this->modalMode, [self::MODAL_OWN, self::MODAL_PRODUCT], true) ? $itemId : 0;
@@ -237,7 +240,7 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The modal's own address, for the product it shows ({@see EditorModals::fields()}): its search, ordering and pages
+     * The modal's own address, for the product it shows ({@see EditorWindow::fields()}): its search, ordering and pages
      * post to it, and with 0 it is the page's product again.
      *
      * @param int $itemId The product, 0 for none.
@@ -246,17 +249,17 @@ class HtmlView extends BaseHtmlView
      */
     public function modalAddress(int $itemId): string
     {
-        return EditorModals::fields(screen: $this->modalScreen, itemId: $itemId, editor: $this->modalEditor);
+        return $this->window->fields(itemId: $itemId);
     }
 
     /**
-     * The products modal, to choose the product the tokens name ({@see EditorModals::productsForFields()}).
+     * The products modal, to choose the product the tokens name ({@see EditorWindow::productsForFields()}).
      *
      * @since  2.3.0
      */
     public function chooserAddress(): string
     {
-        return EditorModals::productsForFields(screen: $this->modalScreen, editor: $this->modalEditor);
+        return $this->window->productsForFields();
     }
 
     /**

@@ -6,28 +6,30 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
- * The shop's fields in a modal, to put one in a text: the editor's Product field button (EditorButtons) opens it. A
- * field's name puts its variable where the editor's cursor is, the field's name and its values ({afield 3}); the Value
- * and Name buttons beside it put the values only (show=value) or the name only (show=label). It goes in through Joomla's
- * modal-content-select script, as Joomla's own Fields button does, and Alfa Commerce draws the values in its place.
- * What the variable names follows the text's screen ($this->modalMode):
+ * The Fields tab of the editor's Alfa Commerce window: the shop's fields, each put in the text as {afield 3} by Name
+ * and values, {afield 3 show=value} by Values only, {afield 3 show=label} by Name only. A line at the top always says
+ * whose fields and values these are, by the text's screen ($this->modalMode):
  *
- *   MODAL_OWN      a product's own texts: {afield 3}, and a column of this product's values;
- *   MODAL_SECTION  a page section's body: {afield 3}, the product of each page the section is drawn on, with a way to
- *                  name one product instead;
- *   MODAL_PRODUCT  a product chosen: {afield 3 item=12}, and a column of its values;
- *   MODAL_CHOOSE   any other text with no product chosen yet: the products to choose from first.
+ *   MODAL_OWN      a product's own texts: "this product", by its name; the variable names no product, and a column
+ *                  shows this product's values;
+ *   MODAL_SECTION  a page section's body: the product of each page the section is shown on, with "Choose one product
+ *                  instead";
+ *   MODAL_PRODUCT  a product chosen: its name, item=12 in the variable, its values in the column, "Change product",
+ *                  and in a page section "Back to each page's product";
+ *   MODAL_CHOOSE   any other text with no product chosen yet: none yet, and the products to choose from (the window
+ *                  opens the products themselves there, EditorWindow::fieldsStart()).
  *
- * Every field is listed, a specification's values and the values a customer chooses from alike, published and
- * unpublished as on the item fields screen; the list's own search, ordering and pages are kept apart from that screen's
- * (modal=1).
+ * A field the shown product has no value for says so in the column: it prints nothing. Every field is listed, a
+ * specification's values and the values a customer chooses from alike, published and unpublished as on the item
+ * fields screen; the list's own search, ordering and pages are kept apart from that screen's (modal=1). A choice is
+ * written into "Will put in the text:" by the window's script (editor-window.js), and Insert puts it in the text.
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Itemfields\HtmlView $this
  */
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\View\Itemfields\HtmlView;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -36,42 +38,51 @@ use Joomla\CMS\Router\Route;
 
 $this->getDocument()->getWebAssetManager()
     ->useScript('core')
-    ->useScript('modal-content-select');
+    ->useScript('com_alfa.editor-window');
+$layouts = ['component' => 'com_alfa', 'client' => 1];
 
 $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn = $this->escape($this->state->get('list.direction'));
 $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2 => 'icon-archive'];
 
-// The column of values, for the product whose values the tokens show.
-$showValues = $this->modalItem > 0;
+// The column of values: one product's, or in a page section each page's own product.
+$showValues = $this->modalItem > 0 || $this->modalMode === HtmlView::MODAL_SECTION;
+$button = fn (string $token, string $words): string => '<button type="button" class="btn btn-sm btn-outline-primary" aria-pressed="false"'
+    . ' data-ew-output="' . $this->escape($token) . '">' . $words . '</button>';
 ?>
-<div class="container-popup">
+<div class="container-popup" data-ew data-ew-editor="<?php echo $this->escape($this->window->editor); ?>">
+    <?php echo LayoutHelper::render('editorwindow.tabs', ['tabs' => $this->windowTabs, 'active' => EditorWindow::TAB_FIELDS], null, $layouts); ?>
+
     <form action="<?php echo Route::_($this->modalAddress($this->modalItem)); ?>" method="post" name="adminForm" id="adminForm">
 
-        <?php if ($this->modalMode === HtmlView::MODAL_CHOOSE) : ?>
-            <p><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_NOTE_CHOOSE'); ?></p>
-            <?php if ($this->modalMayChoose) : ?>
-                <p><a class="btn btn-primary" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_CHOOSE_PRODUCT'); ?></a></p>
-            <?php endif; ?>
-        <?php else : ?>
+        <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" data-ew-product-line>
             <?php if ($this->modalMode === HtmlView::MODAL_OWN) : ?>
-                <p><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_NOTE_OWN'); ?></p>
+                <span><?php echo $this->modalItem > 0
+                    ? Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_OWN', '<strong>' . $this->escape($this->modalItemName) . '</strong>')
+                    : Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_OWN_NEW'); ?></span>
             <?php elseif ($this->modalMode === HtmlView::MODAL_SECTION) : ?>
-                <p><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_NOTE_SECTION'); ?></p>
+                <span><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_SECTION'); ?></span>
                 <?php if ($this->modalMayChoose) : ?>
-                    <p><a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_CHOOSE_PRODUCT'); ?></a></p>
+                    <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_ONE_INSTEAD'); ?></a>
+                <?php endif; ?>
+            <?php elseif ($this->modalMode === HtmlView::MODAL_PRODUCT) : ?>
+                <span><?php echo Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', '<strong>' . $this->escape($this->modalItemName) . '</strong>'); ?></span>
+                <?php if ($this->modalMayChoose) : ?>
+                    <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHANGE_PRODUCT'); ?></a>
+                <?php endif; ?>
+                <?php if ($this->window->screen === EditorWindow::SECTION_SCREEN) : ?>
+                    <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->modalAddress(0)); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_EACH'); ?></a>
                 <?php endif; ?>
             <?php else : ?>
-                <p><?php echo Text::sprintf('COM_ALFA_ITEMFIELDS_MODAL_NOTE_PRODUCT', $this->modalItem, '<strong>' . $this->escape($this->modalItemName) . '</strong>'); ?></p>
-                <p>
-                    <?php if ($this->modalMayChoose) : ?>
-                        <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_OTHER_PRODUCT'); ?></a>
-                    <?php endif; ?>
-                    <?php if ($this->modalScreen === EditorModals::SECTION_SCREEN) : ?>
-                        <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->modalAddress(0)); ?>"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_PAGE_PRODUCT'); ?></a>
-                    <?php endif; ?>
-                </p>
+                <span><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NONE'); ?></span>
+                <?php if ($this->modalMayChoose) : ?>
+                    <a class="btn btn-primary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_PRODUCT'); ?></a>
+                <?php endif; ?>
             <?php endif; ?>
+        </div>
+
+        <?php if ($this->modalMode !== HtmlView::MODAL_CHOOSE) : ?>
+            <p class="small"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_FIELDS_HELP'); ?></p>
 
             <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>
 
@@ -92,8 +103,9 @@ $showValues = $this->modalItem > 0;
                                 <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ITEMFIELDS_NAME', 'name', $listDirn, $listOrder); ?>
                             </th>
                             <?php if ($showValues) : ?>
-                                <th scope="col"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES'); ?></th>
+                                <th scope="col"><?php echo Text::_($this->modalItem > 0 ? 'COM_ALFA_ITEMFIELDS_MODAL_VALUES' : 'COM_ALFA_EDITOR_WINDOW_VALUES'); ?></th>
                             <?php endif; ?>
+                            <th scope="col"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PUT'); ?></th>
                             <th scope="col" class="w-1 d-none d-md-table-cell">
                                 <?php echo HTMLHelper::_('searchtools.sort', 'JGRID_HEADING_ID', 'a.id', $listDirn, $listOrder); ?>
                             </th>
@@ -105,39 +117,32 @@ $showValues = $this->modalItem > 0;
                             // The field as staff know it: its name in their language, else its number.
                             $title = trim((string) ($item->name ?? '')) ?: '#' . (int) $item->id;
                             $values = $this->modalValues[(int) $item->id] ?? [];
-                            $select = fn (string $token): string => 'data-content-select data-content-type="com_alfa.itemfield"'
-                                . ' data-id="' . (int) $item->id . '"'
-                                . ' data-title="' . $this->escape($title) . '"'
-                                . ' data-html="' . $this->escape($token) . '"';
                             ?>
-                            <tr class="row<?php echo $i % 2; ?>">
+                            <tr class="row<?php echo $i % 2; ?>" data-ew-field="<?php echo (int) $item->id; ?>">
                                 <td class="text-center">
                                     <span class="tbody-icon">
                                         <span class="<?php echo $iconStates[(int) $item->state] ?? 'icon-unpublish'; ?>" aria-hidden="true"></span>
                                     </span>
                                 </td>
-                                <th scope="row">
-                                    <button type="button" class="btn btn-sm btn-success w-100" <?php echo $select($this->fieldToken((int) $item->id)); ?>>
-                                        <?php echo $this->escape($title); ?>
-                                    </button>
-                                    <span class="d-flex gap-1 mt-1">
-                                        <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" <?php echo $select($this->fieldToken((int) $item->id, 'value')); ?>>
-                                            <?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUE_ONLY'); ?>
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" <?php echo $select($this->fieldToken((int) $item->id, 'label')); ?>>
-                                            <?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_NAME_ONLY'); ?>
-                                        </button>
-                                    </span>
-                                </th>
+                                <th scope="row"><?php echo $this->escape($title); ?></th>
                                 <?php if ($showValues) : ?>
-                                    <td>
-                                        <?php if ($values === []) : ?>
-                                            <span class="text-muted"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_NO_VALUE'); ?></span>
+                                    <td data-ew-values>
+                                        <?php if ($this->modalItem <= 0) : ?>
+                                            <span class="text-muted"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_EACH_PAGE'); ?></span>
+                                        <?php elseif ($values === []) : ?>
+                                            <span class="text-muted"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_NO_VALUE'); ?></span>
                                         <?php else : ?>
                                             <?php echo $this->escape(implode(', ', $values)); ?>
                                         <?php endif; ?>
                                     </td>
                                 <?php endif; ?>
+                                <td>
+                                    <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="<?php echo $this->escape(Text::sprintf('COM_ALFA_EDITOR_WINDOW_PUT_OF', $title)); ?>">
+                                        <?php echo $button($this->fieldToken((int) $item->id), Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_BOTH')); ?>
+                                        <?php echo $button($this->fieldToken((int) $item->id, 'value'), Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_VALUES')); ?>
+                                        <?php echo $button($this->fieldToken((int) $item->id, 'label'), Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_NAME')); ?>
+                                    </div>
+                                </td>
                                 <td class="small d-none d-md-table-cell"><?php echo (int) $item->id; ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -150,4 +155,8 @@ $showValues = $this->modalItem > 0;
 
         <?php echo $this->filterForm->renderControlFields(); ?>
     </form>
+
+    <div class="position-sticky bottom-0 bg-body pt-2 pb-1">
+        <?php echo LayoutHelper::render('editorwindow.insert', [], null, $layouts); ?>
+    </div>
 </div>
