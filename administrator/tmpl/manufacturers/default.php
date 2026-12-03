@@ -113,7 +113,6 @@
                     <?php foreach ($this->items as $i => $item) :
                         $ordering   = ($listOrder == 'a.ordering');
                         $canEdit    = AlfaHelper::can(section: 'manufacturers', action: 'edit', user: $user);
-                        $canCheckin = $canEdit;
                         $canChange  = AlfaHelper::can(section: 'manufacturers', action: 'edit.state', user: $user);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -156,7 +155,7 @@
 
                             <td>
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'manufacturers.', $canCheckin); ?>
+                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'manufacturers.', AlfaHelper::canCheckin(section: 'manufacturers', holder: (int) $item->checked_out, user: $user)); ?>
                                 <?php endif; ?>
                                 <?php echo LayoutHelper::render('inline.field', [
                                     'view'     => 'manufacturer',

@@ -82,6 +82,10 @@ class FormfieldgroupsModel extends AlfaListModel
         $query->select($this->getState('list.select', 'a.*'))
             ->from($db->quoteName('#__alfa_form_field_groups', 'a'));
 
+        // The name of the user holding the record's edit lock, for the list's padlock.
+        $query->select($db->quoteName('uc.name', 'uEditor'))
+            ->join('LEFT', $db->quoteName('#__users', 'uc'), $db->quoteName('uc.id') . ' = ' . $db->quoteName('a.checked_out'));
+
         // Count of fields assigned to each group: useful for delete confirmation UI.
         $query->select('(SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_form_fields')
             . ' WHERE group_id = a.id) AS field_count');

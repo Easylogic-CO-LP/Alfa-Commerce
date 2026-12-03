@@ -489,12 +489,15 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
-     * Release edit locks: part of editing, so it needs the entity's edit or create permission.
+     * Release edit locks: part of editing, so it needs the entity's edit or create permission
+     * ({@see AlfaHelper::mayReleaseLocks()}), then Joomla's own check-in, as an article's.
      *
-     * Create counts because saving a new record checks it back in straight away. A form closed
-     * before its record ever existed has nothing to release and is never refused. A key that is
-     * no record of the entity is refused by its place in the keys sent (a RefusedException, at
-     * /cid/<n> for the REST API) before any lock is released.
+     * A form closed before its record ever existed has nothing to release and is never refused. A
+     * key that is no record of the entity is refused by its place in the keys sent (a
+     * RefusedException, at /cid/<n> for the REST API) before any lock is released. Joomla then
+     * releases the records in turn: a lock someone else holds is released for a user who may use
+     * System > Global Check-in (core.manage on com_checkin), and for anyone else the check-in stops
+     * there with Joomla's sentence, the records before it released.
      *
      * @param mixed $pks The primary key or keys to check in.
      *
@@ -511,10 +514,7 @@ abstract class AlfaAdminModel extends AdminModel
             return parent::checkin($pks);
         }
 
-        if (
-            !AlfaHelper::can(section: $this->alfaEntity, action: 'edit', user: $user)
-            && !AlfaHelper::can(section: $this->alfaEntity, action: 'create', user: $user)
-        ) {
+        if (!AlfaHelper::mayReleaseLocks(section: $this->alfaEntity, user: $user)) {
             $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
 
             return false;

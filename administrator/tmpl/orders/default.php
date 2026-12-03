@@ -62,7 +62,6 @@ $listOrder     = $this->escape($this->state->get('list.ordering'));
 $listDirn      = $this->escape($this->state->get('list.direction'));
 $user          = $this->getCurrentUser();
 $canEdit       = AlfaHelper::can(section: 'orders', action: 'edit', user: $user);
-$canCheckin    = $canEdit; // releasing an edit lock is part of editing
 // The inline status select: exactly what order.updateOrder asks for a status-only change.
 $canChange     = AlfaHelper::can(section: 'orders', action: 'edit.state', user: $user);
 $orderStatuses = $this->orderStatuses;
@@ -209,7 +208,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                 <!-- Order ID + reference + Quick view -->
                                 <td class="text-center">
 									<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-										<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->editor, $item->checked_out_time, 'orders.', $canCheckin); ?>
+										<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'orders.', AlfaHelper::canCheckin(section: 'orders', holder: (int) $item->checked_out, user: $user)); ?>
 									<?php endif; ?>
 
 									<?php if ($canEdit) : ?>

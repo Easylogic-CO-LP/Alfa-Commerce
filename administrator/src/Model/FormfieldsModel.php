@@ -120,6 +120,10 @@ class FormfieldsModel extends AlfaListModel
         $query->from($db->quoteName('#__alfa_form_fields', 'a'))
             ->join('LEFT', $db->quoteName('#__alfa_form_field_groups', 'g') . ' ON g.id = a.group_id');
 
+        // The name of the user holding the record's edit lock, for the list's padlock.
+        $query->select($db->quoteName('uc.name', 'uEditor'))
+            ->join('LEFT', $db->quoteName('#__users', 'uc'), $db->quoteName('uc.id') . ' = ' . $db->quoteName('a.checked_out'));
+
         // The group title in the current language, else in the default one, as every
         // translatable read. A per-language group-title table is created lazily on first
         // save, so it may not exist yet (e.g. an admin language added after the groups):

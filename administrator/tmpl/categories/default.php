@@ -114,7 +114,6 @@
                     <?php foreach ($this->items as $i => $item) :
                         $ordering   = ($listOrder == 'a.ordering');
                         $canEdit    = AlfaHelper::can(section: 'categories', action: 'edit', user: $user);
-                        $canCheckin = $canEdit;
                         $canChange  = AlfaHelper::can(section: 'categories', action: 'edit.state', user: $user);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -157,7 +156,7 @@
 
                             <td>
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'categories.', $canCheckin); ?>
+                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'categories.', AlfaHelper::canCheckin(section: 'categories', holder: (int) $item->checked_out, user: $user)); ?>
                                 <?php endif; ?>
                                 <?php // The depth prefix stays OUTSIDE the marker: inline-edit.js
                                       // replaces the marker's text after a save. The row is a flex

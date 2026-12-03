@@ -106,7 +106,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                 <?php foreach ($this->items as $i => $item) :
                     $ordering   = ($listOrder == 'a.ordering');
                     $canEdit    = AlfaHelper::can(section: 'orderstatuses', action: 'edit', user: $user);
-                    $canCheckin = $canEdit;
                     $canChange  = AlfaHelper::can(section: 'orderstatuses', action: 'edit.state', user: $user);
                     ?>
 
@@ -141,7 +140,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 
                         <td>
                             <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'orderstatuses.', $canCheckin); ?>
+                                <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'orderstatuses.', AlfaHelper::canCheckin(section: 'orderstatuses', holder: (int) $item->checked_out, user: $user)); ?>
                             <?php endif; ?>
                             <?php if ($canEdit) : ?>
                                 <a 

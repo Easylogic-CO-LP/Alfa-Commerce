@@ -125,7 +125,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					<?php foreach ($this->items as $i => $item) :
 						$ordering   = ($listOrder == 'a.ordering');
 						$canEdit    = AlfaHelper::can(section: 'shipments', action: 'edit', user: $user);
-						$canCheckin = $canEdit;
 						$canChange  = AlfaHelper::can(section: 'shipments', action: 'edit.state', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -166,7 +165,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 
 							<td>
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'shipments.', $canCheckin); ?>
+									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'shipments.', AlfaHelper::canCheckin(section: 'shipments', holder: (int) $item->checked_out, user: $user)); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=shipment.edit&id='.(int) $item->id); ?>">

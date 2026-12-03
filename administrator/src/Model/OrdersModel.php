@@ -531,14 +531,14 @@ class OrdersModel extends AlfaListModel
         // names, method names, colors) comes from lookup tables in
         // getItems(); no point JOINing for 3-row reference tables.
         //
-        // No DISTINCT: the one join is the editor by primary key and every filter is a
+        // No DISTINCT: the one join is the lock's holder by primary key and every filter is a
         // WHERE (plugins: EXISTS only), so no order can appear twice. DISTINCT over a.*
         // made the database build and sort every order before taking the page (66 ms at
         // 17,000 orders; the page alone is read from the primary key in under 1 ms).
         $query->select($this->getState('list.select', 'a.*'));
 
-        // Last editor name (for checkout lock display)
-        $query->select($db->quoteName('uc.name', 'editor'));
+        // The name of the user holding the order's edit lock, for the list's padlock.
+        $query->select($db->quoteName('uc.name', 'uEditor'));
 
         // The customer is the order's own snapshot (a.customer_name /
         // a.customer_email / a.customer_is_guest, already in a.*): guests and
@@ -548,7 +548,7 @@ class OrdersModel extends AlfaListModel
         // FROM + JOINs
         $query->from($db->quoteName('#__alfa_orders', 'a'));
 
-        // Last editor (for checked_out display)
+        // The user holding the edit lock.
         $query->join(
             'LEFT',
             $db->quoteName('#__users', 'uc'),

@@ -259,6 +259,12 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.2.1
      */
     private const NEW_COLUMNS = [
+        '#__alfa_form_field_groups' => [
+            'checked_out_time' => ["datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it'", 'checked_out'],
+        ],
+        '#__alfa_form_fields' => [
+            'checked_out_time' => ["datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it'", 'checked_out'],
+        ],
         '#__alfa_items_links' => [
             'linked_combination_id' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination of the linked product its card opens on; 0 for none'", 'link_type'],
         ],

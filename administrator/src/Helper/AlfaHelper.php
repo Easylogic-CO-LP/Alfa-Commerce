@@ -1027,6 +1027,42 @@ class AlfaHelper
     }
 
     /**
+     * May the user release edit locks of a section's records: part of editing, so its edit or create permission
+     * (saving a new record releases its lock straight away). What a list's Check-in and the REST check-in ask before
+     * Joomla's own check of the lock's holder.
+     *
+     * @param string $section A section or any entity or screen name {@see self::PERMISSION_SECTIONS} knows.
+     * @param \Joomla\CMS\User\User|null $user The user, or null for the current identity.
+     *
+     * @since  2.3.0
+     */
+    public static function mayReleaseLocks(string $section, ?\Joomla\CMS\User\User $user = null): bool
+    {
+        return self::can(section: $section, action: 'edit', user: $user) || self::can(section: $section, action: 'create', user: $user);
+    }
+
+    /**
+     * May the user release one record's edit lock from its list, as Joomla's articles list decides the padlock: the
+     * section's edit or create permission ({@see self::mayReleaseLocks()}), and the lock is the user's own, or nobody
+     * holds it, or the user may use System > Global Check-in (core.manage on com_checkin). The padlock of a record
+     * someone else holds is shown, not clickable, to anyone else.
+     *
+     * @param string $section A section or any entity or screen name {@see self::PERMISSION_SECTIONS} knows.
+     * @param int $holder The user holding the lock (the record's checked_out), 0 for none.
+     * @param \Joomla\CMS\User\User|null $user The user, or null for the current identity.
+     *
+     * @since  2.3.0
+     */
+    public static function canCheckin(string $section, int $holder, ?\Joomla\CMS\User\User $user = null): bool
+    {
+        $user ??= Factory::getApplication()->getIdentity();
+
+        return $user !== null
+            && self::mayReleaseLocks(section: $section, user: $user)
+            && ($holder <= 0 || $holder === (int) $user->id || $user->authorise('core.manage', 'com_checkin'));
+    }
+
+    /**
      * The permission alfa.<section>.<action> a section's action names: the one spelling can() asks, and the
      * one the REST controllers declare for the API routes page. Empty when the section or the action is.
      *
