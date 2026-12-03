@@ -184,19 +184,28 @@ trait AnswersFromServices
     }
 
     /**
-     * Make the answer 202 for work the request queued, Location naming its task (v1/alfa/tasks/{id}), whose own work
-     * follows. The answer's body is set before.
+     * Name the task of the request in Location (v1/alfa/tasks/{id}) and give the answer its status: 202 for work the
+     * request queued, whose own work follows; 201 for a task the request made and answers. Retry-After, when given,
+     * says in how many seconds to ask the task again. The one way an answer names its task; called after the answer's
+     * body is set (answer() or the view), since its status is the one the client gets.
      *
      * @param int $job The task.
+     * @param int $status 202 or 201.
+     * @param int $retryAfter Seconds before asking the task again; 0 sends none.
      *
      * @since  2.3.0
      */
-    protected function acceptedFor(int $job): void
+    protected function acceptedFor(int $job, int $status = 202, int $retryAfter = 0): void
     {
         // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx, and the
-        // status set after it puts 202 back (the headers go out in the order they were set).
+        // status set after it puts the answer's own back (the headers go out in the order they were set).
         $this->app->setHeader('Location', TaskDocument::path(id: $job), true);
-        $this->app->setHeader('status', '202', true);
+
+        if ($retryAfter > 0) {
+            $this->app->setHeader('Retry-After', (string) $retryAfter, true);
+        }
+
+        $this->app->setHeader('status', (string) $status, true);
     }
 
     /**

@@ -132,7 +132,7 @@ class DashboardController extends ApiController
         }
 
         $result = $recheck['result'];
-        $this->answer(data: self::check(key: $result::key(), label: DashboardChecks::label(source: $result), status: $result->status()), status: 202);
+        $this->answer(data: self::check(key: $result::key(), label: DashboardChecks::label(source: $result), status: $result->status()));
         $this->app->getDocument()->addMeta('message', $recheck['message']);
         $this->acceptedFor(job: $recheck['job']);
 

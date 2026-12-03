@@ -41,7 +41,7 @@
  *          account, paid in (meta.credit_pay_in paid_in), the balance up by the note
  *   [OP8]  ★ gap 29, Void & Replace: the preview with a buyer edit (available, a fingerprint); refused: no reason
  *          (422 /reason), a fingerprint that is not the preview's (409); replaced: the receipt voided, the replacement
- *          names it and carries the buyer edit
+ *          names it and carries the buyer edit; the read: the replacement's id_replaces the receipt, the receipt's null
  *   [OP9]  ★ gap 29, the correction: with nothing changed, not available, with its reason and sentence; a line added,
  *          available (positive) with a fingerprint; a fingerprint that is not the preview's is 409 with meta.code and
  *          nothing issued; the preview's fingerprint issues it, meta.document
@@ -679,6 +679,13 @@ try {
         $count("SELECT id_replaces FROM `{$p}alfa_documents` WHERE id = {$second}") === $first,
         (string) $db->setQuery("SELECT buyer_name FROM `{$p}alfa_documents` WHERE id = {$second}")->loadResult(),
     ], [200, true, 2, true, $buyerName]);
+    // The read names what a document replaced: the replacement the receipt, the receipt nothing.
+    $replacementRead = $attributes($ask('GET', "v1/alfa/documents/{$second}"));
+    $receiptRead = $attributes($ask('GET', "v1/alfa/documents/{$first}"));
+    $k->check('[OP8] ★ the read: the replacement\'s id_replaces is the receipt, the receipt\'s null', [
+        \array_key_exists('id_replaces', $replacementRead) ? (int) $replacementRead['id_replaces'] : 'absent',
+        \array_key_exists('id_replaces', $receiptRead) ? $receiptRead['id_replaces'] : 'absent',
+    ], [$first, null]);
 
     // [OP9] The correction of o3.
     $correctionRoute = "v1/alfa/orders/{$o3}/correction";

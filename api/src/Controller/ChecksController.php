@@ -141,12 +141,9 @@ class ChecksController extends ApiController
         }
 
         $this->app->getDocument()->addMeta('message', Text::sprintf($queued->joined ? 'COM_ALFA_API_JOB_JOINED' : 'COM_ALFA_API_JOB_QUEUED', Text::_($label)));
-        // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx.
-        $this->app->setHeader('Location', TaskDocument::path(id: $queued->id), true);
+        $this->answer(data: TaskDocument::fields(row: $row, withError: AlfaHelper::holds(permission: 'alfa.tools', user: $this->app->getIdentity())) + ['joined' => $queued->joined]);
+        $this->acceptedFor(job: $queued->id);
 
-        return $this->answer(
-            data: TaskDocument::fields(row: $row, withError: AlfaHelper::holds(permission: 'alfa.tools', user: $this->app->getIdentity())) + ['joined' => $queued->joined],
-            status: 202,
-        );
+        return $this;
     }
 }

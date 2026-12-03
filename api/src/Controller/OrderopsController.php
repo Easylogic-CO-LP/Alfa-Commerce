@@ -2313,9 +2313,11 @@ class OrderopsController extends OrdersController
      * key is refused, so a retry after a lost answer cannot run it twice. Its form fields are put on the request the
      * plugin reads, as its form posts them. The permissions are the page's (ActionRegistry::actionPagePermissions()):
      * Orders edit, and for a report form Refund resolve as well. A row that is not the order's is not found. Answers
-     * 200 with meta.action (success, message, refresh, redirect_url, layout: a plugin that answers with a page of its
-     * own names its layout, whose form runs the action's _do); a plugin's or the registry's refusal answers 422 with
-     * its sentence.
+     * 200 with the outcome in data: id (the order), payment_id or shipment_id (the row), action, success, message (in
+     * plain words), refresh, redirect_url and layout (a plugin that answers with a page of its own names its layout,
+     * whose form runs the action's _do; null otherwise). A refusal, the plugin's or the registry's (an action not
+     * offered, a key used before, a refund held back), answers 422 with its sentence; a failure the registry throws
+     * answers its status when it is one of 4xx (a payment or shipment it cannot find, 404), 409 otherwise.
      *
      * @param string $group The plugin group: alfa-payments or alfa-shipments.
      * @param string $rowKey The request key the page reads the row by: payment_id or shipment_id.
@@ -2382,7 +2384,7 @@ class OrderopsController extends OrdersController
         }
 
         if (!$event->isSuccess()) {
-            $sentence = trim(html_entity_decode(strip_tags($event->getMessage()), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $sentence = self::plain(text: $event->getMessage());
 
             return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $sentence !== '' ? $sentence : 'The plugin refused the action.')]);
         }
@@ -2392,7 +2394,7 @@ class OrderopsController extends OrdersController
             $rowKey => $rowId,
             'action' => $actionId,
             'success' => true,
-            'message' => trim(html_entity_decode(strip_tags($event->getMessage()), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
+            'message' => self::plain(text: $event->getMessage()),
             'refresh' => $event->getRefresh(),
             'redirect_url' => $event->getRedirectUrl(),
             'layout' => $event->getLayout() !== '' ? $event->getLayout() : null,
