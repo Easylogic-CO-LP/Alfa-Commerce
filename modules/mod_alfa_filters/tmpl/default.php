@@ -73,7 +73,7 @@ $moduleId = $module->id;
 
 ?>
 <?php // The group opener's icon and whether it turns while open: the stylesheet reads both here. ?>
-<div class="mod-alfa-filters-wrapper mod-alfa-filters-<?= $moduleId ?> <?= $fixed ? 'filters-fixed ' . $fixed_pos :
+<div class="alfa-app mod-alfa-filters-wrapper mod-alfa-filters-<?= $moduleId ?> <?= $fixed ? 'filters-fixed ' . $fixed_pos :
  '' ?>" data-module-id="<?= $moduleId ?>" data-af-icon="<?= htmlspecialchars($groupSettings['icon'], ENT_QUOTES, 'UTF-8') ?>"<?= $groupSettings['turn'] ? ' data-af-icon-turn' : '' ?>>
     <button class="filters-offcanvas-toggler"
             id="filters-toggler-<?=$moduleId?>"

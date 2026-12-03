@@ -282,20 +282,3 @@ function wheelSwipe(slider) {
         slider.container.removeEventListener("wheel", onWheel)
     })
 }
-
-// Amount
-function incrementValue() {
-    let value = parseInt(document.getElementById('customNumberInput').value, 10);
-    value = isNaN(value) ? 1 : value;
-    value++;
-    document.getElementById('customNumberInput').value = value;
-}
-
-function decrementValue() {
-    let value = parseInt(document.getElementById('customNumberInput').value, 10);
-    value = isNaN(value) ? 1 : value;
-    value = value > 1 ? value - 1 : 1;
-    document.getElementById('customNumberInput').value = value;
-}
-
-

@@ -254,6 +254,7 @@
             openPanelIds.push(panel.getAttribute('data-order-id'));
         });
 
+        // The id: the component's screen itself, dimmed while its list reloads.
         var appEl = document.getElementById('alfa-app');
         if (appEl) {
             appEl.style.opacity       = '0.5';
@@ -671,6 +672,7 @@
             Alfa.actionReload = refreshOrdersList;
         }
 
+        // The id: one listener for the whole screen, the component's own.
         var appContainer = document.getElementById('alfa-app');
 
         if (appContainer) {

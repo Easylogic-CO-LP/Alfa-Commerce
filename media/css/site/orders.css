@@ -10,23 +10,23 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
-:where(#alfa-app.orders) .orders-empty {
+:where(.alfa-app.orders) .orders-empty {
     color: var(--alfa-muted-color);
 }
 
-:where(#alfa-app.orders) .orders-list {
+:where(.alfa-app.orders) .orders-list {
     margin-block: 1rem;
 }
 
-:where(#alfa-app.orders) .orders-total {
+:where(.alfa-app.orders) .orders-total {
     text-align: end;
     white-space: nowrap;
 }
 
-:where(#alfa-app.orders) .orders-number a {
+:where(.alfa-app.orders) .orders-number a {
     font-weight: 700;
 }
 
-:where(#alfa-app.orders) .orders-pages {
+:where(.alfa-app.orders) .orders-pages {
     margin-block: 1rem;
 }

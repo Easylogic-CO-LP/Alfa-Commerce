@@ -28,7 +28,7 @@ $loadingImageFile = $params->get('loadingImageFile', '');
 $loadingImageInline = $params->get('loadingImageInline', '');
 ?>
 
-<div class="alfasearch-wrapper alfasearch-wrapper-<?php echo (int) $module->id; ?>">
+<div class="alfa-app alfasearch-wrapper alfasearch-wrapper-<?php echo (int) $module->id; ?>">
     <form
             method="get"
             action="<?php echo $formAction; ?>"
@@ -40,13 +40,13 @@ $loadingImageInline = $params->get('loadingImageInline', '');
             <input type="search"
                    name="filter[search]"
                    class="searchbar"
-                   id="search-container-input"
+                   id="search-container-input-<?php echo (int) $module->id; ?>"
                    autocomplete="off"
                    value="<?php echo htmlspecialchars($currentSearch, ENT_COMPAT, 'UTF-8'); ?>"
                    placeholder="<?php echo Text::_('MOD_ALFA_SEARCH_SEARCHBAR_PLACEHOLDER'); ?>">
 
 
-            <div class="loading-img" id="search-container-loading-img">
+            <div class="loading-img" id="search-container-loading-img-<?php echo (int) $module->id; ?>">
                 <?php if ($loadingImageType == '0' && !empty($loadingImageFile)) {
                     echo HtmlHelper::image($loadingImageFile, 'loading-img');
                 } elseif ($loadingImageType == '1' && !empty($loadingImageInline)) {
@@ -70,6 +70,6 @@ $loadingImageInline = $params->get('loadingImageInline', '');
             </button>
         </div>
     </form>
-    <div class="searchbar-popup" id="search-container-popup" tabindex="-1">
+    <div class="searchbar-popup" id="search-container-popup-<?php echo (int) $module->id; ?>" tabindex="-1">
     </div>
 </div>

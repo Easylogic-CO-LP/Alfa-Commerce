@@ -1,7 +1,7 @@
 /* Alfa's own tables (the cart lines), scoped to the component root: a template's
    tables on a page that loads this stylesheet keep the template's look. Below
    600 px each row stacks and each cell names its column from its data-label. */
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table {
+:where(.alfa-app) table {
   border: 1px solid var(--alfa-hairline);
   border-collapse: collapse;
   margin: 0;
@@ -10,43 +10,43 @@
   table-layout: fixed;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table caption {
+:where(.alfa-app) table caption {
   font-size: 1.5em;
   margin: 0.5em 0 0.75em;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table thead tr,
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table tfoot tr{
+:where(.alfa-app) table thead tr,
+:where(.alfa-app) table tfoot tr{
   background-color: var(--alfa-surface);
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table tr {
+:where(.alfa-app) table tr {
   border: 1px solid var(--alfa-hairline);
   padding: 0.35em;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table th,
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table td {
+:where(.alfa-app) table th,
+:where(.alfa-app) table td {
   padding: 0.625em;
   text-align: center;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table th {
+:where(.alfa-app) table th {
   font-size: 0.85em;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 @media screen and (max-width: 600px) {
-  :where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table {
+  :where(.alfa-app) table {
     border: 0;
   }
 
-  :where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table caption {
+  :where(.alfa-app) table caption {
     font-size: 1.3em;
   }
 
-  :where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table thead {
+  :where(.alfa-app) table thead {
     border: none;
     clip: rect(0 0 0 0);
     height: 1px;
@@ -57,20 +57,20 @@
     width: 1px;
   }
 
-  :where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table tr {
+  :where(.alfa-app) table tr {
     border-bottom: 3px solid var(--alfa-hairline);
     display: block;
     margin-bottom: 0.625em;
   }
 
-  :where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table td {
+  :where(.alfa-app) table td {
     border-bottom: 1px solid var(--alfa-hairline);
     display: block;
     font-size: 0.8em;
     text-align: right;
   }
 
-  :where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table td::before {
+  :where(.alfa-app) table td::before {
     /*
     * aria-label has no advantage, it won't be read inside a table
     content: attr(aria-label);
@@ -81,7 +81,7 @@
     text-transform: uppercase;
   }
 
-  :where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) table td:last-child {
+  :where(.alfa-app) table td:last-child {
     border-bottom: 0;
   }
 }
@@ -94,7 +94,7 @@
 /* User actions: `action` means an interactive command, variants state
    visual priority, data-action carries behavior.
    Scoped to the component root: templates override freely, tokens theme it. */
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action {
+:where(.alfa-app) .action {
     display: inline-block;
     border: none;
     border-radius: var(--alfa-radius);
@@ -107,67 +107,67 @@
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action:disabled,
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.disabled {
+:where(.alfa-app) .action:disabled,
+:where(.alfa-app) .action.disabled {
     opacity: 0.5;
     cursor: not-allowed;
     pointer-events: none;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.loading {
+:where(.alfa-app) .action.loading {
     opacity: 0.6;
     cursor: progress;
     pointer-events: none;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.block {
+:where(.alfa-app) .action.block {
     display: block;
     width: 100%;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.small {
+:where(.alfa-app) .action.small {
     padding: 4px 10px;
     font-size: 0.85rem;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.primary {
+:where(.alfa-app) .action.primary {
     background-color: var(--alfa-action-primary-bg);
     color: var(--alfa-action-primary-color);
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.primary:hover {
+:where(.alfa-app) .action.primary:hover {
     background-color: var(--alfa-action-primary-bg-hover);
     color: var(--alfa-action-primary-color);
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.secondary {
+:where(.alfa-app) .action.secondary {
     background-color: var(--alfa-action-secondary-bg);
     color: var(--alfa-action-secondary-color);
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.secondary:hover {
+:where(.alfa-app) .action.secondary:hover {
     background-color: var(--alfa-action-secondary-bg-hover);
     color: var(--alfa-action-secondary-color);
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.danger {
+:where(.alfa-app) .action.danger {
     background-color: var(--alfa-action-danger-bg);
     color: var(--alfa-action-danger-color);
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .action.danger:hover {
+:where(.alfa-app) .action.danger:hover {
     background-color: var(--alfa-action-danger-bg-hover);
     color: var(--alfa-action-danger-color);
 }
 
 /* Validation feedback inside component markup: the storefront's own error
    look; validate.css carries the template-agnostic fallback. */
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .field-error {
+:where(.alfa-app) .field-error {
     color: var(--alfa-error-color);
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .form-control.invalid,
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .form-select.invalid {
+:where(.alfa-app) .form-control.invalid,
+:where(.alfa-app) .form-select.invalid {
     border-color: var(--alfa-error-color);
 }
 
@@ -178,7 +178,7 @@
    product's gallery (item.js): a plain chevron button, rectangular, its corners the storefront's radius token, no
    circle and no shadow, on the surface colour, absolute in the slider, which is its positioning context. At the end
    of the track it stays in the tab order, dimmed. The lightbox's arrows take the same look below. */
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .slider-arrow {
+:where(.alfa-app) .slider-arrow {
     position: absolute;
     top: 50%;
     z-index: 2;
@@ -195,29 +195,29 @@
     cursor: pointer;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .slider-arrow-prev {
+:where(.alfa-app) .slider-arrow-prev {
     inset-inline-start: 0.25rem;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .slider-arrow-next {
+:where(.alfa-app) .slider-arrow-next {
     inset-inline-end: 0.25rem;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .slider-arrow svg {
+:where(.alfa-app) .slider-arrow svg {
     width: 1.25rem;
     height: 1.25rem;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .slider-arrow svg:dir(rtl) {
+:where(.alfa-app) .slider-arrow svg:dir(rtl) {
     scale: -1 1;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .slider-arrow[aria-disabled="true"] {
+:where(.alfa-app) .slider-arrow[aria-disabled="true"] {
     opacity: 0.4;
     cursor: default;
 }
 
-:where(#alfa-app, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products) .slider-arrow:focus-visible {
+:where(.alfa-app) .slider-arrow:focus-visible {
     outline: 2px solid var(--alfa-selected);
     outline-offset: 2px;
 }

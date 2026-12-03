@@ -1,32 +1,32 @@
 /* item prices subform */
 
-:where(#alfa-app) .prices-subform .subform-repeatable-group{
+:where(.alfa-app) .prices-subform .subform-repeatable-group{
     display: flex;
     flex-wrap: wrap;
 }
 
-:where(#alfa-app) .prices-subform .control-group{
+:where(.alfa-app) .prices-subform .control-group{
     display: flex;
     flex-direction: column;
 }
 
-:where(#alfa-app) .prices-subform .control-label{
+:where(.alfa-app) .prices-subform .control-label{
     padding: 0;
     margin: 0 5px;
 }
 
 /* order items subform */
-:where(#alfa-app) .order-items-subform .subform-repeatable-group{
+:where(.alfa-app) .order-items-subform .subform-repeatable-group{
     display: flex;
     flex-wrap: wrap;
 }
 
-:where(#alfa-app) .order-items-subform .control-group{
+:where(.alfa-app) .order-items-subform .control-group{
     display: flex;
     flex-direction: column;
 }
 
-:where(#alfa-app) .order-items-subform .control-label{
+:where(.alfa-app) .order-items-subform .control-label{
     padding: 0;
     margin: 0 5px;
 }
@@ -40,35 +40,35 @@
     margin-left:0;
     margin-right:0;
 }*/
-:where(#alfa-app) .table-mobile-responsive tbody td{
+:where(.alfa-app) .table-mobile-responsive tbody td{
     white-space: nowrap;
 }
 @media screen and (max-width: 992px) {
 
-    :where(#alfa-app) .table-mobile-responsive thead {
+    :where(.alfa-app) .table-mobile-responsive thead {
         display: none;
     }
 
-    :where(#alfa-app) .table-mobile-responsive tr {
+    :where(.alfa-app) .table-mobile-responsive tr {
         border-bottom: 3px solid var(--body-color, #000);
         display: block;
     }
 
-    :where(#alfa-app) .table-mobile-responsive td {
+    :where(.alfa-app) .table-mobile-responsive td {
         border-bottom: 1px solid var(--border-color, #ddd) !important;
         display: block;
         font-size: .8em;
         text-align: right;
     }
 
-    :where(#alfa-app) .table-mobile-responsive td::before {
+    :where(.alfa-app) .table-mobile-responsive td::before {
         content: attr(data-th);
         float: left;
         font-weight: bold;
         text-transform: uppercase;
     }
 
-    :where(#alfa-app) .table-mobile-responsive td:last-child {
+    :where(.alfa-app) .table-mobile-responsive td:last-child {
         border-bottom: 0;
     }
 }
@@ -76,31 +76,31 @@
 
 
 /* SHIPMENT COTS SUBFORM */
-:where(#alfa-app) .subform-repeatable.shrinked-repeatable-table thead th { width: 1% !important; }
-:where(#alfa-app) .subform-repeatable.shrinked-repeatable-table tbody td .controls { min-width:auto !important;max-width: 100px !important; }
+:where(.alfa-app) .subform-repeatable.shrinked-repeatable-table thead th { width: 1% !important; }
+:where(.alfa-app) .subform-repeatable.shrinked-repeatable-table tbody td .controls { min-width:auto !important;max-width: 100px !important; }
 
 /* Items list "Available" cell: the salable number and its status badge read as
  * one value, so they must not wrap apart at narrow widths. */
-:where(#alfa-app) .availability {
+:where(.alfa-app) .availability {
     display: inline-flex;
     align-items: baseline;
     gap: 0.35rem;
     white-space: nowrap;
 }
 
-:where(#alfa-app) .availability .badge {
+:where(.alfa-app) .availability .badge {
     font-weight: 500;
 }
 
 /* Derived read-out, not a field: muted so it never reads as something the
  * merchant forgot to make editable. */
-:where(#alfa-app) .availability-value {
+:where(.alfa-app) .availability-value {
     color: var(--secondary-color, #566370);
 }
 
 /* The figure and its badge are one value and must not wrap apart; the safety
  * note sits on the line beneath, like every other qualified cell. */
-:where(#alfa-app) .availability-line {
+:where(.alfa-app) .availability-line {
     display: inline-flex;
     align-items: baseline;
     gap: 0.35rem;
@@ -111,34 +111,34 @@
  * beneath it. Side by side, a long SKU and its "3 variants" note compete for a
  * narrow column and wrap mid-phrase; stacked, the value always reads first.
  * One pattern for every cell that qualifies its number or code. */
-:where(#alfa-app) .cell {
+:where(.alfa-app) .cell {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     line-height: 1.3;
 }
 
-:where(#alfa-app) .cell-meta {
+:where(.alfa-app) .cell-meta {
     font-size: 0.78rem;
     color: var(--secondary-color, #566370);
 }
 
 /* The inline-edit marker is a full-width flex box; inside a stacked cell it
  * must still span the column so the pencil keeps its position. */
-:where(#alfa-app) .cell > .editable {
+:where(.alfa-app) .cell > .editable {
     align-self: stretch;
 }
 
 /* A product's price in the products list and in its price window (layouts/prices/figure.php): on sale, the price
  * before the sale struck through and muted, then the price paid; a range whose variants are partly on sale carries a
  * small mark. The word sale is for screen readers and the title alone. */
-:where(#alfa-app) .item-price .price-was {
+:where(.alfa-app) .item-price .price-was {
     margin-inline-end: 0.25em;
     color: var(--secondary-color, #566370);
     text-decoration: line-through;
 }
 
-:where(#alfa-app) .item-price .price-sale-mark {
+:where(.alfa-app) .item-price .price-sale-mark {
     display: inline-block;
     margin-inline-start: 0.3em;
     padding: 0 0.3em;
@@ -155,7 +155,7 @@
  * separates stock from shipping from purchase limits without fragmenting it
  * into competing boxes. The rules are spacer fields in forms/item.xml, so the
  * hairline has to escape the label column Joomla renders a spacer into. */
-:where(#alfa-app) .group-rule {
+:where(.alfa-app) .group-rule {
     margin: 1.5rem 0 1rem;
     border: 0;
     border-top: 1px solid var(--border-color, #dee2e6);
@@ -165,23 +165,23 @@
 /* Atum renders a spacer into the 240px label column and caps its hr at 380px
  * (.control-group .control-label, .spacer hr). Both selectors have to be
  * out-specified for the rule to read as a divider rather than a stray dash. */
-:where(#alfa-app) .control-group.field-spacer > .control-label {
+:where(.alfa-app) .control-group.field-spacer > .control-label {
     inline-size: 100%;
     max-inline-size: 100%;
     padding-inline: 0;
 }
 
-:where(#alfa-app) .field-spacer > .controls {
+:where(.alfa-app) .field-spacer > .controls {
     display: none;
 }
 
-:where(#alfa-app) .spacer hr.group-rule {
+:where(.alfa-app) .spacer hr.group-rule {
     inline-size: 100%;
 }
 
 /* Identity: three machine codes reading as one line, like the Studio's grid.
  * The template just renders the fieldset; the columns are this rule. */
-:where(#alfa-app) .identity-grid {
+:where(.alfa-app) .identity-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
     gap: 0 1.5rem;
@@ -192,35 +192,35 @@
  * product page, at the place chosen in the row; elsewhere the row says so instead of a select that would change
  * nothing, and follows the place selects as they change. The root class keeps the weight that out-weighs Atum's
  * .form-select. */
-:where(#alfa-app) .product-labels .positions {
+:where(.alfa-app) .product-labels .positions {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: .25rem .5rem;
     align-items: center;
 }
 
-:where(#alfa-app) .product-labels .corner-select {
+:where(.alfa-app) .product-labels .corner-select {
     display: none;
 }
 
-:where(#alfa-app) .product-labels tr:has(.position-select option[data-slot="image"]:checked) .corner-select {
+:where(.alfa-app) .product-labels tr:has(.position-select option[data-slot="image"]:checked) .corner-select {
     display: block;
 }
 
-:where(#alfa-app) .product-labels tr:has(.position-select option[data-slot="image"]:checked) .corner-none {
+:where(.alfa-app) .product-labels tr:has(.position-select option[data-slot="image"]:checked) .corner-none {
     display: none;
 }
 
 /* The Products list: the labels a product carries, as chips under its name (layouts/item/labels.php). One the
  * storefront does not show now is faded. */
-:where(#alfa-app) .label-chips {
+:where(.alfa-app) .label-chips {
     display: flex;
     flex-wrap: wrap;
     gap: .25rem;
     margin-block-start: .25rem;
 }
 
-:where(#alfa-app) .label-chips .not-now {
+:where(.alfa-app) .label-chips .not-now {
     opacity: .5;
 }
 
@@ -228,7 +228,7 @@
    Scoped to the builder root so nothing leaks into the rest of the admin.
    The point of the layout is that a condition reads as one sentence:
    "Match by [Categories] [is one of] [Footwear]". */
-:where(#alfa-app) .conditions .condition-group {
+:where(.alfa-app) .conditions .condition-group {
     border: 1px solid var(--border-color, #dfe3e8);
     border-radius: .35rem;
     padding: .75rem;
@@ -236,7 +236,7 @@
     background: var(--card-bg, #fff);
 }
 
-:where(#alfa-app) .conditions .condition-group-head {
+:where(.alfa-app) .conditions .condition-group-head {
     display: flex;
     align-items: center;
     gap: .5rem;
@@ -244,23 +244,23 @@
     margin-bottom: .5rem;
 }
 
-:where(#alfa-app) .conditions .condition-group-head label {
+:where(.alfa-app) .conditions .condition-group-head label {
     margin: 0;
     font-weight: 600;
     white-space: nowrap;
 }
 
-:where(#alfa-app) .conditions .condition-group-head input[type="number"] {
+:where(.alfa-app) .conditions .condition-group-head input[type="number"] {
     width: 6rem;
     flex: 0 0 auto;
 }
 
-:where(#alfa-app) .conditions .condition-group-hint {
+:where(.alfa-app) .conditions .condition-group-hint {
     font-size: .85em;
     color: var(--secondary-color, #6c757d);
 }
 
-:where(#alfa-app) .conditions .condition-row {
+:where(.alfa-app) .conditions .condition-row {
     display: flex;
     align-items: center;
     gap: .5rem;
@@ -268,28 +268,28 @@
     padding: .4rem 0;
 }
 
-:where(#alfa-app) .conditions .condition-row + .condition-row {
+:where(.alfa-app) .conditions .condition-row + .condition-row {
     border-top: 1px dashed var(--border-color, #dfe3e8);
 }
 
-:where(#alfa-app) .conditions .condition-lead {
+:where(.alfa-app) .conditions .condition-lead {
     font-weight: 600;
     white-space: nowrap;
 }
 
-:where(#alfa-app) .conditions .condition-row select:not([multiple]) {
+:where(.alfa-app) .conditions .condition-row select:not([multiple]) {
     width: auto;
     flex: 0 0 auto;
 }
 
 /* The values picker takes the slack: it is the part with real content. */
-:where(#alfa-app) .conditions .condition-values {
+:where(.alfa-app) .conditions .condition-values {
     flex: 1 1 18rem;
     min-width: 12rem;
 }
 
 /* Groups are ANDed; say so between them rather than in a paragraph above. */
-:where(#alfa-app) .conditions .condition-group + .condition-group::before {
+:where(.alfa-app) .conditions .condition-group + .condition-group::before {
     content: attr(data-and-label);
     display: block;
     margin: -1.15rem 0 .5rem;
@@ -307,7 +307,7 @@
    text turns white on it: the refunds on an order become unreadable the moment
    an admin switches to dark. The subtle pair flips together, so it stays legible
    in both. */
-:where(#alfa-app) tr.row-refund > * {
+:where(.alfa-app) tr.row-refund > * {
     --table-bg: var(--warning-bg-subtle, #fff3cd);
     --table-color: var(--warning-text-emphasis, #664d03);
     background-color: var(--warning-bg-subtle, #fff3cd);
@@ -333,7 +333,7 @@
    text and no background, i.e. invisible on a light page. Defining it with the
    stylesheet both screens load is the fix; the pair is solid purple on white in
    either colour scheme, so it needs no dark variant. */
-:where(#alfa-app) .badge.bg-purple {
+:where(.alfa-app) .badge.bg-purple {
     background-color: #6f42c1 !important;
     color: #fff;
 }
@@ -348,25 +348,25 @@
    so this one field, which renders N selects, was confined to a single 263px
    column and stacked them vertically no matter what it did inside. The cell that
    holds them spans the whole row instead; everything below is then free to flow. */
-:where(#alfa-app) .js-stools-container-filters:has(.item-field-filters) .js-stools-field-filter:has(> .item-field-filters),
-:where(#alfa-app) .js-stools-field-filter:has(> .item-field-filters) {
+:where(.alfa-app) .js-stools-container-filters:has(.item-field-filters) .js-stools-field-filter:has(> .item-field-filters),
+:where(.alfa-app) .js-stools-field-filter:has(> .item-field-filters) {
     grid-column: 1 / -1;
 }
 
-:where(#alfa-app) .item-field-filters {
+:where(.alfa-app) .item-field-filters {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 0.75rem;
     inline-size: 100%;
 }
 
-:where(#alfa-app) .item-field-filter {
+:where(.alfa-app) .item-field-filter {
     flex: 1 1 12rem;
     min-inline-size: 12rem;
     max-inline-size: 20rem;
 }
 
-:where(#alfa-app) .item-field-filter-label {
+:where(.alfa-app) .item-field-filter-label {
     display: block;
     margin-bottom: 0.15rem;
     font-size: var(--alfa-filter-label-size, 0.8125rem);
@@ -374,8 +374,8 @@
 }
 
 /* The choices.js shell the fancy-select renders must not overflow its column. */
-:where(#alfa-app) .item-field-filter .choices,
-:where(#alfa-app) .item-field-filter .choices__inner {
+:where(.alfa-app) .item-field-filter .choices,
+:where(.alfa-app) .item-field-filter .choices__inner {
     inline-size: 100%;
     max-inline-size: 100%;
 }
@@ -384,7 +384,7 @@
    uses (see sidebar.css), so a button can carry a real Alfa menu icon instead of a
    font glyph and still follow the text colour in light and dark. The file arrives
    as --alfa-icon on the element, exactly as the sidebar layout sets it. */
-:where(#alfa-app) .icon {
+:where(.alfa-app) .icon {
     display: inline-block;
     inline-size: 1em;
     block-size: 1em;
@@ -400,11 +400,11 @@
    popup, so its styling is shared too: one search box that looks the same on
    both screens, overridable in one place.
    */
-:where(#alfa-app) .product-search-container {
+:where(.alfa-app) .product-search-container {
     position: relative;
 }
 
-:where(#alfa-app) .product-search-results {
+:where(.alfa-app) .product-search-results {
     position: absolute;
     z-index: 1050;
     width: 100%;
@@ -417,46 +417,46 @@
     display: none;
 }
 
-:where(#alfa-app) .product-search-results.show {
+:where(.alfa-app) .product-search-results.show {
     display: block;
 }
 
-:where(#alfa-app) .product-result {
+:where(.alfa-app) .product-result {
     padding: 10px 14px;
     cursor: pointer;
     border-bottom: 1px solid var(--border-color-translucent, #f0f0f0);
     transition: background .15s;
 }
 
-:where(#alfa-app) .product-result:hover {
+:where(.alfa-app) .product-result:hover {
     background-color: var(--secondary-bg, #f8f9fa);
 }
 
-:where(#alfa-app) .product-result:last-child {
+:where(.alfa-app) .product-result:last-child {
     border-bottom: none;
 }
 
-:where(#alfa-app) .product-result-name {
+:where(.alfa-app) .product-result-name {
     font-weight: 600;
     color: var(--emphasis-color, #212529);
 }
 
-:where(#alfa-app) .product-result-meta {
+:where(.alfa-app) .product-result-meta {
     font-size: .85em;
     color: var(--secondary-color, #6c757d);
     margin-top: 2px;
 }
 
-:where(#alfa-app) .product-result-price {
+:where(.alfa-app) .product-result-price {
     font-weight: 600;
     color: var(--success-text-emphasis, #198754);
 }
 
-:where(#alfa-app) .product-result-stock.low {
+:where(.alfa-app) .product-result-stock.low {
     color: #dc3545;
 }
 
-:where(#alfa-app) .search-spinner {
+:where(.alfa-app) .search-spinner {
     display: none;
     position: absolute;
     right: 12px;
@@ -464,18 +464,18 @@
     transform: translateY(-50%);
 }
 
-:where(#alfa-app) .search-spinner.show {
+:where(.alfa-app) .search-spinner.show {
     display: block;
 }
 
-:where(#alfa-app) .no-results {
+:where(.alfa-app) .no-results {
     padding: 20px;
     text-align: center;
     color: var(--secondary-color, #6c757d);
     font-style: italic;
 }
 
-:where(#alfa-app) .selected-product-header {
+:where(.alfa-app) .selected-product-header {
     background: var(--tertiary-bg, #f8f9fa);
     border: 1px solid var(--border-color, #dee2e6);
     border-radius: 6px;
@@ -501,7 +501,7 @@
  * Scoped to this panel on purpose. A global `details { margin: 0 }` would
  * flatten every standalone accordion in the administrator to fix one card.
  */
-:where(#alfa-app) #reconciliation-panel > details {
+:where(.alfa-app) #reconciliation-panel > details {
     margin: 0;
     padding: 0;
     background: none;
@@ -511,12 +511,12 @@
 
 /* The summary carries the card header, so it takes the card's own radius and
    loses the marker indent Atum's list-item display adds. */
-:where(#alfa-app) #reconciliation-panel > details > summary {
+:where(.alfa-app) #reconciliation-panel > details > summary {
     border-radius: calc(0.25rem - 1px) calc(0.25rem - 1px) 0 0;
 }
 
 /* Closed: the header is the whole card, so it must round at the bottom too. */
-:where(#alfa-app) #reconciliation-panel > details:not([open]) > summary {
+:where(.alfa-app) #reconciliation-panel > details:not([open]) > summary {
     border-bottom: 0;
     border-radius: calc(0.25rem - 1px);
 }
@@ -527,7 +527,7 @@
  * header, the steps and "Check connection" open under it. The caret stands in
  * for the marker the flex summary drops.
  */
-:where(#alfa-app) .checkup > details {
+:where(.alfa-app) .checkup > details {
     margin: 0;
     padding: 0;
     background: none;
@@ -535,32 +535,32 @@
     border-radius: 0;
 }
 
-:where(#alfa-app) .checkup > details > summary {
+:where(.alfa-app) .checkup > details > summary {
     cursor: pointer;
     list-style: none;
     border-radius: calc(0.25rem - 1px) calc(0.25rem - 1px) 0 0;
 }
 
-:where(#alfa-app) .checkup > details > summary::-webkit-details-marker {
+:where(.alfa-app) .checkup > details > summary::-webkit-details-marker {
     display: none;
 }
 
-:where(#alfa-app) .checkup > details:not([open]) > summary {
+:where(.alfa-app) .checkup > details:not([open]) > summary {
     border-bottom: 0;
     border-radius: calc(0.25rem - 1px);
 }
 
-:where(#alfa-app) .checkup .checkup-caret {
+:where(.alfa-app) .checkup .checkup-caret {
     display: inline-block;
     transition: transform 0.15s ease-in-out;
 }
 
-:where(#alfa-app) .checkup > details:not([open]) .checkup-caret {
+:where(.alfa-app) .checkup > details:not([open]) .checkup-caret {
     transform: rotate(-90deg);
 }
 
 @media (prefers-reduced-motion: reduce) {
-    :where(#alfa-app) .checkup .checkup-caret {
+    :where(.alfa-app) .checkup .checkup-caret {
         transition: none;
     }
 }
@@ -583,55 +583,55 @@
  * every iframe modal alone. Twelve inline modals in this component were
  * affected, not one.
  */
-:where(#alfa-app) .joomla-modal:not([data-iframe]) .modal-body {
+:where(.alfa-app) .joomla-modal:not([data-iframe]) .modal-body {
     padding: 1rem;
 }
 
 /* The administrator's main column may shrink below its content, so a wide list
    scrolls inside its own .table-responsive box instead of moving the whole page
    sideways (the template's column keeps the width of its widest content). */
-:where(#alfa-app) .com_alfa #wrapper > .container-main {
+:where(.alfa-app) .com_alfa #wrapper > .container-main {
     min-width: 0;
 }
 
 /* The box also holds what its cells position (the sort links' hidden captions),
    so nothing in the table widens the page. */
-:where(#alfa-app) .com_alfa .table-responsive {
+:where(.alfa-app) .com_alfa .table-responsive {
     position: relative;
 }
 
 /* The Columns chooser Joomla puts above a list table sits inside that box: while
    its menu is open the box shows the menu whole instead of cutting it off. */
-:where(#alfa-app) .com_alfa .table-responsive:has(> .dropdown .dropdown-menu.show) {
+:where(.alfa-app) .com_alfa .table-responsive:has(> .dropdown .dropdown-menu.show) {
     overflow: visible;
 }
 
 /* A raw stored value (a path, a key, a transaction id, a SKU): it wraps inside its
    cell at any character instead of widening the table and the page. */
-:where(#alfa-app) .com_alfa .raw-value {
+:where(.alfa-app) .com_alfa .raw-value {
     overflow-wrap: anywhere;
 }
 
 /* Tools > Reset to default: three columns of fixed widths, so a long stored value
    wraps inside its cell (raw-value) instead of widening the table and the page. */
-:where(#alfa-app) .resetdefaults-page .changes {
+:where(.alfa-app) .resetdefaults-page .changes {
     table-layout: fixed;
     width: 100%;
 }
 
-:where(#alfa-app) .resetdefaults-page .changes th:first-child {
+:where(.alfa-app) .resetdefaults-page .changes th:first-child {
     width: 30%;
 }
 
 
-:where(#alfa-app) .resetdefaults-page .changes .values {
+:where(.alfa-app) .resetdefaults-page .changes .values {
     margin: 0.25rem 0 0;
     padding: 0;
     list-style: none;
 }
 
 /* A value read as one, never broken inside itself (a date and its time): Tools > Tasks' "Next try after" date. */
-:where(#alfa-app) .nowrap {
+:where(.alfa-app) .nowrap {
     white-space: nowrap;
 }
 
@@ -642,33 +642,33 @@
    under the row. The headings give way, but a heading kept on purpose (fold-keep, the select-all box); each cell
    that needs its heading says it above its value (data-cell-label). From 480 px up the table is as it was. */
 @media (max-width: 479.98px) {
-    :where(#alfa-app) .fold > thead > tr > :not(.fold-keep) {
+    :where(.alfa-app) .fold > thead > tr > :not(.fold-keep) {
         display: none;
     }
 
-    :where(#alfa-app) .fold > thead > tr,
-    :where(#alfa-app) .fold > tbody > tr {
+    :where(.alfa-app) .fold > thead > tr,
+    :where(.alfa-app) .fold > tbody > tr {
         display: flex;
         flex-wrap: wrap;
     }
 
-    :where(#alfa-app) .fold > tbody > tr > td {
+    :where(.alfa-app) .fold > tbody > tr > td {
         display: block;
         flex: 1 1 auto;
         min-width: 0;
         overflow-wrap: break-word;
     }
 
-    :where(#alfa-app) .fold > tbody > tr > .fold-line {
+    :where(.alfa-app) .fold > tbody > tr > .fold-line {
         flex-basis: 100%;
     }
 
     /* A row's buttons wrap inside their line rather than run past the screen. */
-    :where(#alfa-app) .fold .fold-line .btn-group {
+    :where(.alfa-app) .fold .fold-line .btn-group {
         flex-wrap: wrap;
     }
 
-    :where(#alfa-app) .fold [data-cell-label]::before {
+    :where(.alfa-app) .fold [data-cell-label]::before {
         content: attr(data-cell-label);
         display: block;
         font-size: 0.75rem;
@@ -684,21 +684,19 @@
     --alfa-anchor-offset: calc(59px + 1.5rem);
 }
 
-#alfa-app [id]:target,
-:where(#alfa-app) .tools-page [id]:target,
-:where(#alfa-app) .audit-report [id]:target {
+:where(.alfa-app) [id]:target {
     scroll-margin-top: var(--alfa-anchor-offset);
 }
 
 /* Order builder: one page of sections. Each section stands apart from the next by
    space and a rule, and an address with a section's id (the page reopens at the
    section a form posted from) lands below the sticky toolbar, not under it. */
-:where(#alfa-app) .builder-section {
+:where(.alfa-app) .builder-section {
     margin-bottom: 2rem;
     scroll-margin-top: var(--alfa-anchor-offset);
 }
 
-:where(#alfa-app) .builder-section + .builder-section {
+:where(.alfa-app) .builder-section + .builder-section {
     padding-top: 1.5rem;
     border-top: 1px solid var(--template-bg-dark-7, var(--bs-border-color));
 }
@@ -707,37 +705,37 @@
    header, one block holding the title row (caret, title, count) and the description under it;
    the table opens under the header. The caret stands in for the marker the summary drops, and
    turns with the block. */
-:where(#alfa-app) .audit-report > details {
+:where(.alfa-app) .audit-report > details {
     margin: 0 0 1.5rem;
     padding: 0;
 }
 
-:where(#alfa-app) .audit-report > details > summary {
+:where(.alfa-app) .audit-report > details > summary {
     cursor: pointer;
     list-style: none;
     border-radius: calc(0.25rem - 1px) calc(0.25rem - 1px) 0 0;
 }
 
-:where(#alfa-app) .audit-report > details > summary::-webkit-details-marker {
+:where(.alfa-app) .audit-report > details > summary::-webkit-details-marker {
     display: none;
 }
 
-:where(#alfa-app) .audit-report > details:not([open]) > summary {
+:where(.alfa-app) .audit-report > details:not([open]) > summary {
     border-bottom: 0;
     border-radius: calc(0.25rem - 1px);
 }
 
-:where(#alfa-app) .audit-report .audit-caret {
+:where(.alfa-app) .audit-report .audit-caret {
     display: inline-block;
     transition: transform 0.15s ease-in-out;
 }
 
-:where(#alfa-app) .audit-report > details:not([open]) .audit-caret {
+:where(.alfa-app) .audit-report > details:not([open]) .audit-caret {
     transform: rotate(-90deg);
 }
 
 @media (prefers-reduced-motion: reduce) {
-    :where(#alfa-app) .audit-report .audit-caret {
+    :where(.alfa-app) .audit-report .audit-caret {
         transition: none;
     }
 }
@@ -748,30 +746,30 @@
  * and takes the same frame, drawn in that colour, so the three read as one set.
  * Atum's own alert rule names two classes, so this one names three to win.
  */
-:where(#alfa-app) .card-body .alert.integrity-block {
+:where(.alfa-app) .card-body .alert.integrity-block {
     border: 1px solid currentColor;
 }
 
 /* Item edit, the Preview control: Atum draws an external link glyph before every link that opens a new tab. The
    control's "In a new tab" choice carries its own icon, so the glyph stays out of this choice only. Joomla's toolbar is
-   drawn outside #alfa-app, so this rule names the choice itself. */
+   drawn outside the .alfa-app wrapper, so this rule names the choice itself. */
 #toolbar-preview a.button-preview-tab[target="_blank"]::before {
     content: none;
 }
 
 /* The webhook form's Topics tab: one box under the other, the line that says when the topic is told right under its
    name. */
-:where(#alfa-app) .topics .form-check + .form-check {
+:where(.alfa-app) .topics .form-check + .form-check {
     margin-top: 0.75rem;
 }
 
-:where(#alfa-app) .topics .form-text {
+:where(.alfa-app) .topics .form-text {
     margin-top: 0;
 }
 
 /* A delivery's change as it was told, folded in its row: the JSON wraps inside the cell and scrolls past a height,
    instead of widening the list. */
-:where(#alfa-app) .outbound-sent pre {
+:where(.alfa-app) .outbound-sent pre {
     max-height: 20rem;
     margin: 0.25rem 0 0;
     overflow: auto;
@@ -780,7 +778,7 @@
 }
 
 /* The webhook form's Deliveries tab: the deliveries list in a frame of its own, as tall as the screen allows. */
-:where(#alfa-app) .webhook-deliveries {
+:where(.alfa-app) .webhook-deliveries {
     display: block;
     width: 100%;
     height: 70vh;
