@@ -16,7 +16,6 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Access\Exception\NotAllowed;
-use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Session\Session;
@@ -100,7 +99,7 @@ class SetupController extends BaseController
         $answers = [];
 
         foreach ((array) $this->input->get('answer', [], 'array') as $name => $value) {
-            $answers[(string) $name] = (string) InputFilter::getInstance()->clean((string) $value, 'CMD');
+            $answers[(string) $name] = (string) $value;
         }
 
         $result = SetupHelper::provision(RequestScalar::cmd($this->input, 'check'), $answers);

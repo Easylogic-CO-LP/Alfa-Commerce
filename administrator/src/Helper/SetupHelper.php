@@ -18,10 +18,10 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Setup\CoreSetupProvider;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Log\Log;
@@ -362,16 +362,15 @@ final class SetupHelper
     }
 
     /**
-     * Owe a run of the checklist's job, due now, as the card's "Check again" and a fix do: a run waiting is joined.
-     * Logged, never the caller's failure.
+     * Owe a run of the checklist's job, due now, as the card's "Check again" and a fix do: a run waiting is joined
+     * (SetupChecklistStore::checkNow(), the REST API's Check again too). Logged, never the caller's failure.
      *
      * @since  2.3.0
      */
     public static function checkAgain(): void
     {
         try {
-            $queued = SetupChecklistStore::owe();
-            TaskStaff::dueNow(id: $queued->id);
+            SetupChecklistStore::checkNow();
         } catch (Throwable $e) {
             Log::add('SetupHelper: the checklist could not be queued: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
         }
@@ -518,14 +517,18 @@ final class SetupHelper
      * the provisioner's word.
      *
      * @param string $checkId The check id, e.g. `storefront.menu`.
-     * @param array<string, string> $answers The merchant's answers to the check's own questions.
+     * @param array<string, string> $answers The merchant's answers to the check's own questions, by name: each a value
+     *                                       of the question's list, kept as a command word (letters, digits, _ . -).
      *
-     * @return array{ok: bool, error: string}
+     * @return array{ok: bool, error: string, unknown: bool} unknown when no step of the checklist with a fix has the id.
      *
      * @since  2.0.0
      */
     public static function provision(string $checkId, array $answers = []): array
     {
+        $filter = InputFilter::getInstance();
+        $answers = array_map(static fn ($answer): string => (string) $filter->clean((string) $answer, 'CMD'), $answers);
+
         foreach (self::collect() as $check) {
             if ($check->id !== $checkId || !$check->canProvision()) {
                 continue;
@@ -536,18 +539,18 @@ final class SetupHelper
                 SetupChecklistStore::markStale();
                 self::checkAgain();
 
-                return ['ok' => true, 'error' => ''];
+                return ['ok' => true, 'error' => '', 'unknown' => false];
             } catch (Throwable $e) {
                 // Whatever half-happened, the next run must look again.
                 SetupChecklistStore::markStale();
                 self::checkAgain();
                 Log::add('SetupHelper: provision ' . $checkId . ' failed: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
 
-                return ['ok' => false, 'error' => ErrorText::of($e)];
+                return ['ok' => false, 'error' => ErrorText::of($e), 'unknown' => false];
             }
         }
 
-        return ['ok' => false, 'error' => 'No provisionable check: ' . $checkId];
+        return ['ok' => false, 'error' => 'No provisionable check: ' . $checkId, 'unknown' => true];
     }
 
     /**

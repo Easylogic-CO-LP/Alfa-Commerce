@@ -25,7 +25,6 @@ use Alfa\Component\Alfa\Administrator\View\Tools\HtmlView as ToolsHtmlView;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
-use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
 use Throwable;
@@ -277,8 +276,7 @@ class TasksController extends BaseController
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        $key = RunnerCronKey::generate();
-        Tasks::log(entry: 'The web-cron key was replaced by user ' . (int) $user->id . '.', priority: Log::INFO);
+        $key = RunnerCronKey::replace(userId: (int) $user->id);
         $this->input->set('view', 'tools');
         $this->input->set('layout', 'default');
         // The view display() then renders is this one: it carries the key for this answer only.

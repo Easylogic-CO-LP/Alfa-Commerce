@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
+use Joomla\CMS\Uri\Uri;
 
 /**
  * The web cron's secret: 32 random bytes from a cryptographically secure generator, encoded for a URL. Only its
@@ -61,6 +63,34 @@ final class RunnerCronKey
         )->execute();
 
         return $key;
+    }
+
+    /**
+     * The Background tab's New address: a new key in place of the old one, which stops the address a web-cron service
+     * may be calling, written to the tasks log with who asked (never the key). Answers the new key: the only time it is
+     * seen.
+     *
+     * @param int $userId Who asked.
+     *
+     * @since  2.3.0
+     */
+    public static function replace(int $userId): string
+    {
+        $key = self::generate();
+        Tasks::log(entry: 'The web-cron key was replaced by user ' . $userId . '.', priority: Log::INFO);
+
+        return $key;
+    }
+
+    /**
+     * The web-cron address up to its key, the site's root first: the address a web-cron service calls is this and the
+     * key.
+     *
+     * @since  2.3.0
+     */
+    public static function addressPrefix(): string
+    {
+        return rtrim(Uri::root(), '/') . '/index.php?option=com_alfa&task=runner.cron&key=';
     }
 
     /**

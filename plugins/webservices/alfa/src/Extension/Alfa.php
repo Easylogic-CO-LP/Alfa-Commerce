@@ -433,6 +433,39 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
 
             // The Reservations screen's list (Inventory Movements: View).
             new Route(['GET'], 'v1/alfa/inventory/reservations', 'reservations.displayList', [], $defaults),
+
+            // The Tools page's own buttons (Use Maintenance Tools): a new web-cron address, the integrity Recheck, the
+            // download store's Check again and Export package.
+            new Route(['POST'], 'v1/alfa/runner/cron-key', 'maintenance.cronKey', [], $defaults),
+            new Route(['POST'], 'v1/alfa/integrity/recheck', 'maintenance.recheckIntegrity', [], $defaults),
+            new Route(['POST'], 'v1/alfa/downloads/protection/check', 'maintenance.checkDownloadStore', [], $defaults),
+            new Route(['GET'], 'v1/alfa/package', 'maintenance.exportPackage', [], $defaults),
+
+            // The bell: its notifications (Notifications: View), Mark read and Dismiss (and Mark read and dismiss).
+            new Route(['GET'], 'v1/alfa/notifications', 'notifications.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/notifications/:id/read', 'notifications.markRead', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/notifications/:id/dismiss', 'notifications.dismiss', ['id' => '\d+'], $defaults),
+
+            // The setup checklist: read (entry to Alfa Commerce), Check again, and a step ignored, shown again or fixed
+            // (Super User).
+            new Route(['GET'], 'v1/alfa/setup', 'setup.checklist', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/check', 'checks.setupChecklist', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/ignore', 'setup.ignore', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/show-again', 'setup.showAgain', [], $defaults),
+            new Route(['POST'], 'v1/alfa/setup/provision', 'setup.provision', [], $defaults),
+
+            // A payment method's checkup: Check connection (Payment Methods: Edit).
+            new Route(['POST'], 'v1/alfa/paymentmethods/:id/checkup', 'paymentcheckup.check', ['id' => '\d+'], $defaults),
+
+            // Tools > Security > API routes: every endpoint and who may call it (Use Maintenance Tools).
+            new Route(['GET'], 'v1/alfa/api-routes', 'maintenance.apiRoutes', [], $defaults),
+
+            // Tools > Reset to default: what it would change, and the reset (Use Maintenance Tools and Configure).
+            new Route(['GET'], 'v1/alfa/reset-defaults', 'maintenance.resetPreview', [], $defaults),
+            new Route(['POST'], 'v1/alfa/reset-defaults', 'maintenance.resetDefaults', [], $defaults),
+
+            // The Options' Permissions tab, read (core.admin): Joomla's PATCH v1/config/com_alfa writes it.
+            new Route(['GET'], 'v1/alfa/permissions', 'permissions.rules', [], $defaults),
         ]);
     }
 

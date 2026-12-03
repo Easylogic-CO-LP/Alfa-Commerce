@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaVersion;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Version;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Http\HttpFactory;
@@ -419,6 +420,48 @@ class IntegrityHelper
         } catch (Throwable) {
             // Best-effort: a stale badge for up to the TTL is harmless.
         }
+    }
+
+    /**
+     * The Security tab's Recheck: the cached verdict dropped and the check run now against the signed checksums, its
+     * verdict cached for the passive surfaces and the Security notification and tamper banner set from it
+     * (SyncHelper::applyIntegrityVerdict()), as a render of the Tools page does after it.
+     *
+     * @return array The fresh verdict, as {@see self::verifyAgainstOfficial()} answers it.
+     *
+     * @since  2.3.0
+     */
+    public static function recheck(): array
+    {
+        self::clearVerdictCache();
+        $verdict = self::cachedVerdict();
+        SyncHelper::applyIntegrityVerdict(verdict: $verdict);
+
+        return $verdict;
+    }
+
+    /**
+     * The Security tab's sentence for a verdict: the install matches the release, does not match it, is ahead of it,
+     * the list could not be read, or the list's signature or hash method failed. The release's version goes in where
+     * the sentence names it.
+     *
+     * @param array $verdict A verdict, as {@see self::verifyAgainstOfficial()} answers it.
+     * @param bool $html Whether the sentence goes into a page (the version escaped) or into plain text.
+     *
+     * @since  2.3.0
+     */
+    public static function verdictSentence(array $verdict, bool $html): string
+    {
+        $version = (string) ($verdict['officialVersion'] ?? '');
+        $version = $html ? htmlspecialchars($version, ENT_QUOTES, 'UTF-8') : $version;
+
+        return match ((string) ($verdict['status'] ?? 'unreachable')) {
+            'official' => Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_OK', $version),
+            'modified' => Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_MODIFIED', $version),
+            'ahead' => Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_AHEAD', $version),
+            'bad_signature' => Text::_(($verdict['reason'] ?? '') === 'unknown_hash' ? 'COM_ALFA_TOOLS_OFFICIAL_UNKNOWN_HASH' : 'COM_ALFA_TOOLS_OFFICIAL_BAD_SIG'),
+            default => Text::_('COM_ALFA_TOOLS_OFFICIAL_UNREACHABLE'),
+        };
     }
 
     /**

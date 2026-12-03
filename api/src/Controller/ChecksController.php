@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
+use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CartRetentionJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
@@ -27,7 +28,7 @@ use Throwable;
 
 /**
  * The background checks staff ask for now, each by the code its button runs and asking what it asks: the orders list's
- * Recheck reconciliation and the carts list's Purge. Each ask queues its job, or joins the one that waits or runs, due
+ * Recheck reconciliation, the carts list's Purge and the setup checklist's Check again. Each ask queues its job, or joins the one that waits or runs, due
  * now (TaskStaff::askNow()), and answers 202 with the task (Location names it, GET v1/alfa/tasks/{id} follows it).
  *
  * @since  2.3.0
@@ -53,7 +54,8 @@ class ChecksController extends ApiController
     protected $default_view = 'tasks';
 
     /**
-     * What each task asks, as its button: the reconciliation check Orders: View, the purge Carts: Delete.
+     * What each task asks, as its button: the reconciliation check Orders: View, the purge Carts: Delete, the setup
+     * checklist entry to Alfa Commerce (core.manage), as its card.
      *
      * @param string $task The task.
      *
@@ -64,6 +66,7 @@ class ChecksController extends ApiController
         return match ($task) {
             'reconciliation' => ApiTaskAccess::asks(AlfaHelper::permissionName(section: 'orders', action: 'view')),
             'purgeCarts' => ApiTaskAccess::asks(AlfaHelper::permissionName(section: 'carts', action: 'delete')),
+            'setupChecklist' => ApiTaskAccess::asks('core.manage'),
             default => null,
         };
     }
@@ -92,6 +95,19 @@ class ChecksController extends ApiController
     public function purgeCarts()
     {
         return $this->askNow(enqueue: static fn (): Enqueued => CartRetentionJob::enqueue(), label: 'COM_ALFA_TASKS_HANDLER_CART_RETENTION');
+    }
+
+    /**
+     * POST v1/alfa/setup/check: the setup checklist's Check again (SetupChecklistStore::checkNow(), as the card's
+     * SetupHelper::checkAgain()). GET v1/alfa/setup reads the checklist once the task is done.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function setupChecklist()
+    {
+        return $this->askNow(enqueue: static fn (): Enqueued => SetupChecklistStore::checkNow(), label: 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST');
     }
 
     /**

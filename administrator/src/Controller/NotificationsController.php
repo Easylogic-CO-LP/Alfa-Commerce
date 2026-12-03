@@ -36,8 +36,8 @@ use Joomla\CMS\Session\Session;
  * A BaseController on purpose: an AdminController would also answer delete, publish,
  * check-in and reordering tasks that this store has no use for, guarded only by the
  * core permissions. Reading needs alfa.notifications.view; marking read and dismissing
- * need alfa.notifications.edit.state and a row the user is allowed to see. Writes go
- * through {@see NotificationHelper}.
+ * need alfa.notifications.edit.state and a row the user is allowed to see
+ * ({@see NotificationHelper::changeable()}). Writes go through {@see NotificationHelper}.
  *
  * @since  1.0.0
  */
@@ -120,9 +120,7 @@ class NotificationsController extends BaseController
     {
         $this->checkToken();
 
-        $row = NotificationHelper::find(id: (int) RequestScalar::int($this->input, 'id'));
-
-        $this->assertCanChange(row: $row);
+        $row = NotificationHelper::changeable(id: (int) RequestScalar::int($this->input, 'id'));
 
         if ($row !== null) {
             NotificationHelper::markRead(id: (int) $row->id, userId: (int) $this->app->getIdentity()->id);
@@ -142,9 +140,7 @@ class NotificationsController extends BaseController
         // 'request' so both the badge POST and the history-view GET link work (token still required).
         $this->checkToken('request');
 
-        $row = NotificationHelper::find(id: (int) RequestScalar::int($this->input, 'id'));
-
-        $this->assertCanChange(row: $row);
+        $row = NotificationHelper::changeable(id: (int) RequestScalar::int($this->input, 'id'));
 
         if ($row !== null) {
             NotificationHelper::dismiss(id: (int) $row->id);
@@ -190,25 +186,6 @@ class NotificationsController extends BaseController
     private function assertCanView(): void
     {
         if (!NotificationHelper::canView()) {
-            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
-        }
-    }
-
-    /**
-     * Guard: the current user may mark read and dismiss, and may see the row, when
-     * there is one. The id is only a number in the request; without the row check,
-     * anyone holding the permission could retire a notice meant for another group.
-     *
-     * @param object|null $row The notification from {@see NotificationHelper::find()}, or null.
-     *
-     *
-     * @throws NotAllowed When the permission is missing or the row is hidden from the user.
-     *
-     * @since  2.0.0
-     */
-    private function assertCanChange(?object $row): void
-    {
-        if (!NotificationHelper::canChangeState() || ($row !== null && !NotificationHelper::canSee(notification: $row))) {
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
     }

@@ -29,7 +29,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Throwable;
 
@@ -253,7 +252,7 @@ class HtmlView extends BaseHtmlView
         return [
             'lastTick' => $lastTick,
             'cli' => 'php ' . JPATH_ROOT . '/cli/joomla.php alfa:tasks:run',
-            'cron' => rtrim(Uri::root(), '/') . '/index.php?option=com_alfa&task=runner.cron&key=',
+            'cron' => RunnerCronKey::addressPrefix(),
             'keyKept' => $keyKept,
         ];
     }

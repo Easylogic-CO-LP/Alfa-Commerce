@@ -45,7 +45,9 @@
  *   [SP10] ★ gap 24, the order line popup's Preview: a dry run of an add (POST .../lines/preview) and of a change of
  *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
  *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
- *          order's line 404, an add without its product 400)
+ *          order's line 404, an add without its product 400). The run's line carries the whole-line authority and the
+ *          payable unit a placed line carries; the add names a product without combinations the order model's own
+ *          Preview prices for the order. A refusal is printed with its sentence
  *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
  *          task), meta.message saying which. The carts list's Purge (gap 34) deletes the shop's expired carts, so it
  *          is not asked: SP0 checks its route and its permission. The price check (gap 39) is tools-parity-rest-suite
@@ -55,6 +57,28 @@
  *          downloaded and added to the shop, so that is not asked
  *   [SP14] ★ gap 37, the reservations: listed newest first with what each holds and for what, as the Reservations
  *          screen lists them; filter[state] keeps that state only
+ *   [SP15] ★ gap 42, a new web-cron address: answered once, the web-cron task with the key the shop now keeps (by its
+ *          hash), and whether one was replaced. The shop's own key is put back after (its hash), so its address works
+ *          again
+ *   [SP16] ★ gap 44, the Tools page's Security buttons: Recheck answers the verdict checked now (status, sentence, the
+ *          files by kind, when); the download store's Check again its result (the warning and the server rule only for
+ *          a store exposed or unverified; the shop's own result put back after, as this run's process may not reach
+ *          the site as a browser does); Export package the archive, and the changed-only export the archive or the
+ *          page's refusal (409)
+ *   [SP17] ★ gap 47, the bell: two notifications of the run's own listed as the bell shows them; Mark read records the
+ *          reader, Dismiss sends one to the history, one that cannot be dismissed refused (409) and kept; the bell no
+ *          longer lists the dismissed one, its history does; a scope that is not one 400, no notification 404
+ *   [SP18] ★ gap 48, the setup checklist: read as the card shows it; Check again 202 with its job; a step that is not
+ *          done ignored and shown again; refused: a step not on the checklist, none named, a fix no step has (422), a
+ *          required step ignored (409). The stored list of ignored steps is put back after; no fix is run
+ *   [SP19] ★ gap 50, a payment method's Check connection on a Standard method (offline, writes nothing): its steps
+ *          or the notice; refused: a variant that is not one (422), a method that does not exist (404)
+ *   [SP20] ★ gap 51, the API routes page: its report (counts, sources, endpoints with their permissions), its
+ *          filters, a filter that is a list refused (400)
+ *   [SP21] ★ gap 53, Reset to default: the list it shows before its confirmation; refused without a confirmation of
+ *          true (422). The reset itself is not run
+ *   [SP22] ★ gap 54, the Options' Permissions tab read: the rules stored (what PATCH v1/config/com_alfa takes),
+ *          every permission once with its title, each group with what it holds
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -90,6 +114,12 @@ CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
+use Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\SetupChecklistJob;
+use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Event\Payments\PaymentCheckupEvent;
+use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
@@ -200,11 +230,16 @@ $userInfoColumns = static fn (): array => array_map('strval', $oracle->setQuery(
 $fieldColumn = 'sp_' . strtolower($run) . '_note';
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => []];
+$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => [], 'notifications' => []];
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
 $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $since, $api, $fieldColumn, $userInfoColumns, $attentionBefore): void {
     $logged = [];
+
+    if ($owned['notifications'] !== []) {
+        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE id IN (" . implode(', ', array_map('intval', $owned['notifications'])) . ')')->execute();
+        $owned['notifications'] = [];
+    }
 
     foreach (array_map('intval', $owned['places']) as $place) {
         foreach ($placeTexts as $table) {
@@ -470,7 +505,10 @@ try {
             'created_by' => 0,
             'actor_name' => 'small parity ' . $run,
             'deduct_stock' => false,
-            'lines' => [['id_item' => $product, 'quantity' => 1, 'unit_price_tax_excl' => 25.0, 'unit_price_tax_incl' => 25.0, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
+            // The line as a priced line is placed: its whole-line authority and the unit a piece is paid, which a
+            // change of its quantity is judged by, as the order screen's lines carry them.
+            'lines' => [['id_item' => $product, 'quantity' => 1, 'unit_price_tax_excl' => 25.0, 'unit_price_tax_incl' => 25.0, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0,
+                'base_total_tax_excl' => 25.0, 'base_total_tax_incl' => 25.0, 'reference_total_tax_excl' => 25.0, 'reference_total_tax_incl' => 25.0, 'payable_unit' => 25.0]],
         ]);
         $owned['orders'][] = $orderId = (int) $made->orderId;
         $orderRoute = 'v1/alfa/orders/' . $orderId;
@@ -537,16 +575,47 @@ try {
         ], [['409 '], true, 404]);
 
         // [SP10] gap 24, the order line popup's Preview: a dry run of a line's add and of a change of the run's line.
+        // The add names a product the order screen can add as it stands: one without combinations to choose from that
+        // the order model's own Preview prices for this order (asked here in the process, a dry run too); a shop with
+        // none is judged by the change and the refusals.
         $line = $db->setQuery("SELECT id, id_combination, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id", 0, 1)->loadObject();
         $lineRows = static fn (): array => $oracle->setQuery("SELECT id, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id")->loadRowList() ?: [];
         $linesBefore = $lineRows();
-        $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $product, 'quantity' => 2] + ((int) ($line->id_combination ?? 0) > 0 ? ['id_combination' => (int) $line->id_combination] : []));
+        $screenModel = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
+        $addable = 0;
+
+        foreach ($db->setQuery(
+            "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id)"
+            . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_combinations` c WHERE c.item_id = i.id) ORDER BY i.id",
+            0,
+            20,
+        )->loadColumn() ?: [] as $candidate) {
+            try {
+                $screenModel->previewOrderItemLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => (int) $candidate, 'quantity' => 2, 'id_combination' => 0]);
+                $addable = (int) $candidate;
+
+                break;
+            } catch (\RuntimeException) {
+                // Not addable as it stands (a required option, no price for this order): the next one.
+            }
+        }
+
+        $refusal = static fn (array $answer): ?string => $answer['status'] === 200 ? null : $answer['status'] . ' ' . ApiCall::errorTitle($answer);
         $changePreview = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 3]);
-        check('[SP10] ★ gap 24: Preview of an add and of a change answer the columns the save would write and the figures the line would show; nothing written', [
-            $addPreview['status'], (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), $attributes($addPreview)['line_id'] ?? 'absent', ($attributes($addPreview)['display'] ?? []) !== [],
-            $changePreview['status'], (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
+        check('[SP10] ★ gap 24: Preview of a change answers the columns the save would write and the figures the line would show; nothing written', [
+            $refusal($changePreview), (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
             $lineRows() === $linesBefore,
-        ], [200, 2, null, true, 200, 3, (int) ($line->id ?? 0), true, true]);
+        ], [null, 3, (int) ($line->id ?? 0), true, true]);
+
+        if ($addable > 0) {
+            $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $addable, 'quantity' => 2]);
+            check('[SP10] ★ gap 24: Preview of an add answers the columns the save would write and the figures the line would show; nothing written', [
+                $refusal($addPreview), (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), (int) ($attributes($addPreview)['columns']['id_item'] ?? 0),
+                $attributes($addPreview)['line_id'] ?? 'absent', ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
+            ], [null, 2, $addable, null, true, true]);
+        } else {
+            echo "  note [SP10] no published product without combinations is priced for the run's order; the add's Preview is judged by its refusals\n";
+        }
 
         $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
         $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
@@ -615,6 +684,232 @@ try {
         array_values(array_unique(array_map(static fn (array $row): string => (string) ($row['attributes']['state'] ?? ''), $activeRows))),
     ], [200, 200, true, $rows === [] ? [] : ['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], $activeRows === [] ? [] : ['active']]);
 
+    // [SP15] gap 42, a new web-cron address. The shop keeps only its key's hash, so the hash written back after makes
+    // the shop's own address work again; with none before, none is left.
+    $metaValue = static fn (string $name): ?string => ($value = $oracle->setQuery('SELECT value FROM ' . $oracle->quoteName($p . 'alfa_meta') . ' WHERE name = ' . $oracle->quote($name))->loadResult()) === null ? null : (string) $value;
+    $putBack = static function (string $name, ?string $value) use ($db): void {
+        $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_meta') . ' WHERE name = ' . $db->quote($name))->execute();
+
+        if ($value !== null) {
+            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_meta') . ' (name, value) VALUES (' . $db->quote($name) . ', ' . $db->quote($value) . ')')->execute();
+        }
+    };
+    $keptHash = $metaValue(RunnerCronKey::META);
+
+    try {
+        $made = $ask('POST', 'v1/alfa/runner/cron-key');
+        $madeHash = $metaValue(RunnerCronKey::META);
+    } finally {
+        $putBack(RunnerCronKey::META, $keptHash);
+    }
+
+    parse_str((string) parse_url((string) ($attributes($made)['address'] ?? ''), PHP_URL_QUERY), $cronQuery);
+    check('[SP15] ★ gap 42: a new web-cron address, answered once: the web-cron task with the key now kept (by its hash), and whether one was replaced', [
+        $made['status'], $cronQuery['option'] ?? '', $cronQuery['task'] ?? '', $madeHash !== null && hash('sha256', (string) ($cronQuery['key'] ?? '')) === $madeHash,
+        $attributes($made)['replaced'] ?? null, (string) ($made['json']['meta']['message'] ?? '') !== '',
+    ], [200, 'com_alfa', 'runner.cron', true, $keptHash !== null, true]);
+    check('[SP15] the shop\'s own key is kept again', $metaValue(RunnerCronKey::META), $keptHash);
+
+    // [SP16] gap 44, the Tools page's Security buttons. The integrity verdict is the signed list's and the files', so it
+    // is kept, as the Tools page keeps it. The download store's check asks the web server from this run's own process,
+    // which may not reach the site as a browser does, so the result the shop had is put back after.
+    $integrity = $ask('POST', 'v1/alfa/integrity/recheck');
+    $verdict = $attributes($integrity);
+    check('[SP16] ★ gap 44: Recheck answers the verdict checked now: its status, the Security tab\'s sentence, the files by kind, when', [
+        $integrity['status'], \in_array($verdict['status'] ?? '', ['official', 'modified', 'ahead', 'unreachable', 'bad_signature'], true),
+        (string) ($verdict['sentence'] ?? '') !== '', \is_array($verdict['modified'] ?? null) && \is_array($verdict['missing'] ?? null) && \is_array($verdict['injected'] ?? null),
+        ($verdict['checked_at'] ?? null) !== null,
+    ], [200, true, true, true, true]);
+
+    $keptGuard = $metaValue(StoreProtection::META_RESULT);
+
+    try {
+        $guarded = $ask('POST', 'v1/alfa/downloads/protection/check');
+    } finally {
+        $putBack(StoreProtection::META_RESULT, $keptGuard);
+    }
+
+    $guard = $attributes($guarded);
+    $safe = \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_OUTSIDE], true);
+    check('[SP16] ★ the download store\'s Check again answers the result: its state, and the warning and the server rule only for a store exposed or unverified', [
+        $guarded['status'], \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_EXPOSED, StoreProtection::STATE_UNVERIFIED, StoreProtection::STATE_OUTSIDE], true),
+        ($guard['warning'] ?? null) === null, ($guard['rule'] ?? null) === null,
+    ], [200, true, $safe, $safe]);
+    check('[SP16] the shop\'s own result is kept again', $metaValue(StoreProtection::META_RESULT), $keptGuard);
+
+    $package = $ask('GET', 'v1/alfa/package');
+    $changedOnly = $ask('GET', 'v1/alfa/package?changed=1');
+    $nothingToExport = array_merge($sentences('COM_ALFA_TOOLS_CHANGED_NONE'), $sentences('COM_ALFA_TOOLS_CHANGED_UNVERIFIED'), $sentences('COM_ALFA_TOOLS_CHANGED_NOT_IN_PACKAGE'));
+    check('[SP16] ★ Export package: the archive (application/zip, a zip\'s bytes); the changed files only, an archive too or 409 with the page\'s sentence', [
+        $package['status'], $package['headers']['content-type'] ?? '', str_starts_with($package['body'], "PK\x03\x04"),
+        $changedOnly['status'] === 200 ? str_starts_with($changedOnly['body'], "PK\x03\x04") : \in_array(preg_replace('/ Nothing was saved\.$/', '', ApiCall::errorTitle($changedOnly)), $nothingToExport, true),
+    ], [200, 'application/zip', true, true]);
+    check('[SP16] a changed-only export is the archive or the page\'s refusal', \in_array($changedOnly['status'], [200, 409], true), true);
+
+    // [SP17] gap 47, the bell: two notifications of the run's own, shown to every manager, one that can be dismissed
+    // and one that cannot.
+    $notice = static function (int $dismissible) use ($db, $run, &$owned): int {
+        $row = (object) [
+            'dedup_key' => 'sp-' . strtolower($run) . '-' . $dismissible, 'notify_group' => '', 'severity' => 'info', 'title' => $run . ' notice ' . $dismissible,
+            'message' => $run . ' message', 'url' => 'index.php?option=com_alfa&view=dashboard', 'dismissible' => $dismissible, 'created' => gmdate('Y-m-d H:i:s'),
+        ];
+        $db->insertObject('#__alfa_notifications', $row, 'id');
+        $owned['notifications'][] = (int) $row->id;
+
+        return (int) $row->id;
+    };
+    $dismissibleNotice = $notice(1);
+    $lastingNotice = $notice(0);
+    // The run's two, by id: both are made in the same second, so the bell's order (severity, then the newest) is not
+    // what is judged here.
+    $mine = static function (array $answer) use ($dismissibleNotice, $lastingNotice): array {
+        $rows = array_map(
+            static fn (array $row): array => [(int) $row['id'], (string) ($row['attributes']['title'] ?? ''), $row['attributes']['dismissible'] ?? null, $row['attributes']['read'] ?? 'absent'],
+            array_values(array_filter((array) ($answer['json']['data'] ?? []), static fn (array $row): bool => \in_array((int) ($row['id'] ?? 0), [$dismissibleNotice, $lastingNotice], true))),
+        );
+        sort($rows);
+
+        return $rows;
+    };
+    $bell = $ask('GET', 'v1/alfa/notifications?filter[search]=' . rawurlencode($run . ' notice'));
+    check('[SP17] ★ gap 47: the bell lists the run\'s notifications as it shows them: title, whether each can be dismissed, unread', [$bell['status'], $mine($bell)], [200, [
+        [$dismissibleNotice, $run . ' notice 1', true, null], [$lastingNotice, $run . ' notice 0', false, null],
+    ]]);
+
+    $readAnswer = $ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/read');
+    $refusedDismiss = $ask('POST', 'v1/alfa/notifications/' . $lastingNotice . '/dismiss');
+    $dismissed = $ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/dismiss');
+    $stateOf = static fn (int $id): array => (array) $oracle->setQuery("SELECT readed IS NOT NULL AS was_read, readed_by > 0 AS reader, dismissed IS NOT NULL AS gone FROM `{$p}alfa_notifications` WHERE id = {$id}")->loadAssoc();
+    check('[SP17] ★ Mark read records the reader; Dismiss sends one to the history; one that cannot be dismissed refused (409, its sentence), kept', [
+        $readAnswer['status'], ($attributes($readAnswer)['read'] ?? null) !== null, $dismissed['status'], ($attributes($dismissed)['dismissed'] ?? null) !== null,
+        $errors($refusedDismiss), $refusedWith($refusedDismiss, 'COM_ALFA_API_NOTIFICATION_NOT_DISMISSIBLE'),
+        array_map('intval', $stateOf($dismissibleNotice)), array_map('intval', $stateOf($lastingNotice)),
+    ], [200, true, 200, true, ['409 '], true, ['was_read' => 1, 'reader' => 1, 'gone' => 1], ['was_read' => 0, 'reader' => 0, 'gone' => 0]]);
+
+    $active = $ask('GET', 'v1/alfa/notifications?filter[search]=' . rawurlencode($run . ' notice'));
+    $history = $ask('GET', 'v1/alfa/notifications?filter[scope]=history&filter[search]=' . rawurlencode($run . ' notice'));
+    $badScope = $ask('GET', 'v1/alfa/notifications?filter[scope]=nothing');
+    $noNotice = $ask('POST', 'v1/alfa/notifications/' . ($lastingNotice + 1000000) . '/read');
+    check('[SP17] the bell no longer lists the dismissed one, its history does; a scope that is not one 400, a notification that does not exist 404', [
+        array_column($mine($active), 0), array_column($mine($history), 0), $badScope['status'], $noNotice['status'],
+    ], [[$lastingNotice], [$dismissibleNotice, $lastingNotice], 400, 404]);
+
+    // [SP18] gap 48, the setup checklist. Its Check again keeps the checklist among the shop's derived facts, which its
+    // schedule writes anyway. A step ignored is shown again, and the stored list of ignored steps put back after. No
+    // fix is run: a fix makes site menu items and the like.
+    $checklist = $ask('GET', 'v1/alfa/setup');
+    $setup = $attributes($checklist);
+    $steps = (array) ($setup['steps'] ?? []);
+    check('[SP18] ★ gap 48: the checklist as the card shows it: where it stands, the counts, each step named and judged', [
+        $checklist['status'], \in_array($setup['state'] ?? '', ['never', 'running', 'complete', 'stale', 'failed'], true),
+        array_keys((array) ($setup['counts'] ?? [])),
+        array_values(array_filter($steps, static fn (array $step): bool => (string) ($step['label'] ?? '') === '' || !str_contains((string) ($step['owner'] ?? ''), '.')
+            || !\in_array($step['state'] ?? '', [SetupCheck::STATE_PASS, SetupCheck::STATE_WARN, SetupCheck::STATE_FAIL], true))),
+    ], [200, true, ['total', 'done', 'required', 'required_missing', 'recommended_missing', 'optional_missing', 'ignored'], []]);
+    check('[SP18] ★ Check again answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/setup/check'), SetupChecklistJob::NAME), [202, SetupChecklistJob::NAME, true, true, true]);
+
+    $ignorable = array_values(array_filter($steps, static fn (array $step): bool => !empty($step['ignorable']) && empty($step['ignored']) && ($step['state'] ?? '') !== SetupCheck::STATE_PASS))[0] ?? null;
+    $required = array_values(array_filter($steps, static fn (array $step): bool => ($step['tier'] ?? '') === SetupCheck::TIER_REQUIRED))[0] ?? null;
+    $keptIgnored = $metaValue(SetupHelper::IGNORED_META);
+    $stepOf = static fn (array $answer, array $step): ?array => array_values(array_filter(
+        (array) ($attributes($answer)['steps'] ?? []),
+        static fn (array $row): bool => $row['owner'] === $step['owner'] && $row['id'] === $step['id'],
+    ))[0] ?? null;
+
+    try {
+        if ($ignorable !== null) {
+            $ignoredAnswer = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
+            $shownAnswer = $ask('POST', 'v1/alfa/setup/show-again', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
+            check('[SP18] ★ a step that is not done ignored, then shown again: each answers the checklist with the step so', [
+                $ignoredAnswer['status'], $stepOf($ignoredAnswer, $ignorable)['ignored'] ?? null, $shownAnswer['status'], $stepOf($shownAnswer, $ignorable)['ignored'] ?? null,
+            ], [200, true, 200, false]);
+        } else {
+            echo "  note [SP18] no step of the checklist can be ignored now (every one is done, required or ignored); Ignore is judged by its refusals\n";
+        }
+
+        $unknownStep = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => 'core.com_alfa', 'check' => 'sp.' . strtolower($run)]);
+        $emptyIgnore = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => '']);
+        $unknownFix = $ask('POST', 'v1/alfa/setup/provision', ['check' => 'sp.' . strtolower($run)]);
+        $requiredIgnore = $required === null ? null : $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $required['owner'], 'check' => $required['id']]);
+        check('[SP18] refused: a step not on the checklist (422 /check), no step named (an empty owner and no check: 422 /owner, /check), a fix no step has (422 /check), a required step ignored (409, the card\'s sentence)', [
+            $errors($unknownStep), $errors($emptyIgnore), $errors($unknownFix), $requiredIgnore === null ? true : $refusedWith($requiredIgnore, 'COM_ALFA_SETUP_IGNORE_REQUIRED'),
+        ], [['422 /check'], ['422 /owner', '422 /check'], ['422 /check'], true]);
+    } finally {
+        $putBack(SetupHelper::IGNORED_META, $keptIgnored);
+    }
+
+    check('[SP18] the stored list of ignored steps is the shop\'s again', $metaValue(SetupHelper::IGNORED_META), $keptIgnored);
+
+    // [SP19] gap 50, a payment method's Check connection, on a method of the Standard plugin: offline, it asks no
+    // provider and writes nothing. A shop without one is judged by the refusals.
+    $standard = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_payments` WHERE type = 'standard'")->loadResult();
+
+    if ($standard > 0) {
+        $checkup = $ask('POST', 'v1/alfa/paymentmethods/' . $standard . '/checkup');
+        $card = $attributes($checkup);
+        $cardSteps = (array) ($card['steps'] ?? []);
+        check('[SP19] ★ gap 50: Check connection answers the card: its steps, each titled and judged, or the notice shown instead', [
+            $checkup['status'], $card['id'] ?? null, $card['variant'] ?? null,
+            $cardSteps === [] ? (string) ($card['notice'] ?? '') !== '' : $card['notice'] === null,
+            array_values(array_filter($cardSteps, static fn (array $step): bool => (string) ($step['title'] ?? '') === ''
+                || !\in_array($step['status'] ?? '', [PaymentCheckupEvent::DONE, PaymentCheckupEvent::TODO, PaymentCheckupEvent::FAILED, PaymentCheckupEvent::MANUAL, PaymentCheckupEvent::UNAVAILABLE], true)
+                || str_contains((string) ($step['help'] ?? ''), '<'))),
+        ], [200, $standard, 'general', true, []]);
+        $badVariant = $ask('POST', 'v1/alfa/paymentmethods/' . $standard . '/checkup', ['variant' => 'production']);
+        check('[SP19] a variant that is not one refused (422 /variant)', $errors($badVariant), ['422 /variant']);
+    } else {
+        echo "  note [SP19] the shop has no Standard payment method; Check connection is judged by its refusals\n";
+    }
+
+    $noMethod = $ask('POST', 'v1/alfa/paymentmethods/' . ((int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_payments`")->loadResult() + 1000000) . '/checkup');
+    check('[SP19] a method that does not exist 404', $noMethod['status'], 404);
+
+    // [SP20] gap 51, the API routes page: every endpoint and who may call it, read only.
+    $routesReport = $ask('GET', 'v1/alfa/api-routes');
+    $report = $attributes($routesReport);
+    $ownRoute = array_values(array_filter((array) ($report['endpoints'] ?? []), static fn (array $endpoint): bool => ($endpoint['pattern'] ?? '') === 'v1/alfa/api-routes'))[0] ?? null;
+    check('[SP20] ★ gap 51: the page\'s report: its counts, core first among the sources, and this route among the endpoints asking Use Maintenance Tools', [
+        $routesReport['status'], ($report['summary']['addresses'] ?? 0) > 0, $report['filtered'] ?? null, $report['sources'][0]['source'] ?? null,
+        $ownRoute === null ? null : [$ownRoute['methods'], array_column($ownRoute['permissions'], 'name')],
+        \count((array) ($report['endpoints'] ?? [])) === (int) ($report['summary']['addresses'] ?? -1),
+    ], [200, true, false, 'core', [['GET'], ['alfa.tools']], true]);
+    $searched = $attributes($ask('GET', 'v1/alfa/api-routes?filter[search]=API-ROUTES&filter[source]=core'));
+    $listFilter = $ask('GET', 'v1/alfa/api-routes?filter[search][]=x');
+    check('[SP20] the page\'s filters keep the endpoints (search any case, one source), the counts stay of every one; a filter that is a list 400', [
+        $searched['filtered'] ?? null, array_column((array) ($searched['endpoints'] ?? []), 'pattern'), $searched['summary']['addresses'] ?? null, $listFilter['status'],
+    ], [true, ['v1/alfa/api-routes'], $report['summary']['addresses'] ?? null, 400]);
+
+    // [SP21] gap 53, Reset to default: what it would change, and its refusals. The reset itself is not run: it gives the
+    // shop's Options back their defaults through Options save, which the catalogue follows.
+    $optionsBefore = (string) $oracle->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult();
+    $resetPreview = $ask('GET', 'v1/alfa/reset-defaults');
+    $resetList = $attributes($resetPreview);
+    check('[SP21] ★ gap 53: the list Reset to default shows before its confirmation: each Option by its key, now and after; each customer group with its display', [
+        $resetPreview['status'], \is_array($resetList['options'] ?? null), \is_array($resetList['groups'] ?? null),
+        array_values(array_filter((array) ($resetList['options'] ?? []), static fn (array $option): bool => (string) ($option['key'] ?? '') === '' || !\array_key_exists('current', $option) || !\array_key_exists('default', $option))),
+        array_values(array_filter((array) ($resetList['groups'] ?? []), static fn (array $group): bool => (int) ($group['id'] ?? 0) <= 0 || !\is_array($group['default']['display'] ?? null) || (int) ($group['default']['enable'] ?? -1) !== 0)),
+    ], [200, true, true, [], []]);
+    $noConfirm = $ask('POST', 'v1/alfa/reset-defaults', ['confirm' => 'yes']);
+    $emptyConfirm = $ask('POST', 'v1/alfa/reset-defaults', []);
+    check('[SP21] refused without a confirmation of true (422 /confirm), the Options as they were', [
+        $errors($noConfirm), $errors($emptyConfirm),
+        (string) $oracle->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult() === $optionsBefore,
+    ], [['422 /confirm'], ['422 /confirm'], true]);
+
+    // [SP22] gap 54, the Options' Permissions tab read: the rules as Alfa Commerce stores them, the shape Joomla's PATCH
+    // v1/config/com_alfa takes; every permission of the tab; each group and what it holds. Nothing is written.
+    $permissionsAnswer = $ask('GET', 'v1/alfa/permissions');
+    $tab = $attributes($permissionsAnswer);
+    $storedRules = json_decode((string) $oracle->setQuery("SELECT rules FROM `{$p}assets` WHERE name = 'com_alfa'")->loadResult(), true) ?: [];
+    $tabNames = array_column((array) ($tab['permissions'] ?? []), 'name');
+    $superGroups = array_values(array_filter((array) ($tab['groups'] ?? []), static fn (array $group): bool => !empty($group['super_users'])));
+    check('[SP22] ★ gap 54: the tab as it stands: the rules stored, every permission once with its title, each group with what it holds (a Super Users group every one)', [
+        $permissionsAnswer['status'], (array) ($tab['rules'] ?? []) == $storedRules,
+        \in_array('alfa.orders.view', $tabNames, true) && \in_array('alfa.tools', $tabNames, true), \count($tabNames) === \count(array_unique($tabNames)),
+        array_values(array_filter((array) ($tab['permissions'] ?? []), static fn (array $row): bool => (string) ($row['title'] ?? '') === '')),
+        $superGroups !== [] && array_values(array_filter($superGroups, static fn (array $group): bool => \count((array) $group['holds']) !== \count($tabNames))) === [],
+    ], [200, true, true, true, [], true]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -628,6 +923,23 @@ try {
         'POST v1/alfa/carts/purge' => ['checks.purgeCarts', ['alfa.carts.delete']],
         'POST v1/alfa/places/:id/regions' => ['places.loadRegions', ['alfa.places.create']],
         'GET v1/alfa/inventory/reservations' => ['reservations.displayList', ['alfa.inventorymovements.view']],
+        'POST v1/alfa/runner/cron-key' => ['maintenance.cronKey', ['alfa.tools']],
+        'POST v1/alfa/integrity/recheck' => ['maintenance.recheckIntegrity', ['alfa.tools']],
+        'POST v1/alfa/downloads/protection/check' => ['maintenance.checkDownloadStore', ['alfa.tools']],
+        'GET v1/alfa/package' => ['maintenance.exportPackage', ['alfa.tools']],
+        'GET v1/alfa/notifications' => ['notifications.displayList', ['alfa.notifications.view']],
+        'POST v1/alfa/notifications/:id/read' => ['notifications.markRead', ['alfa.notifications.view', 'alfa.notifications.edit.state']],
+        'POST v1/alfa/notifications/:id/dismiss' => ['notifications.dismiss', ['alfa.notifications.view', 'alfa.notifications.edit.state']],
+        'GET v1/alfa/setup' => ['setup.checklist', ['core.manage']],
+        'POST v1/alfa/setup/check' => ['checks.setupChecklist', ['core.manage']],
+        'POST v1/alfa/setup/ignore' => ['setup.ignore', ['core.admin']],
+        'POST v1/alfa/setup/show-again' => ['setup.showAgain', ['core.admin']],
+        'POST v1/alfa/setup/provision' => ['setup.provision', ['core.admin']],
+        'POST v1/alfa/paymentmethods/:id/checkup' => ['paymentcheckup.check', ['alfa.payments.edit']],
+        'GET v1/alfa/api-routes' => ['maintenance.apiRoutes', ['alfa.tools']],
+        'GET v1/alfa/reset-defaults' => ['maintenance.resetPreview', ['alfa.tools', 'core.admin']],
+        'POST v1/alfa/reset-defaults' => ['maintenance.resetDefaults', ['alfa.tools', 'core.admin']],
+        'GET v1/alfa/permissions' => ['permissions.rules', ['core.admin']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

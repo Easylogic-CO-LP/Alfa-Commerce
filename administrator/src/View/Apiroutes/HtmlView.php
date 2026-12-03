@@ -150,24 +150,11 @@ class HtmlView extends BaseHtmlView
             throw $e;
         }
 
-        $sources = ApiAddressListing::sources(addresses: $listing['addresses']);
+        $report = ApiAddressListing::report(listing: $listing, source: $chosen['source'], permission: $chosen['permission'], search: $chosen['search']);
         $this->activeFilters = array_filter($chosen, static fn (string $value): bool => $value !== '');
-        $this->filterForm = $this->filterForm(sources: $sources, titles: $listing['titles'], chosen: $chosen);
-        $shown = ApiAddressListing::filter(addresses: $listing['addresses'], source: $chosen['source'], permission: $chosen['permission'], search: $chosen['search']);
+        $this->filterForm = $this->filterForm(sources: $report['sources'], titles: $report['titles'], chosen: $chosen);
 
-        return [
-            'shown' => $shown,
-            'filtered' => $this->activeFilters !== [],
-            'summary' => ApiAddressListing::summary(addresses: $listing['addresses']),
-            'sections' => ApiAddressListing::sections(addresses: $listing['addresses'], shown: $shown, refused: $listing['refused'], unavailable: $listing['unavailable']),
-            'holders' => ApiAddressListing::holders(addresses: $shown),
-            'titles' => $listing['titles'],
-            'sources' => $sources,
-            'tokenGroups' => $listing['tokenGroups'],
-            'tokenPlugin' => $listing['tokenPlugin'],
-            'webservices' => $listing['webservices'],
-            'unreadable' => false,
-        ];
+        return $report + ['unreadable' => false];
     }
 
     /**
