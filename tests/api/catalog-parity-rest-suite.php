@@ -102,6 +102,9 @@ $container->alias('session', 'session.cli')
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
+// Joomla's own words, as the administrator loads them when it starts (CMSApplication::loadLibraryLanguage()): the
+// screens' controllers say a refusal in them (the list's Batch: JLIB_APPLICATION_ERROR_BATCH_FAILED with the refusal).
+$app->getLanguage()->load('lib_joomla', JPATH_ADMINISTRATOR);
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 
