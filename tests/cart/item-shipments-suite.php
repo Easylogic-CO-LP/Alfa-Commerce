@@ -55,7 +55,7 @@
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two published carriers of this run's own, admitted to everyone (the wildcard row on each scope), three
- * published, priced products that do not track stock, one product with three variant rows, two carts of this run's
+ * published, priced products in no category that do not track stock, one product with three variant rows, two carts of this run's
  * own and, for [IS17], a category of this run, a carrier that does not deliver it and a product in it, all written
  * inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The
  * first two carriers are made before the first question about methods: the method set is read once per process. The
@@ -233,11 +233,14 @@ try {
     $b = $carrier('B');
     check('fixture: two carriers of this run were made', $a > 0 && $b > 0 && $a !== $b, true);
 
-    // A published, priced product that does not track stock, on sale now.
+    // A published, priced product that does not track stock, on sale now. In no category: the harness's own is
+    // unpublished, and a product all of whose categories are unpublished is hidden (Products of an unpublished
+    // category), its cart line unavailable.
     $product = static function () use ($fx): int {
         $itemId = $fx->item(columns: [
             'state' => 1, 'manage_stock' => 0, 'is_virtual' => 0, 'quantity_min' => 1, 'quantity_step' => 1, 'weight' => 0,
             'publish_up' => gmdate('Y-m-d H:i:s', time() - 60), 'publish_down' => gmdate('Y-m-d H:i:s', time() + 1800),
+            'id_category_default' => 0,
         ]);
         $fx->price(itemId: $itemId, combinationId: null, value: 10.0);
 

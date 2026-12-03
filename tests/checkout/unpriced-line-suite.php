@@ -19,9 +19,9 @@
  * and whose buildOrderDraft() takes the price off the cart's hydrated line before the freeze reads it: a line that
  * lost its price between the checks and the order. Everything from the transaction on is the placement's own code.
  *
- * Fixtures: a product of this run's own (InventoryFixtures: published for half an hour, priced, managing no stock) and
- * a guest cart of this run's own holding one line of it, removed by id on every exit path. No shop product is sold and
- * no shop stock is read or moved. Mail is off.
+ * Fixtures: a product of this run's own (InventoryFixtures: published for half an hour, priced, managing no stock, in
+ * no category) and a guest cart of this run's own holding one line of it, removed by id on every exit path. No shop
+ * product is sold and no shop stock is read or moved. Mail is off.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/unpriced-line-suite.php
  *
@@ -140,9 +140,12 @@ final class PriceLostAtFreeze extends OrderPlacement
 echo "A checkout line with no price is a refusal\n", str_repeat('=', 70), "\n";
 
 $fx = new InventoryFixtures(db: $db, token: 'UL' . bin2hex(random_bytes(5)));
+// In no category: the harness's own is unpublished, and a product all of whose categories are unpublished is hidden
+// (Products of an unpublished category), its line unavailable before the freeze is reached.
 $itemId = $fx->item(columns: [
     'state' => 1, 'manage_stock' => 0, 'is_virtual' => 0, 'quantity_min' => 1, 'quantity_step' => 1, 'weight' => 0,
     'publish_up' => gmdate('Y-m-d H:i:s', time() - 60), 'publish_down' => gmdate('Y-m-d H:i:s', time() + 1800),
+    'id_category_default' => 0,
 ]);
 $fx->price(itemId: $itemId, combinationId: null, value: 30.0);
 
