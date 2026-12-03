@@ -3004,7 +3004,9 @@ class OrderModel extends AlfaAdminModel
      *                                          null = not stated, the stored one stands.
      * @param array|null $configuration The posted configuration in requestSelection()
      *                                  shape plus fullPayloads/files, or null when
-     *                                  nothing was posted.
+     *                                  nothing was posted; on a line's change a
+     *                                  part it leaves out (selection,
+     *                                  optionValueIds, payloads) is the line's own.
      * @param ManualDiscountScope|null $manualDiscountScope The per-line tick the request states; null = not
      *                                                      stated, the stored one stands.
      *
@@ -3129,6 +3131,14 @@ class OrderModel extends AlfaAdminModel
                 item: $item,
                 combinationId: (int) ($oldRow->id_combination ?? 0),
             );
+
+            // A part the request leaves out is the line's own: the popup posts all three, a REST change of a line
+            // only the parts it changes.
+            foreach (['selection', 'optionValueIds', 'payloads'] as $part) {
+                if (!\array_key_exists($part, $configuration)) {
+                    $posted[$part] = $frozen[$part];
+                }
+            }
 
             // A COMPOSITION THE OPERATOR DID NOT TOUCH IS NOT A CHANGE.
             // A payload widget re-serialises its stored composition when it

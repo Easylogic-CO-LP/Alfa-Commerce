@@ -190,29 +190,31 @@ class OrderopsController extends OrdersController
      */
     public function addLine()
     {
-        $orderId = $this->requireOrderId();
-        $body = $this->body();
-        $this->loadLineLanguage();
+        return $this->fieldVerb(function () {
+            $orderId = $this->requireOrderId();
+            $body = $this->body();
+            $this->loadLineLanguage();
 
-        if ((int) ($body['id_item'] ?? 0) <= 0) {
-            throw new Save('id_item is required', 400);
-        }
+            if ((int) ($body['id_item'] ?? 0) <= 0) {
+                throw new Save('id_item is required', 400);
+            }
 
-        if (!\array_key_exists('quantity', $body)) {
-            throw new Save('quantity is required: a whole number of 1 or more', 400);
-        }
+            if (!\array_key_exists('quantity', $body)) {
+                throw new Save('quantity is required: a whole number of 1 or more', 400);
+            }
 
-        $data = [
-            'id' => 0,
-            'id_order' => $orderId,
-            'id_item' => (int) $body['id_item'],
-            'quantity' => $this->lineQuantity($body['quantity']),
-            'id_combination' => (int) ($body['id_combination'] ?? 0),
-        ];
+            $data = [
+                'id' => 0,
+                'id_order' => $orderId,
+                'id_item' => (int) $body['id_item'],
+                'quantity' => $this->lineQuantity($body['quantity']),
+                'id_combination' => (int) ($body['id_combination'] ?? 0),
+            ];
 
-        $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)]);
+            $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)]);
 
-        return $this->displayItem($orderId);
+            return $this->displayItem($orderId);
+        });
     }
 
     /**
@@ -222,8 +224,9 @@ class OrderopsController extends OrdersController
      * {quantity?, custom_unit_price_tax_incl?, manual_discount_percent?, manual_discount_scope?, selection?, options?,
      *  payloads?}
      *
-     * selection, options and payloads reconfigure the line as the popup does: they are the line's whole configuration,
-     * every field of it sent ({@see self::lineConfiguration()}); a configuration that differs from the one sold asks a
+     * selection, options and payloads reconfigure the line as the popup does ({@see self::lineConfiguration()}): each
+     * one sent is the whole of that part (an option left out of options is no option chosen), and a part not sent keeps
+     * the line's own, as the popup opens on it; a configuration that differs from the one sold asks a
      * custom_unit_price_tax_incl (a price, or null to reprice), as the popup's Leave unchanged refuses it (409).
      *
      * The SAME contract as the admin popup (API parity), so the
@@ -256,70 +259,80 @@ class OrderopsController extends OrdersController
      */
     public function updateLine()
     {
-        $orderId = $this->requireOrderId();
-        $line = $this->requireOwnedLine($orderId);
-        $body = $this->body();
+        return $this->fieldVerb(function () {
+            $orderId = $this->requireOrderId();
+            $line = $this->requireOwnedLine($orderId);
+            $body = $this->body();
 
-        if (isset($body['id_item']) && (int) $body['id_item'] !== (int) $line->id_item) {
-            throw new Save('A line\'s product cannot be changed; remove the line and add the new product', 409);
-        }
+            if (isset($body['id_item']) && (int) $body['id_item'] !== (int) $line->id_item) {
+                throw new Save('A line\'s product cannot be changed; remove the line and add the new product', 409);
+            }
 
-        // An omitted quantity keeps the line's own; a sent one must be a
-        // quantity, never coerced into one.
-        $data = [
-            'id' => (int) $line->id,
-            'id_order' => $orderId,
-            'id_item' => (int) $line->id_item,
-            'quantity' => \array_key_exists('quantity', $body) ? $this->lineQuantity($body['quantity']) : (int) $line->quantity,
-        ];
+            // An omitted quantity keeps the line's own; a sent one must be a
+            // quantity, never coerced into one.
+            $data = [
+                'id' => (int) $line->id,
+                'id_order' => $orderId,
+                'id_item' => (int) $line->id_item,
+                'quantity' => \array_key_exists('quantity', $body) ? $this->lineQuantity($body['quantity']) : (int) $line->quantity,
+            ];
 
-        $this->loadLineLanguage();
-        $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)]);
+            $this->loadLineLanguage();
+            $this->runOrderWrite('saveOrderItem', $data, $this->linePricing(body: $body) + ['configuration' => $this->lineConfiguration(body: $body)]);
 
-        return $this->displayItem($orderId);
+            return $this->displayItem($orderId);
+        });
     }
 
     /**
      * The configuration a line body chooses, as the order popup posts it: selection, the variant's values
      * ({"field id": value id}), options, the option values ({"field id": value id}), and payloads, a field plugin's
      * payload ({"field id": payload}), read the one way a product's controls are read (VariantHelper::selectionOf()),
-     * every field and value by its id; null when the body chooses none. A line whose variant id_combination names sends
-     * no configuration; a line's configuration changed asks a price command, as the popup's does (the model's 409). A
-     * field that takes a file is not chosen here.
+     * every field and value by its id; null when the body chooses none. Only the parts the body sends are returned: on a
+     * line's change the order model keeps the line's own for a part left out (OrderModel::saveOrderItem()). A line whose
+     * variant id_combination names sends no configuration; a line's configuration changed asks a price command, as the
+     * popup's does (the model's 409). A field that takes a file is not chosen here.
      *
      * @param array $body The decoded request body.
      *
      * @return array|null The configuration, in the shape the order model reads (OrderModel::saveOrderItem()).
      *
-     * @throws Save 400 on a configuration that is not one.
+     * @throws Save 422 at the part or the field that is not one.
      *
      * @since   2.3.0
      */
     private function lineConfiguration(array $body): ?array
     {
-        if (array_intersect_key($body, array_flip(['selection', 'options', 'payloads'])) === []) {
+        $parts = ['selection' => 'selection', 'options' => 'optionValueIds', 'payloads' => 'payloads'];
+        $sent = array_intersect_key($body, $parts);
+
+        if ($sent === []) {
             return null;
         }
 
         if (\array_key_exists('id_combination', $body)) {
-            throw new Save('send the variant either as id_combination or by its values in selection, not both', 400);
+            $this->refuseField(field: 'id_combination', sentence: 'send the variant either as id_combination or by its values in selection, not both');
         }
 
-        foreach (['selection', 'options', 'payloads'] as $key) {
-            $map = $body[$key] ?? [];
-
+        foreach ($sent as $key => $map) {
             if (!\is_array($map) || ($map !== [] && array_is_list($map))) {
-                throw new Save($key . ' must be an object by field id, {"12": 34}', 400);
+                $this->refuseField(field: $key, sentence: 'an object by field id, {"12": 34}');
             }
 
             foreach ($map as $fieldId => $value) {
-                if (!ctype_digit((string) $fieldId) || (int) $fieldId < 1 || ($key !== 'payloads' && (!\is_int($value) || $value < 1))) {
-                    throw new Save($key . ' must name each field by its id and each value by its id, {"12": 34}', 400);
+                if (!ctype_digit((string) $fieldId) || (int) $fieldId < 1) {
+                    $this->refuseField(field: $key . '/' . $fieldId, sentence: 'a field\'s id');
+                }
+
+                if ($key !== 'payloads' && (!\is_int($value) || $value < 1)) {
+                    $this->refuseField(field: $key . '/' . $fieldId, sentence: 'a value\'s id, a whole number above 0');
                 }
             }
         }
 
-        return VariantHelper::selectionOf(selected: $body['selection'] ?? [], options: $body['options'] ?? [], payloads: $body['payloads'] ?? [])
+        $configuration = VariantHelper::selectionOf(selected: $sent['selection'] ?? [], options: $sent['options'] ?? [], payloads: $sent['payloads'] ?? []);
+
+        return array_intersect_key($configuration, array_flip(array_intersect_key($parts, $sent)))
             + ['fullPayloads' => [], 'files' => [], 'payloadBaselines' => [], 'filesChosen' => []];
     }
 
@@ -1380,7 +1393,7 @@ class OrderopsController extends OrdersController
      * POST v1/alfa/orders/:id/credit-payments {amount}
      *
      * The amount is in the credit account's money (the shop's currency), a number or a decimal string at most that
-     * money's scale, never rounded. The spend is the ledger's (CustomerCreditLedger::payOrder(), the one the button
+     * money's scale, never rounded; one that is not is refused at /amount (422). The spend is the ledger's (CustomerCreditLedger::payOrder(), the one the button
      * runs): refused 409 with its plain reason (a guest order, more than the order owes or the account holds, an order in
      * another currency). Answers the order, with meta.credit_payment: the payment row's id, the amount and the account's
      * balance after it.
@@ -1406,7 +1419,12 @@ class OrderopsController extends OrdersController
             }
 
             $wallet = Currency::getDefault();
-            $amount = $this->exactAmount(value: $body['amount'], field: 'amount', currency: $wallet);
+
+            try {
+                $amount = OrderCreateParts::amount(value: $body['amount'], field: 'amount', currency: $wallet);
+            } catch (InvalidArgumentException $e) {
+                $this->refuseField(field: 'amount', sentence: ErrorText::of($e));
+            }
 
             if (!$amount->isPositive()) {
                 $this->refuseField(field: 'amount', sentence: 'an amount greater than zero');
