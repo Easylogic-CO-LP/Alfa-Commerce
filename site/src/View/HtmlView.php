@@ -26,15 +26,16 @@ class HtmlView extends BaseHtmlView
 
     /**
      * @var string The page's class on the wrapper, what the page is (items-list-page, orders, ...), set by the view;
-     *             '' for none. A template's own rules name it beside the wrapper's id.
+     *             '' for none. A template's own rules name it beside the wrapper's class (.alfa-app.orders).
      * @since  2.3.0
      */
     protected string $pageClass = '';
 
     /**
-     * Render the view wrapped in the #alfa-app container: the one element of the storefront that carries the
-     * component's name, the root every component rule is scoped under (:where(#alfa-app)), tagged with the page's
-     * class and the lowercased view name.
+     * Render the view wrapped in the component's container. The id (alfa-app) names the component's page, once per
+     * page, for a script that means the page itself. The class (alfa-app) is the shared one every component rule is
+     * scoped under (:where(.alfa-app)); a module or plugin that draws the shop's parts carries it on its own outer
+     * element, so the same rules reach it. The wrapper is tagged with the page's class and the lowercased view name.
      *
      * @param string|null $tpl The name of the template file to parse.
      *
@@ -45,9 +46,9 @@ class HtmlView extends BaseHtmlView
     public function display($tpl = null)
     {
         $viewName = strtolower($this->getName());
-        $class = $this->pageClass !== '' ? ' class="' . htmlspecialchars($this->pageClass, ENT_QUOTES, 'UTF-8') . '"' : '';
+        $class = trim('alfa-app ' . $this->pageClass);
 
-        echo '<div id="alfa-app"' . $class . ' data-view="' . htmlspecialchars($viewName) . '">';
+        echo '<div id="alfa-app" class="' . htmlspecialchars($class, ENT_QUOTES, 'UTF-8') . '" data-view="' . htmlspecialchars($viewName) . '">';
 
         parent::display($tpl);
 

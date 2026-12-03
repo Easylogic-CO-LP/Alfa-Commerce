@@ -24,7 +24,7 @@ $onAdd = $params->get('on_add', 'refresh') === 'open' ? 'open' : 'refresh';
 
 <?php // The toggler is a button, so the keyboard reaches it and Enter or Space opens the drawer; the
       // script keeps aria-expanded in step with the drawer. ?>
-<div class="mod-alfa-cart mod-alfa-cart-<?php echo (int) $module->id; ?> <?php echo $animation?>" data-mod-cart-outer data-on-add="<?php echo $onAdd; ?>">
+<div class="alfa-app mod-alfa-cart mod-alfa-cart-<?php echo (int) $module->id; ?> <?php echo $animation?>" data-mod-cart-outer data-on-add="<?php echo $onAdd; ?>">
     <button type="button" class="cart-toggler" aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_CART_TOGGLER'), ENT_QUOTES, 'UTF-8'); ?>" aria-haspopup="dialog" aria-expanded="false" aria-controls="mod-alfa-cart-drawer-<?php echo (int) $module->id; ?>" data-counter="<?php echo $togglerCounter; ?>" data-counter-mode="<?php echo $togglerCounterMode; ?>">
         <?php if ($imageType == '0' && !empty($imageFile)) {
             echo HtmlHelper::image($imageFile, 'loading-img');

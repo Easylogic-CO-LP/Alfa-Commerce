@@ -28,7 +28,7 @@ $loadingImageFile = $params->get('loadingImageFile', '');
 $loadingImageInline = $params->get('loadingImageInline', '');
 ?>
 
-<div class="alfasearch-wrapper alfasearch-wrapper-<?php echo (int) $module->id; ?>">
+<div class="alfa-app alfasearch-wrapper alfasearch-wrapper-<?php echo (int) $module->id; ?>">
     <form
             method="get"
             action="<?php echo $formAction; ?>"

@@ -27,7 +27,7 @@ $sfx = htmlspecialchars((string) $params->get('moduleclass_sfx', ''), ENT_QUOTES
 $idBase = 'mod-alfa-catalog-' . $moduleId;
 $tabbed = \count($groups) > 1;
 ?>
-<div class="mod-alfa-catalog mod-alfa-catalog-<?php echo $moduleId; ?><?php echo $sfx !== '' ? ' ' . $sfx : ''; ?>"
+<div class="alfa-app mod-alfa-catalog mod-alfa-catalog-<?php echo $moduleId; ?><?php echo $sfx !== '' ? ' ' . $sfx : ''; ?>"
      data-mod-alfa-catalog
      data-module-id="<?php echo $moduleId; ?>"
      data-arrangement="<?php echo $tabbed ? 'tabs' : 'single'; ?>"<?php echo $tabbed ? ' data-lazy-url="' . htmlspecialchars($lazyUrl, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>>

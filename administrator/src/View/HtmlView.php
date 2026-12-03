@@ -24,9 +24,9 @@ class HtmlView extends BaseHtmlView
     use HtmlPage;
 
     /**
-     * Render the view wrapped in the shared <div id="alfa-app"> container: the one element that carries the
-     * component's name, the root every administrator rule is scoped under (:where(#alfa-app)), tagged with the
-     * lower-cased view name for the scripts to hook into.
+     * Render the view wrapped in the shared <div id="alfa-app" class="alfa-app"> container: the id names the
+     * component's screen for a script that means the screen itself, the class is the root every administrator rule is
+     * scoped under (:where(.alfa-app)); tagged with the lower-cased view name for the scripts to hook into.
      *
      * @param string|null $tpl The name of the template file to parse
      *
@@ -38,7 +38,7 @@ class HtmlView extends BaseHtmlView
     {
         $viewName = strtolower($this->getName());
 
-        echo '<div id="alfa-app" data-view="' . htmlspecialchars($viewName) . '">';
+        echo '<div id="alfa-app" class="alfa-app" data-view="' . htmlspecialchars($viewName) . '">';
 
         parent::display($tpl);
 

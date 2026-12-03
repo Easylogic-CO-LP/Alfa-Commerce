@@ -48,7 +48,7 @@ use Joomla\CMS\Language\Text;
  */
 ?>
 <template data-search-enhance-template="panel">
-	<div class="search-enhance" role="listbox"
+	<div class="alfa-app search-enhance" role="listbox"
 		aria-label="<?php echo htmlspecialchars(Text::_('COM_ALFA_SEARCH_RESULTS_LABEL'), ENT_QUOTES, 'UTF-8'); ?>" hidden></div>
 </template>
 
