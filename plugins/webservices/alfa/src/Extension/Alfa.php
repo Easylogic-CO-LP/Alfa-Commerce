@@ -369,6 +369,9 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/carts/purge', 'checks.purgeCarts', [], $defaults),
             new Route(['POST'], 'v1/alfa/priceaudit/check', 'checks.priceAudit', [], $defaults),
             new Route(['GET'], 'v1/alfa/priceaudit', 'checks.priceAuditReport', [], $defaults),
+
+            // The Countries/Regions screen's Load regions, one country at a time (Places: Create).
+            new Route(['POST'], 'v1/alfa/places/:id/regions', 'places.loadRegions', ['id' => '\d+'], $defaults),
         ]);
     }
 

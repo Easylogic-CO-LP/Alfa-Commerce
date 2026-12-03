@@ -51,6 +51,9 @@
  *   [SP12] ★ gap 39, the price check: Check again as SP11; its result read (where it stands, each section's first page
  *          once a run completed); a section that is not one refused (400). The carts list's Purge (gap 34) deletes the
  *          shop's expired carts, so it is not asked: SP0 checks its route and its permission
+ *   [SP13] ★ gap 19, Load regions: a place of the run's own that is not a country of the list refused (409, the
+ *          screen's sentence naming it), nothing added; a place that does not exist 404. A real country's regions are
+ *          downloaded and added to the shop, so that is not asked
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -182,6 +185,7 @@ $languageTables = static function (string $table, string $key) use ($db): array 
 };
 $fieldTexts = $languageTables('alfa_form_fields', 'id_formfield');
 $statusTexts = $languageTables('alfa_orders_statuses', 'id_orderstatus');
+$placeTexts = $languageTables('alfa_places', 'id_place');
 
 $logs = [];
 
@@ -197,11 +201,22 @@ $userInfoColumns = static fn (): array => array_map('strval', $oracle->setQuery(
 $fieldColumn = 'sp_' . strtolower($run) . '_note';
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['fields' => [], 'statuses' => [], 'orders' => []];
+$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => []];
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $since, $api, $fieldColumn, $userInfoColumns, $attentionBefore): void {
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $since, $api, $fieldColumn, $userInfoColumns, $attentionBefore): void {
     $logged = [];
+
+    foreach (array_map('intval', $owned['places']) as $place) {
+        foreach ($placeTexts as $table) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_place = {$place}")->execute();
+        }
+
+        $db->setQuery("DELETE FROM `{$p}alfa_places_tree` WHERE id_place = {$place}")->execute();
+        $db->setQuery("DELETE FROM `{$p}alfa_places` WHERE id = {$place}")->execute();
+    }
+
+    $owned['places'] = [];
     $orders = array_values(array_filter(array_map('intval', $owned['orders'])));
 
     // The run's orders and what their requests wrote: lines, history, the e-mail's task, the notices about them.
@@ -572,6 +587,24 @@ try {
         ($reported['finished_at'] ?? null) === null ? [] : PriceAudit::SECTIONS, array_keys((array) ($reported['sections'] ?? [])), $badSection['status'],
     ], [200, true, array_keys((array) ($reported['sections'] ?? [])), ($reported['finished_at'] ?? null) === null ? [] : PriceAudit::SECTIONS, 400]);
 
+    // [SP13] gap 19, Load regions: a place of the run's own, unpublished and at the top, that is not a country of the
+    // countries and regions list. Loading a real country's regions downloads them and adds them to the shop, so it is
+    // not asked here.
+    $place = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'currency_id' => 0, 'parent_id' => 0, 'state' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0];
+    $db->insertObject('#__alfa_places', $place, 'id');
+    $owned['places'][] = $placeId = (int) $place->id;
+
+    foreach ($placeTexts as $table) {
+        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_place, name) VALUES (' . $placeId . ', ' . $db->quote($run . ' place') . ')')->execute();
+    }
+
+    $placesBefore = $count("SELECT COUNT(*) FROM `{$p}alfa_places`");
+    $notCountry = $ask('POST', 'v1/alfa/places/' . $placeId . '/regions');
+    $noPlace = $ask('POST', 'v1/alfa/places/' . ($placeId + 1000000) . '/regions');
+    check('[SP13] ★ gap 19: Load regions of a place that is not a country of the list refused (409, the screen\'s sentence naming it), nothing added; a place that does not exist 404', [
+        $errors($notCountry), str_contains(ApiCall::errorTitle($notCountry), $run . ' place'), $count("SELECT COUNT(*) FROM `{$p}alfa_places`"), $noPlace['status'],
+    ], [['409 '], true, $placesBefore, 404]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -585,6 +618,7 @@ try {
         'POST v1/alfa/carts/purge' => ['checks.purgeCarts', ['alfa.carts.delete']],
         'POST v1/alfa/priceaudit/check' => ['checks.priceAudit', ['core.admin']],
         'GET v1/alfa/priceaudit' => ['checks.priceAuditReport', ['core.admin']],
+        'POST v1/alfa/places/:id/regions' => ['places.loadRegions', ['alfa.places.create']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

@@ -644,6 +644,64 @@ class PlaceModel extends AlfaAdminModel
     }
 
     /**
+     * What loading regions says ({@see self::loadRegions()}), the Countries/Regions screen's messages and the REST
+     * answer's: per chosen place, what was added, kept, retired and skipped, or why nothing was (a download that failed
+     * changed nothing and says to try again later or to add the regions by hand); and once, the languages the new
+     * regions get their names in, in the background, by their names as Joomla shows them.
+     *
+     * @param array<int, array{name: string, outcome: string, report?: array, kind?: string}> $summary loadRegions()'s
+     *                                                                                                 answer.
+     * @param bool $html Whether the sentences are for a page: the names are escaped.
+     *
+     * @return array{places: array<int, list<array{text: string, type: string}>>, pending: string} Each place's
+     *               sentences with their kind (message, warning, error), and the languages' sentence ('' for none).
+     *
+     * @since  2.3.0
+     */
+    public static function regionsSaid(array $summary, bool $html): array
+    {
+        $text = static fn (string $value): string => $html ? htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : $value;
+        $places = [];
+        $languages = [];
+
+        foreach ($summary as $placeId => $country) {
+            $name = $text((string) $country['name']);
+            $said = [];
+
+            if ($country['outcome'] === 'loaded') {
+                $report = (array) ($country['report'] ?? []);
+                $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_LOADED', $name, (int) $report['added'], (int) $report['total'] - (int) $report['added'] - (int) $report['skipped']), 'type' => 'message'];
+
+                if ((int) $report['kept'] > 0) {
+                    $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_KEPT', $name, (int) $report['kept']), 'type' => 'message'];
+                }
+
+                if ((int) $report['retired'] > 0) {
+                    $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_RETIRED', $name, (int) $report['retired']), 'type' => 'warning'];
+                }
+
+                if ((int) $report['skipped'] > 0) {
+                    $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_SKIPPED', $name, (int) $report['skipped']), 'type' => 'warning'];
+                }
+
+                $languages = [...$languages, ...(array) ($report['languages'] ?? [])];
+            } elseif ($country['outcome'] === 'failed') {
+                $said[] = ['text' => Text::sprintf(PlaceDataUnavailable::regionsTextKey((string) ($country['kind'] ?? '')), $name), 'type' => 'error'];
+            } elseif ($country['outcome'] === 'none') {
+                $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_NONE', $name), 'type' => 'warning'];
+            } else {
+                $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_NOT_COUNTRY', $name), 'type' => 'warning'];
+            }
+
+            $places[(int) $placeId] = $said;
+        }
+
+        $titles = array_map(static fn (string $tag): string => MultilingualHelper::languageTitle(langCode: $tag), array_values(array_unique(array_map('strval', $languages))));
+
+        return ['places' => $places, 'pending' => $titles === [] ? '' : Text::sprintf('COM_ALFA_PLACES_NAMES_PENDING', $text(implode(', ', $titles)))];
+    }
+
+    /**
      * A place's key in the countries and regions list, or null for a place the shop made.
      *
      * @param int $placeId The place.
