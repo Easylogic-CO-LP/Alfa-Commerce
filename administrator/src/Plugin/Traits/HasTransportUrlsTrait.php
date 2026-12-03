@@ -11,10 +11,16 @@
 
 namespace Alfa\Component\Alfa\Administrator\Plugin\Traits;
 
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderLanguage;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentEnvironment;
+use Alfa\Component\Alfa\Site\Service\Order\Order;
 use InvalidArgumentException;
-use Joomla\CMS\Router\Route;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Uri\Uri;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Registry\Registry;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;
@@ -59,13 +65,18 @@ trait HasTransportUrlsTrait
      * signed reference, its own code) needs nothing more and should send
      * nothing more. One that does not builds what it needs and passes $extra.
      *
+     * The page opens in the language the order was placed in
+     * ({@see OrderLanguage}), and the address is the same wherever it is built:
+     * at the checkout, from the order screen (Send payment link), over REST or
+     * from the command line ({@see self::returnUrlFor()}).
+     *
      * Usage:
      *   $this->returnUrl($order);
      *   $this->returnUrl($order, ['statusId' => 'X']);
      *
      * @api READ ONLY: the absolute return address, TLS forced.
      *
-     * @param object $order Order being paid for or shipped.
+     * @param object $order Order being paid for or shipped: the Order reader, or the order's row (its id_language).
      * @param array $extra Query params this plugin wants appended.
      *
      * @return string Absolute, TLS-forced.
@@ -74,7 +85,60 @@ trait HasTransportUrlsTrait
      */
     protected function returnUrl(object $order, array $extra = []): string
     {
-        $url = 'index.php?option=com_alfa&task=' . static::transportTask() . '.response&method=' . $this->_name;
+        $languageId = $order instanceof Order ? $order->languageId() : (int) ($order->id_language ?? 0);
+
+        return static::returnUrlFor(element: $this->_name, extra: $extra, language: OrderLanguage::tagOf(idLanguage: $languageId));
+    }
+
+    /**
+     * The address a buyer's browser comes back to for the plugin $element of
+     * this family: absolute, on https, and the same string from the
+     * storefront, the administrator, the REST API and the command line for
+     * the same plugin, parameters and language.
+     *
+     * The component's own route, written here rather than asked of Joomla's
+     * router, whose answer depends on where it runs: in the storefront it
+     * takes the menu item of the page the visitor is on, and on the command
+     * line the language filter adds no language. With search engine friendly
+     * URLs it is the site root, index.php/ unless URL rewriting is on, the
+     * language's prefix where the language filter writes one, and
+     * component/alfa with the query:
+     *
+     *   https://shop.example/en/component/alfa?task=payment.response&method=standard&ref=4242
+     *
+     * a page the buyer's browser reaches without a redirect (the plain
+     * index.php form is redirected to the language's address on a
+     * multilingual site, and that address answers 404). Without them it is
+     * the plain form, its language named by lang while the language filter
+     * is on.
+     *
+     * The root is the site's ({@see Uri::root()}); on the command line Joomla
+     * takes it from the Website URL of the Global Configuration (live_site)
+     * or the --live-site option.
+     *
+     * @param string $element The plugin element the address names.
+     * @param array $extra Query params appended in their order, each encoded; one whose value is '' is left out.
+     * @param string|null $language The language tag the page opens in ('en-GB'); null, or a language the site does
+     *                              not publish, for the site's default.
+     *
+     * @return string Absolute, TLS-forced.
+     *
+     * @since  2.3.0
+     */
+    public static function returnUrlFor(string $element, array $extra = [], ?string $language = null): string
+    {
+        $app = Factory::getApplication();
+        $url = (string) preg_replace('#^http://#i', 'https://', rtrim(Uri::root(), '/') . '/');
+        $named = self::languageOfAddress(language: $language);
+
+        if ((bool) $app->get('sef', true)) {
+            $url .= ((bool) $app->get('sef_rewrite', false) ? '' : 'index.php/')
+                . ($named !== null && $named['prefixed'] ? $named['code'] . '/' : '') . 'component/alfa?';
+        } else {
+            $url .= 'index.php?option=com_alfa&' . ($named === null ? '' : 'lang=' . rawurlencode($named['code']) . '&');
+        }
+
+        $url .= 'task=' . static::transportTask() . '.response&method=' . rawurlencode($element);
 
         foreach ($extra as $key => $value) {
             if ((string) $value !== '') {
@@ -82,7 +146,51 @@ trait HasTransportUrlsTrait
             }
         }
 
-        return Route::_($url, false, Route::TLS_FORCE, true);
+        return $url;
+    }
+
+    /**
+     * How the language filter names a language in a site address: its URL
+     * code, and whether a search engine friendly address carries it as a
+     * prefix (every language but the default, and the default too unless the
+     * filter removes its prefix). Read from the filter's own row, so the
+     * answer does not depend on who asks.
+     *
+     * @param string|null $language A language tag; null, or a language the site does not publish, for the default.
+     *
+     * @return array{code: string, prefixed: bool}|null Null while the language filter is off.
+     *
+     * @since  2.3.0
+     */
+    private static function languageOfAddress(?string $language): ?array
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $filter = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['enabled', 'params']))
+                ->from($db->quoteName('#__extensions'))
+                ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
+                ->where($db->quoteName('folder') . ' = ' . $db->quote('system'))
+                ->where($db->quoteName('element') . ' = ' . $db->quote('languagefilter')),
+        )->loadObject();
+
+        if ($filter === null || (int) $filter->enabled !== 1) {
+            return null;
+        }
+
+        $published = LanguageHelper::getLanguages('lang_code');
+        $default = MultilingualHelper::getDefaultLanguageCode();
+        $tag = $language !== null && isset($published[$language]) ? $language : $default;
+        $code = (string) ($published[$tag]->sef ?? '');
+
+        if ($code === '') {
+            return null;
+        }
+
+        return [
+            'code' => $code,
+            'prefixed' => $tag !== $default || (int) (new Registry((string) $filter->params))->get('remove_default_prefix', 0) !== 1,
+        ];
     }
 
     /**
