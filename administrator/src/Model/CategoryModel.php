@@ -1362,6 +1362,10 @@ class CategoryModel extends AlfaAdminModel
             // A state change decides whether the category's entity document may exist
             // at all; the listener re-reads the rows and draws that conclusion itself.
             EntityChangeNotifier::changed(entity: 'category', ids: (array) $pks);
+
+            // It decides too whether the products filed under it, or under a category below it, show at all (Products
+            // of an unpublished category): an engine that keeps a copy of the catalogue refreshes them.
+            VisibilityNotifier::changed(categoryIds: array_map('intval', (array) $pks));
         }
 
         return $result;

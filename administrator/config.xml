@@ -77,6 +77,21 @@
                 <option value="1">JYES</option>
             </field>
 
+            <!-- Hidden by default, also where the Options were never saved: the absent key means Hidden
+                 (CatalogAccessPolicy::categoriesHideProducts()), so no installation or update writes it. -->
+            <field
+                    name="unpublished_category_products"
+                    type="radio"
+                    class="btn-group"
+                    default="hidden"
+                    validate="options"
+                    label="COM_ALFA_CONFIG_UNPUBLISHED_CATEGORY_PRODUCTS"
+                    description="COM_ALFA_CONFIG_UNPUBLISHED_CATEGORY_PRODUCTS_DESC"
+            >
+                <option value="hidden">COM_ALFA_CONFIG_UNPUBLISHED_CATEGORY_PRODUCTS_HIDDEN</option>
+                <option value="shown">COM_ALFA_CONFIG_UNPUBLISHED_CATEGORY_PRODUCTS_SHOWN</option>
+            </field>
+
             <!-- Floor of the chain; the items menu item may override per landing.
                  On by default: a subcategory tile's href carries ordering and page
                  size and no filter at all, so on a filtered listing every tile

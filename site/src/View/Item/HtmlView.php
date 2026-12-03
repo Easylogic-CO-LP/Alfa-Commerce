@@ -26,6 +26,7 @@ use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
@@ -534,6 +535,29 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
+     * The categories the product page's breadcrumb shows before the product's name: from the top down to the category
+     * its link goes through ({@see CategoryAncestry::linkCategory()}), the category of the address it was opened at
+     * when that one's page opens, else its main category when that one's page opens, else the first of its categories
+     * whose page opens; none when no category of it opens. So no part of the breadcrumb is an unpublished category, or
+     * one under an unpublished category. A mug in Christmas 2025 (unpublished, its main category) and in Mugs: Mugs.
+     *
+     * @param object $item The product, as the product's model reads it (its main category, its categories by id).
+     * @param int $asked The category of the address the page was opened at, 0 for none.
+     *
+     * @return array<int, array<string, mixed>> Each as {@see CategoryHelper::getCategoryPath()} gives it, from the top.
+     *
+     * @since  2.3.0
+     */
+    public static function breadcrumbCategories(object $item, int $asked): array
+    {
+        return CategoryHelper::getCategoryPath(CategoryAncestry::linkCategory(
+            default:     (int) ($item->id_category_default ?? 0),
+            categoryIds: array_map('intval', array_keys((array) ($item->categories ?? []))),
+            asked:       $asked,
+        ));
+    }
+
+    /**
      * Prepares the document
      *
      * @return void
@@ -548,10 +572,8 @@ class HtmlView extends BaseHtmlView
         // Add Breadcrumbs
         $pathway = $app->getPathway();
 
-        // Use your helper to get the category path
-        $categoryPath = CategoryHelper::getCategoryPath($this->category_id ?: $this->item->id_category_default);
-
-        foreach ($categoryPath as $category) {
+        // The categories down to the one the product's link goes through: never one whose page the visitor is refused.
+        foreach (self::breadcrumbCategories(item: $this->item, asked: (int) $this->category_id) as $category) {
             $link = Route::_('index.php?option=com_alfa&view=items&category_id=' . $category['id']);
             if (!in_array($category['name'], $pathway->getPathwayNames())) {
                 $pathway->addItem($category['name'], $link);
@@ -620,10 +642,15 @@ class HtmlView extends BaseHtmlView
 
         // Canonical: the router resolves this product under ANY category path, so
         // every path variant points at the single URL built from its default
-        // category, preventing duplicate-content across those variants.
+        // category, preventing duplicate-content across those variants; from the
+        // first of its categories whose page opens when its default one does not
+        // (CategoryAncestry::linkCategory()), as its links in the listings are.
         $canonicalRoute = Route::_(
             'index.php?option=com_alfa&view=item&id=' . (int) $this->item->id
-                . '&category_id=' . (int) ($this->item->id_category_default ?? 0),
+                . '&category_id=' . CategoryAncestry::linkCategory(
+                    default:     (int) ($this->item->id_category_default ?? 0),
+                    categoryIds: array_map('intval', array_keys((array) ($this->item->categories ?? []))),
+                ),
             false,
         );
 

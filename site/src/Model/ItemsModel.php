@@ -30,6 +30,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -2343,10 +2344,9 @@ class ItemsModel extends UrlListModel
 
             $item->medias = $mediaByItem[$item->id] ?? [];
 
-            $urlCategoryId = $this->categoryId ?: ($item->id_category_default ?? 0);
             $item->link = $this->buildRoute(
                 'index.php?option=com_alfa&view=item&id=' . (int) $item->id
-                . '&category_id=' . (int) $urlCategoryId,
+                . '&category_id=' . $this->linkCategoryOf(item: $item),
             );
 
             // Item-fields data for this card (from the cached helper).
@@ -2952,6 +2952,14 @@ class ItemsModel extends UrlListModel
         // restricted product could be rendered in full simply by guessing an id.
         (new CatalogAccessPolicy())->applyToItems($query, 'a');
 
+        // Its categories, for the category its link goes through (linkCategoryOf()), as the listing's row carries
+        // them: on the same query.
+        $query->select(
+            '(SELECT GROUP_CONCAT(' . $db->quoteName('lc.category_id') . ' ORDER BY ' . $db->quoteName('lc.category_id') . ' ASC)'
+            . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'lc') . ' WHERE ' . $db->quoteName('lc.item_id') . ' = ' . $db->quoteName('a.id') . ')'
+            . ' AS ' . $db->quoteName('category_ids'),
+        );
+
         // The routed category's layout overrides ride the SAME query (the reload
         // URL carries category_id): no second query for the card chain.
         $routedCategoryId = (int) $this->categoryId;
@@ -3022,10 +3030,9 @@ class ItemsModel extends UrlListModel
         // listing prices it. None in catalogue-only mode, and none computed.
         VariantHelper::priceOnto(item: $item, result: ShopMode::sellsOnline() ? $this->getPriceCalculator()->calculate($id, PricingIntent::catalog()->getQuantityForItem($item), $context) : null);
 
-        $urlCategoryId = $this->categoryId ?: ($item->id_category_default ?? 0);
         $item->link = $this->buildRoute(
             'index.php?option=com_alfa&view=item&id=' . (int) $item->id
-            . '&category_id=' . (int) $urlCategoryId,
+            . '&category_id=' . $this->linkCategoryOf(item: $item),
         );
 
         // Only what the product itself offers is resolved and priced, as the cart stores it.
@@ -4921,6 +4928,25 @@ class ItemsModel extends UrlListModel
             $result[$id] = array_merge(['id' => $id], $mapping[$id] ?? []);
         }
         return $result;
+    }
+
+    /**
+     * The category a product's link goes through ({@see CategoryAncestry::linkCategory()}): the listing's own category
+     * when its page opens, else the product's main category when its page opens, else the first of its categories whose
+     * page opens; 0 when none opens. A product listed under no category, or under none that opens, links by its own
+     * address, never through a category page the visitor is refused.
+     *
+     * @param object $item The product's row, with its categories (category_ids) and its main category.
+     *
+     * @since  2.3.0
+     */
+    private function linkCategoryOf(object $item): int
+    {
+        return CategoryAncestry::linkCategory(
+            default:     (int) ($item->id_category_default ?? 0),
+            categoryIds: array_map('intval', $this->extractIds(isset($item->category_ids) ? (string) $item->category_ids : null)),
+            asked:       (int) $this->categoryId,
+        );
     }
 
     /**
