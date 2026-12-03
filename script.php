@@ -1906,6 +1906,11 @@ class com_alfaInstallerScript extends InstallerScript
                         continue;
                     }
 
+                    // The plugin holds no data (no table, no file outside its folder): its uninstall is this update's
+                    // own, so the shop is not told that its data stays, nor sent to Clear Data for it. The gate's method
+                    // is one every published release has, as the gate this request loaded may be the one installed.
+                    self::loadInstallerGate();
+                    \Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate::clearedBeforeRemoval(keys: ['plg_' . $group . '_' . $element]);
                     $installer = new Installer();
                     $installer->setDatabase($db);
 
@@ -3822,14 +3827,14 @@ class com_alfaInstallerScript extends InstallerScript
             if ($owed > 0) {
                 Factory::getApplication()->enqueueMessage($this->installerText(
                     key:      'COM_ALFA_INSTALL_SEARCH_WORDS_BUILD',
-                    fallback: 'Alfa Commerce %1$s builds the shop\'s search index in the background: the search words of %2$d products (Tools &gt; The shop\'s search index shows how far it is). Until it is complete, a storefront search reads the products not indexed yet directly, up to %3$d of them, and says so when more are waiting.',
+                    fallback: 'Alfa Commerce %1$s builds the shop\'s search index in the background: the search words of %2$d products (Tools > The shop\'s search index shows how far it is). Until it is complete, a storefront search reads the products not indexed yet directly, up to %3$d of them, and says so when more are waiting.',
                     values:   [$this->packageVersion, $owed, $index::LIVE_ITEMS],
                 ));
             }
         } catch (\Throwable $e) {
             Factory::getApplication()->enqueueMessage($this->installerText(
                 key:      'COM_ALFA_INSTALL_SEARCH_WORDS_FAILED',
-                fallback: 'Alfa Commerce %1$s could not begin the shop\'s search index: %2$s Its background job begins it within the hour; Tools &gt; The shop\'s search index begins it now.',
+                fallback: 'Alfa Commerce %1$s could not begin the shop\'s search index: %2$s Its background job begins it within the hour; Tools > The shop\'s search index begins it now.',
                 values:   [$this->packageVersion, $e->getMessage()],
             ), 'warning');
         }
