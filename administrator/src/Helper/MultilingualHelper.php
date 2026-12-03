@@ -896,6 +896,83 @@ class MultilingualHelper
     }
 
     /**
+     * Give a record its alias in one language when it has none there and has a name: the alias is made from that name
+     * and made unique exactly as a save makes a blank alias ({@see self::saveMultilingualData()}), and written alone. A
+     * stored alias is never changed: the write is made only while the alias is still empty.
+     *
+     * @param string $tableName Base table with Joomla prefix, one of {@see MultilingualAliasConfig::FIELDS}.
+     * @param string $primaryColumnName PK column of the language tables (e.g. "id_item").
+     * @param int $id The record.
+     * @param string $langCode Lower-snake code of the language (e.g. "el_gr").
+     * @param string $field The alias field.
+     *
+     * @return string The alias written; '' when the record has an alias there, no name, or a name that spells none.
+     *
+     * @throws InvalidArgumentException When the table has no such alias field.
+     *
+     * @since  2.3.0
+     */
+    public static function fillMissingAlias(string $tableName, string $primaryColumnName, int $id, string $langCode, string $field = 'alias'): string
+    {
+        if (!\in_array($field, MultilingualAliasConfig::FIELDS[$tableName] ?? [], true) || !self::isSafeIdentifier(name: $primaryColumnName)) {
+            throw new InvalidArgumentException('[MultilingualHelper::fillMissingAlias] ' . $tableName . ' has no alias field ' . $field . '.');
+        }
+
+        $db = self::getDb();
+        $langTable = $db->replacePrefix($tableName . '_' . self::normaliseTag(tag: $langCode));
+        $row = $db->setQuery(
+            $db->getQuery(true)
+                ->select([$db->qn('name'), $db->qn($field)])
+                ->from($db->qn($langTable))
+                ->where($db->qn($primaryColumnName) . ' = ' . $id),
+            0,
+            1,
+        )->loadAssoc();
+
+        if ($row === null || trim((string) $row[$field]) !== '' || trim((string) $row['name']) === '') {
+            return '';
+        }
+
+        $code = self::normaliseTag(tag: $langCode);
+        $resolved = self::resolveSlugs(fields: ['name' => (string) $row['name'], $field => ''], aliasFields: [$field], app: Factory::getApplication(), langCode: $code);
+
+        if ((string) $resolved[$field] === '') {
+            return '';
+        }
+
+        $unique = (string) self::ensureUniqueSlugs(
+            db:                $db,
+            langTableName:     $langTable,
+            primaryColumnName: $primaryColumnName,
+            currentId:         $id,
+            fields:            $resolved,
+            aliasFields:       [$field],
+            mainTableName:     $tableName,
+            mainPrimaryColumn: 'id',
+            aliasUniqueScope:  MultilingualAliasConfig::SCOPE[$tableName] ?? [],
+            langCode:          $code,
+            savedByLang:       [$code => $resolved],
+            generated:         [$field => true],
+        )[$field];
+
+        $db->setQuery(
+            $db->getQuery(true)
+                ->update($db->qn($langTable))
+                ->set($db->qn($field) . ' = ' . $db->q($unique))
+                ->where($db->qn($primaryColumnName) . ' = ' . $id)
+                ->where('COALESCE(' . $db->qn($field) . ", '') = ''"),
+        )->execute();
+
+        if ($db->getAffectedRows() < 1) {
+            return '';
+        }
+
+        self::forget(tableName: $tableName, id: $id);
+
+        return $unique;
+    }
+
+    /**
      * Blank the aliases a Save as Copy carries over unchanged from the record it copies, so
      * that the copy gets its own, generated from its name and made unique, as Joomla does for
      * a copied article. An alias typed for the copy is kept and judged like any other
