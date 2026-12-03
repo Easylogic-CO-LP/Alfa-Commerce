@@ -2297,6 +2297,10 @@ class PackageHelper
      * Delete leftover package archives older than one hour, in case a previous
      * export's stream died before its archive was cleaned up.
      *
+     * Only a name {@see self::buildPackageZip()} gives an archive is taken: the
+     * folder is the site's temporary folder, shared with Joomla's installer, and
+     * a package uploaded there as com_alfa-2.3.0.zip is not ours to delete.
+     *
      * @param string $tmpDir Temporary directory holding the archives.
      *
      *
@@ -2306,8 +2310,11 @@ class PackageHelper
     {
         $cutoff = time() - 3600;
 
-        foreach ((array) glob($tmpDir . '/com_alfa-*.zip') as $file) {
-            if (is_file($file) && filemtime($file) < $cutoff) {
+        foreach (glob($tmpDir . '/com_alfa-*.zip') ?: [] as $file) {
+            if (
+                preg_match('/^com_alfa-[^\/]+-[0-9a-f]{8}\.zip$/D', basename($file)) === 1
+                && !is_link($file) && is_file($file) && filemtime($file) < $cutoff
+            ) {
                 @unlink($file);
             }
         }
