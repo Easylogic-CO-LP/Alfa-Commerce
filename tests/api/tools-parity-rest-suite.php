@@ -249,15 +249,17 @@ try {
         (string) ($synced['json']['meta']['sync']['title'] ?? '') !== '',
     ], [200, true, true, true]);
 
-    // [TP2] Document series: one of the run's, of the retail receipt type, not its default.
+    // [TP2] Document series: one of the run's, of the retail receipt type, not its default, with the issuer's name the
+    // series form requires (the seller its documents print).
     $made = $ask('POST', 'v1/alfa/documentseries', ['doc_type' => DocumentHelper::TYPE_RETAIL_RECEIPT, 'code' => 'S' . $run, 'title' => $run . ' series',
-        'prefix' => 'S' . $run . '-', 'padding' => 4, 'next_number' => 1, 'year_scoped' => 0, 'is_default' => 0, 'state' => 1]);
+        'prefix' => 'S' . $run . '-', 'padding' => 4, 'next_number' => 1, 'year_scoped' => 0, 'is_default' => 0, 'state' => 1,
+        'seller_name' => $run . ' seller']);
     $owned['series'][] = $seriesId = (int) ($made['json']['data']['id'] ?? 0);
     $seriesRoute = 'v1/alfa/documentseries/' . $seriesId;
-    check('[TP2] ★ made: 201, Location, its code, positions an object', [
-        (int) $made['status'], $seriesId > 0, str_ends_with((string) ($made['headers']['location'] ?? ''), '/v1/alfa/documentseries/' . $seriesId),
+    check('[TP2] ★ made: 201, Location, its code, positions an object (a refusal\'s sentence shown when it is refused)', [
+        (int) $made['status'], ApiCall::errorTitle($made), $seriesId > 0, str_ends_with((string) ($made['headers']['location'] ?? ''), '/v1/alfa/documentseries/' . $seriesId),
         (string) ($attributes($made)['code'] ?? ''), $attributes($made)['positions'] ?? null,
-    ], [201, true, true, 'S' . $run, []]);
+    ], [201, '', true, true, 'S' . $run, []]);
 
     $placed = $ask('PATCH', $seriesRoute, ['positions' => [$defaultTag => ['footer' => $run . ' footer']]]);
     $retitled = $ask('PATCH', $seriesRoute, ['title' => $run . ' series renamed']);

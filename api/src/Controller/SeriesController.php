@@ -22,7 +22,8 @@ use Joomla\Database\DatabaseInterface;
  * v1/alfa/documentseries: the document numbering series, as the Document series screen lists, makes, edits, publishes
  * and deletes them. The list is the screen's list model (Documentseries), a series is the series form's model (Series):
  * its save is the form's, a counter or a type that issued documents stays as stored, a series made the default of its
- * type demotes the type's other default, and a series that numbered documents is never deleted.
+ * type demotes the type's other default, and a series that numbered documents is never deleted. A new series names
+ * doc_type, code and seller_name (the issuer its documents print), as the form requires; one without them is refused.
  *
  * @since  2.3.0
  */
