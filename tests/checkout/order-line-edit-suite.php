@@ -465,6 +465,8 @@ $teardown = static function () use ($since, $db, $p, &$created, $langTables, $ta
         );
     }
 
+    // The work the order's changes owed after their commit goes with the order.
+    $sweep("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orders})");
     $sweep("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$orders})");
 
     // The cold-pricing accounts. Each drive removes its own, so this finds one

@@ -338,6 +338,8 @@ $teardown = static function () use (
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . $orderId)->execute());
         }
 
+        // The work the order's changes owed after their commit, with the order.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute());
     }
 
@@ -539,8 +541,9 @@ $payFromWallet = static function (int $orderId, float $amount) use (
     }
 
     $order = $db->setQuery("SELECT * FROM `{$p}alfa_orders` WHERE id = " . $orderId)->loadObject();
+    // spendOnOrder() answers {entry: the wallet's debit row, payment_id}: the debit is recorded by its own id.
     $spend = CustomerCreditLedger::spendOnOrder($order, $amount);
-    $creditRowIds[] = (int) $spend->id;
+    $creditRowIds[] = (int) ($spend->entry->id ?? 0);
 
     return (int) $db->setQuery(
         "SELECT id FROM `{$p}alfa_order_payments`

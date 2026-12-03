@@ -335,6 +335,8 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn,
                 . ' OR ' . $db->quoteName('dedup_key') . ' = '
                 . $db->quote(InventoryEffectOutbox::ORDER_NOTICE_PREFIX . $orderId),
             )->execute();
+            // The work the order's changes owed after their commit goes with the order.
+            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
     }

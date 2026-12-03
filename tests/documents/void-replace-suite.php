@@ -476,6 +476,8 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
         // pointing at an order that is gone (tests/harness/OrderNotifications.php).
         $guarded(static fn () => OrderNotifications::forget(db: $db, orderIds: [(int) $orderId]));
 
+        // The work the order's changes owed after their commit goes with the order.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 

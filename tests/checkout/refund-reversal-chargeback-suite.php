@@ -444,6 +444,8 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
             $run("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})");
         }
 
+        // The work the orders' changes owed after their commit, with the orders.
+        $run("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})");
         $run("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");
         $run("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
 

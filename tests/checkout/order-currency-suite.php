@@ -369,6 +369,9 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
         $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_inventory_movements` WHERE source_type = 'order' AND source_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})");
+        // The work the orders' changes owed after their commit, with the orders; the order the dashboard arm removes
+        // early is on this list too.
+        $exec("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})");
         // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
         $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");

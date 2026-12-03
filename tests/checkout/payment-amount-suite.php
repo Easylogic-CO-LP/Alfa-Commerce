@@ -278,6 +278,13 @@ $teardown = static function () use ($since, &$db, &$p, &$created, &$creditAccoun
         $fixtureContexts = "SELECT id FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')';
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index_discounts` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
+        // Each context of a new set owes its price.set.prepare job, scoped to the context: the run's own jobs, removed
+        // before the contexts they name, whatever state they reached.
+        $prepareJob = \Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceSetPrepareJob::NAME;
+        $guarded(static fn () => $db->setQuery(
+            "DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND handler = " . $db->quote($prepareJob)
+            . ' AND scope_key IN (SELECT CONCAT(' . $db->quote($prepareJob . ':') . ', id) FROM (' . $fixtureContexts . ') AS fixture_contexts)',
+        )->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')')->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne)->execute());
     }

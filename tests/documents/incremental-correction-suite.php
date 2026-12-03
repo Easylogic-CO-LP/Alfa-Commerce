@@ -226,6 +226,8 @@ $sweep = static function () use ($db, $p, &$state, &$torn, $seriesCodes, $since)
         }
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . (int) $orderId)->execute());
+        // The work the order's changes owed after their commit goes with the order.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 

@@ -294,6 +294,14 @@ $sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeA
     }
 
     $guarded(static fn () => $delete('alfa_inventory_effect_outbox', 'order_id', $state['orders']));
+    // The work the orders' changes owed after their commit goes with the orders.
+    $guarded(static function () use ($db, $p, $in, $state): void {
+        $list = $in($state['orders']);
+
+        if ($list !== '') {
+            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute();
+        }
+    });
     $guarded(static fn () => $delete('alfa_orders', 'id', $state['orders']));
     // The run's product, after the orders and documents that named it: its rows, its stock ledger and its location,
     // by their ids.
