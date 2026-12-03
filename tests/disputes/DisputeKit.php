@@ -96,6 +96,12 @@ final class DisputeKit
 
     public Currency $currency;
 
+    /**
+     * The product the kit's orders are placed with: the shop's first published, priced one. The orders are placed
+     * without touching stock, but each line records whether its product tracks stock, and a later change that takes the
+     * order's stock (a line added, a document issued) takes it for that line too: a suite that makes such a change gives
+     * the kit a product of its own that tracks none, before it places an order.
+     */
     public int $item = 0;
 
     public int $member = 0;

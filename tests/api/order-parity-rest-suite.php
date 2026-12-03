@@ -7,9 +7,11 @@
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as the shop's first active Super User with its API token. The orders are the disputes
- * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id); the rest is the run's own and
- * removed by id on every exit path: a customer (a Joomla account and its profile, and a profile without an account), an
- * unpublished category and an unpublished product that tracks no stock made over REST, a variant field (two sizes) and a
+ * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id), each placed with a product of
+ * the run's that tracks no stock and has no variants, so a line added or a document issued takes no shop stock; the
+ * rest is the run's own and removed by id on every exit path: a customer (a Joomla account and its profile, and a
+ * profile without an account), an unpublished category and an unpublished product that tracks no stock made over REST,
+ * a variant field (two sizes) and a
  * required option field (two colours, both made options of the product over REST) of the run's category, two document
  * series of the run's (a retail receipt's and a credit receipt's), the documents, the credit ledger rows and the
  * addresses the run makes. The receipt series is the type's default for the run alone (the correction draws from the
@@ -335,6 +337,19 @@ try {
         throw new RuntimeException('The category or the product was not made: ' . ApiCall::errorTitle($made));
     }
 
+    // The product the kit's orders are placed with: the run's own, without variants, tracking no stock. A line added to
+    // a paid order and an issued document make every line of the order take its stock, the kit's own line too, and the
+    // shop's products and their stock are never the run's to take.
+    $made = $ask('POST', 'v1/alfa/items', $named($run . ' order product') + [
+        'sku' => $run . '-order', 'state' => 0, 'manage_stock' => 0, 'id_category_default' => $category, 'categories' => [$category],
+        'prices' => [['id' => 0, 'value' => '100.00', 'currency_id' => $currency, 'quantity_start' => 1]],
+    ]);
+    $owned['items'][] = $k->item = (int) ($made['json']['data']['id'] ?? 0);
+
+    if ($k->item <= 0) {
+        throw new RuntimeException('The product of the orders was not made: ' . ApiCall::errorTitle($made));
+    }
+
     $field = static function (string $name, int $required, array $labels) use ($db, $p, $fieldNames, $languages, $category, &$owned): array {
         $row = (object) ['type' => 'choice', 'informational' => 0, 'required' => $required, 'show_on_listing' => 0, 'params' => '{}', 'state' => 1, 'ordering' => 0];
         $db->insertObject('#__alfa_item_fields', $row, 'id');
@@ -412,6 +427,13 @@ try {
     $k->check('[OP0] the fixtures: a customer, a profile without an account, the product with its two variants, two series, four orders', [
         $customer > 0, $profileId > 0, $orphanId > 0, (int) $generated['status'], $comboS > 0, $comboM > 0, $receipts > 0, $credits > 0, min($o1, $o2, $o3, $o4) > 0,
     ], [true, true, true, 200, true, true, true, true, true]);
+    $orderLines = $db->setQuery(
+        "SELECT DISTINCT oi.id_item, COALESCE(pv.tracked, -1) AS tracked FROM `{$p}alfa_order_items` oi"
+        . " LEFT JOIN `{$p}alfa_inventory_line_provenance` pv ON pv.order_item_id = oi.id WHERE oi.id_order IN ({$o1}, {$o2}, {$o3}, {$o4})",
+    )->loadAssocList() ?: [];
+    $k->check('[OP0] ★ the four orders\' lines name the run\'s own product, placed as no stock claim: no shop stock is ever taken by them', [
+        array_map(static fn (array $row): array => [(int) $row['id_item'], (int) $row['tracked']], $orderLines),
+    ], [[[$k->item, 0]]]);
 
     // [OP1] The routes and what each asks.
     $routes = [];
