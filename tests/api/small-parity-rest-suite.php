@@ -55,6 +55,14 @@
  *          downloaded and added to the shop, so that is not asked
  *   [SP14] ★ gap 37, the reservations: listed newest first with what each holds and for what, as the Reservations
  *          screen lists them; filter[state] keeps that state only
+ *   [SP15] ★ gap 42, a new web-cron address: answered once, the web-cron task with the key the shop now keeps (by its
+ *          hash), and whether one was replaced. The shop's own key is put back after (its hash), so its address works
+ *          again
+ *   [SP16] ★ gap 44, the Tools page's Security buttons: Recheck answers the verdict checked now (status, sentence, the
+ *          files by kind, when); the download store's Check again its result (the warning and the server rule only for
+ *          a store exposed or unverified; the shop's own result put back after, as this run's process may not reach
+ *          the site as a browser does); Export package the archive, and the changed-only export the archive or the
+ *          page's refusal (409)
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -90,6 +98,8 @@ CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
+use Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
@@ -615,6 +625,68 @@ try {
         array_values(array_unique(array_map(static fn (array $row): string => (string) ($row['attributes']['state'] ?? ''), $activeRows))),
     ], [200, 200, true, $rows === [] ? [] : ['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], $activeRows === [] ? [] : ['active']]);
 
+    // [SP15] gap 42, a new web-cron address. The shop keeps only its key's hash, so the hash written back after makes
+    // the shop's own address work again; with none before, none is left.
+    $metaValue = static fn (string $name): ?string => ($value = $oracle->setQuery('SELECT value FROM ' . $oracle->quoteName($p . 'alfa_meta') . ' WHERE name = ' . $oracle->quote($name))->loadResult()) === null ? null : (string) $value;
+    $putBack = static function (string $name, ?string $value) use ($db): void {
+        $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_meta') . ' WHERE name = ' . $db->quote($name))->execute();
+
+        if ($value !== null) {
+            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_meta') . ' (name, value) VALUES (' . $db->quote($name) . ', ' . $db->quote($value) . ')')->execute();
+        }
+    };
+    $keptHash = $metaValue(RunnerCronKey::META);
+
+    try {
+        $made = $ask('POST', 'v1/alfa/runner/cron-key');
+        $madeHash = $metaValue(RunnerCronKey::META);
+    } finally {
+        $putBack(RunnerCronKey::META, $keptHash);
+    }
+
+    parse_str((string) parse_url((string) ($attributes($made)['address'] ?? ''), PHP_URL_QUERY), $cronQuery);
+    check('[SP15] ★ gap 42: a new web-cron address, answered once: the web-cron task with the key now kept (by its hash), and whether one was replaced', [
+        $made['status'], $cronQuery['option'] ?? '', $cronQuery['task'] ?? '', $madeHash !== null && hash('sha256', (string) ($cronQuery['key'] ?? '')) === $madeHash,
+        $attributes($made)['replaced'] ?? null, (string) ($made['json']['meta']['message'] ?? '') !== '',
+    ], [200, 'com_alfa', 'runner.cron', true, $keptHash !== null, true]);
+    check('[SP15] the shop\'s own key is kept again', $metaValue(RunnerCronKey::META), $keptHash);
+
+    // [SP16] gap 44, the Tools page's Security buttons. The integrity verdict is the signed list's and the files', so it
+    // is kept, as the Tools page keeps it. The download store's check asks the web server from this run's own process,
+    // which may not reach the site as a browser does, so the result the shop had is put back after.
+    $integrity = $ask('POST', 'v1/alfa/integrity/recheck');
+    $verdict = $attributes($integrity);
+    check('[SP16] ★ gap 44: Recheck answers the verdict checked now: its status, the Security tab\'s sentence, the files by kind, when', [
+        $integrity['status'], \in_array($verdict['status'] ?? '', ['official', 'modified', 'ahead', 'unreachable', 'bad_signature'], true),
+        (string) ($verdict['sentence'] ?? '') !== '', \is_array($verdict['modified'] ?? null) && \is_array($verdict['missing'] ?? null) && \is_array($verdict['injected'] ?? null),
+        ($verdict['checked_at'] ?? null) !== null,
+    ], [200, true, true, true, true]);
+
+    $keptGuard = $metaValue(StoreProtection::META_RESULT);
+
+    try {
+        $guarded = $ask('POST', 'v1/alfa/downloads/protection/check');
+    } finally {
+        $putBack(StoreProtection::META_RESULT, $keptGuard);
+    }
+
+    $guard = $attributes($guarded);
+    $safe = \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_OUTSIDE], true);
+    check('[SP16] ★ the download store\'s Check again answers the result: its state, and the warning and the server rule only for a store exposed or unverified', [
+        $guarded['status'], \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_EXPOSED, StoreProtection::STATE_UNVERIFIED, StoreProtection::STATE_OUTSIDE], true),
+        ($guard['warning'] ?? null) === null, ($guard['rule'] ?? null) === null,
+    ], [200, true, $safe, $safe]);
+    check('[SP16] the shop\'s own result is kept again', $metaValue(StoreProtection::META_RESULT), $keptGuard);
+
+    $package = $ask('GET', 'v1/alfa/package');
+    $changedOnly = $ask('GET', 'v1/alfa/package?changed=1');
+    $nothingToExport = array_merge($sentences('COM_ALFA_TOOLS_CHANGED_NONE'), $sentences('COM_ALFA_TOOLS_CHANGED_UNVERIFIED'), $sentences('COM_ALFA_TOOLS_CHANGED_NOT_IN_PACKAGE'));
+    check('[SP16] ★ Export package: the archive (application/zip, a zip\'s bytes); the changed files only, an archive too or 409 with the page\'s sentence', [
+        $package['status'], $package['headers']['content-type'] ?? '', str_starts_with($package['body'], "PK\x03\x04"),
+        $changedOnly['status'] === 200 ? str_starts_with($changedOnly['body'], "PK\x03\x04") : \in_array(preg_replace('/ Nothing was saved\.$/', '', ApiCall::errorTitle($changedOnly)), $nothingToExport, true),
+    ], [200, 'application/zip', true, true]);
+    check('[SP16] a changed-only export is the archive or the page\'s refusal', \in_array($changedOnly['status'], [200, 409], true), true);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -628,6 +700,10 @@ try {
         'POST v1/alfa/carts/purge' => ['checks.purgeCarts', ['alfa.carts.delete']],
         'POST v1/alfa/places/:id/regions' => ['places.loadRegions', ['alfa.places.create']],
         'GET v1/alfa/inventory/reservations' => ['reservations.displayList', ['alfa.inventorymovements.view']],
+        'POST v1/alfa/runner/cron-key' => ['maintenance.cronKey', ['alfa.tools']],
+        'POST v1/alfa/integrity/recheck' => ['maintenance.recheckIntegrity', ['alfa.tools']],
+        'POST v1/alfa/downloads/protection/check' => ['maintenance.checkDownloadStore', ['alfa.tools']],
+        'GET v1/alfa/package' => ['maintenance.exportPackage', ['alfa.tools']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

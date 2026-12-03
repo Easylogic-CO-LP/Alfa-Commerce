@@ -413,6 +413,13 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
 
             // The Reservations screen's list (Inventory Movements: View).
             new Route(['GET'], 'v1/alfa/inventory/reservations', 'reservations.displayList', [], $defaults),
+
+            // The Tools page's own buttons (Use Maintenance Tools): a new web-cron address, the integrity Recheck, the
+            // download store's Check again and Export package.
+            new Route(['POST'], 'v1/alfa/runner/cron-key', 'maintenance.cronKey', [], $defaults),
+            new Route(['POST'], 'v1/alfa/integrity/recheck', 'maintenance.recheckIntegrity', [], $defaults),
+            new Route(['POST'], 'v1/alfa/downloads/protection/check', 'maintenance.checkDownloadStore', [], $defaults),
+            new Route(['GET'], 'v1/alfa/package', 'maintenance.exportPackage', [], $defaults),
         ]);
     }
 

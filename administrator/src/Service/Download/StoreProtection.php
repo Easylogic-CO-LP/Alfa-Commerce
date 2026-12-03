@@ -454,13 +454,9 @@ class StoreProtection
      */
     public function warning(object $result): ?string
     {
-        $e = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+        $text = $this->sentence(result: $result, html: true);
 
-        if ($result->state === self::STATE_EXPOSED) {
-            $text = Text::sprintf('COM_ALFA_DOWNLOADS_PROTECTION_EXPOSED', $e((string) $result->root), $e((string) $result->url), $e($result->checked_at . ' UTC'));
-        } elseif ($result->state === self::STATE_UNVERIFIED) {
-            $text = Text::sprintf('COM_ALFA_DOWNLOADS_PROTECTION_UNVERIFIED', $e((string) $result->root), $e((string) $result->detail), $e($result->checked_at . ' UTC'));
-        } else {
+        if ($text === null) {
             return null;
         }
 
@@ -469,6 +465,39 @@ class StoreProtection
             displayData: ['text' => $text, 'rule' => $this->locationRule(root: (string) $result->root), 'offerOff' => self::isOn()],
             options: ['component' => 'com_alfa', 'client' => 1],
         );
+    }
+
+    /**
+     * The warning's sentence for a result, or null when it needs none: an exposed store names the folder, the address
+     * that answered and when; an unverified one the folder, why and when. For a page the values are escaped and the
+     * sentence keeps its markup; as plain text it has none.
+     *
+     * @param object $result A result of {@see self::check()}.
+     * @param bool $html Whether the sentence goes into a page.
+     *
+     * @since  2.3.0
+     */
+    public function sentence(object $result, bool $html): ?string
+    {
+        $key = match ($result->state) {
+            self::STATE_EXPOSED => 'COM_ALFA_DOWNLOADS_PROTECTION_EXPOSED',
+            self::STATE_UNVERIFIED => 'COM_ALFA_DOWNLOADS_PROTECTION_UNVERIFIED',
+            default => null,
+        };
+
+        if ($key === null) {
+            return null;
+        }
+
+        $values = [(string) $result->root, (string) ($result->state === self::STATE_EXPOSED ? $result->url : $result->detail), $result->checked_at . ' UTC'];
+
+        if ($html) {
+            return Text::sprintf($key, ...array_map(static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8'), $values));
+        }
+
+        $plain = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(Text::_($key)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+
+        return sprintf($plain, ...$values);
     }
 
     /**

@@ -11,14 +11,19 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaVersion;
 use FilesystemIterator;
+use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use SimpleXMLElement;
 use SplFileInfo;
+use Throwable;
 use ZipArchive;
 
 /**
@@ -143,6 +148,105 @@ class PackageHelper
      * @since  2.0.0
      */
     public const TEXT_EXTENSIONS = ['php', 'js', 'css', 'ini', 'xml', 'json', 'html', 'htm', 'sql', 'svg', 'txt', 'md'];
+
+    /**
+     * The Tools page's Export package: the package archive built from this install, whole, or with the files the
+     * integrity scan finds changed against the official release only (modified and added; a missing file is a
+     * deletion, not an archive entry). The changed set comes from the signed checksums; with nothing changed, a list
+     * that cannot be trusted, or no changed file inside the package, nothing is built and the refusal says which. A
+     * failure is written to the tools log (com_alfa_tools.php) and answered with one fixed sentence that says so.
+     *
+     * @param string $installRoot Absolute path to the Joomla installation root to export.
+     * @param bool $changedOnly Whether to carry the changed files only.
+     *
+     * @return array{zip: string, filename: string, version: string} The archive on disk (the caller sends it and
+     *                                                                deletes it), its download name and the version.
+     *
+     * @throws RefusedException When there is nothing to export (409): unchanged, unverified or not_in_package.
+     * @throws RuntimeException When the export failed (the tools log says why).
+     *
+     * @since  2.3.0
+     */
+    public static function exportArchive(string $installRoot, bool $changedOnly): array
+    {
+        $onlyRelPaths = null;
+
+        if ($changedOnly) {
+            try {
+                $report = IntegrityHelper::verifyAgainstOfficial();
+            } catch (Throwable $e) {
+                throw self::exportFailed(error: $e);
+            }
+
+            $status = (string) ($report['status'] ?? '');
+            $diff = array_merge($report['modified'] ?? [], $report['injected'] ?? []);
+
+            // modified is a deviation from the exact version, ahead a customised or newer install: both have real
+            // differences. official has none; unreachable and bad_signature have no list to trust.
+            if (($status !== 'modified' && $status !== 'ahead') || $diff === []) {
+                throw $status === 'official'
+                    ? RefusedException::conflict(code: 'unchanged', sentence: Text::_('COM_ALFA_TOOLS_CHANGED_NONE'))
+                    : RefusedException::conflict(code: 'unverified', sentence: Text::_('COM_ALFA_TOOLS_CHANGED_UNVERIFIED'));
+            }
+
+            $onlyRelPaths = $diff;
+        }
+
+        try {
+            $package = self::buildPackageZip(installRoot: $installRoot, onlyRelPaths: $onlyRelPaths);
+        } catch (Throwable $e) {
+            throw self::exportFailed(error: $e);
+        }
+
+        if ($package === null) {
+            throw RefusedException::conflict(code: 'not_in_package', sentence: Text::_('COM_ALFA_TOOLS_CHANGED_NOT_IN_PACKAGE'));
+        }
+
+        return $package;
+    }
+
+    /**
+     * A failed export: the reason written to the tools log, never to the page or the answer, which get one fixed
+     * sentence saying where it is.
+     *
+     * @param Throwable $error What went wrong.
+     *
+     * @since  2.3.0
+     */
+    private static function exportFailed(Throwable $error): RuntimeException
+    {
+        Log::add(entry: 'Package export failed: ' . $error::class . ': ' . ErrorText::of($error), priority: Log::ERROR, category: 'com_alfa.tools');
+
+        return new RuntimeException(Text::_('COM_ALFA_TOOLS_PACKAGE_ERROR'), 0, $error);
+    }
+
+    /**
+     * Send a finished archive as a download, delete it and end the request. Output buffers are emptied first, so no
+     * stray output joins the archive's bytes.
+     *
+     * @param CMSApplication $app The application answering the request.
+     * @param string $path Absolute path to the archive on disk.
+     * @param string $filename The download's file name.
+     *
+     * @since  2.3.0
+     */
+    public static function send(CMSApplication $app, string $path, string $filename): void
+    {
+        $app->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate', true);
+        $app->setHeader('Pragma', 'no-cache', true);
+        $app->setHeader('Content-Type', 'application/zip', true);
+        $app->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"', true);
+        $app->setHeader('Content-Length', (string) filesize($path), true);
+        $app->sendHeaders();
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        readfile($path);
+        @unlink($path);
+        $app->close();
+    }
 
     /**
      * Build the installable/PR package archive from a live install.

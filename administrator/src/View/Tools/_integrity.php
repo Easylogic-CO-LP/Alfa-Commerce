@@ -19,6 +19,7 @@
  * @var \Alfa\Component\Alfa\Administrator\View\Tools\HtmlView $this
  */
 
+use Alfa\Component\Alfa\Administrator\Helper\IntegrityHelper;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -67,19 +68,19 @@ $files = function (array $paths): void {
         <?php if ($ostatus === 'official') : ?>
             <div class="alert alert-success mb-0" role="alert">
                 <span class="icon-checkmark-circle" aria-hidden="true"></span>
-                <?php echo Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_OK', $this->escape($this->official['officialVersion'] ?? '')); ?>
+                <?php echo IntegrityHelper::verdictSentence(verdict: $this->official, html: true); ?>
             </div>
 
         <?php elseif ($ostatus === 'unreachable') : ?>
             <p class="small text-muted mb-0">
                 <span class="icon-info-circle" aria-hidden="true"></span>
-                <?php echo Text::_('COM_ALFA_TOOLS_OFFICIAL_UNREACHABLE'); ?>
+                <?php echo IntegrityHelper::verdictSentence(verdict: $this->official, html: true); ?>
             </p>
 
         <?php elseif ($ostatus === 'bad_signature') : ?>
             <div class="alert alert-danger mb-0" role="alert">
                 <span class="icon-warning" aria-hidden="true"></span>
-                <?php echo Text::_(($this->official['reason'] ?? '') === 'unknown_hash' ? 'COM_ALFA_TOOLS_OFFICIAL_UNKNOWN_HASH' : 'COM_ALFA_TOOLS_OFFICIAL_BAD_SIG'); ?>
+                <?php echo IntegrityHelper::verdictSentence(verdict: $this->official, html: true); ?>
             </div>
 
         <?php elseif ($ostatus === 'ahead' || $ostatus === 'modified') : ?>
@@ -91,11 +92,11 @@ $files = function (array $paths): void {
             ?>
             <?php if ($alarm) : ?>
                 <div class="alert alert-danger" role="alert">
-                    <strong><?php echo Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_MODIFIED', $this->escape($this->official['officialVersion'] ?? '')); ?></strong>
+                    <strong><?php echo IntegrityHelper::verdictSentence(verdict: $this->official, html: true); ?></strong>
                 </div>
             <?php else : ?>
                 <div class="alert alert-info" role="alert">
-                    <?php echo Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_AHEAD', $this->escape($this->official['officialVersion'] ?? '')); ?>
+                    <?php echo IntegrityHelper::verdictSentence(verdict: $this->official, html: true); ?>
                 </div>
             <?php endif; ?>
 
