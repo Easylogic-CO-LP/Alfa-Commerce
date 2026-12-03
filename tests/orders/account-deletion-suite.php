@@ -17,8 +17,9 @@
  *   [AD6] ★ the ledger still reads them: the balance 25.00, the two entries, the holder of kind deleted.
  *   [AD7] ★ REST reads the kept account as a deleted customer's (200, holder kind deleted with the name and address,
  *         the balance, the entries); a number with no account and no credit account answers 404.
- *   [AD8] ★ the kept account takes no new entry: a manual entry and a payment from credit of the order are refused
- *         with the sentence that says the account was deleted, and the balance stays 25.00.
+ *   [AD8] ★ the kept account takes no new entry: a manual entry, a payment from credit of the order and a credit
+ *         note of the order into the credit account are refused with the sentence that says the account was deleted
+ *         (never as a guest's order), and the balance stays 25.00.
  *   [AD9] every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
  *
@@ -312,9 +313,17 @@ try {
     };
     $manual = $refusal(static fn () => CustomerCreditLedger::manualEntry(userId: $user, add: true, amount: Money::of('1.00', $wallet), reason: $run . ' late'));
     $spend = $refusal(static fn () => CustomerCreditLedger::payOrder(orderId: (int) $order->id, amount: Money::of('1.00', $wallet)));
-    check('[AD8] ★ the kept account takes no new entry: a manual entry and a payment from credit are refused as a deleted account\'s, the balance 25.00', [
-        str_contains($manual, 'was deleted'), str_contains($spend, 'was deleted'), $entries() === $entriesBefore,
-    ], [true, true, true]);
+    // A credit note into the account asks the ledger with the customer the order names now, as the issue does.
+    $note = (string) CustomerCreditLedger::creditNoteRefusal(
+        userId: (int) $db->setQuery('SELECT id_user FROM `' . $p . 'alfa_orders` WHERE id = ' . (int) $order->id)->loadResult(),
+        orderId: (int) $order->id,
+        currencyId: $wallet->getId(),
+        currencyCode: $wallet->getCode(),
+        amount: 1.0,
+    );
+    check('[AD8] ★ the kept account takes no new entry: a manual entry, a payment from credit and a credit note into it are refused as a deleted account\'s, the balance 25.00', [
+        str_contains($manual, 'was deleted'), str_contains($spend, 'was deleted'), str_contains($note, 'was deleted') && !str_contains($note, 'guest'), $entries() === $entriesBefore,
+    ], [true, true, true, true]);
 } catch (\Throwable $e) {
     check('[AD0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 } finally {
