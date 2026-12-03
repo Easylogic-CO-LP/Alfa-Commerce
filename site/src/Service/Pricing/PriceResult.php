@@ -727,6 +727,33 @@ class PriceResult
     }
 
     /**
+     * The line's gross before any discount, exact: the figure getBaseTotalWithTax() is rounded from, which
+     * getSavingsPercent() measures against. An order line keeps it beside its money, so a manual cut taken off the
+     * line later is measured on the same exact figures ({@see \Alfa\Component\Alfa\Administrator\Service\Order\OrderLineMoney}).
+     *
+     * @since  2.3.0
+     */
+    public function getExactBaseTotalWithTax(): ExactAmount
+    {
+        $this->assertPriced();
+
+        return ExactAmount::of($this->baseGrossLine);
+    }
+
+    /**
+     * The line's gross after every discount, exact, as the engine took it before the money was rounded to the currency
+     * (0.375 for a unit rate of 0.125 at 3, charged 0.38): what getSavingsPercent() measures.
+     *
+     * @since  2.3.0
+     */
+    public function getExactTotalWithTax(): ExactAmount
+    {
+        $this->assertPriced();
+
+        return ExactAmount::of($this->shownGrossLine);
+    }
+
+    /**
      * The saving by stage, on the same exact amounts as {@see self::getSavingsPercent()}.
      *
      * Each stage is measured against its own entry, which is what makes the two figures meaningful apart:
