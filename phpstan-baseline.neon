@@ -1,25 +1,2 @@
 parameters:
-	ignoreErrors:
-		-
-			message: '#^Comparison operation "\>\=" between 1 and 3 is always false\.$#'
-			identifier: greaterOrEqual.alwaysFalse
-			count: 1
-			path: administrator/src/Service/Document/OrderDocumentIssue.php
-
-		-
-			message: '#^Result of \|\| is always true\.$#'
-			identifier: booleanOr.alwaysTrue
-			count: 1
-			path: administrator/src/Service/Document/OrderDocumentIssue.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between null and null will always evaluate to true\.$#'
-			identifier: identical.alwaysTrue
-			count: 1
-			path: administrator/src/Service/Document/OrderDocumentIssue.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
-			count: 1
-			path: administrator/src/Service/Document/OrderDocumentIssue.php
+	ignoreErrors: []
