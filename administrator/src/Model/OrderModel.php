@@ -1477,7 +1477,8 @@ class OrderModel extends AlfaAdminModel
      * @param int $customerId The order's customer (0 = guest -> always a fresh row).
      * @param int $previousInvoiceId The invoice id before this save.
      *
-     * @return void
+     * @return bool True when the order points at its invoice record; false when billing details were submitted and no
+     *              record came back to hold them, so the caller rolls the save back.
      *
      * @since  2.0.0
      */
@@ -4970,8 +4971,8 @@ class OrderModel extends AlfaAdminModel
                         'id_address_delivery' => $addressId,
                         'id_address_invoice' => $invoiceId,
                         'source' => $source,
-                        'created_by' => (int) ($identity?->id ?? 0),
-                        'actor_name' => (string) ($identity?->name ?? 'System'),
+                        'created_by' => (int) ($identity->id ?? 0),
+                        'actor_name' => (string) ($identity->name ?? 'System'),
                         // The customer's note to the shop, as a marketplace order brings it.
                         'customer_note' => (string) ($data['customer_note'] ?? ''),
                         // Staff's internal note, typed on the creation screen.

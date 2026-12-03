@@ -80,6 +80,12 @@ class OrderstatusModel extends AlfaAdminModel
     public $typeAlias = 'com_alfa.orderstatus';
 
     /**
+     * @var object|null The record the edit form binds when no kept post fills it.
+     * @since  2.3.0
+     */
+    protected $item = null;
+
+    /**
      * Form id: matches `forms/orderstatus.xml`.
      *
      * @var string
@@ -211,7 +217,7 @@ class OrderstatusModel extends AlfaAdminModel
         $raw = $data['admin_recipient_ids'] ?? [];
 
         if (!is_array($raw)) {
-            $raw = ($raw === '' || $raw === null) ? [] : (array) $raw;
+            $raw = $raw === '' ? [] : (array) $raw;
         }
 
         return array_values(array_unique(array_filter(

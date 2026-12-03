@@ -1,30 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^PHPDoc tag @return with type void is incompatible with native type bool\.$#'
-			identifier: return.phpDocType
-			count: 1
-			path: administrator/src/Model/OrderModel.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: administrator/src/Model/OrderModel.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: administrator/src/Model/OrderModel.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between mixed and null will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: administrator/src/Model/OrderstatusModel.php
-
-		-
 			message: '#^Comparison operation "\>\=" between 1 and 3 is always false\.$#'
 			identifier: greaterOrEqual.alwaysFalse
 			count: 1
