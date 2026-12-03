@@ -69,6 +69,8 @@
  *   [SP18] ★ gap 48, the setup checklist: read as the card shows it; Check again 202 with its job; a step that is not
  *          done ignored and shown again; refused: a step not on the checklist, none named, a fix no step has (422), a
  *          required step ignored (409). The stored list of ignored steps is put back after; no fix is run
+ *   [SP19] ★ gap 50, a payment method's Check connection on a Standard method (offline, writes nothing): its steps
+ *          or the notice; refused: a variant that is not one (422), a method that does not exist (404)
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -108,6 +110,7 @@ use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerCronKey;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\SetupChecklistJob;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Event\Payments\PaymentCheckupEvent;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
@@ -795,6 +798,30 @@ try {
 
     check('[SP18] the stored list of ignored steps is the shop\'s again', $metaValue(SetupHelper::IGNORED_META), $keptIgnored);
 
+    // [SP19] gap 50, a payment method's Check connection, on a method of the Standard plugin: offline, it asks no
+    // provider and writes nothing. A shop without one is judged by the refusals.
+    $standard = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_payments` WHERE type = 'standard'")->loadResult();
+
+    if ($standard > 0) {
+        $checkup = $ask('POST', 'v1/alfa/paymentmethods/' . $standard . '/checkup');
+        $card = $attributes($checkup);
+        $cardSteps = (array) ($card['steps'] ?? []);
+        check('[SP19] ★ gap 50: Check connection answers the card: its steps, each titled and judged, or the notice shown instead', [
+            $checkup['status'], $card['id'] ?? null, $card['variant'] ?? null,
+            $cardSteps === [] ? (string) ($card['notice'] ?? '') !== '' : $card['notice'] === null,
+            array_values(array_filter($cardSteps, static fn (array $step): bool => (string) ($step['title'] ?? '') === ''
+                || !\in_array($step['status'] ?? '', [PaymentCheckupEvent::DONE, PaymentCheckupEvent::TODO, PaymentCheckupEvent::FAILED, PaymentCheckupEvent::MANUAL, PaymentCheckupEvent::UNAVAILABLE], true)
+                || str_contains((string) ($step['help'] ?? ''), '<'))),
+        ], [200, $standard, 'general', true, []]);
+        $badVariant = $ask('POST', 'v1/alfa/paymentmethods/' . $standard . '/checkup', ['variant' => 'production']);
+        check('[SP19] a variant that is not one refused (422 /variant)', $errors($badVariant), ['422 /variant']);
+    } else {
+        echo "  note [SP19] the shop has no Standard payment method; Check connection is judged by its refusals\n";
+    }
+
+    $noMethod = $ask('POST', 'v1/alfa/paymentmethods/' . ((int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_payments`")->loadResult() + 1000000) . '/checkup');
+    check('[SP19] a method that does not exist 404', $noMethod['status'], 404);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -820,6 +847,7 @@ try {
         'POST v1/alfa/setup/ignore' => ['setup.ignore', ['core.admin']],
         'POST v1/alfa/setup/show-again' => ['setup.showAgain', ['core.admin']],
         'POST v1/alfa/setup/provision' => ['setup.provision', ['core.admin']],
+        'POST v1/alfa/paymentmethods/:id/checkup' => ['paymentcheckup.check', ['alfa.payments.edit']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

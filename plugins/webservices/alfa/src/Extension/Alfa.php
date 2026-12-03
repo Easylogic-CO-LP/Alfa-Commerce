@@ -433,6 +433,9 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/setup/ignore', 'setup.ignore', [], $defaults),
             new Route(['POST'], 'v1/alfa/setup/show-again', 'setup.showAgain', [], $defaults),
             new Route(['POST'], 'v1/alfa/setup/provision', 'setup.provision', [], $defaults),
+
+            // A payment method's checkup: Check connection (Payment Methods: Edit).
+            new Route(['POST'], 'v1/alfa/paymentmethods/:id/checkup', 'paymentcheckup.check', ['id' => '\d+'], $defaults),
         ]);
     }
 
