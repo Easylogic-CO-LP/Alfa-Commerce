@@ -237,9 +237,11 @@ final class CoreToolProvider
         }
 
         // THE PRICE INDEX CHECKED: the completeness count of every pricing context, the periods' tiling, and
-        // each product's opening combination against the same choice made in SQL. Reads only.
+        // each product's opening combination against the same choice made in SQL. Reads only, so declared so: its
+        // button runs it without a one-time key, as a REST client does.
         $event->add(self::ID, 'pricing.check', 'COM_ALFA_TOOLS_PRICE_INDEX_CHECK_TITLE')
             ->icon('search')
+            ->readOnly()
             ->css('btn-secondary')
             ->priority(96)
             ->meta('surface', 'maintenance')

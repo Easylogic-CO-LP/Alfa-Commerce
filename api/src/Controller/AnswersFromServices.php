@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Serializer\JoomlaSerializer;
+use Joomla\Input\Input;
 use Tobscure\JsonApi\Collection;
 use Tobscure\JsonApi\Resource;
 
@@ -217,9 +218,27 @@ trait AnswersFromServices
      */
     protected function routeId(string $name): int
     {
-        // A POST's route variables arrive with its posted data, as the order operations read them.
-        $bag = strtoupper((string) $this->input->getMethod()) === 'POST' ? $this->input->post : $this->input;
+        return max(0, (int) RequestScalar::int($this->routeInput(), $name, 0));
+    }
 
-        return max(0, (int) RequestScalar::int($bag, $name, 0));
+    /**
+     * One of the words the route names, as a tile's key in v1/alfa/dashboard/tiles/:tile/recheck; '' when it names none.
+     *
+     * @since  2.3.0
+     */
+    protected function routeText(string $name): string
+    {
+        return trim(RequestScalar::string($this->routeInput(), $name));
+    }
+
+    /**
+     * Where the route's variables are: Joomla's API application hands a POST's route variables over with its posted data,
+     * any other request's with the query.
+     *
+     * @since  2.3.0
+     */
+    private function routeInput(): Input
+    {
+        return strtoupper((string) $this->input->getMethod()) === 'POST' ? $this->input->post : $this->input;
     }
 }

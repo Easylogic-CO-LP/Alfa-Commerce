@@ -70,7 +70,8 @@
  *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
  *          line the shop's error log (com_alfa_errors.php) holds for it
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection
+ *          held, counted on a second connection; the one-time keys by their rows: none the run claimed is left, none the
+ *          shop still keeps is gone (claiming a key removes claims older than the shop keeps them, said as a note)
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/tools-parity-rest-suite.php
  *
@@ -100,6 +101,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 CliSessionRow::watch();
 
+use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -192,7 +194,17 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
+/**
+ * The one-time keys claimed, each user's key with when it was claimed (UTC). Claiming a key also removes claims older
+ * than the shop keeps them (ActionRegistry::ONCE_KEEP_DAYS), so the run's own keys may take others' expired claims with
+ * them: the table is judged by its rows, not by its count.
+ */
+$claims = static fn (): array => array_column($oracle->setQuery(
+    'SELECT CONCAT(id_user, ' . $oracle->quote(':') . ', key_hash) AS claim, claimed FROM ' . $oracle->quoteName('#__alfa_action_once'),
+)->loadAssocList() ?: [], 'claimed', 'claim');
+
 $before = $census();
+$claimsBefore = $claims();
 $run = 'TP' . strtoupper(bin2hex(random_bytes(3)));
 $since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 $api = ApiCall::open($db, (string) $app->get('secret'));
@@ -1029,7 +1041,7 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $countBefore) {
-    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
+    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p) && $key !== $p . 'alfa_action_once') {
         $moved[$key] = [$countBefore, $after[$key] ?? null];
     }
 }
@@ -1041,6 +1053,22 @@ if ($busy !== '') {
 }
 
 check('[TP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+
+// The one-time keys: a claim the run left, or one gone that the shop still keeps, is the run's; a claim older than the
+// shop keeps them went with the clean-up the run's own claims ran.
+$claimsAfter = $claims();
+$keepDays = (int) (new ReflectionClassConstant(ActionRegistry::class, 'ONCE_KEEP_DAYS'))->getValue();
+$expiredBefore = gmdate('Y-m-d H:i:s', time() - $keepDays * 86400);
+$claimsGone = array_diff_key($claimsBefore, $claimsAfter);
+$claimsExpired = array_filter($claimsGone, static fn (string $claimed): bool => $claimed < $expiredBefore);
+
+if ($claimsExpired !== []) {
+    echo '  note [TP9] the shop\'s clean-up removed ' . \count($claimsExpired) . " one-time key claim(s) older than {$keepDays} days while the run claimed its keys\n";
+}
+
+check('[TP9] the one-time keys: none the run claimed is left, and none the shop still keeps is gone', [
+    array_keys(array_diff_key($claimsAfter, $claimsBefore)), array_keys(array_diff_key($claimsGone, $claimsExpired)),
+], [[], []]);
 
 echo "\ntools parity rest: {$pass} passed, {$fail} failed\n";
 
