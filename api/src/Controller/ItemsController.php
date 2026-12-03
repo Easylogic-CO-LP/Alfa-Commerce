@@ -300,9 +300,9 @@ class ItemsController extends ApiController
         $this->copyOf = $originalId;
         $writer = $this->getModel('Item', 'Administrator', ['ignore_request' => true]);
         $this->copyOf = 0;
-        $form = $writer instanceof AdminItemModel ? $writer->getForm($data, false) : false;
+        $form = $writer instanceof AdminItemModel ? $this->adminFormOf(model: $writer, data: $data) : null;
 
-        if (!$form) {
+        if ($form === null) {
             throw new Save(Text::_('JLIB_APPLICATION_ERROR_FORM_CREATE'), 500);
         }
 
