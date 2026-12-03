@@ -166,6 +166,26 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/orders/:id/coupons', 'orderops.addCoupon', ['id' => '\d+'], $defaults),
             new Route(['DELETE'], 'v1/alfa/orders/:id/coupons/:couponId', 'orderops.removeCoupon', ['id' => '\d+', 'couponId' => '\d+'], $defaults),
 
+            // The order screen's buttons, each run by the code the button runs: Pay from credit; Issue Document; the
+            // correction modal's preview and Issue; the payment and shipment plugins' actions, listed and run.
+            new Route(['POST'], 'v1/alfa/orders/:id/credit-payments', 'orderops.payFromCredit', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/documents', 'orderops.issueDocument', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/orders/:id/correction', 'orderops.correction', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/correction', 'orderops.issueCorrection', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/orders/:id/actions', 'orderops.actions', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/payments/:paymentId/actions/:actionId', 'orderops.runPaymentAction', ['id' => '\d+', 'paymentId' => '\d+', 'actionId' => '[A-Za-z0-9_.-]+'], $defaults),
+            new Route(['POST'], 'v1/alfa/orders/:id/shipments/:shipmentId/actions/:actionId', 'orderops.runShipmentAction', ['id' => '\d+', 'shipmentId' => '\d+', 'actionId' => '[A-Za-z0-9_.-]+'], $defaults),
+
+            // A customer's Credit tab and User Info tab: the account's balance and history, an entry added or deducted;
+            // the saved addresses, listed, added, changed and deleted.
+            new Route(['GET'], 'v1/alfa/users/:id/credit', 'users.credit', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/users/:id/credit/add', 'users.addCredit', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/users/:id/credit/deduct', 'users.deductCredit', ['id' => '\d+'], $defaults),
+            new Route(['GET'], 'v1/alfa/users/:id/addresses', 'users.addresses', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/users/:id/addresses', 'users.addAddress', ['id' => '\d+'], $defaults),
+            new Route(['PATCH'], 'v1/alfa/users/:id/addresses/:addressId', 'users.updateAddress', ['id' => '\d+', 'addressId' => '\d+'], $defaults),
+            new Route(['DELETE'], 'v1/alfa/users/:id/addresses/:addressId', 'users.deleteAddress', ['id' => '\d+', 'addressId' => '\d+'], $defaults),
+
             // Status transition. Deliberately NOT a PATCH of id_order_status:
             // the fat path always force()s, so it reinstates cancelled orders
             // with no client opt-in.
@@ -222,6 +242,10 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             // The ONLY legitimate correction to an immutable document. Not a
             // DELETE: the row and its drawn number both stay.
             new Route(['POST'], 'v1/alfa/documents/:id/void', 'documents.void', ['id' => '\d+'], $defaults),
+
+            // Void & Replace: the replacement previewed (with buyer edits in the query), and the replacement issued.
+            new Route(['GET'], 'v1/alfa/documents/:id/replacement', 'documents.replacement', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/documents/:id/replace', 'documents.replace', ['id' => '\d+'], $defaults),
             new Route(['GET'], 'v1/alfa/documenttypes', 'documenttypes.displayList', [], $defaults),
             new Route(['GET'], 'v1/alfa/documenttypes/:id', 'documenttypes.displayItem', ['id' => '\d+'], $defaults),
 

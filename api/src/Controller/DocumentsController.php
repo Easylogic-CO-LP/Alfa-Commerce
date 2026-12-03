@@ -11,13 +11,20 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
+use Alfa\Component\Alfa\Administrator\Service\Document\CorrectionStrategies;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRenderer;
+use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfLibraryMissingException;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
+use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
@@ -56,7 +63,8 @@ class DocumentsController extends ApiController
 
     /**
      * The tasks of a document and what each asks: reading asks view; voiding asks Change State, the
-     * permission the administrator's void asks, since it changes the document's status and nothing else.
+     * permission the administrator's void asks, since it changes the document's status and nothing else;
+     * Void & Replace and its preview ask Replace, as the replacement modal does.
      *
      * @return array<string, list<string>>
      *
@@ -68,6 +76,9 @@ class DocumentsController extends ApiController
             'void' => ['edit.state'],
             'pdf' => ['view'],
             'html' => ['view'],
+            // Void & Replace and its preview ask what the replacement modal asks: Replace a document.
+            'replacement' => [CorrectionStrategies::CAPABILITY_REPLACE],
+            'replace' => [CorrectionStrategies::CAPABILITY_REPLACE],
         ] + $this->crudTaskActions();
     }
 
@@ -173,6 +184,133 @@ class DocumentsController extends ApiController
         }
 
         return $this->displayItem($documentId);
+    }
+
+    /**
+     * The replacement of a document, previewed, nothing changed: the Void & Replace modal.
+     *
+     * GET v1/alfa/documents/:id/replacement?buyer[buyer_name]=...
+     *
+     * VoidAndReplace::propose(), the modal's own proposal, with the buyer edits the query names over the document's
+     * buyer (buyer_name, buyer_vat_number, buyer_tax_office, buyer_activity, buyer_email; a credit note's replacement
+     * is made out to the buyer of what it corrects, and takes none). Answers available; when it is, the buyer, the
+     * preview, the claims that survive and the fingerprint the replacement confirms; when not, the reason, its
+     * sentence and its detail.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function replacement()
+    {
+        $documentId = (int) $this->requireDocument()->id;
+        $edits = $this->input->get('buyer', [], 'array');
+        $edits = \is_array($edits) && $edits !== [] ? array_map('strval', array_intersect_key($edits, array_flip(VoidAndReplace::EDITABLE_BUYER))) : null;
+        $proposal = VoidAndReplace::propose($documentId, $this->app->getIdentity(), $edits);
+
+        return $this->answer(data: [
+            'id' => $documentId,
+            'available' => (bool) $proposal->available,
+            'reason' => $proposal->available ? null : (string) $proposal->reason,
+            'sentence' => $proposal->available ? null : Text::_('COM_ALFA_CORRECTION_REASON_' . strtoupper((string) $proposal->reason)),
+            'detail' => $proposal->available || (string) $proposal->detail === '' ? null : (string) $proposal->detail,
+            'credit' => $proposal->source !== null && VoidAndReplace::isCredit($proposal->source),
+            'buyer' => (object) (array) $proposal->buyer,
+            'surviving' => $proposal->surviving ?? [],
+            'preview' => $proposal->preview ?? null,
+            'fingerprint' => $proposal->available ? (string) $proposal->fingerprint : null,
+        ]);
+    }
+
+    /**
+     * Void the document and issue its replacement: the Void & Replace modal's Replace.
+     *
+     * POST v1/alfa/documents/:id/replace {reason, fingerprint, buyer?: {buyer_name?, ...}}
+     *
+     * VoidAndReplace::execute(), with the check the modal hands it: the replacement of a credit note that was sent to
+     * the customer's credit account goes there too, the account asked before it is numbered
+     * (OrderDocumentIssue::accountTakesReplacement()), and it is paid in once the act is committed
+     * (OrderDocumentIssue::payIn()). The replacement is issued only when its fingerprint is the preview's. A refusal
+     * answers 409 in the operator's words, nothing changed; an external issuer answers 409 too. Answers the
+     * replacement, with meta.credit_pay_in for a note paid in.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function replace()
+    {
+        $documentId = (int) $this->requireDocument()->id;
+
+        if (!DocumentHelper::isIssuerEnabled()) {
+            throw new Save(Text::_('COM_ALFA_DOCUMENTS_ISSUER_EXTERNAL_MSG'), 409);
+        }
+
+        $body = $this->bodyObject(example: '{"reason": "...", "fingerprint": "..."}');
+        $refusals = [];
+
+        foreach (array_keys($body) as $key) {
+            if (!\in_array((string) $key, ['reason', 'fingerprint', 'buyer'], true)) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: 'not a field of this request; it takes reason, fingerprint, buyer.', pointer: '/' . $key);
+            }
+        }
+
+        $reason = \is_string($body['reason'] ?? null) ? trim($body['reason']) : '';
+
+        if ($reason === '') {
+            $refusals[] = new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_DOCUMENTS_VOID_NEEDS_REASON'), pointer: '/reason');
+        }
+
+        if (!\is_string($body['fingerprint'] ?? null) || $body['fingerprint'] === '') {
+            $refusals[] = new Refusal(code: 'invalid', sentence: 'send fingerprint, the one of the preview read at GET .../replacement.', pointer: '/fingerprint');
+        }
+
+        $buyer = $body['buyer'] ?? null;
+
+        if ($buyer !== null) {
+            if (!\is_array($buyer) || ($buyer !== [] && array_is_list($buyer))) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: 'send buyer as an object of ' . implode(', ', VoidAndReplace::EDITABLE_BUYER) . '.', pointer: '/buyer');
+            } else {
+                foreach ($buyer as $key => $value) {
+                    if (!\in_array((string) $key, VoidAndReplace::EDITABLE_BUYER, true) || !\is_string($value)) {
+                        $refusals[] = new Refusal(code: 'invalid', sentence: 'one of ' . implode(', ', VoidAndReplace::EDITABLE_BUYER) . ', as text.', pointer: '/buyer/' . $key);
+                    }
+                }
+            }
+        }
+
+        if ($refusals !== []) {
+            return $this->refuse(refusals: $refusals);
+        }
+
+        try {
+            $replacement = VoidAndReplace::execute(
+                sourceId:        $documentId,
+                reason:          $reason,
+                fingerprint:     $body['fingerprint'],
+                user:            $this->app->getIdentity(),
+                buyer:           $buyer,
+                beforeNumbering: OrderDocumentIssue::accountTakesReplacement(...),
+            );
+        } catch (RuntimeException $e) {
+            throw new Save(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), 409, $e);
+        }
+
+        $paidIn = ($replacement->credit_destination ?? null) === CustomerCreditLedger::CREDIT_NOTE_DESTINATION
+            ? OrderDocumentIssue::payIn(document: $replacement)
+            : null;
+
+        $this->displayItem((int) $replacement->id);
+
+        if ($paidIn !== null) {
+            $this->app->getDocument()->addMeta('credit_pay_in', [
+                'state' => $paidIn->state,
+                'balance_after' => $paidIn->entry !== null ? PublishedDecimal::decimal((string) $paidIn->entry->balance_after) : null,
+                'reason' => $paidIn->reason !== '' ? $paidIn->reason : null,
+            ]);
+        }
+
+        return $this;
     }
 
     /**

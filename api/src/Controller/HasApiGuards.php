@@ -28,6 +28,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\MVC\Model\AdminModel;
+use Joomla\CMS\MVC\Model\FormModel;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Uri\Uri;
 use Joomla\String\StringHelper;
@@ -1046,6 +1047,26 @@ trait HasApiGuards
     }
 
     /**
+     * The administrator's form of a model, for a step that reads or validates it outside core's save: core adds the
+     * component's form path only inside its own save (ApiController::save()), so a form read before that save, or by a
+     * route that does not run it (a copy, a webhook's write), is found on the same path here.
+     *
+     * @param FormModel $model The model.
+     * @param array $data The data the form is made for.
+     *
+     * @return Form|null The form, or null when the model cannot make it.
+     *
+     * @since  2.3.0
+     */
+    protected function adminFormOf(FormModel $model, array $data): ?Form
+    {
+        Form::addFormPath(JPATH_ADMINISTRATOR . '/components/' . $this->option . '/forms');
+        $form = $model->getForm($data, false);
+
+        return $form instanceof Form ? $form : null;
+    }
+
+    /**
      * Keep the stored translations of every required multilingual field a
      * PATCH leaves out.
      *
@@ -1075,11 +1096,9 @@ trait HasApiGuards
             return $data;
         }
 
-        // Core adds the component's form path after this step (ApiController::save()); the form is read here first.
-        Form::addFormPath(JPATH_ADMINISTRATOR . '/components/' . $this->option . '/forms');
-        $form = $model->getForm([], false);
+        $form = $this->adminFormOf(model: $model, data: []);
 
-        if (!$form) {
+        if ($form === null) {
             return $data;
         }
 

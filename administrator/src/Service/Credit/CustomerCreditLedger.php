@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Joomla\Database\ParameterType;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -58,6 +59,13 @@ final class CustomerCreditLedger
 
     /** @var string Manual admin adjustment, either direction. */
     public const SOURCE_MANUAL = 'manual';
+
+    /**
+     * The most one manual entry adds or deducts, in the wallet's money: a fat finger's ceiling.
+     *
+     * @since 2.3.0
+     */
+    public const MANUAL_MOST = 10000;
 
     /** @var string Marketing / promotional grant. */
     public const SOURCE_PROMOTION = 'promotion';
@@ -185,6 +193,81 @@ final class CustomerCreditLedger
             manageTransaction: $manageTransaction,
             idOrderPayment:    $idOrderPayment,
         );
+    }
+
+    /**
+     * A manual entry on a customer's account, as the customer screen's Credit
+     * tab adds or deducts one and the REST API's POST
+     * v1/alfa/users/:id/credit/add and /credit/deduct do: refused, nothing
+     * written, for a profile with no linked account, an amount of nothing or
+     * above MANUAL_MOST (a fat finger's ceiling), and an entry with no reason;
+     * a deduction of more than the account holds is the ledger's own refusal.
+     *
+     * @param int $userId The Joomla user id of the customer's profile; 0 when it has none.
+     * @param bool $add True to add credit, false to deduct it.
+     * @param Money $amount The amount, in the wallet's money; its sign is the button's, never the amount's.
+     * @param string $reason Why, shown on the ledger's row.
+     * @param int|null $actorId Acting admin; null = current identity.
+     *
+     * @return object The ledger's row (its balance_after).
+     *
+     * @throws CreditNoteRefusedException When the entry is refused: reason() is the plain sentence.
+     * @throws RuntimeException When the entry could not be written.
+     *
+     * @since  2.3.0
+     */
+    public static function manualEntry(int $userId, bool $add, Money $amount, string $reason, ?int $actorId = null): object
+    {
+        $amount = $amount->abs();
+        $reason = trim($reason);
+        $refusal = match (true) {
+            $userId <= 0 => Text::_('COM_ALFA_USER_CREDIT_NO_LINKED_ACCOUNT'),
+            $amount->greaterThan(Money::of(self::MANUAL_MOST, $amount->getCurrency())) => Text::_('COM_ALFA_USER_CREDIT_AMOUNT_TOO_LARGE'),
+            $amount->isZero() => Text::_('COM_ALFA_USER_CREDIT_AMOUNT_REQUIRED'),
+            $reason === '' => Text::_('COM_ALFA_USER_CREDIT_REASON_REQUIRED'),
+            default => null,
+        };
+
+        if ($refusal !== null) {
+            throw new CreditNoteRefusedException(reason: $refusal);
+        }
+
+        return $add
+            ? self::credit(userId: $userId, amount: $amount, sourceType: self::SOURCE_MANUAL, sourceId: null, note: $reason, actorId: $actorId)
+            : self::debit(userId: $userId, amount: $amount, sourceType: self::SOURCE_MANUAL, sourceId: null, note: $reason, actorId: $actorId);
+    }
+
+    /**
+     * Pay an order, named by its id, from its customer's credit account: the
+     * order screen's Pay from credit and the REST API's POST
+     * v1/alfa/orders/:id/credit-payments, as spendOnOrder() pays it.
+     *
+     * @param int $orderId The order.
+     * @param Money $amount The amount, in the wallet's money.
+     *
+     * @return object {entry: ledger row, payment_id: int}
+     *
+     * @throws CreditNoteRefusedException When the ledger refuses the spend ({@see self::spendOnOrder()}).
+     * @throws RuntimeException When the order does not exist, or the spend fails.
+     *
+     * @since  2.3.0
+     */
+    public static function payOrder(int $orderId, Money $amount): object
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $order = $db->setQuery(
+            $db->getQuery(true)
+                ->select('*')
+                ->from($db->quoteName('#__alfa_orders'))
+                ->where($db->quoteName('id') . ' = :id')
+                ->bind(':id', $orderId, ParameterType::INTEGER),
+        )->loadObject();
+
+        if ($order === null) {
+            throw new RuntimeException('Unknown order.');
+        }
+
+        return self::spendOnOrder(order: $order, amount: $amount);
     }
 
     /**

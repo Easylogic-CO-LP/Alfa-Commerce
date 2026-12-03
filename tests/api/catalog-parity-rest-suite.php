@@ -102,6 +102,9 @@ $container->alias('session', 'session.cli')
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
+// Joomla's own words, as the administrator loads them when it starts (CMSApplication::loadLibraryLanguage()): the
+// screens' controllers say a refusal in them (the list's Batch: JLIB_APPLICATION_ERROR_BATCH_FAILED with the refusal).
+$app->getLanguage()->load('lib_joomla', JPATH_ADMINISTRATOR);
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 
@@ -210,6 +213,9 @@ $teardown = static function () use (&$owned, $db, $p, $fieldNames, $languages, $
         }
 
         $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE origin = 'item' AND item_id IN ({$list})")->execute();
+        // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
+        // audit keeps it after the product): the run's products' are the run's.
+        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id IN ({$list})")->execute();
 
         if ($combinations !== []) {
             $ids = implode(',', $combinations);
@@ -502,7 +508,9 @@ try {
     ], [2, $imagesOf($item, false), [], $originalImages]);
 
     // The form's Save as Copy, run by the item screen's controller as the form posts it: the original as its form loads
-    // it, its images as the form's tiles by the original's row ids, the task save2copy with the original's id.
+    // it, its images as the form's tiles by the original's row ids, the task save2copy with the original's id. The
+    // request carries the task as Joomla's dispatcher leaves it (item.save2copy split, task save2copy): the models read
+    // a copy off it, as Joomla's own do.
     $reader = $factory->createModel('Item', 'Administrator', ['ignore_request' => true]);
     $loaded = $reader->getItem($item);
     $tiles = [];
@@ -521,6 +529,7 @@ try {
         $input->post->set($token, '1');
         $input->post->set('jform', $post);
         $input->set('id', $id);
+        $input->set('task', $task);
         $controller = $factory->createController('Item', 'Administrator', [], $app, $input);
 
         try {
@@ -532,6 +541,7 @@ try {
             $input->post->set($token, null);
             $input->post->set('jform', null);
             $input->set('id', null);
+            $input->set('task', null);
             $app->loadIdentity(new User(0));
         }
 
@@ -615,11 +625,13 @@ try {
     $saved = $ask('PUT', $visibility, ['rule' => $rule]);
     $again = $ask('GET', $visibility);
     $cleared = $ask('PUT', $visibility, ['rule' => null]);
+    // A rule of none is a null the answer carries: a key left out reads absent (?? would read the null as absent too).
+    $ruleOf = static fn (array $answer): mixed => \array_key_exists('rule', $attributes($answer)) ? $attributes($answer)['rule'] : 'absent';
     check('[CP8] ★ a field\'s Visibility: none, saved and read back with its state, removed with null', [
-        [$none['status'], $attributes($none)['rule'] ?? 'absent', $attributes($none)['state'] ?? null],
+        [$none['status'], $ruleOf($none), $attributes($none)['state'] ?? null],
         [$saved['status'], $attributes($saved)['rule'] ?? null, ($attributes($saved)['state'] ?? 'none') !== 'none'],
         $attributes($again)['rule'] ?? null,
-        [$cleared['status'], $attributes($cleared)['rule'] ?? 'absent', $attributes($cleared)['state'] ?? null],
+        [$cleared['status'], $ruleOf($cleared), $attributes($cleared)['state'] ?? null],
     ], [[200, null, 'none'], [200, $rule, true], $rule, [200, null, 'none']]);
     check('[CP8] a rule that is not JSON is refused; a field the product does not have is 404', [$errors($ask('PUT', $visibility, ['rule' => '{not json'])),
         $ask('GET', $route . '/fields/' . ($fid + 100000) . '/visibility')['status']], [['422 /rule'], 404]);
