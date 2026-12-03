@@ -545,6 +545,10 @@ $columns = [
     // The operator's stored intent (pass2::MONEY-12, w10a-q4): a parity or
     // "nothing written" arm compares it as it compares the money.
     'manual_discount_percent', 'manual_discount_scope',
+    // The exact figures of a piece the money is rounded from, which every
+    // writer writes with it and the percent is measured on ([FR4a], [FR4b]):
+    // a parity or "nothing written" arm compares them as it compares the money.
+    'exact_base_unit_tax_incl', 'exact_reference_unit_tax_incl', 'exact_final_unit_tax_incl',
 ];
 
 /** One committed line, read through the second connection. */
