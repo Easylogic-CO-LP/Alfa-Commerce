@@ -41,12 +41,25 @@
  *          path, even when shown to the visitor; the products grids keep their own limit.
  *   [CV12] the search index's context takes the variables out; a variable the parser refuses (a list with
  *          show=path or show=products, an unknown show=, image=2) prints nothing.
+ *   [CV13] ★ each filter of a category's page alone (manufacturer=, price_max=, price_min=, on_sale=1, new=1,
+ *          featured=1, field<N>=): the grid is the category page's own listing with that filter in its address (the
+ *          oracle: ItemsModel read from the request, its first products), and holds the products the fixtures say.
+ *   [CV14] ★ two filters together narrow as the page narrows: both apply.
+ *   [CV15] ★ {acategory all show=products ...}: the whole shop's first products after the filters, as the shop's
+ *          products page lists them, then the link to that page, worded as the whole shop's; link=0 none.
+ *   [CV16] ★ a filter value deleted later: it drops out of its list (manufacturer=M3,M2 with M3 deleted is
+ *          manufacturer=M2), and a filter of only deleted values lists what the page lists, nothing, so the grid prints
+ *          nothing. A text shows 4 products grids at most, the same category asked with other filters counting again.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the
  *          shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: categories of this run's own, A > B > {C, D} with C after D in the tree's order, an unpublished U inside B
  * and E inside U, a restricted R inside B (Super Users only), F with G inside it; a picture of C; a product in C and
- * one in B; their names set in every content language. All written inside the fixture transaction and rolled back.
+ * one in B; their names set in every content language. For the filters: a category K with four products of two
+ * manufacturers of the run's own (a third one linked, then deleted with its links), priced 10, 1000, 100 and 300, the
+ * first featured, the third new (each other one never new), the 1000 one on sale through a discount on a category S it
+ * is filed under too, the first and the fourth carrying a value of a field of the run's own; the field index and, while
+ * the visitor's prices can be read, the price index written for them. All written inside the fixture transaction and rolled back.
  * Nothing survives the run and no shop stock is read or moved. The visitor is a guest. The categories' cache is not
  * used while the run's categories are read (they are rolled back).
  *
@@ -71,12 +84,19 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Helper\ShopMode;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\Service\Catalog\CategoryCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
 use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -520,6 +540,177 @@ try {
         '[CV12] a list with show=path or show=products, an unknown show= and image=2 print nothing',
         $prepare('[{acategory ' . $c . ',' . $a . ' show=path}|{acategory ' . $c . ',' . $a . ' show=products}|{acategory ' . $c . ' show=tree}|{acategory ' . $c . ' image=2}]'),
         '[|||]',
+    );
+
+    // [CV13] to [CV16] A category's products after the filters of its page, and the whole shop's.
+    $moment = Factory::getDate()->toSql();
+    $manufacturer = static function () use ($db, $moment): int {
+        $row = (object) ['state' => 1, 'modified' => $moment];
+        $db->insertObject('#__alfa_manufacturers', $row, 'id');
+
+        return (int) $row->id;
+    };
+    $pairsInto = static function (string $table, array $columns, array $rows) use ($db): void {
+        $db->setQuery(
+            'INSERT INTO ' . $db->quoteName($table) . ' (' . implode(', ', $db->quoteName($columns)) . ') VALUES '
+            . implode(', ', array_map(static fn (array $row): string => '(' . implode(', ', array_map('intval', $row)) . ')', $rows)),
+        )->execute();
+    };
+    $m1 = $manufacturer();
+    $m2 = $manufacturer();
+    $m3 = $manufacturer();
+    $k = $fx->category(state: 1);
+    $s = $fx->category(state: 1);
+    $fx->discount(value: 10.0, name: 'CV sale ' . $run, categoryId: $s);
+    $tone = $fx->choiceField(values: ['Red', 'Blue'], categoryId: $k);
+    $toneId = (int) $tone['field_id'];
+    $red = (int) $tone['values']['Red'];
+    $blue = (int) $tone['values']['Blue'];
+    $product = static function (int $categoryId, float $price, array $columns) use ($fx): int {
+        $itemId = $fx->item(columns: array_replace(['state' => 1, 'manage_stock' => 0, 'id_category_default' => $categoryId, ItemLabels::NEW_COLUMN => ItemLabels::NEW_NEVER], $columns));
+        $fx->price(itemId: $itemId, combinationId: null, value: $price);
+
+        return $itemId;
+    };
+    $q1 = $product($k, 10.0, ['featured' => 1]);
+    $q2 = $product($s, 1000.0, []);
+    $q3 = $product($k, 100.0, [ItemLabels::NEW_COLUMN => ItemLabels::NEW_ALWAYS]);
+    $q4 = $product($k, 300.0, []);
+    $pairsInto('#__alfa_items_categories', ['item_id', 'category_id'], [[$q2, $k]]);
+    $pairsInto('#__alfa_items_manufacturers', ['item_id', 'manufacturer_id'], [[$q1, $m1], [$q3, $m1], [$q2, $m2], [$q4, $m2], [$q4, $m3]]);
+    $pairsInto('#__alfa_item_info_values', ['item_id', 'value_id'], [[$q1, $red], [$q4, $blue]]);
+    (new ItemFieldValueProjection())->syncItems([$q1, $q2, $q3, $q4]);
+    // M3 deleted as the shop deletes a manufacturer: its row and its products' links.
+    $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_items_manufacturers') . ' WHERE ' . $db->quoteName('manufacturer_id') . ' = ' . $m3)->execute();
+    $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_manufacturers') . ' WHERE ' . $db->quoteName('id') . ' = ' . $m3)->execute();
+    CategoryHelper::clearCache();
+
+    // The visitor's prices, written for the run's products. As on the page: while the shop sells only from its
+    // catalogue no price filter applies and the sale lists nothing; while the visitor's prices cannot be read every price
+    // filter lists nothing.
+    $sells = ShopMode::sellsOnline();
+    $priced = $sells && Models::create(ItemsModel::class, ['ignore_request' => true])->pricesReadable();
+
+    if ($priced && PriceIndexSyncService::readContext(context: PriceContext::fromSession()) !== null) {
+        (new PriceIndexSyncService())->syncItems([$q1, $q2, $q3, $q4]);
+    }
+
+    echo '  note ', !$sells ? 'the shop sells from its catalogue only: no price filter applies' : ($priced ? 'the visitor\'s prices are read: the price filters narrow' : 'the visitor\'s prices are not read: every price filter lists nothing'), "\n";
+    /** What a price filter lists of the run's products: these while prices are read, every one in catalogue mode, else none. */
+    $byPrice = static fn (array $ids, array $all): array => $priced ? $ids : ($sells ? [] : $all);
+
+    /** The category page's own first products with these filters in its address: ItemsModel read from the request. */
+    $page = static function (int $categoryId, array $filter, int $count) use ($app): array {
+        $input = $app->getInput();
+        $before = ['option' => $input->get('option'), 'view' => $input->get('view'), 'id' => $input->get('id'), 'category_id' => $input->get('category_id'), 'filter' => $input->get('filter', null, 'array')];
+        $input->set('option', 'com_alfa');
+        $input->set('view', 'items');
+        $input->set('category_id', $categoryId);
+        $input->set('filter', $filter);
+
+        try {
+            $model = Models::create(ItemsModel::class, []);
+
+            return \array_slice(array_map(static fn (object $row): int => (int) $row->id, array_values(array_filter((array) $model->getItems(), 'is_object'))), 0, $count);
+        } finally {
+            foreach ($before as $key => $value) {
+                $input->set($key, $value);
+            }
+        }
+    };
+    $grid = static fn (string $said): array => $productIds($prepare('{acategory ' . $said . '}'));
+    $sorted = static function (array $ids): array {
+        sort($ids);
+
+        return $ids;
+    };
+    $field = 'field' . $toneId;
+
+    // [CV13] Each filter alone.
+    $alone = [
+        'manufacturer=' . $m1 => [['manufacturer' => (string) $m1], [$q1, $q3]],
+        'price_max=50' => [['price_max' => '50'], $byPrice([$q1], [$q1, $q2, $q3, $q4])],
+        'price_min=500' => [['price_min' => '500'], $byPrice([$q2], [$q1, $q2, $q3, $q4])],
+        'on_sale=1' => [['on_sale' => '1'], null],
+        'new=1' => [['new' => '1'], [$q3]],
+        'featured=1' => [['featured' => '1'], [$q1]],
+        $field . '=' . $red => [['fields' => [$toneId => (string) $red]], [$q1]],
+    ];
+    $asPage = [];
+    $asFixtures = [];
+
+    foreach ($alone as $said => [$filter, $want]) {
+        $got = $grid($k . ' show=products count=8 ' . $said);
+        $asPage[$said] = $got === $page($k, $filter, 8);
+        $asFixtures[$said] = $want === null ? (!$priced || \in_array($q2, $got, true)) : $sorted($got) === $sorted($want);
+    }
+
+    check('[CV13] ★ each filter alone: the grid is the category page\'s own listing with it in its address', $asPage, array_fill_keys(array_keys($alone), true));
+    check('[CV13] ★ and holds the products the fixtures say (on sale: the discounted one among them while prices are read)', $asFixtures, array_fill_keys(array_keys($alone), true));
+
+    // [CV14] Two together.
+    $together = [
+        'manufacturer=' . $m1 . ' featured=1' => [['manufacturer' => (string) $m1, 'featured' => '1'], [$q1]],
+        'manufacturer=' . $m2 . ' price_max=500' => [['manufacturer' => (string) $m2, 'price_max' => '500'], $byPrice([$q4], [$q2, $q4])],
+        'new=1 ' . $field . '=' . $red => [['new' => '1', 'fields' => [$toneId => (string) $red]], []],
+    ];
+    $asPage = [];
+    $asFixtures = [];
+
+    foreach ($together as $said => [$filter, $want]) {
+        $got = $grid($k . ' show=products count=8 ' . $said);
+        $asPage[$said] = $got === $page($k, $filter, 8);
+        $asFixtures[$said] = $sorted($got) === $sorted($want);
+    }
+
+    check('[CV14] ★ two filters together narrow as the page narrows, both applying', [$asPage, $asFixtures], [array_fill_keys(array_keys($together), true), array_fill_keys(array_keys($together), true)]);
+
+    // [CV15] The whole shop.
+    $whole = $prepare('{acategory all show=products count=8 manufacturer=' . $m1 . '}');
+    preg_match('/<p class="products-more">\s*<a href="([^"]*)">(.*?)<\/a>/s', $whole, $more);
+    check(
+        '[CV15] ★ {acategory all show=products manufacturer=M1}: the whole shop\'s products of M1 as its products page lists them, then the link to that page',
+        [
+            $productIds($whole),
+            $sorted($productIds($whole)),
+            html_entity_decode($more[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+            trim($more[2] ?? ''),
+        ],
+        [$page(0, ['manufacturer' => (string) $m1], 8), $sorted([$q1, $q3]), Route::_('index.php?option=com_alfa&view=items', false), Text::_('COM_ALFA_VARIABLE_ALL_PRODUCTS_LINK')],
+    );
+    $wholeSale = $grid('all show=products count=8 manufacturer=' . $m2 . ' on_sale=1');
+    check(
+        '[CV15] with two filters the same; link=0 draws no link',
+        [
+            $wholeSale === $page(0, ['manufacturer' => (string) $m2, 'on_sale' => '1'], 8),
+            !$priced || \in_array($q2, $wholeSale, true),
+            str_contains($prepare('{acategory all show=products manufacturer=' . $m1 . ' link=0}'), 'products-more'),
+        ],
+        [true, true, false],
+    );
+
+    // [CV16] A deleted value, and the limit.
+    check(
+        '[CV16] ★ a deleted manufacturer drops out of its list; one of only deleted values lists nothing, as the page, and prints nothing',
+        [
+            $grid($k . ' show=products count=8 manufacturer=' . $m3 . ',' . $m2),
+            $sorted($grid($k . ' show=products count=8 manufacturer=' . $m2)),
+            $page($k, ['manufacturer' => (string) $m3], 8),
+            $prepare('[{acategory ' . $k . ' show=products manufacturer=' . $m3 . '}]'),
+        ],
+        [$grid($k . ' show=products count=8 manufacturer=' . $m2), $sorted([$q2, $q4]), [], '[]'],
+    );
+    $five = '';
+
+    foreach (['manufacturer=' . $m1, 'manufacturer=' . $m2, 'new=1', 'featured=1'] as $said) {
+        $five .= '{acategory ' . $k . ' show=products ' . $said . '}';
+    }
+
+    $limited = $prepare($five . '[{acategory ' . $k . ' show=products ' . $field . '=' . $red . '}]');
+    check(
+        '[CV16] a text shows ' . TextVariables::CATEGORIES_PER_TEXT . ' products grids at most: the same category with other filters counts again',
+        [substr_count($limited, '<div class="alfa-products">'), str_ends_with($limited, '[]')],
+        [TextVariables::CATEGORIES_PER_TEXT, true],
     );
 } finally {
     $fx->rollback();

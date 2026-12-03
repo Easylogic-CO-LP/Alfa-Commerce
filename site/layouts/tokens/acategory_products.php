@@ -9,14 +9,15 @@
 
 /**
  * One {acategory 31 show=products} variable in a text: the category's first products, in the order asked (the
- * category's own when the variable names none), as a grid of the cards the shop's lists draw, then a link to the
- * category's page unless the variable says link=0.
+ * category's own when the variable names none) after the filters it names, as a grid of the cards the shop's lists
+ * draw, then a link to the category's page unless the variable says link=0. {acategory all show=products} is the whole
+ * shop's: category 0, its link the shop's products page, worded COM_ALFA_VARIABLE_ALL_PRODUCTS_LINK.
  *
  * Overridable as html/layouts/com_alfa/tokens/acategory_products.php.
  *
  * @var array{categoryId: int, name: string, link: string, cards: list<string>, showLink: bool} $displayData
- *      categoryId  The category.
- *      name        Its name in the page's language.
+ *      categoryId  The category, 0 for the whole shop.
+ *      name        Its name in the page's language; '' for the whole shop.
  *      link        Its page's address.
  *      cards       Its first products' cards, HTML, in order; never empty.
  *      showLink    Whether the link to the category is drawn.
@@ -27,6 +28,9 @@
 use Joomla\CMS\Language\Text;
 
 $name = $displayData['name'] !== '' ? $displayData['name'] : '#' . (int) $displayData['categoryId'];
+$words = (int) $displayData['categoryId'] === 0
+    ? Text::_('COM_ALFA_VARIABLE_ALL_PRODUCTS_LINK')
+    : Text::sprintf('COM_ALFA_VARIABLE_CATEGORY_LINK', htmlspecialchars($name, ENT_QUOTES, 'UTF-8'));
 ?>
 <div class="alfa-products">
     <div class="list-container">
@@ -34,7 +38,7 @@ $name = $displayData['name'] !== '' ? $displayData['name'] : '#' . (int) $displa
     </div>
     <?php if ($displayData['showLink']) : ?>
     <p class="products-more">
-        <a href="<?php echo htmlspecialchars($displayData['link'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo Text::sprintf('COM_ALFA_VARIABLE_CATEGORY_LINK', htmlspecialchars($name, ENT_QUOTES, 'UTF-8')); ?></a>
+        <a href="<?php echo htmlspecialchars($displayData['link'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo $words; ?></a>
     </p>
     <?php endif; ?>
 </div>

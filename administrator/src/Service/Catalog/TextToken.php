@@ -29,7 +29,8 @@ final class TextToken
      * @param string $name The variable's name, lower case: one of {@see TextTokens::NAMES}.
      * @param string $typed The token as it stands in the text, braces included.
      * @param int $id The number it names (a field, a method, a product or a category); 0 when it names none.
-     * @param string $detail The product detail {aproduct} names, lower case; '' for the other variables.
+     * @param string $detail The product detail {aproduct} names, lower case; for {acategory all show=products} all (the
+     *                       whole shop, id 0); '' otherwise.
      * @param array<string, int|string> $options Its options by name, lower case, each the first one written.
      * @param list<int> $ids Every number it names, in the order written, each once: {acategory 31,32} names 31 and 32;
      *                       a variable of one number names that one, and one of none names none. Its id is the first.

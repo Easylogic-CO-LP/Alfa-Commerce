@@ -32,15 +32,20 @@ use Joomla\CMS\Language\Text;
  *                                  each one's picture, count=1 the number of its products
  *   {acategory 30 show=children}   the cards of the published categories inside 30, in the tree's order;
  *                                  {acategory 30,40 show=children} those of 30, then those of 40, in one list
- *   {acategory 31 show=products}   category 31's first products as cards; count=, order= ({@see self::ORDERS}),
- *                                  featured=1 and link=0 change which and how
+ *   {acategory 31 show=products}   category 31's first products as cards; count=, order= ({@see self::ORDERS}) and
+ *                                  link=0 change how many, in which order and the link; the filters of a category's
+ *                                  page change which ({@see self::filters()}): manufacturer=3,7, price_min=10,
+ *                                  price_max=50, on_sale=1, new=1, featured=1, field5=12,13 (field 5's values 12 or
+ *                                  13; one option per field)
+ *   {acategory all show=products}  the first products of the whole shop, with the same options; "all" names nothing
+ *                                  else
  *   {acategory 31 show=path}       the categories from the top down to 31, each a link to its page
  *
  * Everything is named by its number, never by a key: a key is a label the shop may change. An option is written
  * name=value; a value with spaces stands in quotes. When an option is written twice, or a product is named both by
  * its number and by sku=, the first one written counts and the other is ignored. Several categories are named as one
  * list of numbers joined by commas (31,32,33), for the cards and the subcategories only; a number written twice in it
- * counts once. A variable that says anything else
+ * counts once, and so in a filter's list of numbers (manufacturer=3,7). A variable that says anything else
  * (an option it does not take, a value it does not know) is not recognised: it prints nothing, and the save of a
  * text that holds one says so ({@see self::unrecognised()}).
  *
@@ -77,6 +82,25 @@ final class TextTokens
 
     /** A category's show= for the path down to it, each category a link. */
     public const SHOW_PATH = 'path';
+
+    /** What {acategory all show=products} names in place of a category: the whole shop. */
+    public const ALL = 'all';
+
+    /**
+     * The name of a field's filter on a category's products: field5=12,13 for field 5's values 12 or 13.
+     *
+     * @since  2.3.0
+     */
+    public const FIELD_FILTER = '/^field([1-9]\d*)$/';
+
+    /**
+     * The filters of a category's page {acategory ... show=products} takes, each by the key the page's address gives it
+     * (filter[...]), besides the fields' (field5=, filter[fields][5]).
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const PRODUCT_FILTERS = ['manufacturer', 'price_min', 'price_max', 'on_sale', 'new', 'featured'];
 
     /**
      * Every variable's name.
@@ -167,8 +191,9 @@ final class TextTokens
 
     /**
      * The options each variable takes, with what each accepts: a whole number over 0 (id), a whole number (number),
-     * one of a list of words, or any text (a SKU). A category's options are checked again by the way it is shown
-     * ({@see self::CATEGORY_SHOWS}).
+     * whole numbers over 0 joined by commas (ids), an amount (price: digits, a dot and decimals allowed), one of a list
+     * of words, or any text (a SKU). A category takes a field's filter too ({@see self::FIELD_FILTER}, ids). A
+     * category's options are checked again by the way it is shown ({@see self::CATEGORY_SHOWS}).
      *
      * @var array<string, array<string, string|list<string>>>
      * @since  2.3.0
@@ -186,23 +211,29 @@ final class TextTokens
             'order' => 'order',
             'featured' => ['0', '1'],
             'link' => ['0', '1'],
+            'manufacturer' => 'ids',
+            'price_min' => 'price',
+            'price_max' => 'price',
+            'on_sale' => ['0', '1'],
+            'new' => ['0', '1'],
         ],
     ];
 
     /**
-     * What each way of showing a category takes besides show=: its options, what its count= says, and whether it takes
-     * a list of categories. The cards (no show=) and the subcategories' cards take image= and count=, count=1 adding
-     * each card's number of products (a flag, 0 or 1); the products take count= as how many (a whole number over 0),
-     * order=, featured= and link=; the path takes nothing more. Only the cards and the subcategories take a list.
+     * What each way of showing a category takes besides show=: its options, what its count= says, whether it takes a
+     * list of categories and whether it takes the whole shop (all) and the fields' filters. The cards (no show=) and the
+     * subcategories' cards take image= and count=, count=1 adding each card's number of products (a flag, 0 or 1); the
+     * products take count= as how many (a whole number over 0), order=, link= and the page's filters; the path takes
+     * nothing more. Only the cards and the subcategories take a list, only the products all and the fields' filters.
      *
-     * @var array<string, array{options: list<string>, count: string, list: bool}>
+     * @var array<string, array{options: list<string>, count: string, list: bool, all: bool, fields: bool}>
      * @since  2.3.0
      */
     private const CATEGORY_SHOWS = [
-        '' => ['options' => ['image', 'count'], 'count' => 'flag', 'list' => true],
-        self::SHOW_CHILDREN => ['options' => ['image', 'count'], 'count' => 'flag', 'list' => true],
-        self::SHOW_PRODUCTS => ['options' => ['count', 'order', 'featured', 'link'], 'count' => 'id', 'list' => false],
-        self::SHOW_PATH => ['options' => [], 'count' => '', 'list' => false],
+        '' => ['options' => ['image', 'count'], 'count' => 'flag', 'list' => true, 'all' => false, 'fields' => false],
+        self::SHOW_CHILDREN => ['options' => ['image', 'count'], 'count' => 'flag', 'list' => true, 'all' => false, 'fields' => false],
+        self::SHOW_PRODUCTS => ['options' => ['count', 'order', 'link', ...self::PRODUCT_FILTERS], 'count' => 'id', 'list' => false, 'all' => true, 'fields' => true],
+        self::SHOW_PATH => ['options' => [], 'count' => '', 'list' => false, 'all' => false, 'fields' => false],
     ];
 
     /**
@@ -299,7 +330,7 @@ final class TextTokens
                 continue;
             }
 
-            $accepts = self::OPTIONS[$name][$option] ?? null;
+            $accepts = self::OPTIONS[$name][$option] ?? ($name === self::CATEGORY && preg_match(self::FIELD_FILTER, $option) === 1 ? 'ids' : null);
 
             if ($accepts === null) {
                 return self::UNKNOWN_OPTION;
@@ -329,6 +360,9 @@ final class TextTokens
             if (!\in_array($detail, self::DETAILS, true)) {
                 return self::NAMES_NOTHING;
             }
+        } elseif ($name === self::CATEGORY && strtolower((string) $subject) === self::ALL) {
+            // The whole shop, in place of a category.
+            $detail = self::ALL;
         } elseif ($subject !== null) {
             // One number; a category takes a list of them, joined by commas.
             $numbers = $name === self::CATEGORY ? explode(',', $subject) : [$subject];
@@ -356,12 +390,12 @@ final class TextTokens
             if ($id === 0 && !isset($options['sku'])) {
                 return self::NAMES_NOTHING;
             }
-        } elseif (\in_array($name, [self::FIELD, self::CATEGORY], true) && $id === 0) {
+        } elseif (\in_array($name, [self::FIELD, self::CATEGORY], true) && $id === 0 && $detail === '') {
             return self::NAMES_NOTHING;
         }
 
         if ($name === self::CATEGORY) {
-            $refused = self::categoryRefusal(options: $options, ids: $ids);
+            $refused = self::categoryRefusal(options: $options, ids: $ids, all: $detail === self::ALL);
 
             if ($refused !== null) {
                 return $refused;
@@ -690,7 +724,7 @@ final class TextTokens
         $words = [];
         $offset = 0;
         $length = \strlen($said);
-        $word = '/\G\s*(?:([a-z]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=]+))|([^\s"\'=]+))/iu';
+        $word = '/\G\s*(?:([a-z][a-z0-9_]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=]+))|([^\s"\'=]+))/iu';
 
         while ($offset < $length) {
             if (preg_match($word, $said, $match, 0, $offset) !== 1) {
@@ -712,28 +746,34 @@ final class TextTokens
 
     /**
      * Why a category variable is refused by the way it is shown, null when it is not ({@see self::CATEGORY_SHOWS}): an
-     * option that way does not take, a list where it takes one category, a count= it does not take.
+     * option that way does not take, a list where it takes one category, all where it takes a category, a count= it
+     * does not take.
      *
-     * {acategory 31 image=1 count=1}, {acategory 30,40 show=children} and {acategory 31 show=products count=4} are
-     * taken; {acategory 31 order=price} (an order without show=products), {acategory 31,32 show=path} (a list) and
-     * {acategory 31 count=4} (a card's count= is 0 or 1) are refused.
+     * {acategory 31 image=1 count=1}, {acategory 30,40 show=children}, {acategory 31 show=products count=4 field5=12}
+     * and {acategory all show=products on_sale=1} are taken; {acategory 31 order=price} (an order without
+     * show=products), {acategory 31 manufacturer=3} (a filter without it), {acategory 31,32 show=path} (a list),
+     * {acategory all} (all without show=products) and {acategory 31 count=4} (a card's count= is 0 or 1) are refused.
      *
      * @param array<string, int|string> $options Its options, each accepted by its option.
      * @param list<int> $ids The categories it names.
+     * @param bool $all Whether it names the whole shop (all) in place of a category.
      *
      * @since  2.3.0
      */
-    private static function categoryRefusal(array $options, array $ids): ?string
+    private static function categoryRefusal(array $options, array $ids, bool $all): ?string
     {
         $shown = self::CATEGORY_SHOWS[(string) ($options['show'] ?? '')];
 
         foreach (array_keys($options) as $option) {
-            if ($option !== 'show' && !\in_array($option, $shown['options'], true)) {
+            $taken = $option === 'show' || \in_array($option, $shown['options'], true)
+                || ($shown['fields'] && preg_match(self::FIELD_FILTER, $option) === 1);
+
+            if (!$taken) {
                 return self::UNKNOWN_OPTION;
             }
         }
 
-        if (\count($ids) > 1 && !$shown['list']) {
+        if ((\count($ids) > 1 && !$shown['list']) || ($all && !$shown['all'])) {
             return self::BAD_VALUE;
         }
 
@@ -767,9 +807,73 @@ final class TextTokens
         return match ($accepts) {
             'id' => preg_match('/^\d+$/', $value) === 1 && (int) $value > 0 ? (int) $value : null,
             'number' => preg_match('/^\d+$/', $value) === 1 ? (int) $value : null,
+            'ids' => self::idList(value: $value),
+            'price' => preg_match('/^\d+(?:\.\d+)?$/', $value) === 1 ? $value : null,
             'order' => isset(self::ORDERS[strtolower($value)]) ? strtolower($value) : null,
             default => $value !== '' ? $value : null,
         };
+    }
+
+    /**
+     * Whole numbers over 0 joined by commas, as one list: each once, in the order written ("3,7,3" is "3,7"); null when
+     * a part is not one.
+     *
+     * @param string $value The value as written.
+     *
+     * @since  2.3.0
+     */
+    private static function idList(string $value): ?string
+    {
+        $numbers = explode(',', $value);
+
+        foreach ($numbers as $number) {
+            if (preg_match('/^\d+$/', $number) !== 1 || (int) $number <= 0) {
+                return null;
+            }
+        }
+
+        return implode(',', array_values(array_unique(array_map('intval', $numbers))));
+    }
+
+    /**
+     * The filters of a category's page a {acategory ... show=products} variable names, as the page's address gives them
+     * (filter[...]), for the listing to read as it reads its address: manufacturer=3,7 is filter[manufacturer]=3,7,
+     * price_min= and price_max= the price range, on_sale=1, new=1 and featured=1 the switches, field5=12,13 is
+     * filter[fields][5]=12,13. A switch at 0 is no filter. {acategory 31 show=products manufacturer=3 on_sale=1 field5=12}
+     * gives ['manufacturer' => '3', 'on_sale' => '1', 'fields' => [5 => '12']].
+     *
+     * @param TextToken $token The variable, recognised.
+     *
+     * @return array<string, string|array<int, string>> By the address's key, in a fixed order (the keys above, then the
+     *         fields by number), so the same filters are the same array.
+     *
+     * @since  2.3.0
+     */
+    public static function filters(TextToken $token): array
+    {
+        $filters = [];
+        $fields = [];
+
+        foreach (self::PRODUCT_FILTERS as $filter) {
+            $value = (string) $token->option($filter, '');
+
+            if ($value !== '' && !(\in_array($filter, ['on_sale', 'new', 'featured'], true) && $value === '0')) {
+                $filters[$filter] = $value;
+            }
+        }
+
+        foreach ($token->options as $option => $value) {
+            if (preg_match(self::FIELD_FILTER, (string) $option, $match) === 1) {
+                $fields[(int) $match[1]] = (string) $value;
+            }
+        }
+
+        if ($fields !== []) {
+            ksort($fields);
+            $filters['fields'] = $fields;
+        }
+
+        return $filters;
     }
 
     /**

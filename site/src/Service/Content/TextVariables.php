@@ -51,8 +51,12 @@ use Throwable;
  *                             the cards of the categories inside it, in the tree's order; {acategory 30,40
  *                             show=children} those inside 30, then those inside 40, in one list
  *   {acategory 31 show=products}
- *                             the category's first products as cards, with a link to it; count=, order=, featured=1,
- *                             link=0
+ *                             the category's first products as cards, with a link to it; count=, order=, link=0, and
+ *                             the filters of its page: manufacturer=3,7, price_min=10, price_max=50, on_sale=1, new=1,
+ *                             featured=1, field5=12,13
+ *   {acategory all show=products}
+ *                             the whole shop's first products, with the same options, and a link to the shop's
+ *                             products page
  *   {acategory 31 show=path}  the categories from the top down to it, each a link to its page
  *
  * In a product's own texts and in the sections of its page (the context com_alfa.item) a field, a detail or the methods
@@ -90,8 +94,9 @@ final class TextVariables
     public const CARDS_PER_TEXT = 24;
 
     /**
-     * The most categories one text shows the products of ({acategory 31 show=products}): a display limit, counted in the
-     * order the text first names them.
+     * The most products grids one text shows ({acategory 31 show=products}, {acategory all show=products}): a display
+     * limit, counted in the order the text first names them, a grid asked twice the same way (the same category, count,
+     * order and filters) once.
      *
      * @since  2.3.0
      */
@@ -638,12 +643,13 @@ final class TextVariables
     }
 
     /**
-     * A category variable as the cards read it: its number, the count asked, the shop's order asked ('' for the
-     * category's own) and whether only featured products.
+     * A category variable as the cards read it: its number (0 for all, the whole shop), the count asked, the shop's
+     * order asked ('' for the category's own) and the filters of its page it names, as the page's address gives them
+     * ({@see TextTokens::filters()}).
      *
      * @param TextToken $token The variable.
      *
-     * @return array{id: int, count: int, order: string, featured: bool}
+     * @return array{id: int, count: int, order: string, filters: array<string, string|array<int, string>>}
      *
      * @since  2.3.0
      */
@@ -655,7 +661,7 @@ final class TextVariables
             'id' => $token->id,
             'count' => (int) $token->option('count', 0),
             'order' => $order !== '' ? TextTokens::ORDERS[$order] : '',
-            'featured' => (string) $token->option('featured', '0') === '1',
+            'filters' => TextTokens::filters(token: $token),
         ];
     }
 

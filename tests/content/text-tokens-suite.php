@@ -44,6 +44,13 @@
  *         count= as how many, order=, featured= and link=, the path nothing more. Refused: a list with show=products or
  *         show=path, a 0 or a word in a list, count=4 on a card, count=0 on the products, order= or link= on a card,
  *         image= on the products or the path, show=grid.
+ *   [TT12] ★ a category's products and the filters of its page: manufacturer= takes whole numbers over 0 joined by
+ *         commas (each once, spaces after the commas read through), price_min= and price_max= an amount (a dot and
+ *         decimals allowed), on_sale=, new= and featured= 0 or 1, field<N>= (N a field's number) whole numbers over 0,
+ *         one option per field; TextTokens::filters() gives them as the page's address does (filter[manufacturer],
+ *         filter[fields][5]), a switch at 0 none. {acategory all show=products} names the whole shop (id 0, detail
+ *         all). Refused: a filter without show=products, a bad value (manufacturer=0, manufacturer=3,,7, price_min=-1,
+ *         price_min=1,5, on_sale=2, field5=0, field0=, fieldx=), all without show=products or in a list.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/text-tokens-suite.php
  *
@@ -299,6 +306,91 @@ $check('[TT11] a list is for the category only: {afield 3,4} and {aitem 12,13} a
 $check('[TT11] the save names a refused category variable with its reason',
     TextTokens::unrecognised('<p>{acategory 31 order=price} {acategory 31,32 show=path} {acategory 31,32}</p>'),
     [['typed' => '{acategory 31 order=price}', 'reason' => TextTokens::UNKNOWN_OPTION], ['typed' => '{acategory 31,32 show=path}', 'reason' => TextTokens::BAD_VALUE]]);
+
+echo "\na category's products and the filters of its page\n";
+/** The filters of a recognised category variable as the page's address gives them, or the reason it is refused. */
+$filters = static function (string $typed): array|string {
+    preg_match('/^\{([a-z]+)([^{}]*)\}$/i', $typed, $parts);
+    $token = TextTokens::parse(name: $parts[1], said: $parts[2], typed: $typed);
+
+    return $token instanceof TextToken ? TextTokens::filters(token: $token) : $token;
+};
+$check('[TT12] ★ each filter alone, as the page\'s address gives it',
+    [
+        $filters('{acategory 31 show=products manufacturer=3,7}'),
+        $filters('{acategory 31 show=products price_min=10}'),
+        $filters('{acategory 31 show=products price_max=49.90}'),
+        $filters('{acategory 31 show=products on_sale=1}'),
+        $filters('{acategory 31 show=products new=1}'),
+        $filters('{acategory 31 show=products featured=1}'),
+        $filters('{acategory 31 show=products field5=12,13}'),
+    ],
+    [['manufacturer' => '3,7'], ['price_min' => '10'], ['price_max' => '49.90'], ['on_sale' => '1'], ['new' => '1'], ['featured' => '1'], ['fields' => [5 => '12,13']]]);
+$check('[TT12] ★ together, in one order whatever the order written; several fields one option each, by their numbers',
+    [
+        $filters('{acategory 31 show=products field8=40 count=4 on_sale=1 field5=12 manufacturer=3 price_min=10 price_max=50 new=1 featured=1 order=price link=0}'),
+        $filters('{acategory 31 show=products manufacturer=3 field8=40 price_max=50 field5=12 featured=1 new=1 price_min=10 on_sale=1}'),
+    ],
+    array_fill(0, 2, ['manufacturer' => '3', 'price_min' => '10', 'price_max' => '50', 'on_sale' => '1', 'new' => '1', 'featured' => '1', 'fields' => [5 => '12', 8 => '40']]));
+$check('[TT12] a list is read through its spaces and holds each number once; a switch at 0 is no filter; the first one written counts',
+    [
+        $filters('{acategory 31 show=products manufacturer=3, 7,3}'),
+        $filters('{acategory 31 show=products on_sale=0 new=0 featured=0}'),
+        $filters('{acategory 31 show=products field5=12 field5=13 Field5=14}'),
+        $filters('{acategory 31 show=products}'),
+    ],
+    [['manufacturer' => '3,7'], [], ['fields' => [5 => '12']], []]);
+$check('[TT12] ★ a bad value is refused',
+    [
+        $read('{acategory 31 show=products manufacturer=0}'),
+        $read('{acategory 31 show=products manufacturer=3,,7}'),
+        $read('{acategory 31 show=products manufacturer=x}'),
+        $read('{acategory 31 show=products price_min=-1}'),
+        $read('{acategory 31 show=products price_min=1,5}'),
+        $read('{acategory 31 show=products price_max=ten}'),
+        $read('{acategory 31 show=products on_sale=2}'),
+        $read('{acategory 31 show=products new=yes}'),
+        $read('{acategory 31 show=products field5=0}'),
+        $read('{acategory 31 show=products field5=a}'),
+    ],
+    array_fill(0, 10, TextTokens::BAD_VALUE));
+$check('[TT12] ★ a filter is the products\' only: on a card, the subcategories or the path it is refused, as a field\'s filter of no field is',
+    [
+        $read('{acategory 31 manufacturer=3}'),
+        $read('{acategory 30 show=children on_sale=1}'),
+        $read('{acategory 31 show=path field5=12}'),
+        $read('{acategory 31 show=products field0=12}'),
+        $read('{acategory 31 show=products fieldx=12}'),
+        $read('{acategory 31 show=products field=12}'),
+        $read('{aitem 12 field5=12}'),
+    ],
+    array_fill(0, 7, TextTokens::UNKNOWN_OPTION));
+$check('[TT12] ★ {acategory all show=products} names the whole shop, in any letter case, with every option the products take',
+    [
+        $read('{acategory all show=products}'),
+        $read('{acategory ALL show=products manufacturer=3 on_sale=1 count=8}'),
+        $ids('{acategory all show=products}'),
+        $filters('{acategory all show=products manufacturer=3 on_sale=1 count=8}'),
+    ],
+    [[0, 'all', ['show' => 'products']], [0, 'all', ['show' => 'products', 'manufacturer' => '3', 'on_sale' => '1', 'count' => 8]], [], ['manufacturer' => '3', 'on_sale' => '1']]);
+$check('[TT12] ★ all with anything but show=products is refused, and so is all in a list or a list of all',
+    [
+        $read('{acategory all}'),
+        $read('{acategory all show=children}'),
+        $read('{acategory all show=path}'),
+        $read('{acategory all image=1}'),
+        $read('{acategory all,31 show=products}'),
+        $read('{acategory 31,all}'),
+        $read('{acategory every show=products}'),
+    ],
+    [TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE]);
+$check('[TT12] the save names a refused filter with its reason',
+    TextTokens::unrecognised('<p>{acategory 31 on_sale=1} {acategory 31 show=products price_min=-1} {acategory all} {acategory all show=products}</p>'),
+    [
+        ['typed' => '{acategory 31 on_sale=1}', 'reason' => TextTokens::UNKNOWN_OPTION],
+        ['typed' => '{acategory 31 show=products price_min=-1}', 'reason' => TextTokens::BAD_VALUE],
+        ['typed' => '{acategory all}', 'reason' => TextTokens::BAD_VALUE],
+    ]);
 
 echo "\ntext tokens: {$pass} passed, {$fail} failed\n";
 
