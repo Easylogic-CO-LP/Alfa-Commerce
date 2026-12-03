@@ -20,11 +20,13 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 /**
  * The Orders view
  *
- * Never render: secure_key (guest-tracking token), ip_address (PII), note
- * (internal), the _items/_shipments/_payments/_discounts/_contributions raw
- * arrays or any Money/Currency object properties. history is the customer's
- * view of the timeline (status changes with their notes to the customer, and
- * the status e-mails sent again), never the internal note or staff's records.
+ * Never render: secure_key (guest-tracking token), ip_address (PII), the
+ * _items/_shipments/_payments/_discounts/_contributions raw arrays or any
+ * Money/Currency object properties. One order's read carries its internal note
+ * (note), staff's own, as the order screen shows it to staff with Orders: View;
+ * the list does not. history is the customer's view of the timeline (status
+ * changes with their notes to the customer, and the status e-mails sent again),
+ * never the internal note's saves or staff's records.
  *
  * @since  1.0.0
  */
@@ -79,6 +81,8 @@ class JsonApiView extends BaseApiView
         'total_paid_real',
         'total_refunded_real',
         'customer_note',
+        // The internal note, staff's own: read and written as the order screen does.
+        'note',
         'source',
         // The other system's name and its id of the order, both or neither.
         'external_source',

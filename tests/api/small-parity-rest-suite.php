@@ -30,7 +30,7 @@
  *          one refused at their pointers (422); the staff's e-mail, which has no parts, refused (409 at /recipient).
  *          Nothing is sent: the destination is test@easylogic.gr all the same
  *   [SP5]  ★ gap 22, the order's internal note: written by the order's update (PATCH note) through the order screen's
- *          save; an update of another key keeps it
+ *          save and read back in the order's answer (note); an update of another key keeps it
  *   [SP6]  ★ gap 27, the Status e-mail card's Send again, mail off in the request's process: 201 with its task
  *          (Location), composed for the order's address and refused by the mailer (failed, mail off), the ask and its
  *          note on the order's history, a row in Joomla's User Actions Log; a note that is not text refused (422 /note),
@@ -42,6 +42,19 @@
  *   [SP8]  ★ gap 30, a waiting credit note's Pay in: a document that is not such a note of the order refused (409, the
  *          screen's sentence); an order that does not exist 404 (the pay-in itself is the one Issue Document's credit
  *          to the account runs, order-parity-rest-suite OP7)
+ *   [SP10] ★ gap 24, the order line popup's Preview: a dry run of an add (POST .../lines/preview) and of a change of
+ *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
+ *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
+ *          order's line 404, an add without its product 400)
+ *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
+ *          task), meta.message saying which. The carts list's Purge (gap 34) deletes the shop's expired carts, so it
+ *          is not asked: SP0 checks its route and its permission. The price check (gap 39) is tools-parity-rest-suite
+ *          TP6's
+ *   [SP13] ★ gap 19, Load regions: a place of the run's own that is not a country of the list refused (409, the
+ *          screen's sentence naming it), nothing added; a place that does not exist 404. A real country's regions are
+ *          downloaded and added to the shop, so that is not asked
+ *   [SP14] ★ gap 37, the reservations: listed newest first with what each holds and for what, as the Reservations
+ *          screen lists them; filter[state] keeps that state only
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -78,6 +91,7 @@ CliSessionRow::watch();
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -170,6 +184,7 @@ $languageTables = static function (string $table, string $key) use ($db): array 
 };
 $fieldTexts = $languageTables('alfa_form_fields', 'id_formfield');
 $statusTexts = $languageTables('alfa_orders_statuses', 'id_orderstatus');
+$placeTexts = $languageTables('alfa_places', 'id_place');
 
 $logs = [];
 
@@ -185,11 +200,22 @@ $userInfoColumns = static fn (): array => array_map('strval', $oracle->setQuery(
 $fieldColumn = 'sp_' . strtolower($run) . '_note';
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['fields' => [], 'statuses' => [], 'orders' => []];
+$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => []];
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $since, $api, $fieldColumn, $userInfoColumns, $attentionBefore): void {
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $since, $api, $fieldColumn, $userInfoColumns, $attentionBefore): void {
     $logged = [];
+
+    foreach (array_map('intval', $owned['places']) as $place) {
+        foreach ($placeTexts as $table) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_place = {$place}")->execute();
+        }
+
+        $db->setQuery("DELETE FROM `{$p}alfa_places_tree` WHERE id_place = {$place}")->execute();
+        $db->setQuery("DELETE FROM `{$p}alfa_places` WHERE id = {$place}")->execute();
+    }
+
+    $owned['places'] = [];
     $orders = array_values(array_filter(array_map('intval', $owned['orders'])));
 
     // The run's orders and what their requests wrote: lines, history, the e-mail's task, the notices about them.
@@ -363,11 +389,17 @@ try {
     $settings = ['requires_paid' => 1, 'allow_unpaid_exception' => 1, 'documents_require_paid' => 1, 'attach_document_pdf' => 1, 'grants_downloads' => 1, 'issues_delivery_note' => 1];
     $patched = $ask('PATCH', $statusRoute, $settings + ['email_layout_admin' => 'emails.order.default', 'email_positions_customer' => [$defaultTag => $parts]]);
     $statusRead = $attributes($ask('GET', $statusRoute));
+    // The switches are compared by name: the order of an answer's attributes is not part of it.
+    $byName = static function (array $values): array {
+        ksort($values);
+
+        return $values;
+    };
     check('[SP3] ★ the Documents tab\'s switches, the layouts and a language\'s e-mail parts written by PATCH and read back', [
-        $patched['status'], $errors($patched), array_map('intval', array_intersect_key($statusRead, $settings)), $statusRead['issues_doc_rules'] ?? 'absent',
+        $patched['status'], $errors($patched), $byName(array_map('intval', array_intersect_key($statusRead, $settings))), $statusRead['issues_doc_rules'] ?? 'absent',
         [$statusRead['email_layout_customer'] ?? 'absent', $statusRead['email_layout_admin'] ?? 'absent'], $statusRead['email_positions_customer'][$defaultTag] ?? 'absent',
         \is_array($statusRead['email_positions_admin'] ?? null),
-    ], [200, [], $settings, [], ['emails.order.default', 'emails.order.default'], $parts, true]);
+    ], [200, [], $byName($settings), [], ['emails.order.default', 'emails.order.default'], $parts, true]);
 
     $onePart = $ask('PATCH', $statusRoute, ['email_positions_customer' => [$defaultTag => ['subject' => $run . ' changed']]]);
     $foreign = $ask('PATCH', $statusRoute, ['email_positions_customer' => ['xx_yy' => ['subject' => 'x']]]);
@@ -447,9 +479,10 @@ try {
         // [SP5] gap 22, the internal note.
         $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);
         $otherKey = $ask('PATCH', $orderRoute, ['customer_note' => $run . ' customer']);
-        check('[SP5] ★ gap 22: the internal note written by the order\'s update (200); an update of another key keeps it', [
-            $noted['status'], $errors($noted), $stored('note'), $otherKey['status'], $stored('note'), $stored('customer_note'),
-        ], [200, [], $run . ' internal', 200, $run . ' internal', $run . ' customer']);
+        check('[SP5] ★ gap 22: the internal note written by the order\'s update (200) and read in its answer; an update of another key keeps it', [
+            $noted['status'], $errors($noted), $stored('note'), $attributes($noted)['note'] ?? 'absent', $otherKey['status'], $stored('note'),
+            $attributes($ask('GET', $orderRoute))['note'] ?? 'absent', $stored('customer_note'),
+        ], [200, [], $run . ' internal', $run . ' internal', 200, $run . ' internal', $run . ' internal', $run . ' customer']);
 
         // [SP6] gap 27, the Status e-mail card's Send again, mail off in the request's process.
         $resent = $ask('POST', $orderRoute . '/status-email', ['note' => $run . ' to the customer']);
@@ -503,6 +536,25 @@ try {
             $errors($notNote), $refusedWith($notNote, 'COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'), $noOrderPayIn['status'],
         ], [['409 '], true, 404]);
 
+        // [SP10] gap 24, the order line popup's Preview: a dry run of a line's add and of a change of the run's line.
+        $line = $db->setQuery("SELECT id, id_combination, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id", 0, 1)->loadObject();
+        $lineRows = static fn (): array => $oracle->setQuery("SELECT id, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id")->loadRowList() ?: [];
+        $linesBefore = $lineRows();
+        $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $product, 'quantity' => 2] + ((int) ($line->id_combination ?? 0) > 0 ? ['id_combination' => (int) $line->id_combination] : []));
+        $changePreview = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 3]);
+        check('[SP10] ★ gap 24: Preview of an add and of a change answer the columns the save would write and the figures the line would show; nothing written', [
+            $addPreview['status'], (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), $attributes($addPreview)['line_id'] ?? 'absent', ($attributes($addPreview)['display'] ?? []) !== [],
+            $changePreview['status'], (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
+            $lineRows() === $linesBefore,
+        ], [200, 2, null, true, 200, 3, (int) ($line->id ?? 0), true, true]);
+
+        $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
+        $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
+        $noProduct = $ask('POST', $orderRoute . '/lines/preview', ['quantity' => 1]);
+        check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (400), a line that is not the order\'s (404), an add without its product (400)', [
+            $zero['status'], $notOurs['status'], $noProduct['status'], $lineRows() === $linesBefore,
+        ], [400, 404, 400, true]);
+
         // [SP6, SP7] The order's customer without an address: Send again still asks it (the staff the status tells get
         // theirs; this status tells none) with the card's warning; Send payment link is refused.
         $db->setQuery("UPDATE `{$p}alfa_orders` SET customer_email = '' WHERE id = {$orderId}")->execute();
@@ -521,6 +573,48 @@ try {
         }
     }
 
+    // [SP11] The background checks asked for now: each answers 202 with the task it queued or joined. The check reads
+    // the shop and keeps what it finds among the shop's derived facts, which its schedule writes anyway; the carts
+    // purge deletes the shop's expired carts, so it is not asked here (its route and permission are SP0's).
+    $queuedAnswer = static fn (array $answer, string $handler): array => [
+        $answer['status'], $attributes($answer)['handler'] ?? 'absent', \is_bool($attributes($answer)['joined'] ?? null),
+        str_ends_with((string) ($answer['headers']['location'] ?? ''), '/tasks/' . (int) ($answer['json']['data']['id'] ?? 0)),
+        (string) ($answer['json']['meta']['message'] ?? '') !== '',
+    ];
+    check('[SP11] ★ gap 32: Recheck reconciliation answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/orders/reconciliation'), ReconciliationJob::NAME), [202, ReconciliationJob::NAME, true, true, true]);
+
+    // [SP13] gap 19, Load regions: a place of the run's own, unpublished and at the top, that is not a country of the
+    // countries and regions list. Loading a real country's regions downloads them and adds them to the shop, so it is
+    // not asked here.
+    $place = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'currency_id' => 0, 'parent_id' => 0, 'state' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0];
+    $db->insertObject('#__alfa_places', $place, 'id');
+    $owned['places'][] = $placeId = (int) $place->id;
+
+    foreach ($placeTexts as $table) {
+        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_place, name) VALUES (' . $placeId . ', ' . $db->quote($run . ' place') . ')')->execute();
+    }
+
+    $placesBefore = $count("SELECT COUNT(*) FROM `{$p}alfa_places`");
+    $notCountry = $ask('POST', 'v1/alfa/places/' . $placeId . '/regions');
+    $noPlace = $ask('POST', 'v1/alfa/places/' . ($placeId + 1000000) . '/regions');
+    check('[SP13] ★ gap 19: Load regions of a place that is not a country of the list refused (409, the screen\'s sentence naming it), nothing added; a place that does not exist 404', [
+        $errors($notCountry), str_contains(ApiCall::errorTitle($notCountry), $run . ' place'), $count("SELECT COUNT(*) FROM `{$p}alfa_places`"), $noPlace['status'],
+    ], [['409 '], true, $placesBefore, 404]);
+
+    // [SP14] gap 37, the reservations as the Reservations screen lists them, read as they stand.
+    $reservations = $ask('GET', 'v1/alfa/inventory/reservations');
+    $activeOnes = $ask('GET', 'v1/alfa/inventory/reservations?filter[state]=active');
+    $rows = (array) ($reservations['json']['data'] ?? []);
+    $activeRows = (array) ($activeOnes['json']['data'] ?? []);
+    $ids = array_map(static fn (array $row): int => (int) ($row['id'] ?? 0), $rows);
+    $newestFirst = $ids;
+    rsort($newestFirst);
+    check('[SP14] ★ gap 37: the reservations, newest first, with what each holds and for what; filter[state] keeps that state only', [
+        $reservations['status'], $activeOnes['status'], $ids === $newestFirst,
+        $rows === [] ? [] : array_values(array_intersect(['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], array_keys((array) ($rows[0]['attributes'] ?? [])))),
+        array_values(array_unique(array_map(static fn (array $row): string => (string) ($row['attributes']['state'] ?? ''), $activeRows))),
+    ], [200, 200, true, $rows === [] ? [] : ['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], $activeRows === [] ? [] : ['active']]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -528,6 +622,12 @@ try {
         'POST v1/alfa/orders/:id/payment-link' => ['orderscreen.paymentLink', ['alfa.orders.edit']],
         'POST v1/alfa/orders/:id/status-email' => ['orderscreen.statusEmail', ['alfa.orders.edit']],
         'POST v1/alfa/orders/:id/documents/:documentId/pay-in' => ['orderscreen.payIn', ['alfa.orders.edit', 'alfa.documents.create']],
+        'POST v1/alfa/orders/:id/lines/preview' => ['orderops.previewNewLine', ['alfa.orders.edit']],
+        'POST v1/alfa/orders/:id/lines/:lineId/preview' => ['orderops.previewLine', ['alfa.orders.edit']],
+        'POST v1/alfa/orders/reconciliation' => ['checks.reconciliation', ['alfa.orders.view']],
+        'POST v1/alfa/carts/purge' => ['checks.purgeCarts', ['alfa.carts.delete']],
+        'POST v1/alfa/places/:id/regions' => ['places.loadRegions', ['alfa.places.create']],
+        'GET v1/alfa/inventory/reservations' => ['reservations.displayList', ['alfa.inventorymovements.view']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

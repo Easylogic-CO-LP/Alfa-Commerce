@@ -13,8 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
+use Alfa\Component\Alfa\Administrator\Model\PlaceModel;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -81,44 +80,16 @@ class PlacesController extends AdminController
             return;
         }
 
-        $languages = [];
+        $said = PlaceModel::regionsSaid(summary: $summary, html: true);
 
-        foreach ($summary as $country) {
-            if ($country['outcome'] === 'loaded') {
-                $report = $country['report'];
-                $this->app->enqueueMessage(Text::sprintf(
-                    'COM_ALFA_PLACES_REGIONS_LOADED',
-                    $country['name'],
-                    (int) $report['added'],
-                    (int) $report['total'] - (int) $report['added'] - (int) $report['skipped'],
-                ));
-
-                if ((int) $report['kept'] > 0) {
-                    $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_REGIONS_KEPT', $country['name'], (int) $report['kept']));
-                }
-
-                if ((int) $report['retired'] > 0) {
-                    $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_REGIONS_RETIRED', $country['name'], (int) $report['retired']), 'warning');
-                }
-
-                if ((int) $report['skipped'] > 0) {
-                    $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_REGIONS_SKIPPED', $country['name'], (int) $report['skipped']), 'warning');
-                }
-
-                $languages = [...$languages, ...$report['languages']];
-            } elseif ($country['outcome'] === 'failed') {
-                $this->app->enqueueMessage(Text::sprintf(PlaceDataUnavailable::regionsTextKey((string) $country['kind']), $country['name']), 'error');
-            } elseif ($country['outcome'] === 'none') {
-                $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_REGIONS_NONE', $country['name']), 'warning');
-            } else {
-                $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_REGIONS_NOT_COUNTRY', $country['name']), 'warning');
+        foreach ($said['places'] as $sentences) {
+            foreach ($sentences as $sentence) {
+                $this->app->enqueueMessage($sentence['text'], $sentence['type']);
             }
         }
 
-        // The languages by their names, as Joomla shows them, never by their tags.
-        if ($languages !== []) {
-            $titles = array_map(static fn (string $tag): string => MultilingualHelper::languageTitle(langCode: $tag), array_values(array_unique($languages)));
-            $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_NAMES_PENDING', htmlspecialchars(implode(', ', $titles), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')));
+        if ($said['pending'] !== '') {
+            $this->app->enqueueMessage($said['pending']);
         }
     }
 

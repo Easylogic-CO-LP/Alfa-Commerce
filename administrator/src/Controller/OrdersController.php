@@ -70,8 +70,7 @@ class OrdersController extends AdminController
         }
 
         try {
-            $queued = ReconciliationJob::enqueue();
-            TaskStaff::dueNow(id: $queued->id);
+            $queued = TaskStaff::askNow(queued: ReconciliationJob::enqueue());
         } catch (Throwable $e) {
             Log::add('Reconciliation check: the check could not be queued: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
             $this->setMessage(text: Text::_('COM_ALFA_RECONCILIATION_RECHECK_FAILED'), type: 'error');
