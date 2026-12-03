@@ -342,7 +342,9 @@ try {
         $byKey[$sectionKey]['title'] ?? null,
         str_contains((string) ($byKey[$sectionKey]['body'] ?? ''), 'Value ' . FieldPlacement::Manual->value),
     ], [true, $manual->label, true]);
-    check('[FP4] the specifications come right after the description, the page section after them', array_search(PageSections::SPECIFICATIONS, array_keys($byKey), true) < array_search($sectionKey, array_keys($byKey), true), true);
+    // The keys as text: PHP turns a page section's key, its number, into an integer array key.
+    $order = array_map('strval', array_keys($byKey));
+    check('[FP4] the specifications come right after the description, the page section after them', [array_search(PageSections::DESCRIPTION, $order, true), array_search(PageSections::SPECIFICATIONS, $order, true), array_search($sectionKey, $order, true) > array_search(PageSections::SPECIFICATIONS, $order, true)], [0, 1, true]);
 
     // [FP5] while the shop sells online, whatever place the size field's definition stores.
     $stored = array_map(static fn (FieldPlacement $placement): string => $placement->value, FieldPlacement::cases());
