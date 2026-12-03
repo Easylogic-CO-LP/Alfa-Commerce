@@ -842,12 +842,12 @@ sts_check('[S1] the resolver reads each method\'s own Shipping tax; no method, o
 
 $admin = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $form = SourceFile::read($admin . '/forms/shipment.xml');
-sts_check('[S2] the method form offers the three choices, Proportional by default, a save without it (a REST create) takes the default, and Shipping taxes shows only under Fixed',
+sts_check('[S2] the method form offers the three choices, Proportional by default, a REST create without it takes the form\'s default (every create takes the defaults its edit screen shows), and Shipping taxes shows only under Fixed',
     [
         (bool) preg_match('/name="shipping_tax_mode"[^>]*default="proportional"/s', $form),
         substr_count($form, 'COM_ALFA_SHIPMENT_TAX_MODE_'),
         (bool) preg_match('/name="taxes"[^>]*showon="shipping_tax_mode:fixed"/s', $form),
-        str_contains(SourceFile::code($admin . '/src/Model/ShipmentModel.php'), "'shipping_tax_mode']"),
+        str_contains(SourceFile::code(JPATH_ROOT . '/api/components/com_alfa/src/Controller/HasApiGuards.php'), '$data = $this->withScreenDefaults($data);'),
     ],
     [true, 3, true, true]);
 

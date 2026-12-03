@@ -103,7 +103,8 @@ trait RunsListBatch
                 return $this->refuse(refusals: $error->refusals);
             }
 
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: self::listRefusal(error: $error, otherwise: 'The batch was refused.'), status: Refusal::CONFLICT)]);
+            // The model's error, else the refusal it queued as its list shows one.
+            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: self::listRefusal(error: $error, otherwise: $this->queuedRefusal(told: $told) ?: 'The batch was refused.'), status: Refusal::CONFLICT)]);
         }
 
         $document = $this->app->getDocument();

@@ -65,6 +65,7 @@ trait RunsListCheckin
             return $this->refuse(refusals: $refusals);
         }
 
+        $told = \count($this->app->getMessageQueue());
         $released = $model->checkin($ids);
 
         if ($released === false) {
@@ -74,7 +75,8 @@ trait RunsListCheckin
                 return $this->refuse(refusals: [$error->refusal]);
             }
 
-            $said = trim(html_entity_decode(strip_tags($error instanceof \Throwable ? $error->getMessage() : (string) $error), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            // The model's error, else the refusal it queued as its list shows one.
+            $said = self::listRefusal(error: $error, otherwise: $this->queuedRefusal(told: $told));
 
             return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: Text::sprintf('JLIB_APPLICATION_ERROR_CHECKIN_FAILED', $said), status: Refusal::CONFLICT)]);
         }

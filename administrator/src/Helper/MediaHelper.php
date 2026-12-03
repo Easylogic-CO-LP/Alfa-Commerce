@@ -72,6 +72,18 @@ class MediaHelper
     public const ALT_MAX_LENGTH = 75;
 
     /**
+     * The types a media row is written as: image, a picture of the site's files (uploaded, picked, or fetched from an
+     * address and stored), and url, an outside address shown from there. The tile posts one of them (layouts
+     * mediazone/item.php), saveMedia() treats a row of url as an address and any other as a file, and the API's
+     * media rows take only these ({@see \Alfa\Component\Alfa\Api\Controller\HasApiGuards::normaliseMediaRow()}).
+     * A read without media shows a row of type placeholder, which is never written.
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const TYPES = ['image', 'url'];
+
+    /**
      * The longest file name a folder takes, in bytes, its extension included (255 on the Linux file systems a shop runs
      * on, ext4 and XFS).
      *
