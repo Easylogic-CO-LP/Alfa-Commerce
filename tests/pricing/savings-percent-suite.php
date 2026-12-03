@@ -45,6 +45,8 @@
  *         stored terms reads 23.61, as the same price set on a freshly priced line does, where the cents of the base
  *         read 23.62. A line written before the figures were kept is read from its money per piece, as the update
  *         fills it.
+ *   [SP12] the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS state the three columns alike, each after
+ *         the one before it, so a new shop, an update and an installation run again give the same columns.
  *
  * Reads only, and no database: the engine is the shop's own, asked through a subclass that answers the run's currency
  * (Euro, two decimals) instead of reading it, and the Options it reads are the run's, in memory. No product, rule or
@@ -416,6 +418,31 @@ namespace {
     $check('[SP11] a line written before the figures were kept is read from its money per piece, 94.26 and 84.83 over 3, as the update fills it; its rate stays its own', [
         $exactOf($legacy = $lineMoney::rescaledForQuantity($before, 1000, $euro)), $percentOf($legacy),
     ], [['31.42000000', '28.27666667', '28.27666667'], '10']);
+
+    // == [SP12] the three columns, stated alike ================================================================
+    // Read as files: in the repository, and where an installation keeps them.
+    $text = static fn (string $repositoryPath, string $installedPath): string => (string) file_get_contents($first($repositoryPath, [
+        $inRepository ? $repository . '/' . $repositoryPath : $docroot . '/administrator/components/com_alfa/' . $installedPath,
+    ]));
+    $installSql = $text('administrator/sql/install.mysql.utf8.sql', 'sql/install.mysql.utf8.sql');
+    $updateSql = $text('administrator/sql/updates/mysql/2.3.0.sql', 'sql/updates/mysql/2.3.0.sql');
+    $installer = $text('script.php', 'script.php');
+    preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_order_items` \((.*?)\n\) ENGINE/s', $installSql, $create);
+    $alike = [];
+
+    foreach (['exact_base_unit_tax_incl' => 'stated_unit_tax_incl', 'exact_reference_unit_tax_incl' => 'exact_base_unit_tax_incl', 'exact_final_unit_tax_incl' => 'exact_reference_unit_tax_incl'] as $column => $follows) {
+        $definition = preg_match("/\n  `{$column}` ([^\n]*),\n/", $create[1] ?? '', $stated) === 1 ? $stated[1] : '';
+        $alike[$column] = [
+            'install' => $definition !== '' && preg_match("/\n  `{$follows}` [^\n]*\n  `{$column}` /", $create[1] ?? '') === 1,
+            'update' => $definition !== '' && substr_count($updateSql, "ALTER TABLE `#__alfa_order_items` ADD COLUMN `{$column}` {$definition} AFTER `{$follows}` /** CAN FAIL **/;") === 1,
+            'installer' => $definition !== '' && str_contains($installer, "'{$column}' => [\"{$definition}\", '{$follows}'],"),
+        ];
+    }
+
+    $same = ['install' => true, 'update' => true, 'installer' => true];
+    $check('[SP12] the install SQL, the 2.3.0 update and NEW_COLUMNS state the three alike, each after the one before', $alike, [
+        'exact_base_unit_tax_incl' => $same, 'exact_reference_unit_tax_incl' => $same, 'exact_final_unit_tax_incl' => $same,
+    ]);
 
     echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
     exit($fail === 0 ? 0 : 1);

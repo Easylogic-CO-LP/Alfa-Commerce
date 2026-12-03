@@ -1205,6 +1205,14 @@ try {
                 }
             }
 
+            // A row without whole-line money holds no exact figures of a piece either: no writer writes them for it
+            // and the update fills none.
+            if (($spec['base_total_tax_excl'] ?? null) === null) {
+                foreach (['exact_base_unit_tax_incl', 'exact_reference_unit_tax_incl', 'exact_final_unit_tax_incl'] as $column) {
+                    $set[$column] = $column . ' = NULL';
+                }
+            }
+
             foreach ($asStated as $column) {
                 if (($spec[$column] ?? null) !== null) {
                     $set[$column] = $column . ' = ' . $db->quote((string) $spec[$column]);
@@ -3173,13 +3181,14 @@ try {
     // the exact line, 0.125 x 3 = 0.375 of 46.50, as the cart measures it:
     // 99.19, the same rate FR4b re-derives at 1000. The 99.18 it read was the
     // saving worked back from the 0.38 rounded to cents.
-    $check('[FR4a] Set 0.125 at 3: 0.38 / 0.31 once, base 46.50 / 37.50 (today\'s 12.50 net x 3), saving 46.12 / 37.19 (99.19%, the rate on 0.375 exactly, as at 1000), the gross unit the rate and the net unit 0.31 / 3 at eight decimals; REST stores the identical row',
+    $check('[FR4a] Set 0.125 at 3: 0.38 / 0.31 once, base 46.50 / 37.50 (today\'s 12.50 net x 3), saving 46.12 / 37.19 (99.19%, the rate on 0.375 exactly, as at 1000), the gross unit the rate and the net unit 0.31 / 3 at eight decimals, and the exact piece kept beside the cents, 15.50 before any discount and 0.125 charged; REST stores the identical row',
         [
             'errors' => $fq['errors'], 'rest' => $fqr,
             'total' => [$afterFQ['total_price_tax_incl'], $afterFQ['total_price_tax_excl']],
             'pair' => [$afterFQ['custom_total_tax_incl'], $afterFQ['custom_total_tax_excl']],
             'base' => [$afterFQ['base_total_tax_incl'], $afterFQ['base_total_tax_excl']],
             'saving' => [$afterFQ['discount_amount_tax_incl'], $afterFQ['discount_amount_tax_excl'], $afterFQ['discount_percent']],
+            'exact' => [$afterFQ['exact_base_unit_tax_incl'], $afterFQ['exact_final_unit_tax_incl']],
             'units' => $unitsOfState($afterFQ), 'twin' => $state($fl['FQr']) === $afterFQ,
         ],
         [
@@ -3188,13 +3197,14 @@ try {
             'pair' => ['0.38000000', '0.31000000'],
             'base' => ['46.50000000', '37.50000000'],
             'saving' => ['46.12000000', '37.19000000', '99.19000000'],
+            'exact' => ['15.50000000', '0.12500000'],
             'units' => ['0.12500000', '0.10333333'], 'twin' => true,
         ]);
 
     $fq1000 = $drive('saveOrderItem', $fl['FQ'], $orderF, $popup($fl['FQ'], $orderF, $plainId, 1000));
     $fq1000r = $rest('updateLine', $orderF, $fl['FQr'], ['quantity' => 1000]);
     $fr4bRow = $state($fl['FQ']);
-    $check('[FR4b] Leave 3 -> 1000 re-extends the rate (w19-custom-rate-quantity-edit-gross C): 0.125 x 1000 = 125.00 once, split at the frozen 24%, 100.81 (VAT 24.19), the pair the same; base 15500.00 / 12500.00 its own rescaled; saving base - final 15375.00 / 12399.19 and the stated rate re-derived, 99.19; the gross unit the rate, the net unit 0.10081 — never the rescaled 126.67 / 103.33; both doors identical',
+    $check('[FR4b] Leave 3 -> 1000 re-extends the rate (w19-custom-rate-quantity-edit-gross C): 0.125 x 1000 = 125.00 once, split at the frozen 24%, 100.81 (VAT 24.19), the pair the same; base 15500.00 / 12500.00 its own rescaled; saving base - final 15375.00 / 12399.19 and the stated rate re-derived, 99.19, on the exact piece the line keeps, 15.50 and 0.125 as at 3; the gross unit the rate, the net unit 0.10081 — never the rescaled 126.67 / 103.33; both doors identical',
         [
             'errors' => $fq1000['errors'], 'rest' => $fq1000r,
             'total' => [$fr4bRow['total_price_tax_incl'], $fr4bRow['total_price_tax_excl']],
@@ -3202,6 +3212,7 @@ try {
             'base' => [$fr4bRow['base_total_tax_incl'], $fr4bRow['base_total_tax_excl']],
             'saving' => [$fr4bRow['discount_amount_tax_incl'], $fr4bRow['discount_amount_tax_excl'], $fr4bRow['discount_percent']],
             'units' => $unitsOfState($fr4bRow), 'custom' => $fr4bRow['custom_unit_price_tax_incl'],
+            'exact' => [$fr4bRow['exact_base_unit_tax_incl'], $fr4bRow['exact_final_unit_tax_incl']],
             'twin' => $state($fl['FQr']) === $fr4bRow,
         ],
         [
@@ -3211,6 +3222,7 @@ try {
             'base' => ['15500.00000000', '12500.00000000'],
             'saving' => ['15375.00000000', '12399.19000000', '99.19000000'],
             'units' => ['0.12500000', '0.10081000'], 'custom' => '0.12500000',
+            'exact' => ['15.50000000', '0.12500000'],
             'twin' => true,
         ]);
 

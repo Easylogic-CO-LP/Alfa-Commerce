@@ -33,6 +33,11 @@
  *        Commerce 2.1.4 (told to update to 2.2.1 first), each before anything changes, and lets Joomla 6.2.0 or a later
  *        Joomla 6, PHP 8.3 and an update from 2.2.0 or 2.2.1 through; the site holds no update file of a release before
  *        2.2.0.
+ *   [U8] ★ entry 51: the order lines hold the exact figures of a piece, exact_base_unit_tax_incl,
+ *        exact_reference_unit_tax_incl and exact_final_unit_tax_incl, as DECIMAL(24,8) that may be NULL, in that order
+ *        after stated_unit_tax_incl; every line with whole-line money and a quantity holds all three (the update fills
+ *        a line written before them from its money over its quantity, and every writer writes them since), and a line
+ *        without whole-line money holds none, never guessed. A line that breaks either is named by its id.
  *
  * How [U7] asks. The Alfa Commerce floor is asked of the pure check the installer itself calls,
  * AlfaVersion::of($installed)->atLeast(UPDATE_FLOOR), with 2.1.4, 2.2.0, 2.2.1 and 2.3.0. Joomla and PHP have no pure
@@ -521,6 +526,46 @@ try {
     $check('[U7] ★ the site holds update files, none of a release before 2.2.0', [$updateFiles !== [], $beforeFloor], [true, []]);
 } catch (Throwable $e) {
     $check('[U7] the installer was asked', $failed($e), 'no Throwable');
+}
+
+// [U8] The exact figures of an order line's piece.
+echo "\nthe exact figures of an order line's piece (entry 51)\n";
+
+try {
+    $lines = $db->replacePrefix('#__alfa_order_items');
+    $exact = ['exact_base_unit_tax_incl', 'exact_reference_unit_tax_incl', 'exact_final_unit_tax_incl'];
+    $shape = [];
+
+    foreach ($db->setQuery(
+        'SELECT COLUMN_NAME, LOWER(COLUMN_TYPE) AS type, IS_NULLABLE, ORDINAL_POSITION FROM information_schema.COLUMNS'
+        . ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ' . $db->quote($lines)
+        . " AND COLUMN_NAME IN ('stated_unit_tax_incl', " . implode(', ', array_map([$db, 'quote'], $exact)) . ')'
+        . ' ORDER BY ORDINAL_POSITION',
+    )->loadAssocList() ?: [] as $column) {
+        $shape[] = [(string) $column['COLUMN_NAME'], (string) $column['type'], (string) $column['IS_NULLABLE']];
+    }
+
+    $check('[U8] ★ the order lines hold the three as DECIMAL(24,8) that may be NULL, in order after stated_unit_tax_incl', $shape, [
+        ['stated_unit_tax_incl', 'decimal(24,8)', 'YES'],
+        ['exact_base_unit_tax_incl', 'decimal(24,8)', 'YES'],
+        ['exact_reference_unit_tax_incl', 'decimal(24,8)', 'YES'],
+        ['exact_final_unit_tax_incl', 'decimal(24,8)', 'YES'],
+    ]);
+
+    $anyNull = '(' . implode(' IS NULL OR ', $exact) . ' IS NULL)';
+    $anyHeld = '(' . implode(' IS NOT NULL OR ', $exact) . ' IS NOT NULL)';
+    $named = static fn (string $where): array => array_map('intval', $db->setQuery(
+        'SELECT id FROM ' . $db->quoteName($lines) . ' WHERE ' . $where . ' ORDER BY id',
+        0,
+        20,
+    )->loadColumn() ?: []);
+
+    $check('[U8] ★ every line with whole-line money and a quantity holds all three (ids of those that do not)',
+        $named('base_total_tax_excl IS NOT NULL AND base_total_tax_incl IS NOT NULL AND reference_total_tax_incl IS NOT NULL AND quantity > 0 AND ' . $anyNull),
+        []);
+    $check('[U8] ★ a line without whole-line money holds none of them (ids of those that do)', $named('base_total_tax_excl IS NULL AND ' . $anyHeld), []);
+} catch (Throwable $e) {
+    $check('[U8] the order lines were read', $failed($e), 'no Throwable');
 }
 
 echo "\nupdate state: {$pass} passed, {$fail} failed\n";
