@@ -164,7 +164,7 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
     // item field's facet. Each kind builds its options here; the group around them (heading,
     // search box, options, the "nothing found" line) is drawn once, below, for all of them.
     //
-    // An item field's key carries the field id, so the section renders THAT field wherever
+    // An item field's section key carries the field id, so the section renders THAT field wherever
     // the merchant put it; the facets are never walked in array order.
     $fieldId = str_starts_with($afSectionKey, FilterSections::FIELD_PREFIX)
         ? (int) substr($afSectionKey, \strlen(FilterSections::FIELD_PREFIX))
@@ -196,10 +196,10 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
         // ShowOn: the SERVER has already decided visibility and pruned the state; a facet
         // that reaches this loop is one the rule allows. These attributes only let the
         // browser engine re-evaluate live as the shopper ticks, using the very same rule.
-        // The rule sits on the group, which it hides; the name sits on the options alone,
-        // because the engine reads every input inside it as `<name>.value`, and the
-        // group's search box is not one of the field's values.
-        $optionsAttr = ' data-showon-name="' . $esc($fieldData['name'] ?? '') . '"'
+        // The rule sits on the group, which it hides; the name, the field's number, sits on
+        // the options alone, because the engine reads every input inside it as `<number>.value`,
+        // and the group's search box is not one of the field's values.
+        $optionsAttr = ' data-showon-name="' . (int) $fieldId . '"'
             . ' data-showon-type="' . $esc($fieldData['type'] ?? '') . '"';
 
         if (!empty($fieldData['showon'])) {

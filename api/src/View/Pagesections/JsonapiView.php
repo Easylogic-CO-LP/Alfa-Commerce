@@ -19,8 +19,10 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  * The Page sections view: the shop's page sections as the Page sections screen keeps them, in the order the product
  * page shows them, each with its placement on the product page (sections, title, price, short-description,
  * full-description, near-add-to-cart or specifications), its publishing dates (UTC, null for no bound), its viewing
- * access level (the id of a Joomla access level, 1 for Public) and the ids of the categories it applies to (none for
- * every product).
+ * access level (the id of a Joomla access level, 1 for Public), the ids of the categories it applies to (none for
+ * every product), whether they reach their subcategories (with_subcategories, 1 or 0) and the ids of the categories it
+ * is not shown in (excluded_categories, with the categories below them). Its body is a text with variables, {afield 3},
+ * {ashipping}, as written.
  *
  * @since  2.3.0
  */
@@ -37,12 +39,12 @@ class JsonApiView extends BaseApiView
     protected $fieldsToRenderItem = [
         'id',
         'section_key',
-        'type',
-        'field_id',
         'title',
         'body',
         'placement',
         'categories',
+        'with_subcategories',
+        'excluded_categories',
         'state',
         'publish_up',
         'publish_down',
@@ -61,11 +63,11 @@ class JsonApiView extends BaseApiView
     protected $fieldsToRenderList = [
         'id',
         'section_key',
-        'type',
-        'field_id',
         'title',
         'placement',
         'categories',
+        'with_subcategories',
+        'excluded_categories',
         'state',
         'publish_up',
         'publish_down',
@@ -87,7 +89,8 @@ class JsonApiView extends BaseApiView
     }
 
     /**
-     * A section as it is answered: its categories as their ids, the list's named rows and the record's ids alike.
+     * A section as it is answered: its categories of both lists as their ids, the list's named rows and the record's
+     * ids alike.
      *
      * @param object $item The model item.
      *
@@ -97,11 +100,17 @@ class JsonApiView extends BaseApiView
      */
     protected function prepareItem($item)
     {
-        if (\is_object($item) && isset($item->categories)) {
-            $item->categories = array_values(array_map(
-                static fn (mixed $category): int => (int) (\is_array($category) ? ($category['id'] ?? 0) : $category),
-                (array) $item->categories,
-            ));
+        foreach (['categories', 'excluded_categories'] as $list) {
+            if (\is_object($item) && isset($item->{$list})) {
+                $item->{$list} = array_values(array_map(
+                    static fn (mixed $category): int => (int) (\is_array($category) ? ($category['id'] ?? 0) : $category),
+                    (array) $item->{$list},
+                ));
+            }
+        }
+
+        if (\is_object($item) && isset($item->with_subcategories)) {
+            $item->with_subcategories = (int) $item->with_subcategories;
         }
 
         return parent::prepareItem($item);

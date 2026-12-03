@@ -201,6 +201,9 @@ class ManufacturerModel extends AlfaAdminModel
                 itemId:         $currentId,
                 mediaOrigin:    $this->name,
                 customFileName: $data['alias_' . $defaultLangTag] ?? '',
+                // A copy (the form's Save as Copy posts task save2copy with the original's id) takes the original's
+                // images as its own rows.
+                copiedFrom:     RequestScalar::cmd($input, 'task') === 'save2copy' ? RequestScalar::int($input, 'id') : 0,
             );
         }
 

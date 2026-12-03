@@ -58,6 +58,11 @@ class JsonApiView extends BaseApiView
         'new_days',
         'meta_data',
         'robots',
+        // Who may see it and buy its products (user ids, Joomla user group ids; none for everyone), and its layout
+        // settings (layout, card, images, its products' list and what it shows), as its form writes them.
+        'allowedUsers',
+        'allowedUserGroups',
+        'layouts',
         'list_options',
         'medias',
         'publish_up',
@@ -137,6 +142,16 @@ class JsonApiView extends BaseApiView
             $counts = $this->productCounts[(int) $item->id] ?? CategoryAncestry::productCounts(categoryIds: [(int) $item->id])[(int) $item->id];
             $item->item_count = $counts['own'];
             $item->item_count_descendants = $counts['descendants'];
+        }
+
+        foreach (['allowedUsers', 'allowedUserGroups'] as $list) {
+            if (isset($item->$list) && \is_array($item->$list)) {
+                $item->$list = array_values(array_map('intval', $item->$list));
+            }
+        }
+
+        if (isset($item->layouts) && \is_array($item->layouts)) {
+            $item->layouts = (object) $item->layouts;
         }
 
         if (\is_object($item) && property_exists($item, CategoryNewDays::COLUMN)) {

@@ -251,11 +251,11 @@ final class ItemSections
     }
 
     /**
-     * Whether a body has something to show in any language: text, or an element that shows without text (a
-     * picture, a video, an embedded frame). What an editor leaves in an emptied box (empty paragraphs, line breaks,
-     * non-breaking spaces) is nothing.
+     * Whether one of these bodies has something to show: text, or an element that shows without text (a picture, a
+     * video, an embedded frame). What an editor leaves in an emptied box (empty paragraphs, line breaks, non-breaking
+     * spaces) is nothing.
      *
-     * @param array<string> $body The body's texts: one per language, or the one the page reads.
+     * @param array<string> $body The bodies: per language, or in the order the product page weighs them.
      *
      * @since  2.3.0
      */
@@ -396,8 +396,9 @@ final class ItemSections
 
     /**
      * A product's own sections for its page, in their order: id, the page section it replaces (0 for none), whether it
-     * hides that section, and its title and body in the request's language (the default language's where it has none:
-     * the title always, the body as the shop's Options say for a missing translation).
+     * hides that section, and its title and body in the request's language (title, body) and in the shop's default
+     * language (default_title, default_body) apart, '' where a language has none: the page weighs them with the page
+     * section a row replaces ({@see SectionTexts}).
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
@@ -412,23 +413,24 @@ final class ItemSections
             return [];
         }
 
-        $query = $db->getQuery(true)
-            ->select($db->quoteName(['s.id', 's.' . self::REPLACES, 's.' . self::HIDDEN, 's.ordering']))
-            ->from($db->quoteName(self::TABLE, 's'))
-            ->where($db->quoteName('s.item_id') . ' = :item')
-            ->order($db->quoteName('s.ordering') . ' ASC, ' . $db->quoteName('s.id') . ' ASC')
-            ->bind(':item', $itemId, ParameterType::INTEGER);
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['s.id', 's.' . self::REPLACES, 's.' . self::HIDDEN, 's.ordering']))
+                ->from($db->quoteName(self::TABLE, 's'))
+                ->where($db->quoteName('s.item_id') . ' = :item')
+                ->order($db->quoteName('s.ordering') . ' ASC, ' . $db->quoteName('s.id') . ' ASC')
+                ->bind(':item', $itemId, ParameterType::INTEGER),
+        )->loadObjectList() ?: [];
 
-        MultilingualHelper::addMultilingualJoinToQuery(
-            query:             $query,
-            mainAlias:         's',
-            mainPrimaryColumn: 'id',
-            langTableBase:     self::TABLE,
-            langPrimaryColumn: self::LANG_PK,
-            fields:            self::TEXTS,
-        );
+        $texts = SectionTexts::of(db: $db, table: self::TABLE, langPk: self::LANG_PK, ids: array_map(static fn (object $row): int => (int) $row->id, $rows));
 
-        return $db->setQuery($query)->loadObjectList() ?: [];
+        foreach ($rows as $row) {
+            foreach ($texts[(int) $row->id] ?? [] as $column => $text) {
+                $row->{$column} = $text;
+            }
+        }
+
+        return $rows;
     }
 
     /**

@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
@@ -302,7 +303,7 @@ class ItemsModel extends AlfaListModel
             }
 
             $result[$fieldId] = [
-                'label' => (string) ($field->display_name ?? $field->field_name ?? ''),
+                'label' => (string) ($field->display_name ?? ('#' . (int) $fieldId)),
                 'retired' => !empty($field->retired),
                 'values' => $values,
             ];
@@ -567,6 +568,21 @@ class ItemsModel extends AlfaListModel
 
         if ($discount > 0) {
             $query->where(RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $discount, itemId: $db->quoteName('a.id')));
+        }
+
+        // The products a page section's categories reach (the section form's Shown on count links here), by the same
+        // rule the product page and the count follow.
+        $pageSection = (int) $this->getState('filter.page_section');
+
+        if ($pageSection > 0) {
+            $reach = PageSectionRecords::storedReach(db: $db, id: $pageSection);
+            $query->where(PageSectionRecords::reachSql(
+                db:                $db,
+                categories:        $reach['categories'],
+                withSubcategories: $reach['with_subcategories'],
+                excluded:          $reach['excluded'],
+                itemId:            $db->quoteName('a.id'),
+            ));
         }
 
         // Item-field value filter (Size, Color, ...)

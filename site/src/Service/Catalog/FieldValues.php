@@ -103,7 +103,7 @@ final class FieldValues
         $labels = [];
 
         foreach (ItemFieldsHelper::getFields(fieldIds: self::ids(values: $fieldIds)) as $fieldId => $field) {
-            $labels[(int) $fieldId] = trim((string) ($field->display_name ?? $field->field_name ?? ''));
+            $labels[(int) $fieldId] = trim((string) ($field->display_name ?? ('#' . (int) $fieldId)));
         }
 
         return $labels;

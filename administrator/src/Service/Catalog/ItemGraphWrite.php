@@ -261,7 +261,7 @@ final class ItemGraphWrite
 
             foreach ($step['values'] as $field => $value) {
                 $at = $step['pointer'] . '/values/' . $field;
-                $fieldId = ItemFieldValueService::fieldId(field: \is_int($field) ? $field : (string) $field);
+                $fieldId = \is_int($field) ? ItemFieldValueService::fieldId(field: $field) : null;
 
                 if ($fieldId === null) {
                     return [self::unknownField(field: $field, pointer: $at)];
@@ -375,7 +375,7 @@ final class ItemGraphWrite
     }
 
     /**
-     * A value named by its id, or by its field (id or field_name) and code; a refusal when none is.
+     * A value named by its id, or by its field's id and its code; a refusal when none is.
      *
      * @param int|array $value The value.
      *
@@ -387,7 +387,7 @@ final class ItemGraphWrite
             return $value > 0 ? $value : new Refusal(code: 'value_unknown', sentence: Text::sprintf('COM_ALFA_ITEMFIELD_VALUE_NOT_FOUND', (string) $value), pointer: $pointer);
         }
 
-        $fieldId = ItemFieldValueService::fieldId(field: $value['field'] ?? 0);
+        $fieldId = \is_int($value['field'] ?? null) ? ItemFieldValueService::fieldId(field: $value['field']) : null;
 
         if ($fieldId === null) {
             return self::unknownField(field: $value['field'] ?? '', pointer: $pointer . '/field');

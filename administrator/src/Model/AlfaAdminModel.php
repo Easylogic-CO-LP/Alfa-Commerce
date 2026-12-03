@@ -29,8 +29,10 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeDeleteEvent;
@@ -43,6 +45,7 @@ use Joomla\CMS\MVC\Model\AdminModel;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseDriver;
 use LogicException;
+use ReflectionClass;
 use RuntimeException;
 use Throwable;
 
@@ -149,6 +152,195 @@ abstract class AlfaAdminModel extends AdminModel
      * @since  2.1.4
      */
     private const AFTER_THE_COMMIT = 'onAlfaContentAfterTheCommit';
+
+    /**
+     * The commands of the record's list's Batch: a field of its Batch dialog => the method that runs it. None by
+     * default: a list has a Batch only when its model declares its commands (Joomla's own access, language and tag
+     * commands are not Alfa's). The REST API offers POST <resource>/batch for such a model alone.
+     *
+     * @var array<string, string>
+     * @since  2.3.0
+     */
+    protected $batch_commands = [];
+
+    /**
+     * Whether this model runs a list's Batch: it declares batch commands of its own. Read from the class, without a
+     * model made.
+     *
+     * @since  2.3.0
+     */
+    public static function hasBatch(): bool
+    {
+        return (new ReflectionClass(static::class))->getDefaultProperties()['batch_commands'] !== [];
+    }
+
+    /**
+     * The fields of the list's Batch dialog: one a command; a model whose commands read a field beside them adds it.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public function batchFields(): array
+    {
+        return array_keys($this->batch_commands);
+    }
+
+    /**
+     * Run the list's Batch, as the list's Batch button and the REST API's batch route run it: the records and the values
+     * judged first ({@see self::judgeBatch()}), every refusal at its place in the post (/cid/<n>, /batch/<field>) and
+     * nothing written; then Joomla's AdminModel::batch() with the commands. A record that is not one of the list's, and
+     * a batch that names none of the dialog's fields, are refused.
+     *
+     * @param array $commands The dialog's fields, as posted.
+     * @param array $pks The records, as posted (cid).
+     * @param array $contexts The context of each record.
+     *
+     * @return bool True on success; false with the model's error, a BatchRefusedException for refused values.
+     *
+     * @since  2.3.0
+     */
+    public function batch($commands, $pks, $contexts)
+    {
+        $commands = \is_array($commands) ? $commands : [];
+        $fields = $this->batchFields();
+        $records = array_values(array_map('intval', (array) $pks));
+        $table = $this->getTable();
+        $found = $this->batchRowsOf(table: $table->getTableName(), ids: $records, key: $table->getKeyName());
+        $refusals = [];
+
+        foreach ($records as $index => $id) {
+            if (!\in_array($id, $found, true)) {
+                $refusals[] = new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_BATCH_NO_RECORD', $id), pointer: '/cid/' . $index);
+            }
+        }
+
+        if (array_intersect_key($commands, array_flip($fields)) === []) {
+            $refusals[] = new Refusal(code: 'invalid', sentence: Text::sprintf('COM_ALFA_BATCH_NO_FIELD', implode(', ', $fields)), pointer: '/batch');
+        } else {
+            [$commands, $valueRefusals] = $this->judgeBatch(commands: $commands, pks: $found);
+            array_push($refusals, ...$valueRefusals);
+        }
+
+        if ($refusals !== []) {
+            $this->setError(new BatchRefusedException(refusals: $refusals));
+
+            return false;
+        }
+
+        return parent::batch($commands, $pks, $contexts);
+    }
+
+    /**
+     * The batch's values as its commands take them, and the refusals of the ones that cannot be: a model with batch
+     * commands reads each of its dialog's fields here, before anything is written. A value the dialog posts as left
+     * alone ('' or ['']) is kept for its command, which says it changed nothing.
+     *
+     * @param array $commands The dialog's fields, as posted.
+     * @param list<int> $pks The records.
+     *
+     * @return array{0: array, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    protected function judgeBatch(array $commands, array $pks): array
+    {
+        return [$commands, []];
+    }
+
+    /**
+     * A batch field that is a list of ids, each a row of the table: the ids as the dialog posts them (strings), and a
+     * refusal at the pointer of each one that is not. A list the dialog posts as left alone (['']) is kept as it is.
+     *
+     * @param mixed $value The field's value.
+     * @param string $field The field.
+     * @param string $table The table its ids are rows of.
+     *
+     * @return array{0: mixed, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    protected function batchIdList(mixed $value, string $field, string $table): array
+    {
+        if ($value === ['']) {
+            return [$value, []];
+        }
+
+        if (!\is_array($value) || !array_is_list($value) || $value === []) {
+            return [$value, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_SEND_IDS'), pointer: '/batch/' . $field)]];
+        }
+
+        $ids = [];
+        $refusals = [];
+
+        foreach ($value as $index => $id) {
+            $one = self::batchId(value: $id);
+
+            if ($one === null) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_SEND_ID'), pointer: '/batch/' . $field . '/' . $index);
+
+                continue;
+            }
+
+            $ids[$index] = $one;
+        }
+
+        $found = $this->batchRowsOf(table: $table, ids: $ids);
+
+        foreach ($ids as $index => $id) {
+            if (!\in_array($id, $found, true)) {
+                $refusals[] = new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_BATCH_NO_RECORD', $id), pointer: '/batch/' . $field . '/' . $index);
+            }
+        }
+
+        return [array_map('strval', array_values(array_unique($ids))), $refusals];
+    }
+
+    /**
+     * An id as a batch sends it, a whole number above 0 (a number, or its digits as the dialog posts them); null for
+     * anything else.
+     *
+     * @param mixed $value The value.
+     *
+     * @since  2.3.0
+     */
+    protected static function batchId(mixed $value): ?int
+    {
+        if (\is_int($value)) {
+            return $value > 0 ? $value : null;
+        }
+
+        return \is_string($value) && preg_match('/^[1-9][0-9]{0,9}$/D', $value) === 1 ? (int) $value : null;
+    }
+
+    /**
+     * Which of the ids are rows of the table.
+     *
+     * @param string $table The table.
+     * @param array<int> $ids The ids.
+     * @param string $key The table's key.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    protected function batchRowsOf(string $table, array $ids, string $key = 'id'): array
+    {
+        $ids = array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0)));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+
+        return array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName($key))
+                ->from($db->quoteName($table))
+                ->whereIn($db->quoteName($key), $ids),
+        )->loadColumn() ?: []);
+    }
 
     /**
      * May the current user delete records of this entity: its own section's delete permission,

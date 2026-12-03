@@ -100,7 +100,7 @@ class HtmlView extends BaseHtmlView
 
     /**
      * @var bool Whether the buy box draws the payment and shipping methods, in their frame (the menu item's choice,
-     *           else the Options'); a page section of a methods type draws its own block either way
+     *           else the Options'); a page section of {apayment} or {ashipping} draws its own block either way
      */
     protected bool $methodsShown = true;
 
@@ -309,7 +309,7 @@ class HtmlView extends BaseHtmlView
         PageProduct::set($this->item);
 
         // THE SECTIONS PLACED ELSEWHERE than under the product, each a small block at its place, once the slots are
-        // complete: a payment or shipment methods section draws the methods' block, collected just above.
+        // complete: a section of {apayment} or {ashipping} draws the methods' block, collected just above.
         PageSections::contribute($this->item);
 
         $this->declareGalleryAssets();
@@ -449,7 +449,6 @@ class HtmlView extends BaseHtmlView
             'layoutPluginName' => '',
             'showon' => '',
             'fieldId' => null,
-            'fieldName' => null,
             'fieldType' => null,
         ];
     }

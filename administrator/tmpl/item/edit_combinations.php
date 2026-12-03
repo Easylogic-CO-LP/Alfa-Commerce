@@ -177,7 +177,7 @@ $emptyPanel = static function (string $message, bool $link = true) use ($fieldsT
 // variant dimension, an option row or an informational pick. Drives the ShowOn
 // dangling check (a rule gating on a field NOT present reads as "Always shown"),
 // from data already loaded: no extra query.
-$presentFieldNames = [];
+$presentFieldIds = [];
 
 foreach ($allFields as $eligibleField) {
     if (
@@ -185,7 +185,7 @@ foreach ($allFields as $eligibleField) {
         || !empty($eligibleField->selected_value_ids)
         || in_array((int) $eligibleField->id, $comboFieldIds, true)
     ) {
-        $presentFieldNames[] = (string) ($eligibleField->field_name ?? '');
+        $presentFieldIds[] = (int) $eligibleField->id;
     }
 }
 
@@ -204,7 +204,7 @@ $showonDisplay = \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper
     itemId: (int) $this->item->id,
     fields: array_merge($optionFields, $infoFields),
     allFields: $allFields,
-    presentFieldNames: $presentFieldNames,
+    presentFieldIds: $presentFieldIds,
     roleRank: $fieldRoleRank,
 );
 

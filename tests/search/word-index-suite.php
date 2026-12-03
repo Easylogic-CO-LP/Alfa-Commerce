@@ -189,7 +189,7 @@ try {
 
     // A searchable field's value on $alpha, and a field's value that is not searchable on $greek.
     $field = static function (int $searchable, string $value) use ($db, $p, $run, $languages): array {
-        $db->setQuery("INSERT INTO `{$p}alfa_item_fields` (field_name, type, searchable, state) VALUES (" . $db->quote('zq-' . $run . '-' . $searchable) . ", 'choice', " . $searchable . ', 1)')->execute();
+        $db->setQuery("INSERT INTO `{$p}alfa_item_fields` (type, searchable, state) VALUES ('choice', " . $searchable . ', 1)')->execute();
         $fieldId = (int) $db->insertid();
         $db->setQuery("INSERT INTO `{$p}alfa_item_field_values` (item_field_id, state) VALUES (" . $fieldId . ', 1)')->execute();
         $valueId = (int) $db->insertid();

@@ -17,7 +17,7 @@ defined('_JEXEC') or die;
 /**
  * One entry of a product page's $item->fields: the field as the item carries it (every property of the definition,
  * with the item's own values), and what a template override needs to print it anywhere, found by the field's number,
- * which never changes (its key is a label the shop may change):
+ * which never changes:
  *
  *   $field = ItemFieldsHelper::find($this->item, 3);
  *   $field->label;        the field's name in the page's language
@@ -28,7 +28,7 @@ defined('_JEXEC') or die;
  *   echo $field->render(); the field as the page draws it: its surfaces, in the slots its plugin contributed to, with
  *                         their visibility rules and any template override of the field
  *
- * The definition's own properties stay readable (id, field_name, type, params_decoded, values, informational,
+ * The definition's own properties stay readable (id, type, params_decoded, values, informational,
  * show_on_listing, ...), so everything that walks $item->fields reads what it read before.
  *
  * @since  2.3.0
@@ -90,7 +90,7 @@ final class ItemField
             $entry->$name = $value;
         }
 
-        $entry->label = (string) ($field->display_name ?? $field->field_name ?? '');
+        $entry->label = (string) ($field->display_name ?? ('#' . (int) $field->id));
         $entry->placement = FieldPlacement::of($field)?->value;
         $entry->value = self::carried($field, $owner);
 

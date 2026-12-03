@@ -193,7 +193,7 @@ class CartModel extends ItemModel
         foreach ($selections as $selection) {
             $fieldId = (int) $selection->id_item_field;
             $valueId = $selection->id_item_field_value !== null ? (int) $selection->id_item_field_value : null;
-            $selection->field_name = MultilingualHelper::resolveLangMap($fieldLabelMaps[$fieldId] ?? []);
+            $selection->field_label = MultilingualHelper::resolveLangMap($fieldLabelMaps[$fieldId] ?? []);
             $selection->value_name = $valueId !== null ? MultilingualHelper::resolveLangMap($valueTextMaps[$valueId] ?? []) : '';
             $byLine[(int) $selection->id_cart_item][] = $selection;
         }

@@ -39,6 +39,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolver;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
+use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -713,7 +714,7 @@ class ItemFieldsAdminHelper
 
         foreach ($fields as $field) {
             $field->retired = !empty($field->retired);
-            $field->display_name = $field->field_name;
+            $field->display_name = '#' . (int) $field->id;
             $field->params_decoded = is_string($field->params) ? (json_decode($field->params, true) ?: []) : [];
             $field->values = [];
             $field->selected_value_ids = [];
@@ -915,6 +916,38 @@ class ItemFieldsAdminHelper
         }
 
         return array_map('intval', array_keys($expanded));
+    }
+
+    /**
+     * The variants grid's Generate, whole, as its panel and the REST API's generate route ask it: the product marked
+     * for its catalogue rebuild first and rebuilt after the rows, so none of its new variants is ever left unbuilt; the
+     * missing combinations of the values picked created ({@see self::generateCombinations()}); and, while the product
+     * had no variant yet, the order the fields were given in kept as its variant columns' order
+     * ({@see self::applyGeneratorFieldOrder()}), said back even when no row was created (a pure reorder).
+     *
+     * @param int $itemId The item id.
+     * @param array $valuesByField [field_id => [value_id, ...]], in the order of the panel's fields.
+     *
+     * @return array{created: int, reordered: bool}
+     *
+     * @throws RuntimeException With a merchant-readable message when generation is refused.
+     * @throws StockHeldRefusedException When the product's own stock still holds.
+     *
+     * @since  2.3.0
+     */
+    public static function generateFromPanel(int $itemId, array $valuesByField): array
+    {
+        $wasFresh = self::getCombinationFieldIds(itemId: $itemId) === [];
+        $change = ProjectionManager::markChange(itemId: $itemId);
+
+        try {
+            $created = self::generateCombinations(itemId: $itemId, valuesByField: $valuesByField);
+            $reordered = $wasFresh && self::applyGeneratorFieldOrder(itemId: $itemId, orderedVariantIds: array_keys($valuesByField));
+        } finally {
+            ProjectionManager::rebuildChanged(change: $change);
+        }
+
+        return ['created' => $created, 'reordered' => $reordered];
     }
 
     /**
@@ -1447,6 +1480,45 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * Save a field's visibility rule for one product, as the field's Visibility popup saves it and the REST API's
+     * visibility route saves it ({@see self::saveItemShowon()}), and answer the field's visibility as the product now
+     * shows it ({@see self::visibilityOf()}).
+     *
+     * @param int $itemId The product.
+     * @param int $fieldId The item field.
+     * @param string $rule The builder's canonical rule JSON ('' clears it).
+     *
+     * @return array{saved: bool, state: string, summary: string}
+     *
+     * @since  2.3.0
+     */
+    public static function saveVisibility(int $itemId, int $fieldId, string $rule): array
+    {
+        $saved = self::saveItemShowon(itemId: $itemId, fieldId: $fieldId, rule: $rule);
+
+        return ['saved' => $saved] + self::visibilityOf(itemId: $itemId, fieldId: $fieldId);
+    }
+
+    /**
+     * A field's visibility on one product, as the product's field shows it ({@see self::getShowonDisplay()}): its
+     * state (set, inherited, none, invalid) and the rule's summary in words.
+     *
+     * @param int $itemId The product.
+     * @param int $fieldId The item field.
+     *
+     * @return array{state: string, summary: string}
+     *
+     * @since  2.3.0
+     */
+    public static function visibilityOf(int $itemId, int $fieldId): array
+    {
+        $fields = self::getFieldsPopupData(itemId: $itemId, categoryIds: self::getItemCategoryIds(itemId: $itemId));
+        $display = self::getShowonDisplay(itemId: $itemId, fields: $fields)[$fieldId] ?? ['state' => 'none', 'summary' => ''];
+
+        return ['state' => (string) $display['state'], 'summary' => (string) $display['summary']];
+    }
+
+    /**
      * Assemble the visibility popup's data for ONE field: the field row (used to
      * scope the builder's operands + exclude self) and its stored item-scoped rule.
      * Mirrors {@see self::getFieldsPopupData}; the controller stays thin.
@@ -1495,9 +1567,9 @@ class ItemFieldsAdminHelper
      * Per-field GLOBAL (field-definition) ShowOn summaries for the item-fields list,
      * in one batched value-label query. Only fields that carry a rule appear in the
      * result. Operand labels come from the page's own fields (an off-page operand
-     * falls back to its machine name).
+     * falls back to its number).
      *
-     * @param object[] $fields The list rows (carry ->id, ->field_name, ->name, ->params).
+     * @param object[] $fields The list rows (carry ->id, ->name, ->params).
      *
      * @return array<int, string> field id => human summary.
      *
@@ -1587,7 +1659,7 @@ class ItemFieldsAdminHelper
 
     /**
      * Names of item-field values for the builder, each only for the field its operand names
-     * (<field_name>.value), in the active language else the default one, whatever the value's
+     * (<field id>.value), in the active language else the default one, whatever the value's
      * publish state. An id of another field, and a value named in neither, are left out.
      *
      * @param array<string, int[]> $idsByOperand Operand => value ids.
@@ -1604,9 +1676,8 @@ class ItemFieldsAdminHelper
 
         $db = Factory::getContainer()->get('DatabaseDriver');
         $query = $db->getQuery(true)
-            ->select([$db->qn('v.id'), $db->qn('f.field_name')])
+            ->select([$db->qn('v.id'), $db->qn('v.item_field_id')])
             ->from($db->qn('#__alfa_item_field_values', 'v'))
-            ->join('INNER', $db->qn('#__alfa_item_fields', 'f'), $db->qn('f.id') . ' = ' . $db->qn('v.item_field_id'))
             ->whereIn($db->qn('v.id'), array_values(array_unique(array_merge(...array_values($idsByOperand)))));
 
         MultilingualHelper::addMultilingualJoinToQuery(
@@ -1622,7 +1693,7 @@ class ItemFieldsAdminHelper
         $names = [];
 
         foreach ($rows as $row) {
-            $operand = (string) $row->field_name . '.value';
+            $operand = (int) $row->item_field_id . '.value';
             $id = (int) $row->id;
 
             if ((string) $row->name !== '' && \in_array($id, $idsByOperand[$operand] ?? [], true)) {
@@ -1676,7 +1747,7 @@ class ItemFieldsAdminHelper
      *
      * @since  2.0.0
      */
-    public static function getShowonDisplay(int $itemId, array $fields, array $allFields = [], ?array $presentFieldNames = null, ?array $roleRank = null): array
+    public static function getShowonDisplay(int $itemId, array $fields, array $allFields = [], ?array $presentFieldIds = null, ?array $roleRank = null): array
     {
         if ($itemId <= 0 || !$fields) {
             return [];
@@ -1697,11 +1768,11 @@ class ItemFieldsAdminHelper
         // controller has no such context and derives it from one combination query.
         $comboValuesByField = null;
 
-        if ($presentFieldNames !== null) {
-            $itemFieldNames = array_fill_keys($presentFieldNames, true);
+        if ($presentFieldIds !== null) {
+            $itemFieldIds = array_fill_keys(array_map('intval', $presentFieldIds), true);
         } else {
             $comboValuesByField = self::getItemCombinationValueIdsByField(itemId: $itemId);
-            $itemFieldNames = [];
+            $itemFieldIds = [];
 
             foreach ($labelFields as $labelField) {
                 $isConfigured = !empty($labelField->option_rows)
@@ -1709,7 +1780,7 @@ class ItemFieldsAdminHelper
                     || !empty($comboValuesByField[(int) $labelField->id]);
 
                 if ($isConfigured) {
-                    $itemFieldNames[(string) ($labelField->field_name ?? '')] = true;
+                    $itemFieldIds[(int) $labelField->id] = true;
                 }
             }
         }
@@ -1753,7 +1824,7 @@ class ItemFieldsAdminHelper
             // the field is Always shown here; present it as such, not as active.
             if ($effective !== '') {
                 foreach (self::ruleOperandFields(rule: $effective) as $operandField) {
-                    if (!isset($itemFieldNames[$operandField])) {
+                    if (!isset($itemFieldIds[$operandField])) {
                         $state = 'none';
                         $effective = '';
 
@@ -1768,7 +1839,7 @@ class ItemFieldsAdminHelper
             // cannot be satisfied in the storefront's sequential flow; flag it so
             // the author fixes it (the frontend drops it: the field stays shown).
             if ($effective !== '') {
-                $targetRank = $roleRank[(string) ($field->field_name ?? '')]['rank'] ?? PHP_INT_MAX;
+                $targetRank = $roleRank[$fieldId]['rank'] ?? PHP_INT_MAX;
 
                 foreach (self::ruleOperandFields(rule: $effective) as $operandField) {
                     $operandMeta = $roleRank[$operandField] ?? null;
@@ -1803,7 +1874,7 @@ class ItemFieldsAdminHelper
      * @param object[] $fields Eligible fields in per-item display order.
      * @param array $comboFieldIdSet Set (fieldId => true) of combination dimensions.
      *
-     * @return array<string, array{role:int, rank:int}> field name => role + rank.
+     * @return array<int, array{role:int, rank:int}> field id => role + rank.
      *
      * @since  2.0.0
      */
@@ -1812,9 +1883,9 @@ class ItemFieldsAdminHelper
         $meta = [];
 
         foreach (array_values($fields) as $position => $field) {
-            $name = (string) ($field->field_name ?? '');
+            $id = (int) ($field->id ?? 0);
 
-            if ($name === '') {
+            if ($id <= 0) {
                 continue;
             }
 
@@ -1827,7 +1898,7 @@ class ItemFieldsAdminHelper
                 continue;
             }
 
-            $meta[$name] = [
+            $meta[$id] = [
                 'role' => $hasCombo ? self::ROLE_VARIATION : ($hasOption ? self::ROLE_OPTION : self::ROLE_INFORMATIONAL),
                 'pos' => $position,
             ];
@@ -1848,37 +1919,36 @@ class ItemFieldsAdminHelper
     }
 
     /**
-     * The distinct field machine names a ShowOn rule references as operands (the
-     * part before the dot in each `name.facet`), walking nested groups. Mirrors
-     * the Site ItemFieldsHelper so the badge and the frontend agree on which
-     * rules are dangling.
+     * The distinct fields a ShowOn rule references as operands, by number (the part
+     * before the dot in each `7.value`), walking nested groups. Mirrors the Site
+     * ItemFieldsHelper so the badge and the frontend agree on which rules are
+     * dangling.
      *
      * @param string|array $rule The stored rule (JSON string or decoded array).
      *
-     * @return string[]
+     * @return int[]
      *
      * @since  2.0.0
      */
     private static function ruleOperandFields($rule): array
     {
         $rule = \is_array($rule) ? $rule : (json_decode((string) $rule, true) ?: []);
-        $names = [];
+        $ids = [];
 
-        self::collectRuleOperands(node: $rule, names: $names);
+        self::collectRuleOperands(node: $rule, ids: $ids);
 
-        return array_keys($names);
+        return array_keys($ids);
     }
 
     /**
-     * Collect operand field names from a rule node into $names (keys).
+     * Collect the field numbers a rule node's leaves address, into $ids (id => true).
      *
-     * @param array $node A rule group/leaf.
-     * @param array $names Accumulator (field name => true), by reference.
-     *
+     * @param array $node A group of the rule.
+     * @param array<int, true> $ids The numbers found so far.
      *
      * @since  2.0.0
      */
-    private static function collectRuleOperands(array $node, array &$names): void
+    private static function collectRuleOperands(array $node, array &$ids): void
     {
         foreach ($node['rules'] ?? [] as $child) {
             if (!\is_array($child)) {
@@ -1886,7 +1956,7 @@ class ItemFieldsAdminHelper
             }
 
             if (isset($child['rules'])) {
-                self::collectRuleOperands(node: $child, names: $names);
+                self::collectRuleOperands(node: $child, ids: $ids);
 
                 continue;
             }
@@ -1894,7 +1964,7 @@ class ItemFieldsAdminHelper
             $operand = (string) ($child['operand'] ?? '');
 
             if ($operand !== '') {
-                $names[explode('.', $operand)[0]] = true;
+                $ids[(int) explode('.', $operand)[0]] = true;
             }
         }
     }

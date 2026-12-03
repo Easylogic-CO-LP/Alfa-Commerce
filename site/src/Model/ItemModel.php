@@ -341,16 +341,15 @@ class ItemModel extends BaseItemModel
                 $this->dispatchFieldSurfaces($data);
             }
 
-            // The fields as a template reads them: by machine name, each with its label, the values the item
-            // carries and render(); every property of the definition stays on the entry.
-            $byName = [];
+            // The fields as a template reads them: by number, each with its label, the values the item carries and
+            // render(); every property of the definition stays on the entry.
+            $byId = [];
 
             foreach ((array) $data->fields as $field) {
-                $name = (string) ($field->field_name ?? '');
-                $byName[$name !== '' ? $name : (string) (int) $field->id] = ItemField::of($field, $data);
+                $byId[(int) $field->id] = ItemField::of($field, $data);
             }
 
-            $data->fields = $byName;
+            $data->fields = $byId;
 
             $this->_item[$pk] = $data;
         }
@@ -422,7 +421,7 @@ class ItemModel extends BaseItemModel
 
             // Isolated: a plugin whose handler throws loses this field's part, logged once, and the
             // product page renders without it.
-            if (!$plugins->dispatchToIsolated($plugin, $event, 'the field ' . ($field->field_name ?? '') . ' (#' . (int) $field->id . ') on the product page')) {
+            if (!$plugins->dispatchToIsolated($plugin, $event, 'the field #' . (int) $field->id . ' on the product page')) {
                 // What the failed plugin wrote on the item's cart is not kept.
                 $item->cart = $cart;
                 $item->cartChildren = $cartChildren;

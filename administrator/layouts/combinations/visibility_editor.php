@@ -34,20 +34,18 @@ if (!$field) {
 }
 
 $fieldId   = (int) $field->id;
-$fieldName = (string) ($field->field_name ?? '');
 
-// A one-field form purely to render the ShowonField. `field_name` is the field's
-// machine name so the builder excludes it from its own operand list; `itemid`
-// scopes the operands + value pools to THIS item's fields (you cannot gate on a
-// field the item does not have).
+// A one-field form purely to render the ShowonField. `id` is the field's number, so
+// the builder excludes it from its own operand list; `itemid` scopes the operands +
+// value pools to THIS item's fields (you cannot gate on a field the item does not have).
 $form = new Form('item_visibility_' . $fieldId);
 $form->load(
     '<form addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field">'
-    . '<field name="field_name" type="hidden" />'
+    . '<field name="id" type="hidden" />'
     . '<field name="showon" type="showon" source="itemfields" itemid="' . $itemId . '" hiddenLabel="true" />'
     . '</form>',
 );
-$form->setValue('field_name', null, $fieldName);
+$form->setValue('id', null, $fieldId);
 $form->setValue('showon', null, $rule);
 
 // The global rule already summarised server-side; the label switches to "Overrides"
@@ -63,7 +61,7 @@ $overrides        = (bool) ($displayData['overrides'] ?? false);
         </div>
     <?php endif; ?>
     <p class="tools-hint">
-        <?php echo Text::sprintf('COM_ALFA_SHOWON_FIELD_HINT', htmlspecialchars($field->display_name ?? $fieldName, ENT_QUOTES, 'UTF-8')); ?>
+        <?php echo Text::sprintf('COM_ALFA_SHOWON_FIELD_HINT', htmlspecialchars((string) ($field->display_name ?? ('#' . $fieldId)), ENT_QUOTES, 'UTF-8')); ?>
     </p>
     <?php echo $form->renderField('showon'); ?>
 </div>

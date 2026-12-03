@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One of the shop's page sections (the Page sections screen, PagesectionModel): its title per language, its key, its
-     type, the informational field a field section shows, its body per language for a text section, its placement on the
-     product page, the categories it applies to, its state, its publishing dates and its access level. The list's order
-     is the order the product page shows the sections in, at each place. -->
+     placement on the product page, its body per language with the Variables panel beside it, the categories it applies
+     to, whether they reach their subcategories, the categories it is not shown in, how many products that reaches, its
+     state, its publishing dates and its access level. The list's order is the order the product page shows the sections
+     in, at each place. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset>
         <field name="title" type="MultilingualText"
@@ -17,23 +18,15 @@
         <field name="section_key" type="text" maxlength="64" filter="string"
                label="COM_ALFA_FORM_LBL_PAGESECTION_KEY" description="COM_ALFA_FORM_DESC_PAGESECTION_KEY" hint="COM_ALFA_FORM_HINT_PAGESECTION_KEY"/>
 
-        <field name="type" type="list" default="text" required="true" validate="options"
-               label="COM_ALFA_FORM_LBL_PAGESECTION_TYPE" description="COM_ALFA_FORM_DESC_PAGESECTION_TYPE">
-            <option value="text">COM_ALFA_PAGESECTION_TYPE_TEXT</option>
-            <option value="payment-methods">COM_ALFA_PAGESECTION_TYPE_PAYMENT_METHODS</option>
-            <option value="shipment-methods">COM_ALFA_PAGESECTION_TYPE_SHIPMENT_METHODS</option>
-            <option value="field">COM_ALFA_PAGESECTION_TYPE_FIELD</option>
-        </field>
-
-        <field name="field_id" type="informationalfield" filter="integer" showon="type:field"
-               label="COM_ALFA_FORM_LBL_PAGESECTION_FIELD" description="COM_ALFA_FORM_DESC_PAGESECTION_FIELD">
-            <option value="">COM_ALFA_PAGESECTION_FIELD_CHOOSE</option>
-        </field>
-
         <field name="body" type="MultilingualEditor"
                multilingual_table="#__alfa_page_sections" multilingual_pk="id_page_section"
-               editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText" showon="type:text"
+               editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText"
                label="COM_ALFA_FORM_LBL_PAGESECTION_BODY" description="COM_ALFA_FORM_DESC_PAGESECTION_BODY"/>
+
+        <!-- Beside the editor: the variables a click puts where the cursor is, the fields among them those that apply to
+             the section's categories (SectionvariablesField), and the starts a new section may begin from. -->
+        <field name="variables" type="sectionvariables" editor_field="body" filter="unset"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_VARIABLES"/>
 
         <!-- Where the product page shows it (PageSectionPlacement): with the sections under the product, the default, or
              one of the places an informational field can be shown at, as a small block of its title and its content. -->
@@ -42,6 +35,20 @@
 
         <field name="categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_CATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES"/>
+
+        <!-- Whether the categories reach the products of every category below them (PageSectionRecords::reaches()). -->
+        <field name="with_subcategories" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_WITH_SUBCATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_WITH_SUBCATEGORIES">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+
+        <field name="excluded_categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_EXCLUDED_CATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_EXCLUDED_CATEGORIES"/>
+
+        <!-- How many published products the categories above reach, counted again as they change, with a link to them in
+             the products list once saved (SectionreachField). -->
+        <field name="reach" type="sectionreach" filter="unset" label="COM_ALFA_FORM_LBL_PAGESECTION_REACH"/>
 
         <field
                 name="state"

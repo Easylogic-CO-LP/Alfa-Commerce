@@ -3104,8 +3104,8 @@ class ItemsModel extends UrlListModel
             } catch (Throwable $e) {
                 // The field draws nothing on the card and the plugin is named; the card keeps the other fields' parts.
                 Log::add(
-                    'onItemListPrepare failed for the field "' . (string) ($field->field_name ?? '') . '" (#' . (int) $field->id
-                    . ') of the plugin alfa-item-fields.' . (string) $field->type . ', its part of the card left out: '
+                    'onItemListPrepare failed for the field #' . (int) $field->id
+                    . ' of the plugin alfa-item-fields.' . (string) $field->type . ', its part of the card left out: '
                     . ErrorText::of($e),
                     Log::ERROR,
                     'com_alfa',
@@ -3722,7 +3722,7 @@ class ItemsModel extends UrlListModel
      * because the ShowOn resolver needs to know what WOULD render in order to decide
      * what may be hidden, and calling the public method there would recurse.
      *
-     * @return array<int, array{id: int, name: string, label: string, type: string, render_as: string, showon: array|null, showon_effect: string, values: array<int, array{id: int, name: string, count: int, params: array}>}>
+     * @return array<int, array{id: int, label: string, type: string, render_as: string, showon: array|null, showon_effect: string, values: array<int, array{id: int, name: string, count: int, params: array}>}>
      * @since  2.0.0
      */
     private function buildFacetValues(): array
@@ -3751,7 +3751,7 @@ class ItemsModel extends UrlListModel
         // storage engine or an unrelated write. This is the ONE place facet order is
         // produced; every consumer preserves the array order it is handed.
         $fieldsQuery = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'field_name', 'type', 'params', 'ordering']))
+            ->select($db->quoteName(['id', 'type', 'params', 'ordering']))
             ->from($db->quoteName('#__alfa_item_fields'))
             ->where($db->quoteName('filterable') . ' = 1')
             ->where($db->quoteName('state') . ' = 1')
@@ -3995,11 +3995,10 @@ class ItemsModel extends UrlListModel
             $groupsByValue += (array) ($reported['groups'] ?? []);
 
             $result[$fieldId] = [
-                'id' => $fieldId,
-                // The machine name is the ShowOn operand prefix (`size.value`) and the
+                // The field's number is the ShowOn operand prefix (`7.value`) and the
                 // `data-showon-name` the browser engine reads its state from.
-                'name' => (string) $field->field_name,
-                'label' => $fieldLabels[$fieldId]['name'] ?? $field->field_name,
+                'id' => $fieldId,
+                'label' => $fieldLabels[$fieldId]['name'] ?? ('#' . $fieldId),
                 'type' => $field->type,
                 'render_as' => (string) $fieldParams->get('filter_render_as', 'checkboxes'),
                 'showon' => self::decodeShowonRule($fieldParams->get('showon')),
@@ -4527,7 +4526,7 @@ class ItemsModel extends UrlListModel
 
             $selected = array_values(array_unique(array_map('intval', (array) ($active[$fieldId] ?? []))));
 
-            $bag->put((string) $facet['name'], [
+            $bag->put((string) (int) $fieldId, [
                 // Mirror the browser StateReader exactly (none -> null, one -> scalar,
                 // many -> array) so the server prune and the client engine can never
                 // reach different conclusions from the same selection.

@@ -14,13 +14,13 @@ defined('_JEXEC') or die;
 /**
  * Assembles the one {@see StateBag} a page render hands to every consumer. It is
  * the PHP side of the fixed build order: first every field writes its INPUT state
- * (keyed by the field's machine name, so a rule addresses `<name>.value`), then,
+ * (keyed by the field's number, so a rule addresses `12.value`), then,
  * later, the Variant Resolver reads that input and writes DERIVED `variant.*` back
  * into the same bag. Builder, not consumer: it never evaluates a rule.
  *
  * A field contributes its slice either via its own {@see ProvidesState} producer
  * (complex fields: configurator) or, by default, via {@see FieldState} (enumerable
- * fields). The machine name is the address prefix and matches `data-showon-name`,
+ * fields). The field's number is the address prefix and matches `data-showon-name`,
  * so the serialised bag and the DOM agree for the JS twin.
  *
  * @since  2.0.0
@@ -40,14 +40,14 @@ final class StateBagBuilder
         $bag = new StateBag();
 
         foreach ($item->fields ?? [] as $field) {
-            $name = (string) ($field->field_name ?? '');
+            $id = (int) ($field->id ?? 0);
 
-            if ($name === '') {
+            if ($id <= 0) {
                 continue;
             }
 
             $bag->put(
-                field: $name,
+                field: (string) $id,
                 slice: $field instanceof ProvidesState ? $field->getState() : EnumerableFieldState::of(field: $field, item: $item),
             );
         }

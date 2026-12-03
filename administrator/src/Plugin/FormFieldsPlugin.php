@@ -173,10 +173,11 @@ abstract class FormFieldsPlugin extends CMSPlugin implements SubscriberInterface
             $node->setAttribute('readonly', 'true');
         }
 
-        // SHOWON: fixed attributes read by media/com_alfa/js/showon.js.
-        // - showonname/showontype: EVERY field (so any field can be a trigger)
+        // SHOWON: fixed attributes the showon engine reads (media/com_alfa/js/site/showon/).
+        // - showonname/showontype: EVERY field (so any field can be a trigger); the name is the field's number, the
+        //   prefix of its address in a rule (12.value), so a rule never depends on the field's key
         // - showonrule: only when the field carries a rule (it is a listener)
-        $node->setAttribute('showonname', (string) $field->field_name);
+        $node->setAttribute('showonname', (string) (int) $field->id);
         $node->setAttribute('showontype', (string) $field->type);
 
         $showonRule = (string) $params->get('showon', '');

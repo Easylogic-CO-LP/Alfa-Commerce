@@ -11,19 +11,26 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationReader;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\Exception\ConnectionFailureException;
+use Joomla\Database\Exception\ExecutionFailureException;
 
 /**
  * A product's combinations over the REST API, through the one way a combination is written
@@ -35,6 +42,7 @@ use Joomla\Database\DatabaseInterface;
  * - PATCH v1/alfa/items/:id/combinations/:combinationId: a change of its fields (never of its values), its shipping list
  *   among them, as its window's Logistics tab writes it;
  * - DELETE v1/alfa/items/:id/combinations/:combinationId: removed as the variants' grid removes it;
+ * - POST v1/alfa/items/:id/combinations/generate: the grid's Generate, every missing combination of the values picked;
  * - GET v1/alfa/combinations: every product's combinations, flat, filter[sku], filter[item_id], filter[state].
  *
  * Writes ask alfa.items.edit (the task is edit for each of them), reads alfa.items.view.
@@ -43,8 +51,9 @@ use Joomla\Database\DatabaseInterface;
  */
 class CombinationsController extends ApiController
 {
-    use HasApiGuards;
-    use AnswersFromServices;
+    use HasApiGuards {
+        taskActions as private crudTaskActions;
+    }
     use ReadsCatalogBodies;
 
     /**
@@ -75,6 +84,109 @@ class CombinationsController extends ApiController
     protected function aclSection(): string
     {
         return 'items';
+    }
+
+    /**
+     * The tasks of the combinations and what each asks: Generate writes the product's variants, so it asks edit, as the
+     * variants grid's Generate does.
+     *
+     * @return array<string, list<string>>
+     *
+     * @since  2.3.0
+     */
+    protected function taskActions(): array
+    {
+        return ['generate' => ['edit']] + $this->crudTaskActions();
+    }
+
+    /**
+     * POST v1/alfa/items/:id/combinations/generate: the variants grid's Generate, through the code the grid calls
+     * (ItemFieldsAdminHelper::generateFromPanel()): {"values": {"5": [12, 13], "6": [21, 22]}}, the values picked of
+     * each variant field, by field id; every combination of them the product does not have yet is created (one
+     * archived with the same values comes back), none is removed or changed. The fields are given in the order of the
+     * product's variant columns, kept while the product has no variant yet, as the Generate panel keeps the order its
+     * fields are dragged in. A field must be one the panel offers for the product (published, not informational, of its
+     * categories) and each value a published value of its field; refused 422 at its pointer otherwise. The generator's
+     * own refusals (an archived product, a field that is the product's option, another set of fields than its variants
+     * have, stock the product still holds) answer 409 with their sentence. Answered 200 with the product's combinations
+     * and meta.generated {created, reordered}.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function generate()
+    {
+        $itemId = $this->routeId(name: 'id');
+        $this->requireItem(itemId: $itemId);
+        $body = $this->bodyObject(example: '{"values": {"5": [12, 13], "6": [21, 22]}}');
+        $warnings = $this->unknownKeys(body: $body, keys: ['values'], what: 'a generation');
+        $values = $body['values'] ?? null;
+
+        if (!\is_array($values) || $values === [] || array_is_list($values)) {
+            return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: 'send values, an object of a variant field\'s id to the ids of its values picked, {"5": [12, 13]}.', pointer: '/values')]);
+        }
+
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $eligible = ItemFieldsAdminHelper::getEligibleChoiceFieldIds(itemId: $itemId);
+        $valuesByField = [];
+        $refusals = [];
+
+        foreach ($values as $fieldId => $valueIds) {
+            $pointer = '/values/' . $fieldId;
+
+            if (!\in_array((int) $fieldId, $eligible, true) || (string) (int) $fieldId !== (string) $fieldId) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: 'not a variant field the Generate panel offers for this product (a published field of its categories that is not informational).', pointer: $pointer);
+
+                continue;
+            }
+
+            if (!\is_array($valueIds) || !array_is_list($valueIds) || $valueIds === []) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: 'send a list of one value id or more.', pointer: $pointer);
+
+                continue;
+            }
+
+            $published = array_map('intval', $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName('id'))
+                    ->from($db->quoteName('#__alfa_item_field_values'))
+                    ->where($db->quoteName('item_field_id') . ' = ' . (int) $fieldId)
+                    ->where($db->quoteName('state') . ' = 1'),
+            )->loadColumn() ?: []);
+
+            foreach ($valueIds as $index => $valueId) {
+                if (!\is_int($valueId) || !\in_array($valueId, $published, true)) {
+                    $refusals[] = new Refusal(code: 'invalid', sentence: 'not a published value of this field.', pointer: $pointer . '/' . $index);
+                }
+            }
+
+            $valuesByField[(int) $fieldId] = array_values(array_unique(array_filter($valueIds, 'is_int')));
+        }
+
+        if ($refusals !== []) {
+            return $this->refuse(refusals: $refusals);
+        }
+
+        try {
+            // The grid's Generate, whole, as its panel asks it.
+            ['created' => $created, 'reordered' => $reordered] = ItemFieldsAdminHelper::generateFromPanel(itemId: $itemId, valuesByField: $valuesByField);
+        } catch (StockHeldRefusedException $e) {
+            return $this->refuse(refusals: [new Refusal(code: 'stock_held', sentence: ErrorText::of($e), status: Refusal::CONFLICT)]);
+        } catch (ExecutionFailureException | ConnectionFailureException $e) {
+            // As the grid answers it: one plain sentence, the detail in the log (a failed query's text never leaves).
+            AlfaLog::register();
+            Log::add(sprintf('generate of item #%d over REST: the database refused it: %s: %s', $itemId, $e::class, ErrorText::of($e)), Log::ERROR, 'com_alfa.items');
+
+            throw new Save(Text::_('COM_ALFA_COMBI_DATABASE_REFUSED'), 500, $e);
+        } catch (\RuntimeException $e) {
+            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), status: Refusal::CONFLICT)]);
+        }
+
+        $this->answer(data: CombinationReader::of(itemId: $itemId), warnings: $warnings);
+        $this->app->getDocument()->addMeta('generated', ['created' => $created, 'reordered' => $reordered]);
+
+        return $this;
     }
 
     /**

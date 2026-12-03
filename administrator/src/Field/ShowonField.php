@@ -28,11 +28,12 @@ use Joomla\CMS\Language\Text;
  *   { "match": "all",                       // all | any  (per group)
  *     "action": "show",                     // show | hide (root only)
  *     "rules": [
- *       { "operand": "size.value", "operator": "in", "value": [12, 13] },
+ *       { "operand": "7.value", "operator": "in", "value": [12, 13] },
  *       { "match": "any", "rules": [ ... ] }  // nested group for precedence
  *     ] }
  *
- * Operands are dot-addresses (`<field>.value`); compare values are stable value-pool
+ * Operands are dot-addresses of the field's number (`7.value`), never of its key, so a
+ * rule keeps working whatever the field is renamed to; compare values are stable value-pool
  * **ids**, never labels, so the rule is multilingual-safe and deterministic. The
  * picker shows labels from the value-pool layer, embedded once at render (no HTTP).
  * The authoritative value is ONE hidden input holding that JSON; showon-builder.js
@@ -47,7 +48,7 @@ class ShowonField extends FormField
 
     protected $type = 'showon';
 
-    /** Candidate operands [['value' => 'size.value', 'text' => 'Size'], ...]. */
+    /** Candidate operands [['value' => '7.value', 'text' => 'Size'], ...]. */
     private array $operandOptions = [];
 
     /** operand => value pool, embedded for the JS to hydrate the value control. */
@@ -163,7 +164,7 @@ class ShowonField extends FormField
         $fields = $this->switchableFields();
 
         foreach ($fields as $field) {
-            $this->operandOptions[] = ['value' => $field['name'] . '.value', 'text' => $field['text']];
+            $this->operandOptions[] = ['value' => $field['id'] . '.value', 'text' => $field['text']];
         }
 
         // Enum pools come from the item-fields value pool, batched in two queries
@@ -186,7 +187,7 @@ class ShowonField extends FormField
      */
     private function resolveItemOperands(int $itemId): void
     {
-        $selfName = (string) ($this->form ? $this->form->getValue('field_name') : '');
+        $selfId = (int) ($this->form ? $this->form->getValue('id') : 0);
 
         $fields = ItemFieldsAdminHelper::getFieldsPopupData(
             itemId: $itemId,
@@ -206,17 +207,17 @@ class ShowonField extends FormField
             fields: $fields,
             comboFieldIdSet: array_fill_keys(array_keys(array_filter($comboValuesByField)), true),
         );
-        $targetRank = $roleRank[$selfName]['rank'] ?? PHP_INT_MAX;
+        $targetRank = $roleRank[$selfId]['rank'] ?? PHP_INT_MAX;
 
         foreach ($fields as $field) {
-            $name = (string) ($field->field_name ?? '');
+            $id = (int) ($field->id ?? 0);
 
-            if ($name === '' || $name === $selfName || empty($field->values)) {
+            if ($id <= 0 || $id === $selfId || empty($field->values)) {
                 continue;
             }
 
             // Only earlier, interactive (variation/option) fields are valid switches.
-            $meta = $roleRank[$name] ?? null;
+            $meta = $roleRank[$id] ?? null;
 
             if ($meta === null || !ItemFieldsAdminHelper::isInteractiveRole($meta['role']) || $meta['rank'] >= $targetRank) {
                 continue;
@@ -255,8 +256,8 @@ class ShowonField extends FormField
                 continue;
             }
 
-            $operand = $name . '.value';
-            $this->operandOptions[] = ['value' => $operand, 'text' => (string) ($field->display_name ?? $name)];
+            $operand = $id . '.value';
+            $this->operandOptions[] = ['value' => $operand, 'text' => (string) ($field->display_name ?? ('#' . $id))];
             $this->pools[$operand] = ['operand' => $operand, 'domain' => 'enum', 'items' => $items];
         }
     }
@@ -360,9 +361,11 @@ class ShowonField extends FormField
 
         // Its field unpublished, deleted, or (in the item popup) not an earlier field
         // of this item: kept selected and marked, so the script leaves the rule as stored.
+        // It is named by its number, #7, as the summaries name a field they cannot label.
         if ($operand !== '' && !$offered) {
+            $field = explode('.', $operand, 2)[0];
             $operandSel .= '<option value="' . $this->esc($operand) . '" selected data-aso-unavailable>'
-                . $this->esc(Text::sprintf('COM_ALFA_SHOWON_UNAVAILABLE', $operand)) . '</option>';
+                . $this->esc(Text::sprintf('COM_ALFA_SHOWON_UNAVAILABLE', ctype_digit($field) ? '#' . $field : $operand)) . '</option>';
         }
 
         $operandSel .= '</select>';
@@ -515,7 +518,7 @@ class ShowonField extends FormField
      * families share the builder, the schema and the engine; only the candidate
      * list (and whether enum pools exist) differs.
      *
-     * @return array<int, array{id:int,name:string,text:string}>
+     * @return array<int, array{id:int,text:string}>
      *
      * @since  1.0.0
      */
@@ -541,28 +544,27 @@ class ShowonField extends FormField
         $model->setState('list.start', 0);
         // `name` is a COALESCE alias from the multilingual join; there is no
         // `a.name` column; order by a real base column both families share.
-        $model->setState('list.ordering', 'a.field_name');
+        $model->setState('list.ordering', 'a.ordering');
         $model->setState('list.direction', 'ASC');
 
         if ($source === 'Formfields') {
             $model->setState('filter.group_id', '');
         }
 
-        $selfName = (string) ($this->form ? $this->form->getValue('field_name') : '');
+        $selfId = (int) ($this->form ? $this->form->getValue('id') : 0);
 
         $out = [];
 
         foreach ($model->getItems() ?: [] as $row) {
-            $name = (string) ($row->field_name ?? '');
+            $id = (int) ($row->id ?? 0);
 
-            if ($name === '' || $name === $selfName) {
+            if ($id <= 0 || $id === $selfId) {
                 continue;
             }
 
             $out[] = [
-                'id' => (int) ($row->id ?? 0),
-                'name' => $name,
-                'text' => (string) ($row->name ?? $name),
+                'id' => $id,
+                'text' => trim((string) ($row->name ?? '')) ?: '#' . $id,
             ];
         }
 

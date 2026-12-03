@@ -149,7 +149,6 @@ final class ReadOnlyFields
                 'layoutPluginName' => '',
                 'showon' => '',
                 'fieldId' => (int) $field->id,
-                'fieldName' => (string) ($field->field_name ?? ''),
                 'fieldType' => (string) ($field->type ?? ''),
             ];
         }

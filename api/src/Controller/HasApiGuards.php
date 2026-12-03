@@ -54,10 +54,17 @@ use RuntimeException;
  *      A PATCH also keeps the stored keys of a map it names only in part, and
  *      the stored translations of a required multilingual field it leaves out.
  *
+ * Every controller answers as {@see AnswersFromServices} writes, and has the
+ * one list's Batch ({@see RunsListBatch}), routed only for a resource whose
+ * list has one.
+ *
  * @since  2.0.0
  */
 trait HasApiGuards
 {
+    use AnswersFromServices;
+    use RunsListBatch;
+
     /**
      * The most records one page of a list answers: a page size limit, shared by the lists that read every row of a
      * page with its parts (the products, the storefront catalogue, the orders, the tasks). The number is the one the
@@ -320,6 +327,9 @@ trait HasApiGuards
             'add' => ['create'],
             'edit' => ['edit'],
             'delete' => ['delete'],
+            // The list's Batch (RunsListBatch), routed only for a resource whose list has one: the list's Batch button
+            // asks Edit.
+            'batch' => ['edit'],
         ];
     }
 

@@ -42,7 +42,7 @@ class PagesectionsController extends ApiController
     protected $default_view = 'pagesections';
 
     /**
-     * The categories a section applies to: a PATCH that leaves them out keeps them.
+     * The categories a section applies to and those it is not shown in: a PATCH that leaves a list out keeps it.
      *
      * @return string[]
      *
@@ -50,12 +50,11 @@ class PagesectionsController extends ApiController
      */
     protected function preserveOnPatch(): array
     {
-        return ['categories'];
+        return ['categories', 'excluded_categories'];
     }
 
     /**
-     * Page sections list view amended to add filtering of data: filter[search] (the title or the key), filter[state],
-     * filter[type].
+     * Page sections list view amended to add filtering of data: filter[search] (the title or the key), filter[state].
      *
      * @return static A BaseController object to support chaining.
      *
@@ -73,10 +72,6 @@ class PagesectionsController extends ApiController
 
         if (\array_key_exists('state', $apiFilterInfo)) {
             $this->modelState->set('filter.state', RequestScalar::member($apiFilterInfo, 'state', 'INT', 'filter'));
-        }
-
-        if (\array_key_exists('type', $apiFilterInfo)) {
-            $this->modelState->set('filter.type', RequestScalar::member($apiFilterInfo, 'type', 'STRING', 'filter'));
         }
 
         $apiListInfo = $this->input->get('list', [], 'array');

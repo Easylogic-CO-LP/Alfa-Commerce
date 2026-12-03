@@ -250,9 +250,9 @@ $action = static function (string $html): array {
     return $query;
 };
 
-/** The text of a modal's value cell for a field: what the row of that field holds after its key. */
-$valueCell = static function (string $html, string $key): ?string {
-    if (preg_match('/<code>' . preg_quote(htmlspecialchars($key, ENT_QUOTES, 'UTF-8'), '/') . '<\/code><\/td>\s*<td>(.*?)<\/td>/s', $html, $cell) !== 1) {
+/** The text of a modal's value cell for a field: what the row of that field holds after its name's buttons. */
+$valueCell = static function (string $html, int $fieldId): ?string {
+    if (preg_match('/data-id="' . $fieldId . '".*?<\/th>\s*<td>(.*?)<\/td>/s', $html, $cell) !== 1) {
         return null;
     }
 
@@ -298,13 +298,7 @@ try {
     $colourId = (int) $colour['field_id'];
     $sizeId = (int) $size['field_id'];
 
-    $keyOf = static fn (array $field): string => (string) $db->setQuery(
-        'SELECT ' . $db->quoteName('field_name') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $field['field_id'],
-    )->loadResult();
-    $colourKey = $keyOf($colour);
-    $sizeKey = $keyOf($size);
-
-    // The run's fields, by the token their keys carry.
+    // The run's fields, by the token their names carry.
     $mine = ['filter' => ['search' => strtolower('EB' . $run)]];
     $editor = 'jform_articletext';
 
@@ -379,7 +373,7 @@ try {
     );
     check(
         '[EB3] ★ a column shows this product\'s saved values in its order, or No value',
-        [str_contains($ownFields['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES')), $valueCell($ownFields['html'], $colourKey), $valueCell($ownFields['html'], $sizeKey)],
+        [str_contains($ownFields['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_VALUES')), $valueCell($ownFields['html'], $colourId), $valueCell($ownFields['html'], $sizeId)],
         [true, 'Blue & Grey, Red', Text::_('COM_ALFA_ITEMFIELDS_MODAL_NO_VALUE')],
     );
     check('[EB3] the note says the page\'s product shows its values', str_contains($ownFields['html'], Text::_('COM_ALFA_ITEMFIELDS_MODAL_NOTE_OWN')), true);
@@ -403,7 +397,7 @@ try {
     );
     check(
         '[EB4] ★ the column shows the chosen product\'s values',
-        [$valueCell($chosen['html'], $colourKey), $valueCell($chosen['html'], $sizeKey)],
+        [$valueCell($chosen['html'], $colourId), $valueCell($chosen['html'], $sizeId)],
         ['Red', 'XL'],
     );
     check(

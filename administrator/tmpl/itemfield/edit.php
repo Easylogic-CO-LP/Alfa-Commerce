@@ -13,7 +13,6 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 
 $wa = $this->document->getWebAssetManager();
 $wa->useStyle('com_alfa.admin')
@@ -22,46 +21,11 @@ $wa->useStyle('com_alfa.admin')
     ->useScript('com_alfa.validate.engine')
     ->useStyle('com_alfa.validate');
 
-// Default-language input id of the (multilingual) name field, used as the
-// source for auto-generating the machine field_name below.
-$defaultTitleInputId = 'jform_name_' . MultilingualHelper::getDefaultLanguageTag();
-
 $ignoreFieldsets = ['general', 'publish', 'showon'];
 
 $fieldsets = $this->form->getFieldsets();
 
 ?>
-
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-  // Auto-generate the machine field_name from the default-language title; the
-  // server re-derives + validates it on save, so this is purely UX.
-  const titleInput = document.getElementById('<?php echo $this->escape($defaultTitleInputId); ?>');
-  const nameInput  = document.getElementById('jform_field_name');
-
-  if (!titleInput || !nameInput) {
-    return;
-  }
-
-  let auto = nameInput.value.trim() === '';
-
-  const slugify = (value) => value
-    .toString().toLowerCase().trim()
-    .normalize('NFD').replace(/\p{M}/gu, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  nameInput.addEventListener('input', () => {
-    auto = nameInput.value.trim() === '';
-  });
-
-  titleInput.addEventListener('input', () => {
-    if (auto) {
-      nameInput.value = slugify(titleInput.value);
-    }
-  });
-});
-</script>
 
 <form
     action="<?php echo Route::_('index.php?option=com_alfa&layout=edit&id=' . (int) $this->item->id); ?>"

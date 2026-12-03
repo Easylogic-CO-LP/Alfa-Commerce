@@ -121,7 +121,7 @@ class ItemConfigurationHelper
             // A required field whose plugin is unavailable cannot be answered, so the line cannot enter; the refusal
             // says why.
             if (self::fieldPlugin(field: $field) instanceof PluginUnavailable) {
-                return ['key' => 'COM_ALFA_CART_FIELD_UNAVAILABLE', 'params' => [(string) ($field->display_name ?? $field->field_name)], 'text' => null];
+                return ['key' => 'COM_ALFA_CART_FIELD_UNAVAILABLE', 'params' => [(string) ($field->display_name ?? ('#' . (int) $field->id))], 'text' => null];
             }
 
             $fid = (int) $field->id;
@@ -129,7 +129,7 @@ class ItemConfigurationHelper
             $hasPayload = self::isComposition(payload: $request['payloads'][$fid] ?? '');
 
             if (!$hasChoice && !$hasPayload) {
-                return ['key' => 'COM_ALFA_CART_FIELD_REQUIRED', 'params' => [(string) ($field->display_name ?? $field->field_name)], 'text' => null];
+                return ['key' => 'COM_ALFA_CART_FIELD_REQUIRED', 'params' => [(string) ($field->display_name ?? ('#' . (int) $field->id))], 'text' => null];
             }
         }
 
@@ -290,7 +290,7 @@ class ItemConfigurationHelper
 
         foreach ((array) ($item->fields ?? []) as $field) {
             if (isset($refused[(int) $field->id])) {
-                return ['key' => 'COM_ALFA_CART_FIELD_TAKES_NO_COMPOSITION', 'params' => [(string) ($field->display_name ?? $field->field_name)], 'text' => null];
+                return ['key' => 'COM_ALFA_CART_FIELD_TAKES_NO_COMPOSITION', 'params' => [(string) ($field->display_name ?? ('#' . (int) $field->id))], 'text' => null];
             }
         }
 
@@ -570,7 +570,7 @@ class ItemConfigurationHelper
             }
 
             $out['choiceIds'][] = $fid;
-            $out['labels'][$fid] = $field->display_name ?? $field->field_name;
+            $out['labels'][$fid] = $field->display_name ?? ('#' . $fid);
 
             $valueIds = array_map(static fn ($v) => (int) $v->id, (array) $field->values);
             $chosen = !empty($variant->selection[$fid])

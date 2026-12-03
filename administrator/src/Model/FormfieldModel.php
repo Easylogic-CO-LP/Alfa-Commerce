@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Exception;
 use Joomla\CMS\Event\Model;
 use Joomla\CMS\Factory;
@@ -28,7 +29,6 @@ use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
-use Joomla\Database\ParameterType;
 use Joomla\String\StringHelper;
 use RuntimeException;
 use Throwable;
@@ -94,49 +94,81 @@ class FormfieldModel extends AlfaAdminModel
     ];
 
     /**
-     * Reassign selected fields to the chosen group (0 = ungrouped).
+     * Value carrying "No group" through the batch: the dialog posts it as '0', which core's AdminModel::batch() reads
+     * as no command at all (it dispatches on `!empty($commands[$identifier])`) and refuses the batch as empty.
+     *
+     * @since  2.3.0
+     */
+    private const BATCH_GROUP_NONE = 'none';
+
+    /**
+     * The Checkout fields list's Batch value, judged before anything is written: group_id, the id of a group to put the
+     * fields in, or 0 ("No group") to take them out of theirs; '' (the dialog's "Select") is left alone, and the batch
+     * then changes nothing.
+     *
+     * @param array $commands The dialog's fields, as posted.
+     * @param list<int> $pks The fields.
+     *
+     * @return array{0: array, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    protected function judgeBatch(array $commands, array $pks): array
+    {
+        $group = $commands['group_id'] ?? '';
+
+        if ($group === '') {
+            return [$commands, []];
+        }
+
+        if ($group === 0 || $group === '0' || $group === self::BATCH_GROUP_NONE) {
+            $commands['group_id'] = self::BATCH_GROUP_NONE;
+
+            return [$commands, []];
+        }
+
+        $id = self::batchId(value: $group);
+
+        if ($id === null) {
+            return [$commands, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_GROUP_SEND'), pointer: '/batch/group_id')]];
+        }
+
+        // Only a group that exists: a field is never put in one that does not.
+        if ($this->batchRowsOf(table: '#__alfa_form_field_groups', ids: [$id]) === []) {
+            return [$commands, [new Refusal(code: 'not_found', sentence: Text::_('COM_ALFA_FORM_FIELDS_GROUP_INVALID'), pointer: '/batch/group_id')]];
+        }
+
+        $commands['group_id'] = (string) $id;
+
+        return [$commands, []];
+    }
+
+    /**
+     * Batch command: put the selected fields in the group (judgeBatch()), or in none.
+     *
+     * @param string $value The group's id, or BATCH_GROUP_NONE.
+     * @param array $pks The fields.
+     * @param array $contexts The context of each field.
+     *
+     * @return bool True on success.
+     *
      * @since  1.0.0
      */
     protected function batchGroup($value, $pks, $contexts)
     {
-        $app = Factory::getApplication();
-
-        if ($value === '' || $value === null) {
-            $app->enqueueMessage(Text::_('COM_ALFA_FORM_FIELDS_GROUP_NOT_CHANGED'), 'info');
-            return true;
-        }
-
-        $groupId = (int) $value;
-
-        // Reject non-zero ids that don't exist in the groups table (prevents orphan assignments).
-        if ($groupId > 0) {
-            $db = $this->getDatabase();
-            $query = $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_form_field_groups'))
-                ->where('id = ' . $groupId);
-            $db->setQuery($query);
-
-            if ((int) $db->loadResult() === 0) {
-                $app->enqueueMessage(Text::_('COM_ALFA_FORM_FIELDS_GROUP_INVALID'), 'error');
-                return false;
-            }
-        }
-
+        $groupId = $value === self::BATCH_GROUP_NONE ? 0 : (int) $value;
         $pks = array_map('intval', (array) $pks);
-        if (!$pks) {
-            return true;
-        }
 
         $db = $this->getDatabase();
-        $update = $db->getQuery(true)
-            ->update($db->quoteName('#__alfa_form_fields'))
-            ->set($db->quoteName('group_id') . ' = ' . $groupId)
-            ->whereIn($db->quoteName('id'), $pks);
-        $db->setQuery($update);
-        $db->execute();
+        $db->setQuery(
+            $db->getQuery(true)
+                ->update($db->quoteName('#__alfa_form_fields'))
+                ->set($db->quoteName('group_id') . ' = ' . $groupId)
+                ->whereIn($db->quoteName('id'), $pks),
+        )->execute();
 
-        $app->enqueueMessage(Text::_('COM_ALFA_FORM_FIELDS_GROUP_SET_SUCCESSFULLY'), 'info');
+        Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_FORM_FIELDS_GROUP_SET_SUCCESSFULLY'), 'info');
+
         return true;
     }
 
@@ -435,11 +467,11 @@ class FormfieldModel extends AlfaAdminModel
             return false;
         }
 
-        // A new name for a field the shop names elsewhere (another field's visibility rule, a status e-mail's
-        // {field_<name>}) is refused, naming every place: those settings are the merchant's own and change only by his
-        // hand, and the rename itself renames a column, which no transaction takes back.
+        // A new name for a field a status e-mail names ({field_<name>}) is refused, naming every place: those texts are
+        // the merchant's own and change only by his hand, and the rename itself renames a column, which no transaction
+        // takes back. A visibility rule names a field by its number, so a rename leaves every rule as it was.
         if ($stored !== null && $data['field_name'] !== (string) $stored->field_name) {
-            $uses = $this->usesOfName(name: (string) $stored->field_name, fieldId: (int) $stored->id);
+            $uses = $this->usesOfName(name: (string) $stored->field_name);
 
             if ($uses !== []) {
                 $this->setError(Text::sprintf('COM_ALFA_FORMFIELD_RENAME_IN_USE', $stored->field_name, $data['field_name'], implode('; ', $uses)));
@@ -768,45 +800,19 @@ class FormfieldModel extends AlfaAdminModel
     }
 
     /**
-     * Where the shop's settings name a checkout field by its name: the visibility rules of the other checkout fields
-     * (an operand <name>.value, at any depth of the rule) and the customer and administrator e-mails of every status
-     * in every language ({field_<name>} in their texts), each as a phrase staff recognise.
+     * Where the shop's settings name a checkout field by its name: the customer and administrator e-mails of every
+     * status in every language ({field_<name>} in their texts), each as a phrase staff recognise.
      *
      * @param string $name The field's name.
-     * @param int $fieldId The field, whose own rule is not counted.
      *
      * @return list<string> The places; empty when nothing names it.
      *
      * @since  2.3.0
      */
-    private function usesOfName(string $name, int $fieldId): array
+    private function usesOfName(string $name): array
     {
         $db = $this->getDatabase();
         $uses = [];
-        $query = $db->getQuery(true)
-            ->select([$db->quoteName('a.id'), $db->quoteName('a.field_name'), $db->quoteName('a.params')])
-            ->from($db->quoteName('#__alfa_form_fields', 'a'))
-            ->where($db->quoteName('a.id') . ' <> :id')
-            ->bind(':id', $fieldId, ParameterType::INTEGER)
-            ->order($db->quoteName('a.ordering'));
-        MultilingualHelper::addMultilingualJoinToQuery(
-            query:             $query,
-            mainAlias:         'a',
-            mainPrimaryColumn: 'id',
-            langTableBase:     '#__alfa_form_fields',
-            langPrimaryColumn: 'id_formfield',
-            fields:            ['name'],
-        );
-
-        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $field) {
-            $params = json_decode((string) ($field->params ?? ''), true);
-            $rule = \is_array($params) ? json_decode((string) ($params['showon'] ?? ''), true) : null;
-
-            if (\is_array($rule) && self::ruleNames(group: $rule, name: $name)) {
-                $uses[] = Text::sprintf('COM_ALFA_FORMFIELD_RENAME_USED_BY_FIELD', trim((string) ($field->name ?? '')) ?: (string) $field->field_name);
-            }
-        }
-
         $token = '{field_' . $name . '}';
         $tables = array_map('strtolower', $db->getTableList());
 
@@ -833,33 +839,6 @@ class FormfieldModel extends AlfaAdminModel
         }
 
         return $uses;
-    }
-
-    /**
-     * Whether a visibility rule, or a group nested in it, has an operand of the field: <name>.value.
-     *
-     * @param array<mixed> $group The rule's group: its rules, each an operand or a nested group.
-     * @param string $name The field's name.
-     *
-     * @since  2.3.0
-     */
-    private static function ruleNames(array $group, string $name): bool
-    {
-        foreach ((array) ($group['rules'] ?? []) as $rule) {
-            if (!\is_array($rule)) {
-                continue;
-            }
-
-            $names = isset($rule['rules'])
-                ? self::ruleNames(group: $rule, name: $name)
-                : explode('.', (string) ($rule['operand'] ?? ''), 2)[0] === $name;
-
-            if ($names) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**

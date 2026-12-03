@@ -25,7 +25,8 @@
  *         switch and the REST resource reads it.
  *   [SF4] ★ the product page's payment and shipping methods: the menu item offers In a frame or Not shown, or the
  *         Options', and the Options In a frame by default; the view reads the choice, and the buy box draws neither
- *         block when it is Not shown, a page section of a methods type still drawing its own.
+ *         block when it is Not shown, a page section of {apayment} or {ashipping} still drawing its own, the variable
+ *         drawing the same block.
  *   [SF5] the page sections' stylesheet names what the sections hold now, and its minified copy carries no comment.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables).
@@ -703,11 +704,11 @@ check('[SF4] ★ the Options offer it beside the product page\'s other parts, In
     field_of($admin . '/config.xml', '//fieldset[@name="layouts_item"]/field[@name="item_methods"]'), ['list', '', 'frame', '', ['frame', 'none']]);
 $itemView = text_of($site . '/src/View/Item/HtmlView.php');
 $itemPage = text_of($site . '/tmpl/item/default.php');
-check('[SF4] ★ the view reads the menu item\'s choice, else the Options\', In a frame when neither says; the buy box draws neither block when it is Not shown, a page section of a methods type still drawing its own', [
+check('[SF4] ★ the view reads the menu item\'s choice, else the Options\', In a frame when neither says; the buy box draws neither block when it is Not shown, a page section of {apayment} or {ashipping} still drawing its own', [
     str_contains($itemView, "\$this->methodsShown = (string) \$this->params->get('item_methods', 'frame') !== 'none';"),
-    str_contains($itemPage, '<?php if ($this->methodsShown && !PageSections::holds($this->item, PageSectionType::PaymentMethods)): ?>'),
-    str_contains($itemPage, '<?php if ($this->methodsShown && !PageSections::holds($this->item, PageSectionType::ShipmentMethods)): ?>'),
-    substr_count(text_of($site . '/src/Helper/PageSections.php'), "Layout::render('item.methods', ["),
+    str_contains($itemPage, '<?php if ($this->methodsShown && !PageSections::holds($this->item, TextTokens::PAYMENT)): ?>'),
+    str_contains($itemPage, '<?php if ($this->methodsShown && !PageSections::holds($this->item, TextTokens::SHIPPING)): ?>'),
+    substr_count(text_of($site . '/src/Service/Content/TextVariables.php'), "Layout::render('item.methods', ["),
 ], [true, true, true, 1]);
 $adminKeys = keys_of(first_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa.ini', $admin . '/language/en-GB/com_alfa.ini'));
 check('[SF4] every key of the choice is in the component\'s language file', array_values(array_diff([

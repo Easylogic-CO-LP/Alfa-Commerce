@@ -43,8 +43,8 @@ final class Surface
      *
      * @param object $owner The slot owner (item / cart line); carries ->surfaces.
      * @param BackedEnum $slot A *Surface enum case (its ->value is the slot key).
-     * @param array $only Keep only these fields (int id / string field_name); [] = all.
-     * @param array $except Drop these fields (int id / string field_name).
+     * @param array $only Keep only these fields, by id; [] = all.
+     * @param array $except Drop these fields, by id.
      * @param string $tag The element wrapping each contribution: div, or tr inside a table whose contributions
      *                    draw table cells (the Specifications section).
      *
@@ -75,8 +75,8 @@ final class Surface
      *
      * @param object $owner The slot owner.
      * @param BackedEnum $slot The slot.
-     * @param array $only Keep only these fields (int id / string field_name); [] = all.
-     * @param array $except Drop these fields (int id / string field_name).
+     * @param array $only Keep only these fields, by id; [] = all.
+     * @param array $except Drop these fields, by id.
      *
      *
      * @since  2.0.0
@@ -114,27 +114,21 @@ final class Surface
     }
 
     /**
-     * Whether a descriptor's field is one of the keys (int = field id, string =
-     * field_name). A descriptor with no field matches nothing.
+     * Whether a descriptor's field is one of these fields, by id. A descriptor
+     * with no field matches nothing.
      *
      * @param array $descriptor One surface descriptor.
-     * @param array $keys Field ids and/or machine names.
+     * @param array $ids Field ids.
      *
      *
      * @since  2.0.0
      */
-    private static function matches(array $descriptor, array $keys): bool
+    private static function matches(array $descriptor, array $ids): bool
     {
         if (($descriptor['fieldId'] ?? null) === null) {
             return false;
         }
 
-        foreach ($keys as $key) {
-            if (\is_int($key) ? $key === (int) $descriptor['fieldId'] : (string) $key === (string) ($descriptor['fieldName'] ?? '')) {
-                return true;
-            }
-        }
-
-        return false;
+        return \in_array((int) $descriptor['fieldId'], array_map('intval', $ids), true);
     }
 }
