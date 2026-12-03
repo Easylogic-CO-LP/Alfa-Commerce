@@ -273,7 +273,11 @@ try {
     $check('IA6 ★ running while a job waits, the job followed', [$running['state'], (int) ($running['job']['id'] ?? 0)], [StoredResult::STATE_RUNNING, $first->id]);
     $check('IA6 ★ a second ask joins the first', [$second->id, $second->joined], [$first->id, true]);
     $controller = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Controller/InventoryauditController.php');
-    $check('IA10 the controller queues the same job on Check again and after a repair', [str_contains($controller, 'public function recheck()'), substr_count($controller, '$this->checkAgain()') >= 6], [true, true]);
+    $actions = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Service/Inventory/InventoryAuditActions.php');
+    $check('IA10 the same job is queued on Check again and after every change of the audit\'s actions (the page\'s and the REST API\'s)', [
+        str_contains($controller, 'public function recheck()') && str_contains($controller, 'InventoryAuditActions::checkAgain()'),
+        substr_count($actions, 'self::checkAgain()') >= 6 && str_contains($actions, 'StockAuditStore::checkNow()'),
+    ], [true, true]);
 
     // ── IA7 ───────────────────────────────────────────────────────────────────
     echo "IA7 failed\n";

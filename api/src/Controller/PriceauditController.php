@@ -17,8 +17,6 @@ use Alfa\Component\Alfa\Administrator\Model\PriceauditModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
-use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
@@ -43,6 +41,7 @@ use Throwable;
 class PriceauditController extends ApiController
 {
     use HasApiGuards;
+    use AnswersStoredResults;
 
     /**
      * The content type of the item.
@@ -92,30 +91,11 @@ class PriceauditController extends ApiController
      */
     public function findings()
     {
-        $section = trim((string) ($this->input->get('filter', [], 'array')['section'] ?? ''));
-
-        if (!\in_array($section, PriceAudit::SECTIONS, true)) {
-            throw new Save('filter[section] must be one of ' . implode(', ', PriceAudit::SECTIONS) . '.', 400);
-        }
-
-        $this->boundListPage();
-        $page = $this->input->get('page', [], 'array');
-        $found = $this->model()->getPage(section: $section, start: (int) $page['offset'], limit: (int) $page['limit']);
-        $rows = [];
-
-        foreach ($found['rows'] as $index => $row) {
-            // A finding has no id of its own: its section and its place in the section name it.
-            $rows[] = ['id' => $section . ':' . ($found['start'] + $index + 1), 'section' => $section] + $row;
-        }
-
-        $this->answer(data: $rows);
-        $this->app->getDocument()->addMeta('total', $found['total']);
-
-        return $this;
+        return $this->storedFindings(sections: PriceAudit::SECTIONS, page: fn (string $section, int $start, int $limit): array => $this->model()->getPage(section: $section, start: $start, limit: $limit));
     }
 
     /**
-     * Check again ({@see StoredResult::checkNow()}): 202 with where the check stands, Location naming the run.
+     * Check again ({@see PriceAuditStore::checkNow()}): 202 with where the check stands, Location naming the run.
      *
      * @return static
      *
@@ -135,10 +115,7 @@ class PriceauditController extends ApiController
 
         $this->answer(data: self::published(status: $this->model()->getStatus()), status: 202);
         $this->app->getDocument()->addMeta('message', Text::_($queued->joined ? 'COM_ALFA_PRICE_AUDIT_RECHECK_JOINED' : 'COM_ALFA_PRICE_AUDIT_RECHECK_QUEUED'));
-        // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx, and the
-        // status set after it puts 202 back (the headers go out in the order they were set).
-        $this->app->setHeader('Location', TaskDocument::path(id: $queued->id), true);
-        $this->app->setHeader('status', '202', true);
+        $this->acceptedFor(job: $queued->id);
 
         return $this;
     }
@@ -154,7 +131,7 @@ class PriceauditController extends ApiController
     }
 
     /**
-     * Where the check stands, as the API publishes it.
+     * Where the check stands, as the API publishes it, with each section's findings count and facts.
      *
      * @param array $status PriceAuditStore::status().
      *
@@ -164,27 +141,6 @@ class PriceauditController extends ApiController
      */
     private static function published(array $status): array
     {
-        $summary = \is_array($status['summary'] ?? null) ? $status['summary'] : null;
-        $job = \is_array($status['job'] ?? null) ? $status['job'] : null;
-        $sections = [];
-
-        foreach (PriceAudit::SECTIONS as $section) {
-            if ($summary !== null && \is_array($summary['sections'][$section] ?? null)) {
-                $sections[$section] = $summary['sections'][$section];
-            }
-        }
-
-        return [
-            'id' => PriceAuditStore::key(),
-            'state' => (string) $status['state'],
-            'checked_at' => $summary === null ? null : (string) $summary['now'],
-            'finished_at' => $summary === null ? null : ($summary['finished_at'] ?? null),
-            'sections' => $summary === null ? null : (object) $sections,
-            'stale_since' => $status['stale_since'] ?? null,
-            'job' => $job === null ? null : ['id' => (int) ($job['id'] ?? 0), 'state' => (string) ($job['state'] ?? ''), 'starts_at' => StoredResult::startsAt(status: $status)],
-            'failure' => (string) $status['failure'] === '' ? null : (string) $status['failure'],
-            'next_run_at' => $status['next_run_at'] ?? null,
-            'scheduled' => (bool) $status['scheduled'],
-        ];
+        return self::storedStatus(key: PriceAuditStore::key(), status: $status) + ['sections' => self::storedSections(status: $status, sections: PriceAudit::SECTIONS)];
     }
 }
