@@ -201,8 +201,11 @@
  * arms move after the delete moves inside the harness transaction again. H21's
  * catalogue tasks (the list's archive, publish and restore) commit nothing of
  * their own, so they run inside the harness transaction too. H22 places its
- * order through the order service and edits and removes its lines through the
- * order model, all inside the harness transaction. The
+ * order through the order service, into a published status of the run's own that
+ * holds a reservation, and edits and removes its lines through the order model,
+ * all inside the harness transaction. That status lives in this process's copy of
+ * the status tables only (harness ProcessSeam): no shop row is written, and the
+ * closing census proves it. The
  * integrity notices a kernel command queues are forgotten after every arm, so
  * none is written for a fixture. The harness teardown, registered before the first
  * write, removes everything on every exit path; the closing census reads its
@@ -385,6 +388,37 @@ $ownCleanup = static function () use ($db, $p, $since, &$ownCarts, &$ownDone): v
 };
 
 register_shutdown_function($ownCleanup);
+
+// ── H22's order status: published, holding a reservation, a new order may be created into it ──
+// A row of this process's copy of the status tables and their per-language names, numbered from the run's range and
+// ordered after the shop's own, so a fixture that looks for the shop's first status of a kind still finds the shop's.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+$statusNameTables = [];
+
+foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $p . 'alfa_orders_statuses_') . '%'))->loadColumn() ?: [] as $table) {
+    $name = substr((string) $table, \strlen($p));
+
+    if (preg_match('/^alfa_orders_statuses_[a-z]{2,3}_[a-z]{2,3}$/', $name)) {
+        $statusNameTables[] = $name;
+    }
+}
+
+ProcessSeam::engage($db, 'alfa_orders_statuses', ...$statusNameTables);
+$ownReserving = ProcessSeam::insert('alfa_orders_statuses', [
+    'color' => '#000', 'bg_color' => '#eee', 'stock_operation' => 1, 'is_initial' => 0, 'is_cancelled' => 0,
+    'is_completed' => 0, 'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0,
+    'email_layout_customer' => '', 'email_layout_admin' => '', 'issues_doc_rules' => null, 'issues_delivery_note' => 0,
+    'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0, 'grants_downloads' => 0,
+    'documents_require_paid' => 0, 'state' => 1, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0,
+    'ordering' => (int) $db->setQuery("SELECT COALESCE(MAX(ordering), 0) FROM `{$p}alfa_orders_statuses`")->loadResult() + 1,
+]);
+
+foreach ($statusNameTables as $table) {
+    ProcessSeam::link($table, ['id_orderstatus' => $ownReserving, 'name' => 'Reserved ' . $token, 'name_customer' => 'Reserved ' . $token]);
+}
+
+(new \ReflectionProperty(AlfaHelper::class, 'orderStatusesCache'))->setValue(null, null);
+\Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper::clearCache();
 
 // ── the acting Super User ────────────────────────────────────────────────────
 $superGroup = $fx->superUserGroupId();
@@ -3273,33 +3307,21 @@ $arm('H21', 'an archived product is frozen until it is restored to the active ca
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm(id: 'H22', title: 'a line keeps the stock tracking it was placed with: once that tracking changes a larger quantity is refused, a lower quantity and removal are saved, and the extra quantity is a new line', body: static function () use (
-    $fx, $pin, $shop, $app, $placement, $lineMoves, $token, $defaultEnabled, $db, $p,
+    $fx, $pin, $shop, $app, $placement, $lineMoves, $token, $defaultEnabled, $db, $p, $ownReserving,
 ): void {
     if (!$defaultEnabled) {
         return;
     }
 
-    // The first published order status whose stock claim is a reservation and into which a new
-    // order may be created, as the order service answers.
-    $reserving = 0;
-
-    foreach (AlfaHelper::getOrderStatuses() as $statusId => $status) {
-        if ((int) $status->state === 1
-            && StockPolicy::claimFor(statusId: (int) $statusId) === StockPolicy::CLAIM_RESERVATION
-            && Transition::isValidTarget(statusId: (int) $statusId)
-            && OrderCreator::mayCreateInto(statusId: (int) $statusId)
-        ) {
-            $reserving = (int) $statusId;
-
-            break;
-        }
-    }
-
-    if ($reserving <= 0) {
-        skip(reason: 'H22: no published order status holding a reservation that a new order may be created into on this site');
-
-        return;
-    }
+    // The run's own status, as the order service answers it: published, its stock claim a reservation, a new order
+    // may be created into it.
+    $reserving = $ownReserving;
+    check(label: 'H22 fixture: the run\'s status is published, holds a reservation and takes a new order', got: [
+        (int) (AlfaHelper::getOrderStatuses()[$reserving]->state ?? 0),
+        StockPolicy::claimFor(statusId: $reserving),
+        Transition::isValidTarget(statusId: $reserving),
+        OrderCreator::mayCreateInto(statusId: $reserving),
+    ], want: [1, StockPolicy::CLAIM_RESERVATION, true, true]);
 
     $fx->begin();
     $pin(values: $shop(overrides: []));
@@ -3562,6 +3584,7 @@ check('census. no cart of this run remains', $ownCarts === [] ? 0 : (int) $db->s
     "SELECT COUNT(*) FROM `{$p}alfa_cart` WHERE id IN (" . implode(',', array_map('intval', array_keys($ownCarts))) . ')',
 )->loadResult(), 0);
 check('census. no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+check('census. no shop row changed: H22\'s status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\n{$pass} passed, {$fail} failed" . ($skip > 0 ? ", {$skip} skipped" : '') . "\n";
 

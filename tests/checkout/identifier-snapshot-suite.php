@@ -30,6 +30,13 @@
  * cuts a label only when it genuinely cannot fit, saying so in the log when it
  * does.
  *
+ * The suite's tax rules are rows of this process's copies of the tax tables
+ * (harness ProcessSeam): no visitor is ever priced by them. Arm 13 stands the
+ * shop's own taxes aside in those copies, so two combining rules of the run
+ * are the only ones a cart meets, and the label the shop quotes for them, wider
+ * than one catalogue name, is sold through real checkout. No shop tax row is
+ * written, and the teardown proves it.
+ *
  * Run from the site root as the site user.
  *
  * @package    Alfa Commerce
@@ -98,6 +105,7 @@ MailOff::engage();
 // 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
 // session table, which no census counts. It is removed when the run ends.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -122,7 +130,6 @@ $p  = $db->getPrefix();
 
 $pass = 0;
 $fail = 0;
-$skip = 0;
 
 function check(string $label, $got, $want): void
 {
@@ -137,20 +144,6 @@ function check(string $label, $got, $want): void
 
     $fail++;
     echo "  FAIL {$label}\n       got:  " . var_export($got, true) . "\n       want: " . var_export($want, true) . "\n";
-}
-
-/**
- * An arm this database cannot satisfy, on the record with its reason.
- *
- * A precondition that is not met is never a pass: it is counted separately and
- * printed in the tally, so an arm that quietly stopped running is visible.
- */
-function skip(string $reason): void
-{
-    global $skip;
-
-    $skip++;
-    echo "  SKIP {$reason}\n";
 }
 
 echo "Order lines freeze the catalogue's identifiers in full\n", str_repeat('=', 74), "\n\n";
@@ -313,11 +306,22 @@ $createdItems = [];
 $createdPrices = [];
 $createdNameTables = [];
 $createdTaxes = [];
-$createdTaxNameTables = [];
 $createdCategories = [];
 $createdCategoryNameTables = [];
 $createdAddresses = [];
 $itemId = 0;
+
+// ── the tax tables, this process's own ──────────────────────────────────────
+// Every tax rule the suite makes is a row of this process's copy of the tax
+// tables (harness ProcessSeam), engaged before the census and the first
+// fixture: the rule, its name in each language and the category it is scoped
+// to. The copies answer this process only, so no visitor is priced by them.
+$taxNameTables = array_values(array_filter(
+    array_map(static fn (string $table): string => substr($table, \strlen($p)), $db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_taxes\\_%'")->loadColumn()),
+    static fn (string $table): bool => (bool) preg_match('/^alfa_taxes_[a-z]{2,3}_[a-z]{2,3}$/', $table)
+        && array_diff(['id_tax', 'name'], $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName('#__' . $table))->loadColumn()) === [],
+));
+ProcessSeam::engage($db, 'alfa_taxes', 'alfa_tax_categories', ...$taxNameTables);
 
 // ── the census this run is measured against ─────────────────────────────────
 // The gate's own census covers the order, cart and catalogue tables. It does
@@ -373,6 +377,7 @@ $teardown = static function () use (
     $censusOf,
     $census,
     $userInfoMark,
+    $taxNameTables,
     &$torn,
     &$orders,
     &$carts,
@@ -380,7 +385,6 @@ $teardown = static function () use (
     &$createdPrices,
     &$createdNameTables,
     &$createdTaxes,
-    &$createdTaxNameTables,
     &$createdCategories,
     &$createdCategoryNameTables,
     &$createdAddresses,
@@ -458,19 +462,18 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = " . (int) $cartId)->execute());
     }
 
-    // The tax rules go before the categories they are scoped to, so no rule is
-    // ever left pointing at a category that has gone.
+    // The tax rules, rows of this process's copies, go before the categories
+    // they are scoped to, so no rule is ever left pointing at a category that
+    // has gone.
     $ownedTaxes = array_values(array_unique(array_map('intval', $createdTaxes)));
 
     if ($ownedTaxes !== []) {
-        $taxList = implode(',', $ownedTaxes);
-
-        foreach (array_unique($createdTaxNameTables) as $table) {
-            $guarded(static fn () => $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_tax IN ({$taxList})")->execute());
+        foreach ($taxNameTables as $table) {
+            $guarded(static fn () => ProcessSeam::delete($table, ['id_tax' => $ownedTaxes]));
         }
 
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tax_categories` WHERE tax_id IN ({$taxList})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_taxes` WHERE id IN ({$taxList})")->execute());
+        $guarded(static fn () => ProcessSeam::delete('alfa_tax_categories', ['tax_id' => $ownedTaxes]));
+        $guarded(static fn () => ProcessSeam::delete('alfa_taxes', ['id' => $ownedTaxes]));
     }
 
     // The catalogue fixture goes back out in the order it went in: the rows
@@ -550,6 +553,7 @@ $teardown = static function () use (
     // The independent answer: every table this suite can write, counted the
     // same way before and after.
     check('and every table it wrote is back where it found it', $censusOf(), $census);
+    check('no shop row changed: the tax rules and the shop\'s taxes set aside lived in this process only', ProcessSeam::untouched(), []);
     check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $ownedOrders), []);
     check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
@@ -787,10 +791,10 @@ try {
         return mb_substr(str_repeat($seed, (int) ceil($length / mb_strlen($seed)) + 1), 0, $length);
     };
 
-    $makeTaxedItem = static function (string $taxName) use (
-        $db, $p, $category, $currencyId,
+    $makeTaxedItem = static function (string ...$taxNames) use (
+        $db, $p, $category, $currencyId, $taxNameTables,
         &$createdItems, &$createdPrices, &$createdNameTables,
-        &$createdCategories, &$createdCategoryNameTables, &$createdTaxes, &$createdTaxNameTables
+        &$createdCategories, &$createdCategoryNameTables, &$createdTaxes
     ): array {
         $stamp = gmdate('Y-m-d H:i:s');
 
@@ -861,34 +865,29 @@ try {
         // ever read (PriceComputationEngine::processTaxes()). Ahead of every
         // rule the shop has: a shop's rule may carry any ordering, a negative
         // one too, and of two "only this tax" rules the first applies alone, so
-        // the fixture takes the ordering below the lowest there is.
-        $first = (int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_taxes`")->loadResult() - 1;
-        $tax = (object) ['value' => 7, 'behavior' => 0, 'state' => 1, 'created_by' => 0,
-            'modified' => $stamp, 'modified_by' => 0, 'ordering' => min($first, -1)];
-        $db->insertObject('#__alfa_taxes', $tax, 'id');
-        $taxId = (int) $tax->id;
-        $createdTaxes[] = $taxId;
+        // the fixture takes the orderings below the lowest there is. One name
+        // is one rule that says "only this tax"; several are rules that
+        // combine, in the order given, which the shop quotes as one label of
+        // their names joined. Each is a row of this process's copies.
+        $count = \count($taxNames);
+        $lowest = (int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_taxes`")->loadResult();
+        $first = min($lowest - $count, -$count);
+        $taxIds = [];
 
-        foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa_taxes\\_%'")->loadColumn() as $table) {
-            if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
-                continue;
+        foreach (array_values($taxNames) as $position => $taxName) {
+            $taxId = ProcessSeam::insert('alfa_taxes', ['value' => 7, 'behavior' => $count === 1 ? 0 : 1, 'state' => 1,
+                'created_by' => 0, 'modified' => $stamp, 'modified_by' => 0, 'ordering' => $first + $position]);
+            $createdTaxes[] = $taxId;
+            $taxIds[] = $taxId;
+
+            foreach ($taxNameTables as $table) {
+                ProcessSeam::link($table, ['id_tax' => $taxId, 'name' => $taxName]);
             }
 
-            $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
-
-            if (!\in_array('id_tax', $columns, true) || !\in_array('name', $columns, true)) {
-                continue;
-            }
-
-            $taxRow = (object) ['id_tax' => $taxId, 'name' => $taxName];
-            $db->insertObject($table, $taxRow);
-            $createdTaxNameTables[] = $table;
+            ProcessSeam::link('alfa_tax_categories', ['tax_id' => $taxId, 'category_id' => $scope]);
         }
 
-        $taxScope = (object) ['tax_id' => $taxId, 'category_id' => $scope];
-        $db->insertObject('#__alfa_tax_categories', $taxScope);
-
-        return ['item' => $id, 'tax' => $taxId, 'category' => $scope];
+        return ['item' => $id, 'taxes' => $taxIds, 'category' => $scope];
     };
 
     // One sale, driven the way a shopper drives it, reporting both what the
@@ -1021,16 +1020,24 @@ try {
     // ── 13. past the boundary, through real checkout ─────────────────────────
     // The only producer of a label longer than one catalogue name is the
     // combined join in PriceComputationEngine::processTaxes(), and it never
-    // runs while a rule that applies here says "only this tax": that rule
-    // returns on its own. Measured rather than assumed, so a shop that later
-    // admits an additive rule turns this red and the arm gets built.
-    //
-    // A rule only pre-empts the join if it really does reach every product, so
-    // the query carries ALL FIVE scope dimensions PriceDataLoader::fetchTaxes()
-    // applies — category, manufacturer, place, usergroup and user. A rule
-    // narrowed to a place or a usergroup the cart does not match never reaches
-    // processTaxes(), and counting it here would make this check green over a
-    // shop where the ' + ' join is in fact reachable.
+    // runs while a rule that applies says "only this tax": that rule returns
+    // on its own. So the shop's own taxes stand aside in this process's copy
+    // of the tax table, and two combining rules of the run, 200 characters
+    // each, are the only ones the cart meets.
+    $shopTaxes = array_values(array_diff(
+        array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_taxes` WHERE state = 1")->loadColumn() ?: []),
+        array_map('intval', $createdTaxes),
+    ));
+
+    if ($shopTaxes !== []) {
+        ProcessSeam::update('alfa_taxes', ['state' => 0], ['id' => $shopTaxes]);
+    }
+
+    // Measured rather than assumed: a rule that reaches every product and says
+    // "only this tax" would still pre-empt the join. A rule only does so if it
+    // really reaches every product, so the query carries ALL FIVE scope
+    // dimensions PriceDataLoader::fetchTaxes() applies: category, manufacturer,
+    // place, usergroup and user.
     $onlyThisTax = array_map('intval', $db->setQuery(
         "SELECT DISTINCT t.id FROM `{$p}alfa_taxes` t
            LEFT JOIN `{$p}alfa_tax_categories` tc ON tc.tax_id = t.id
@@ -1048,22 +1055,36 @@ try {
             AND (t.publish_down IS NULL OR t.publish_down >= UTC_TIMESTAMP())",
     )->loadColumn() ?: []);
 
-    check('13. a quote wider than the column is unreachable on this shop', $onlyThisTax !== [], true);
+    check('13. with the shop\'s taxes stood aside in this process, no rule says "only this tax" over every product', $onlyThisTax, []);
 
-    // The skip states the measurement, so it can only be printed in the state
-    // the measurement actually found. With no such rule left, the arm is
-    // buildable and saying "the join never runs" would be false.
-    if ($onlyThisTax !== []) {
-        skip('13b. a checkout whose quote exceeds ' . $catalogueWidth . ' characters: rule(s) #'
-            . implode(', #', $onlyThisTax) . ' apply to every product and say "only this tax", so the'
-            . " ' + ' join that is the only producer of a longer label never runs, and one catalogue name"
-            . ' cannot exceed ' . $catalogueWidth . '. A longer label on the writer checkout uses is driven at 14.');
-    } else {
-        skip('13b. a checkout whose quote exceeds ' . $catalogueWidth . ' characters: NO "only this tax"'
-            . ' rule applies to every product on this shop any more, so an additive rule can reach a cart'
-            . " and the ' + ' join in PriceComputationEngine::processTaxes() can quote a longer label."
-            . ' This arm is now buildable and must be built — see 13.');
+    $wideA = $label(200);
+    $wideB = implode('', array_reverse(mb_str_split($label(200))));
+    $wideLabel = $wideA . ' + ' . $wideB;
+
+    $logged = [];
+    $wide = $makeTaxedItem($wideA, $wideB);
+    $soldWide = $sell($wide['item']);
+
+    if ($shopTaxes !== []) {
+        ProcessSeam::update('alfa_taxes', ['state' => 1], ['id' => $shopTaxes]);
     }
+
+    check('13b. the shop quotes the two combining rules as one label, joined in their order', $soldWide['quoted'], $wideLabel);
+    check('     wider than one catalogue name can be', mb_strlen($soldWide['quoted']) > $catalogueWidth, true);
+    check('13c. the checkout completed', $soldWide['placed'], true);
+    check('     and committed', $soldWide['committed'], true);
+    check('13d. the order line froze the joined label byte for byte', $frozenLabel($soldWide['order']), $wideLabel);
+    check('     all 403 characters of it',
+        $soldWide['order'] > 0 ? mb_strlen((string) $frozenLabel($soldWide['order'])) : null, 403);
+    check('13e. and nothing was written to the log about clamping', $clampWarnings(), []);
+    check('13f. the line was sold at the quoted unit price',
+        $soldWide['order'] > 0
+            ? Money::of((float) $db->setQuery("SELECT unit_price_tax_incl FROM `{$p}alfa_order_items` WHERE id_order = {$soldWide['order']} ORDER BY id ASC", 0, 1)->loadResult(), $currency)->getMinorUnits()
+            : null,
+        $soldWide['unit']?->getMinorUnits());
+    check('     and the order total is still the line plus the carriage',
+        $soldWide['order'] > 0 ? Money::of(OrderTotalHelper::getOrderTotal($soldWide['order'])->getAmount(), $currency)->getMinorUnits() : null,
+        $soldWide['expected']?->getMinorUnits());
 
     // ── 14. the writer checkout uses, driven directly ───────────────────────
     // OrderCreator::insertLine() is the line writer behind checkout, renewals
@@ -1213,6 +1234,6 @@ try {
     $teardown();
 }
 
-echo "\nidentifier snapshot: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
+echo "\nidentifier snapshot: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

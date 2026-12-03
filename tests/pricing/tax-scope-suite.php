@@ -11,7 +11,9 @@
  *
  * Every arm runs on disposable fixtures of this run's own inside one transaction that is rolled back: a category of the
  * run (by SQL, as the scope guard suite makes one), three products in it through the item model, and two taxes through
- * the tax model, ordered before every tax of the shop so the shop's own taxes never stand in front of them.
+ * the tax model, ordered before every tax of the shop so the shop's own taxes never stand in front of them. The shop's
+ * taxes are unpublished in this process's copy of the tax table (harness ProcessSeam), so none reaches the run's
+ * category; no shop row is written, and [T1] proves it.
  *
  *   [TX1] ★ the loader matches the tax naming one product to that product alone, and the category's tax to all three,
  *         in the rules' order.
@@ -23,8 +25,8 @@
  *   [TX5] ★ deleting the only product a tax names is refused, naming the tax, and the product stays.
  *   [TX6] (needs a prepared price index context) ★ the index writes the named product's tax at the named rate and the
  *         others' at the category's.
- *   [TX7] (needs no tax of the shop over the run's category) ★ while only the tax naming one product exists, the price
- *         check's finding of products no tax reaches holds the other two and not the named one.
+ *   [TX7] ★ while only the tax naming one product exists, the price check's finding of products no tax reaches holds
+ *         the other two and not the named one.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -69,6 +71,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -202,6 +205,15 @@ $saveTax = static function (array $data) use ($app, $factory, $ruleNamed, $run):
 
     return (int) $model->getState('tax.id');
 };
+
+// The shop's taxes stand aside: unpublished in this process's copy of the tax table, so no tax of the shop reaches the
+// run's category, and the run's taxes are the only ones this process prices with.
+ProcessSeam::engage($db, 'alfa_taxes');
+$shopTaxIds = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_taxes` WHERE state = 1")->loadColumn() ?: []);
+
+if ($shopTaxIds !== []) {
+    ProcessSeam::update('alfa_taxes', ['state' => 0], ['id' => $shopTaxIds]);
+}
 
 $result = ['error' => 'not run'];
 $db->transactionStart();
@@ -357,12 +369,9 @@ if (isset($result['error'])) {
         check('[TX6] ★ the index taxes the named product at the named rate and the other two at the category\'s', $result['index'], ['a' => '0.06', 'b' => '0.24', 'c' => '0.06']);
     }
 
-    if ($result['shopTaxes'] > 0) {
-        echo "  skip [TX7] a tax of the shop reaches the run's category, so no product of it is left untaxed\n";
-    } else {
-        $others = array_values(array_diff($result['three'], [$pB]));
-        check('[TX7] ★ with only the tax naming one product, the products no tax reaches are the other two and not the named one', $result['untaxed'], $others);
-    }
+    check('[TX7] no tax of the shop reaches the run\'s category in this process', $result['shopTaxes'], 0);
+    check('[TX7] ★ with only the tax naming one product, the products no tax reaches are the other two and not the named one',
+        $result['untaxed'], array_values(array_diff($result['three'], [$pB])));
 }
 
 echo "\nthe tables as they were\n";
@@ -382,6 +391,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held', $diff, []);
+check('[T1] no shop row changed: the shop\'s taxes stood aside in this process only', ProcessSeam::untouched(), []);
 
 echo "\ntax scope: {$pass} passed, {$fail} failed\n";
 
