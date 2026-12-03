@@ -63,6 +63,9 @@
  *          a store exposed or unverified; the shop's own result put back after, as this run's process may not reach
  *          the site as a browser does); Export package the archive, and the changed-only export the archive or the
  *          page's refusal (409)
+ *   [SP17] ★ gap 47, the bell: two notifications of the run's own listed as the bell shows them; Mark read records the
+ *          reader, Dismiss sends one to the history, one that cannot be dismissed refused (409) and kept; the bell no
+ *          longer lists the dismissed one, its history does; a scope that is not one 400, no notification 404
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -210,11 +213,16 @@ $userInfoColumns = static fn (): array => array_map('strval', $oracle->setQuery(
 $fieldColumn = 'sp_' . strtolower($run) . '_note';
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => []];
+$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => [], 'notifications' => []];
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
 $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $since, $api, $fieldColumn, $userInfoColumns, $attentionBefore): void {
     $logged = [];
+
+    if ($owned['notifications'] !== []) {
+        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE id IN (" . implode(', ', array_map('intval', $owned['notifications'])) . ')')->execute();
+        $owned['notifications'] = [];
+    }
 
     foreach (array_map('intval', $owned['places']) as $place) {
         foreach ($placeTexts as $table) {
@@ -687,6 +695,54 @@ try {
     ], [200, 'application/zip', true, true]);
     check('[SP16] a changed-only export is the archive or the page\'s refusal', \in_array($changedOnly['status'], [200, 409], true), true);
 
+    // [SP17] gap 47, the bell: two notifications of the run's own, shown to every manager, one that can be dismissed
+    // and one that cannot.
+    $notice = static function (int $dismissible) use ($db, $run, &$owned): int {
+        $row = (object) [
+            'dedup_key' => 'sp-' . strtolower($run) . '-' . $dismissible, 'notify_group' => '', 'severity' => 'info', 'title' => $run . ' notice ' . $dismissible,
+            'message' => $run . ' message', 'url' => 'index.php?option=com_alfa&view=dashboard', 'dismissible' => $dismissible, 'created' => gmdate('Y-m-d H:i:s'),
+        ];
+        $db->insertObject('#__alfa_notifications', $row, 'id');
+        $owned['notifications'][] = (int) $row->id;
+
+        return (int) $row->id;
+    };
+    $dismissibleNotice = $notice(1);
+    $lastingNotice = $notice(0);
+    // The run's two, by id: both are made in the same second, so the bell's order (severity, then the newest) is not
+    // what is judged here.
+    $mine = static function (array $answer) use ($dismissibleNotice, $lastingNotice): array {
+        $rows = array_map(
+            static fn (array $row): array => [(int) $row['id'], (string) ($row['attributes']['title'] ?? ''), $row['attributes']['dismissible'] ?? null, $row['attributes']['read'] ?? 'absent'],
+            array_values(array_filter((array) ($answer['json']['data'] ?? []), static fn (array $row): bool => \in_array((int) ($row['id'] ?? 0), [$dismissibleNotice, $lastingNotice], true))),
+        );
+        sort($rows);
+
+        return $rows;
+    };
+    $bell = $ask('GET', 'v1/alfa/notifications?filter[search]=' . rawurlencode($run . ' notice'));
+    check('[SP17] ★ gap 47: the bell lists the run\'s notifications as it shows them: title, whether each can be dismissed, unread', [$bell['status'], $mine($bell)], [200, [
+        [$dismissibleNotice, $run . ' notice 1', true, null], [$lastingNotice, $run . ' notice 0', false, null],
+    ]]);
+
+    $readAnswer = $ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/read');
+    $refusedDismiss = $ask('POST', 'v1/alfa/notifications/' . $lastingNotice . '/dismiss');
+    $dismissed = $ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/dismiss');
+    $stateOf = static fn (int $id): array => (array) $oracle->setQuery("SELECT readed IS NOT NULL AS was_read, readed_by > 0 AS reader, dismissed IS NOT NULL AS gone FROM `{$p}alfa_notifications` WHERE id = {$id}")->loadAssoc();
+    check('[SP17] ★ Mark read records the reader; Dismiss sends one to the history; one that cannot be dismissed refused (409, its sentence), kept', [
+        $readAnswer['status'], ($attributes($readAnswer)['read'] ?? null) !== null, $dismissed['status'], ($attributes($dismissed)['dismissed'] ?? null) !== null,
+        $errors($refusedDismiss), $refusedWith($refusedDismiss, 'COM_ALFA_API_NOTIFICATION_NOT_DISMISSIBLE'),
+        array_map('intval', $stateOf($dismissibleNotice)), array_map('intval', $stateOf($lastingNotice)),
+    ], [200, true, 200, true, ['409 '], true, ['was_read' => 1, 'reader' => 1, 'gone' => 1], ['was_read' => 0, 'reader' => 0, 'gone' => 0]]);
+
+    $active = $ask('GET', 'v1/alfa/notifications?filter[search]=' . rawurlencode($run . ' notice'));
+    $history = $ask('GET', 'v1/alfa/notifications?filter[scope]=history&filter[search]=' . rawurlencode($run . ' notice'));
+    $badScope = $ask('GET', 'v1/alfa/notifications?filter[scope]=nothing');
+    $noNotice = $ask('POST', 'v1/alfa/notifications/' . ($lastingNotice + 1000000) . '/read');
+    check('[SP17] the bell no longer lists the dismissed one, its history does; a scope that is not one 400, a notification that does not exist 404', [
+        array_column($mine($active), 0), array_column($mine($history), 0), $badScope['status'], $noNotice['status'],
+    ], [[$lastingNotice], [$dismissibleNotice, $lastingNotice], 400, 404]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -704,6 +760,9 @@ try {
         'POST v1/alfa/integrity/recheck' => ['maintenance.recheckIntegrity', ['alfa.tools']],
         'POST v1/alfa/downloads/protection/check' => ['maintenance.checkDownloadStore', ['alfa.tools']],
         'GET v1/alfa/package' => ['maintenance.exportPackage', ['alfa.tools']],
+        'GET v1/alfa/notifications' => ['notifications.displayList', ['alfa.notifications.view']],
+        'POST v1/alfa/notifications/:id/read' => ['notifications.markRead', ['alfa.notifications.view', 'alfa.notifications.edit.state']],
+        'POST v1/alfa/notifications/:id/dismiss' => ['notifications.dismiss', ['alfa.notifications.view', 'alfa.notifications.edit.state']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];

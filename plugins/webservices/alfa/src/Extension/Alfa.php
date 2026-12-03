@@ -420,6 +420,11 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/integrity/recheck', 'maintenance.recheckIntegrity', [], $defaults),
             new Route(['POST'], 'v1/alfa/downloads/protection/check', 'maintenance.checkDownloadStore', [], $defaults),
             new Route(['GET'], 'v1/alfa/package', 'maintenance.exportPackage', [], $defaults),
+
+            // The bell: its notifications (Notifications: View), Mark read and Dismiss (and Mark read and dismiss).
+            new Route(['GET'], 'v1/alfa/notifications', 'notifications.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/notifications/:id/read', 'notifications.markRead', ['id' => '\d+'], $defaults),
+            new Route(['POST'], 'v1/alfa/notifications/:id/dismiss', 'notifications.dismiss', ['id' => '\d+'], $defaults),
         ]);
     }
 
