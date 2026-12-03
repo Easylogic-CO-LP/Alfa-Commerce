@@ -52,7 +52,8 @@
  *          order (404)
  *   [OP12] ★ an order's delivery details changed by PATCH: the order's change history gets the entry the order
  *          screen's save writes (order.edited, the field from its stored text to the new); GET answers what the PATCH
- *          answered, and every other attribute as before the change
+ *          answered, and every other attribute as before the change but the address rows the details are kept in (a
+ *          row an order's history names is never written over: the change lands on a new one)
  *   [OP11] no PHP warning or error in any request; nothing of the run is left: the tables the run reaches hold the rows
  *          they held, and the shop's default series are its own again
  *
@@ -398,7 +399,9 @@ try {
     foreach (ApiRouteRegistrar::collectCore() as $entry) {
         $pattern = $entry['route']->getPattern();
 
-        if (preg_match('#^v1/alfa/(orders/:id/(credit-payments|documents|correction|actions|payments/:paymentId/actions|shipments/:shipmentId/actions)|users/:id/(credit|addresses)|documents/:id/(replacement|replace))#', $pattern)) {
+        // This area's routes, each named whole: a route another area adds beside them (an order document's pay-in) is
+        // that area's suite's.
+        if (preg_match('#^v1/alfa/(orders/:id/(credit-payments|documents|correction|actions|(payments/:paymentId|shipments/:shipmentId)/actions/:actionId)|users/:id/(credit(/add|/deduct)?|addresses(/:addressId)?)|documents/:id/(replacement|replace))$#', $pattern)) {
             foreach ($entry['route']->getMethods() as $method) {
                 $routes[$method . ' ' . $pattern] = [$entry['route']->getController(), $entry['access']?->permissions];
             }
@@ -738,12 +741,18 @@ try {
         \in_array($textField, explode(', ', substr((string) ($entry['summary'] ?? ''), \strlen('Edited: '))), true),
         \is_array($context) ? ($context[$textField] ?? null) : null,
     ], [200, 200, 'order.edited', true, ['from' => $asStored($run . ' ' . $textField), 'to' => $asStored($run . ' moved on')]]);
-    $unchanged = static fn (array $answer): array => array_diff_key($attributes($answer), array_flip(['delivery_address', 'invoice_address', 'modified', 'modified_by']));
-    $k->check('[OP12] ★ the read: GET answers what the PATCH answered, and every attribute but the details and the time of the change as before it', [
-        json_encode($attributes($after)) === json_encode($attributes($edited)),
-        json_encode($unchanged($after)) === json_encode($unchanged($readBefore)),
+    // The details are kept in an address row the order points at; a row an order's history names is never written
+    // over, so the change lands on a new row and the order points at it (OrderModel's save): the pointers may move.
+    $moved = ['delivery_address', 'invoice_address', 'id_address_delivery', 'id_address_invoice', 'modified', 'modified_by'];
+    $differing = static function (array $one, array $other) use ($moved): array {
+        $keys = array_diff(array_unique(array_merge(array_keys($one), array_keys($other))), $moved);
+
+        return array_values(array_filter($keys, static fn (string $key): bool => json_encode($one[$key] ?? null) !== json_encode($other[$key] ?? null)));
+    };
+    $k->check('[OP12] ★ the read: GET answers what the PATCH answered (the attributes that differ named), and every attribute but the details, the rows they are kept in and the time of the change as before it', [
+        $differing($attributes($after), $attributes($edited)), $differing($attributes($after), $attributes($readBefore)),
         (string) ($attributes($after)['delivery_address'][$textField] ?? ''),
-    ], [true, true, $asStored($run . ' moved on')]);
+    ], [[], [], $asStored($run . ' moved on')]);
 } catch (Throwable $e) {
     $k->check('[run] the run went through', $e::class . ': ' . $e->getMessage(), '');
 }
