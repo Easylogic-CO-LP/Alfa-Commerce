@@ -296,9 +296,7 @@ class ItemdownloadsController extends ApiController
             'days_valid' => (int) $row->days_valid,
             'state' => (int) $row->state,
             'ordering' => (int) $row->ordering,
-            'created' => (string) ($row->created ?? '') !== '' ? (string) $row->created : null,
             'created_by' => (int) ($row->created_by ?? 0),
-            'modified' => (string) ($row->modified ?? '') !== '' ? (string) $row->modified : null,
             'modified_by' => (int) ($row->modified_by ?? 0),
         ];
     }

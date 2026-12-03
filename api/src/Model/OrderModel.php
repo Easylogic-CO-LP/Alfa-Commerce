@@ -283,7 +283,6 @@ class OrderModel extends AdminOrderModel implements AnswersItem
                 'name' => \is_string($l->name ?? null) ? $l->name : '',
                 'sku' => $l->sku ?? '',
                 'quantity' => isset($l->quantity) ? (float) $l->quantity : null,
-                'quantity_removed' => isset($l->quantity_removed) ? (float) $l->quantity_removed : null,
                 'unit_price_tax_incl' => $unit($l->unit_price_tax_incl ?? null, $l->stated_unit_tax_incl ?? null, $l->total_price_tax_incl ?? null, $l->quantity ?? 0, $l->custom_unit_price_tax_incl ?? null),
                 'unit_price_tax_excl' => $unit($l->unit_price_tax_excl ?? null, $l->stated_unit_tax_excl ?? null, $l->total_price_tax_excl ?? null, $l->quantity ?? 0),
                 'total_price_tax_incl' => $amount($l->total_price_tax_incl ?? null),
@@ -297,7 +296,6 @@ class OrderModel extends AdminOrderModel implements AnswersItem
                 'manual_discount_percent' => self::decimal(value: $l->manual_discount_percent),
                 'manual_discount_scope' => (string) $l->manual_discount_scope,
                 'tax_rate' => self::decimal(value: $l->tax_rate ?? null),
-                'id_document' => isset($l->id_document) ? (int) $l->id_document : null,
             ],
             $rows($item->items ?? null),
         );

@@ -36,7 +36,8 @@
  *          pointer: no values, a field the panel does not offer, a value not of the field
  *   [CP6]  ★ the Downloads tab: a file sent as base64 is stored (201, Location, its name, size and hash, no storage key),
  *          listed, its title and limits changed, replaced by another file (a new hash), deleted (204); a body without a
- *          file and bytes that are not base64 are refused
+ *          file and bytes that are not base64 are refused; every field a file is read with is a column of its row, but
+ *          the file name, which is the one the customer receives
  *   [CP7]  ★ the field order and the Required choices, read and written as the Variants tab posts them; an order that
  *          is not the product's fields is refused
  *   [CP8]  ★ a field's Visibility for the product: read (none), saved, read back with its state, removed with null; a
@@ -602,6 +603,11 @@ try {
         str_ends_with((string) ($upload['headers']['location'] ?? ''), '/downloads/' . $downloadId), $file['filename'] ?? null, $file['file_size'] ?? null,
         $file['sha256'] ?? null, \array_key_exists('storage_key', $file) || \array_key_exists('storage_disk', $file)],
         [201, [], true, true, 'manual.txt', \strlen($run . ' first'), hash('sha256', $run . ' first'), false]);
+    // Every field but the name the customer receives is read from a column of the file's row: none is always empty.
+    $fileColumns = array_keys($db->getTableColumns(ItemDownloadFiles::TABLE));
+    check('[CP6] every field a file is read with is a column of its row, but the name the customer receives', [
+        array_values(array_diff(array_keys($file), $fileColumns, ['filename'])), \array_key_exists('filename', $file),
+    ], [[], true]);
     $listed = $ask('GET', $route . '/downloads');
     $changed = $ask('PATCH', $route . '/downloads/' . $downloadId, ['title' => $run . ' guide', 'max_downloads' => 3, 'days_valid' => 30]);
     check('[CP6] ★ listed; its title and limits changed', [$listed['status'], array_column($data($listed), 'id'), $changed['status'],
