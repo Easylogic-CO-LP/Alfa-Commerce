@@ -659,10 +659,10 @@ class ItemsModel extends AlfaListModel
     }
 
     /**
-     * The published variants of these products, as the editor's Alfa product button lists them under each product: each
-     * variant's number, its name (its values' names in the administrator's language, else the shop's default, in the
-     * fields' order) and its SKU, in the variants' order. One read for the variants and one for their values, for the
-     * products of a page of the modal.
+     * The published variants of these products, as the Products tab of the editor's Alfa Commerce window lists them
+     * under each product: each variant's number, its name (its values' names in the administrator's language, else the
+     * shop's default, in the fields' order) and its SKU, in the variants' order. One read for the variants and one for
+     * their values, for the products of a page of the modal.
      *
      * @param int[] $itemIds The products.
      *

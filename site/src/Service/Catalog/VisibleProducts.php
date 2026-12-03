@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\QueryInterface;
 
 /**
  * Which products a text may show the visitor values of: those the visitor may open, as the product page decides it
@@ -51,14 +52,7 @@ final class VisibleProducts
         if ($pending !== []) {
             /** @var DatabaseInterface $db */
             $db = Factory::getContainer()->get(DatabaseInterface::class);
-            $now = $db->quote(ActiveDateCondition::now());
-            $query = $db->getQuery(true)
-                ->select($db->quoteName('a.id'))
-                ->from($db->quoteName('#__alfa_items', 'a'))
-                ->whereIn($db->quoteName('a.id'), $pending)
-                ->where($db->quoteName('a.state') . ' = 1')
-                ->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= ' . $now . ')')
-                ->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= ' . $now . ')');
+            $query = self::published(db: $db, itemIds: $pending);
 
             (new CatalogAccessPolicy())->applyToItems(query: $query, alias: 'a');
 
@@ -72,6 +66,59 @@ final class VisibleProducts
         }
 
         return array_intersect_key(self::$visible, array_flip($itemIds));
+    }
+
+    /**
+     * Which of these products are out for every visitor: published and inside its publish window by the shared clock,
+     * whoever the visitor is. A product that is not prints nothing in any text (a draft the back office previews
+     * included); one that is prints for the visitors its access allows ({@see self::of()}). The editor's window says so
+     * for the product a variable names.
+     *
+     * @param list<int> $itemIds The products.
+     *
+     * @return array<int, bool> Each product asked, by id.
+     *
+     * @since  2.3.0
+     */
+    public static function out(array $itemIds): array
+    {
+        $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $id): bool => $id > 0)));
+
+        if ($itemIds === []) {
+            return [];
+        }
+
+        /** @var DatabaseInterface $db */
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $out = array_fill_keys($itemIds, false);
+
+        foreach ($db->setQuery(self::published(db: $db, itemIds: $itemIds))->loadColumn() ?: [] as $itemId) {
+            $out[(int) $itemId] = true;
+        }
+
+        return $out;
+    }
+
+    /**
+     * The read of these products that are published and inside their publish window by the shared clock, as the product
+     * page decides it for a visitor; the visitor's access is the caller's to add.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param list<int> $itemIds The products.
+     *
+     * @since  2.3.0
+     */
+    private static function published(DatabaseInterface $db, array $itemIds): QueryInterface
+    {
+        $now = $db->quote(ActiveDateCondition::now());
+
+        return $db->getQuery(true)
+            ->select($db->quoteName('a.id'))
+            ->from($db->quoteName('#__alfa_items', 'a'))
+            ->whereIn($db->quoteName('a.id'), $itemIds)
+            ->where($db->quoteName('a.state') . ' = 1')
+            ->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= ' . $now . ')')
+            ->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= ' . $now . ')');
     }
 
     /**

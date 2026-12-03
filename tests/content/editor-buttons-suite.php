@@ -25,7 +25,9 @@
  *   [EB5] ★ in a page section: "the product of each page", Choose one product instead, the products to choose from,
  *         and after a choice the product's name, item=, its values, Change product and Back to each page's product.
  *   [EB6] ★ in an article, a category's or a manufacturer's text: "Product: none yet", the product list, and after a
- *         choice the name, Change product and {afield 3 item=12} with its values.
+ *         choice the name, Change product and the variable with item= and its values; the line's example is one of the
+ *         product's own fields with its real number; the line is no alert (Atum colours a link in an alert as its
+ *         text); a draft chosen says its fields print nothing until it is published.
  *   [EB7] ★ the Categories tab: All products first, then the categories, each with its Filters page; the Show choices,
  *         Picture, Number of products, How many and the sorts; All products a link only where the shop has a page of
  *         all its products.
@@ -47,7 +49,7 @@
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: two published categories, four products of this run's own (one with a published and an unpublished
- * variant, one in the second category), two manufacturers (the first making two products, the second the other two),
+ * variant, one in the second category) and a draft, two manufacturers (the first making two products, the second the other two),
  * and informational choice fields scoped to the categories,
  * Colour and Finish offered by the filters, Size not, and a field the variants are made of; all written inside the
  * fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The user is the
@@ -362,6 +364,10 @@ try {
     $apart = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $elsewhere]);
     $carry($apart, [$finish['values']['Matte']]);
 
+    // A draft: its variables print nothing until it is published.
+    $draft = $fx->item(columns: ['state' => 0, 'manage_stock' => 0, 'id_category_default' => $category]);
+    $carry($draft, [$colour['values']['Red']]);
+
     // Two manufacturers: the first makes the own product and the variants, the second the other one and the product
     // of the other category.
     $now = gmdate('Y-m-d H:i:s');
@@ -585,7 +591,7 @@ try {
     check(
         '[EB5] ★ after a choice: "Product: <name>", item=, its values, Change product and Back to each page\'s product',
         [
-            $says($line, Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', $otherName)),
+            $says($line, Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', $otherName, (string) ($sectionChosen['view']->modalExample ?? ''))),
             array_map($step, $line['links'] ?? []),
             $fieldRows($sectionChosen['html'])[$colourId] ?? null,
         ],
@@ -621,10 +627,27 @@ try {
     );
     $chosen = $modal('Itemfields', ['context' => 'com_content.article', 'item' => $other, 'editor' => $editor] + $mine);
     $line = $productLine($chosen['html']);
+    $example = (string) ($chosen['view']->modalExample ?? '');
     check(
-        '[EB6] ★ after a choice: "Product: <name>", Change product, {afield 3 item=12} with its values, or that it prints nothing',
+        '[EB6] ★ the line\'s example is a variable of the product chosen, one of its own fields with its real number, not a fixed {afield 3 item=12}',
+        [\in_array($example, ['{afield ' . $colourId . ' item=' . $other . '}', '{afield ' . $sizeId . ' item=' . $other . '}'], true), $says($line, $example)],
+        [true, true],
+    );
+    check(
+        '[EB6] ★ the line is no alert: Atum colours a link in an alert as its text, so Change product would read dark on blue',
+        preg_match('/<(div|p)\b[^>]*\bclass="[^"]*\balert\b[^"]*"[^>]*\sdata-ew-product-line/', $chosen['html'] . $sectionChosen['html'] . $none['html'] . $chooser['html']),
+        0,
+    );
+    $draftChosen = $modal('Itemfields', ['context' => 'com_content.article', 'item' => $draft, 'editor' => $editor] + $mine);
+    check(
+        '[EB6] ★ a draft chosen: the line says its fields print nothing until it is published, and the column shows no value',
+        [$says($productLine($draftChosen['html']), Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NOT_OUT')), $fieldRows($draftChosen['html'])[$colourId][1] ?? null, $says($line, Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NOT_OUT'))],
+        [true, Text::_('COM_ALFA_EDITOR_WINDOW_NO_VALUE'), false],
+    );
+    check(
+        '[EB6] ★ after a choice: "Product: <name>", Change product, item= with its values, or that it prints nothing',
         [
-            $says($line, Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', $otherName)),
+            $says($line, Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', $otherName, $example)),
             array_map($step, $line['links'] ?? []),
             $fieldRows($chosen['html']),
         ],

@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemfieldsModel;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
+use Alfa\Component\Alfa\Site\Service\Catalog\VisibleProducts;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -131,13 +132,31 @@ class HtmlView extends BaseHtmlView
     public string $modalItemName = '';
 
     /**
-     * That product's values of the page's fields, by field id ({@see ItemfieldsModel::productValues()}).
+     * That product's values of the page's fields, by field id ({@see ItemfieldsModel::productValues()}): what each
+     * field's variable prints; none for a product chosen that is not out for visitors.
      *
      * @var array<int, list<string>>
      *
      * @since  2.3.0
      */
     public array $modalValues = [];
+
+    /**
+     * Whether the product chosen is out for visitors (published, inside its publish dates, {@see VisibleProducts::out()}):
+     * a variable naming one that is not prints nothing, so the window shows no value for it and says why. Always true
+     * on a product's own screen, whose texts show on its own page.
+     *
+     * @since  2.3.0
+     */
+    public bool $modalOut = true;
+
+    /**
+     * The variable the line about the product chosen gives as its example: one of the product's own fields with its
+     * real number, {afield 27 item=87776}; '' for none.
+     *
+     * @since  2.3.0
+     */
+    public string $modalExample = '';
 
     /**
      * Whether the user may open the products modal, to choose the product a token names.
@@ -159,8 +178,8 @@ class HtmlView extends BaseHtmlView
     {
         $model = Models::of($this->getModel(), ItemfieldsModel::class);
 
-        // The modal an editor's Product field button opens: the item fields, informational or chosen by the customer, to
-        // put one in a text, as the text's screen and the product it names decide (tmpl/itemfields/modal.php).
+        // The Fields tab of the editor's Alfa Commerce window: the item fields, informational or chosen by the customer,
+        // to put one in a text, as the text's screen and the product it names decide (tmpl/itemfields/modal.php).
         $isSelector = $this->getLayout() === 'modal';
 
         $this->items = $model->getItems();
@@ -214,11 +233,15 @@ class HtmlView extends BaseHtmlView
 
         if ($this->modalItem > 0) {
             $model = Models::of($this->getModel(), ItemfieldsModel::class);
+            $fieldIds = array_map(static fn (object $field): int => (int) $field->id, \is_array($this->items) ? $this->items : []);
             $this->modalItemName = ItemModel::nameForStaff(itemId: $this->modalItem);
-            $this->modalValues = $model->productValues(
-                itemId: $this->modalItem,
-                fieldIds: array_map(static fn (object $field): int => (int) $field->id, \is_array($this->items) ? $this->items : []),
-            );
+            $this->modalOut = $this->modalMode !== self::MODAL_PRODUCT || (VisibleProducts::out(itemIds: [$this->modalItem])[$this->modalItem] ?? false);
+            $values = $model->productValues(itemId: $this->modalItem, fieldIds: $fieldIds);
+            $this->modalValues = $this->modalOut ? $values : [];
+
+            // The example: a field of this page the product has values of, else the page's first field.
+            $exampleField = array_key_first($values) ?? ($fieldIds[0] ?? 0);
+            $this->modalExample = $exampleField > 0 ? '{afield ' . $exampleField . ' item=' . $this->modalItem . '}' : '';
         }
     }
 

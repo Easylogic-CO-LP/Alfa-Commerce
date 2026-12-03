@@ -53,12 +53,12 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
 
         <?php if ($this->pick === HtmlView::PICK_FOR_FIELDS) : ?>
             <?php if ($this->window->screen === EditorWindow::SECTION_SCREEN) : ?>
-                <p class="alert alert-info d-flex flex-wrap align-items-center gap-2" data-ew-product-line>
+                <p class="d-flex flex-wrap align-items-center gap-2 border rounded p-2 mb-3" data-ew-product-line>
                     <span><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOOSE_SECTION'); ?></span>
-                    <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->fieldsAddress(0)); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_EACH'); ?></a>
+                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->fieldsAddress(0)); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_EACH'); ?></a>
                 </p>
             <?php else : ?>
-                <p class="alert alert-info" data-ew-product-line><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NONE'); ?></p>
+                <p class="border rounded p-2 mb-3" data-ew-product-line><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NONE'); ?></p>
             <?php endif; ?>
         <?php elseif ($this->pick === HtmlView::PICK_TOKEN) : ?>
             <p class="small"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCTS_HELP'); ?></p>

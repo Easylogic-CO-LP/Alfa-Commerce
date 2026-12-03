@@ -14,12 +14,14 @@
  *                  shows this product's values;
  *   MODAL_SECTION  a page section's body: the product of each page the section is shown on, with "Choose one product
  *                  instead";
- *   MODAL_PRODUCT  a product chosen: its name, item=12 in the variable, its values in the column, "Change product",
- *                  and in a page section "Back to each page's product";
+ *   MODAL_PRODUCT  a product chosen: its name, item= in the variable, a variable of its own as the example
+ *                  ({afield 27 item=87776}), its values in the column, "Change product", and in a page section "Back
+ *                  to each page's product"; a product not out for visitors says that its variables print nothing;
  *   MODAL_CHOOSE   any other text with no product chosen yet: none yet, and the products to choose from (the window
  *                  opens the products themselves there, EditorWindow::fieldsStart()).
  *
- * A field the shown product has no value for says so in the column: it prints nothing. Every field is listed, a
+ * The column lists exactly what the variable prints (FieldValues::carried(), the variable's own reader). A field the
+ * shown product has no value for says so in the column: it prints nothing. Every field is listed, a
  * specification's values and the values a customer chooses from alike, published and unpublished as on the item
  * fields screen; the list's own search, ordering and pages are kept apart from that screen's (modal=1). A choice is
  * written into "Will put in the text:" by the window's script (editor-window.js), and Insert puts it in the text.
@@ -55,7 +57,7 @@ $button = fn (string $token, string $words): string => '<button type="button" cl
 
     <form action="<?php echo Route::_($this->modalAddress($this->modalItem)); ?>" method="post" name="adminForm" id="adminForm">
 
-        <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" data-ew-product-line>
+        <div class="d-flex flex-wrap align-items-center gap-2 border rounded p-2 mb-3" data-ew-product-line>
             <?php if ($this->modalMode === HtmlView::MODAL_OWN) : ?>
                 <span><?php echo $this->modalItem > 0
                     ? Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_OWN', '<strong>' . $this->escape($this->modalItemName) . '</strong>')
@@ -63,20 +65,25 @@ $button = fn (string $token, string $words): string => '<button type="button" cl
             <?php elseif ($this->modalMode === HtmlView::MODAL_SECTION) : ?>
                 <span><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_SECTION'); ?></span>
                 <?php if ($this->modalMayChoose) : ?>
-                    <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_ONE_INSTEAD'); ?></a>
+                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_ONE_INSTEAD'); ?></a>
                 <?php endif; ?>
             <?php elseif ($this->modalMode === HtmlView::MODAL_PRODUCT) : ?>
-                <span><?php echo Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', '<strong>' . $this->escape($this->modalItemName) . '</strong>'); ?></span>
+                <span><?php echo $this->modalExample !== ''
+                    ? Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN', '<strong>' . $this->escape($this->modalItemName) . '</strong>', '<code>' . $this->escape($this->modalExample) . '</code>')
+                    : Text::sprintf('COM_ALFA_EDITOR_WINDOW_PRODUCT_CHOSEN_PLAIN', '<strong>' . $this->escape($this->modalItemName) . '</strong>'); ?></span>
+                <?php if (!$this->modalOut) : ?>
+                    <span class="text-danger-emphasis" data-ew-not-out><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NOT_OUT'); ?></span>
+                <?php endif; ?>
                 <?php if ($this->modalMayChoose) : ?>
-                    <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHANGE_PRODUCT'); ?></a>
+                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHANGE_PRODUCT'); ?></a>
                 <?php endif; ?>
                 <?php if ($this->window->screen === EditorWindow::SECTION_SCREEN) : ?>
-                    <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->modalAddress(0)); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_EACH'); ?></a>
+                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->modalAddress(0)); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_EACH'); ?></a>
                 <?php endif; ?>
             <?php else : ?>
                 <span><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PRODUCT_NONE'); ?></span>
                 <?php if ($this->modalMayChoose) : ?>
-                    <a class="btn btn-primary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_PRODUCT'); ?></a>
+                    <a class="btn btn-outline-primary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_CHOOSE_PRODUCT'); ?></a>
                 <?php endif; ?>
             <?php endif; ?>
         </div>
