@@ -100,6 +100,14 @@ final class MediaUrls
         $known = array_fill_keys(self::storedHashes(origin: $origin, recordId: $recordId), true);
 
         foreach ($given as $key => $row) {
+            // The address is kept whole with the image (source_url): one longer than that column holds is refused.
+            if (mb_strlen((string) $row['fetch'], 'UTF-8') > MediaHelper::PATH_LENGTH) {
+                MediaHelper::refuseLongAddress(pointer: (string) ($row['pointer'] ?? ''), url: (string) $row['fetch']);
+                unset($rows[$key], $given[$key]);
+
+                continue;
+            }
+
             $hash = MediaFetch::urlHash((string) $row['fetch']);
 
             if (isset($known[$hash])) {

@@ -25,9 +25,12 @@
  *         photo-2027.
  *   [VI9] ★ an image of a Greek name of 200 letters (ψάρι fifty times), with Unicode aliases switched on for the run:
  *         the file name is spelled in Latin letters whatever the setting, and the stem, which runs past the room, is
- *         cut so the file name stays within a file name's 255 bytes and the folder and file name within the 250
- *         characters the media table keeps as its path, with room for any image extension: both saves are made, the
+ *         cut so the file name stays within a file name's 255 bytes and the folder and file name within the path
+ *         the media table keeps (MediaHelper::PATH_LENGTH), with room for any image extension: both saves are made, the
  *         first file and the second (-2 after the cut) are stored, on disk and in the variant's gallery.
+ *   [VI10] ★ an outside image kept by its address (type url) of 600 characters is saved and read back whole; an address
+ *         past the path the shop keeps (MediaHelper::PATH_LENGTH) is refused in words, on the screen or by its pointer
+ *         over the REST API (kept as an address or to be fetched), and writes no row.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, and no file of the run is left in
  *         the media folder.
  *
@@ -60,6 +63,7 @@ use Alfa\Component\Alfa\Administrator\Controller\ItemController;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaUrls;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Language\Text;
@@ -293,9 +297,10 @@ try {
     ], [true, true, [$stem . '-photo-2026', $stem . '-photo-2026-2'], 0]);
 
     // [VI9] With Unicode aliases on for the run's saves, put back after. The stem's room: a file name's 255 bytes, and
-    // the 250 characters of the stored path less the folder and its slash, each less a dot and webp or avif (4).
+    // the characters of the stored path (MediaHelper::PATH_LENGTH) less the folder and its slash, each less a dot and
+    // webp or avif (4).
     $relativeFolder = ltrim(substr($folder, \strlen(JPATH_ROOT)), '/');
-    $stemRoom = min(255, 250 - mb_strlen($relativeFolder, 'UTF-8') - 1) - 1 - 4;
+    $stemRoom = min(255, MediaHelper::PATH_LENGTH - mb_strlen($relativeFolder, 'UTF-8') - 1) - 1 - 4;
     $unicodeBefore = $app->get('unicodeslugs');
     $app->set('unicodeslugs', 1);
 
@@ -313,11 +318,35 @@ try {
     check('[VI9] ★ a Greek name of 200 letters, Unicode aliases on: both saves made, stored in Latin letters, cut to the stem\'s room, the second -2 after a cut two shorter', [
         $firstGreek['saved'], $secondGreek['saved'], $firstGreek['refusals'], $secondGreek['refusals'], array_map(static fn (string $file): string => pathinfo($file, PATHINFO_FILENAME), $greekFiles),
     ], [true, true, [], [], [rtrim(substr($spelled, 0, $stemRoom), '-'), rtrim(substr($spelled, 0, $stemRoom - 2), '-') . '-2']]);
-    check('[VI9] ★ each file name is within 255 bytes, each stored path within 250 characters, each file on disk', [
+    check('[VI9] ★ each file name is within 255 bytes, each stored path within the path the shop keeps, each file on disk', [
         array_map(static fn (string $file): bool => \strlen($file) <= 255, $greekFiles),
-        array_map(static fn (array $row): bool => mb_strlen($row[1], 'UTF-8') <= 250, \array_slice($gallery($bare), 3)),
+        array_map(static fn (array $row): bool => mb_strlen($row[1], 'UTF-8') <= MediaHelper::PATH_LENGTH, \array_slice($gallery($bare), 3)),
         array_map(static fn (array $row): bool => $onDisk($row[1]), \array_slice($gallery($bare), 3)),
     ], [[true, true], [true, true], [true, true]]);
+
+    // [VI10] An outside image kept by its address (type url), on a variant of its own.
+    $linked = $fx->combination(itemId: $product, columns: []);
+    $address = static fn (int $length, string $letter): string => 'https://images.example.com/' . $stem . '/'
+        . str_repeat($letter, $length - \strlen('https://images.example.com/' . $stem . '/') - 4) . '.jpg';
+    $urlRow = static fn (string $url, string $pointer = ''): array => ['source' => $url, 'thumbnail' => '', 'alt' => '', 'type' => 'url', 'delete' => 0, 'pointer' => $pointer];
+    $longUrl = $address(600, 'a');
+    $tooLong = $address(MediaHelper::PATH_LENGTH + 1, 'b');
+    MediaUrls::refusals();
+    $app->getMessageQueue(true);
+    MediaHelper::saveMedia(mediaData: ['new-0' => $urlRow($longUrl)], droppedMedia: [], itemId: $linked, mediaOrigin: 'combination');
+    $readBack = MediaHelper::getMediaData(origin: 'combination', itemIDs: $linked);
+    check('[VI10] ★ an outside image of a 600-character address is saved and read back whole', [
+        \strlen($longUrl), array_column($gallery($linked), 1), (string) ($readBack[0]->path ?? ''), (string) ($readBack[0]->url ?? ''),
+    ], [600, [$longUrl], $longUrl, $longUrl]);
+
+    MediaHelper::saveMedia(mediaData: ['new-0' => $urlRow($tooLong)], droppedMedia: [], itemId: $linked, mediaOrigin: 'combination');
+    $saidOnScreen = array_values(array_filter($app->getMessageQueue(true), static fn (array $message): bool => ($message['type'] ?? '') === 'error'
+        && str_contains((string) $message['message'], (string) MediaHelper::PATH_LENGTH)));
+    MediaHelper::saveMedia(mediaData: ['new-0' => $urlRow($tooLong, '/media/2/url')], droppedMedia: [], itemId: $linked, mediaOrigin: 'combination');
+    $prepared = MediaUrls::prepare(rows: ['new-0' => ['source' => '', 'thumbnail' => '', 'alt' => '', 'type' => 'image', 'delete' => 0, 'fetch' => $tooLong, 'pointer' => '/media/3/url']], origin: 'combination', recordId: $linked);
+    check('[VI10] ★ an address past ' . MediaHelper::PATH_LENGTH . ' characters is refused in words, by its pointer over the REST API (kept or to be fetched), and writes no row', [
+        \count($saidOnScreen), array_column(MediaUrls::refusals(), 'pointer'), $prepared, array_column($gallery($linked), 1),
+    ], [1, ['/media/2/url', '/media/3/url'], [], [$longUrl]]);
 } finally {
     $fx->rollback();
 }

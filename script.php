@@ -394,6 +394,21 @@ class com_alfaInstallerScript extends InstallerScript
     ];
 
     /**
+     * Columns a release makes longer: table => column => its definition, exactly as the install SQL's CREATE has it.
+     * The installation widens each one a table holds shorter than its definition says ({@see self::widenColumns()});
+     * the install SQL creates them so for a new shop.
+     *
+     * @var array<string, array<string, string>>
+     * @since 2.3.0
+     */
+    private const WIDER_COLUMNS = [
+        '#__alfa_media' => [
+            'path' => "varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'The image: its file from the site''s root (images/commerce/photo.jpg), or for type url the outside address whole'",
+            'thumbnail' => "varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'The thumbnail file from the site''s root; empty or NULL for none'",
+        ],
+    ];
+
+    /**
      * Keys over the columns of {@see self::NEW_COLUMNS}: table => key name => its definition, exactly as the install
      * SQL's CREATE has it. The installation adds each one a table lacks ({@see self::addMissingKeys()}).
      *
@@ -1001,6 +1016,66 @@ class com_alfaInstallerScript extends InstallerScript
             $message = $this->installerText(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
+                values:   [$this->packageVersion, implode('; ', $failed)],
+            );
+            Factory::getApplication()->enqueueMessage($message, 'error');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
+        }
+    }
+
+    /**
+     * Make longer the columns this release widens ({@see self::WIDER_COLUMNS}), each only where the table holds it
+     * shorter: the length read from the database's catalogue decides, never the version recorded, so a fresh install
+     * and an update run again change nothing. Widening keeps every value. A table that refuses is named in an error
+     * and the maintenance log, and the next installation widens it.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function widenColumns(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $failed = [];
+
+        foreach (self::WIDER_COLUMNS as $name => $columns) {
+            $table = $db->replacePrefix($name);
+
+            try {
+                $lengths = $db->setQuery(
+                    'SELECT ' . $db->quoteName('COLUMN_NAME') . ', ' . $db->quoteName('CHARACTER_MAXIMUM_LENGTH')
+                    . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                    . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                    . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table),
+                )->loadAssocList('COLUMN_NAME', 'CHARACTER_MAXIMUM_LENGTH') ?: [];
+                $clauses = [];
+
+                foreach ($columns as $column => $definition) {
+                    preg_match('/^\w+\((\d+)\)/', $definition, $length);
+
+                    // A table or a column the installation did not make is not this step's to change.
+                    if (isset($lengths[$column], $length[1]) && (int) $lengths[$column] < (int) $length[1]) {
+                        $clauses[$column] = 'MODIFY ' . $db->quoteName($column) . ' ' . $definition;
+                    }
+                }
+
+                if ($clauses === []) {
+                    continue;
+                }
+
+                $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ' . implode(', ', $clauses))->execute();
+                self::maintenanceLog(
+                    line: sprintf('Update to %s: %s holds longer %s.', self::SCHEMA_VERSION, $table, implode(', ', array_keys($clauses))),
+                    priority: \Joomla\CMS\Log\Log::INFO,
+                );
+            } catch (\Throwable $e) {
+                $failed[] = $table . ': ' . implode(', ', array_keys($columns)) . ' (' . $e->getMessage() . ')';
+            }
+        }
+
+        if ($failed !== []) {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_WIDER_COLUMNS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not make longer columns this version needs: %2$s. Install the package again; until then an image of a long address or file name cannot be saved.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
             );
             Factory::getApplication()->enqueueMessage($message, 'error');
@@ -2281,6 +2356,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->recreateItemLabels();
         $this->createMissingTables();
         $this->addMissingColumns();
+        $this->widenColumns();
         $this->keyDiscountUnits();
         $this->addMissingKeys();
         $this->keyPlaceColumns();

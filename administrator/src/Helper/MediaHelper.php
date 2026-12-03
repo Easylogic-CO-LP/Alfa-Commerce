@@ -81,13 +81,15 @@ class MediaHelper
     private const FILE_NAME_BYTES = 255;
 
     /**
-     * The longest path of an image the shop keeps, in characters (#__alfa_media.path): the save folder, a slash and
-     * the file name. A thumbnail's column is longer, so a name that fits here fits there.
+     * The longest path or address of an image the shop keeps, in characters: #__alfa_media.path (an image's folder, a
+     * slash and its file name, or an outside image's address whole), thumbnail and source_url (the address an image was
+     * fetched from) each hold this many. A file name is cut to the room it leaves after the folder, and an address
+     * longer than it is refused.
      *
      * @var int
      * @since  2.3.0
      */
-    private const PATH_LENGTH = 250;
+    public const PATH_LENGTH = 2048;
 
     /**
      * The thumbnail box a site uses when it stores none (500 x 500; Options' default and the installer's,
@@ -1072,6 +1074,15 @@ class MediaHelper
             $isDrop = str_starts_with($media['source'], 'blob:');
             $isPicker = str_starts_with($media['source'], 'picker:');
             $isUrl = $media['type'] == 'url';
+
+            // An outside image's address is kept whole: one longer than the column holds is refused, by its pointer
+            // over the REST API, and its row is not written; the save stands with everything else.
+            if ($isUrl && mb_strlen((string) $media['source'], 'UTF-8') > self::PATH_LENGTH) {
+                self::refuseLongAddress(pointer: (string) ($media['pointer'] ?? ''), url: (string) $media['source']);
+                $ordering++;
+
+                continue;
+            }
 
             // An image a REST API client gave as an address: fetched before the save (its token names the file this
             // request fetched), or left for the background job.
@@ -2354,6 +2365,32 @@ class MediaHelper
         $folder = rtrim($basePath, '/');
 
         return ltrim(str_starts_with($folder, JPATH_ROOT . '/') ? substr($folder, \strlen(JPATH_ROOT) + 1) : $folder, '/');
+    }
+
+    /**
+     * Refuse an image address longer than the shop keeps ({@see self::PATH_LENGTH}): by its pointer when a REST API
+     * request gave it (MediaUrls::refuse(), answered with the record saved), else in a message on the screen. The
+     * address is shown by its first 100 characters.
+     *
+     * @param string $pointer The address's place in the request, '' for a form.
+     * @param string $url The address.
+     *
+     * @since  2.3.0
+     */
+    public static function refuseLongAddress(string $pointer, string $url): void
+    {
+        $shown = mb_strlen($url, 'UTF-8') > 100 ? mb_substr($url, 0, 100, 'UTF-8') . '...' : $url;
+
+        if ($pointer !== '') {
+            MediaUrls::refuse(pointer: $pointer, url: $shown, reason: 'the address is longer than the ' . self::PATH_LENGTH . ' characters the shop keeps for an image');
+
+            return;
+        }
+
+        Factory::getApplication()->enqueueMessage(
+            Text::sprintf('COM_ALFA_MEDIA_ERROR_ADDRESS_TOO_LONG', htmlspecialchars($shown, ENT_QUOTES, 'UTF-8'), self::PATH_LENGTH),
+            'error',
+        );
     }
 
     /**
