@@ -80,6 +80,67 @@ class HtmlView extends FormView
     public array $stockCells = [];
 
     /**
+     * The Fields & combinations popup's fields: those of the saved categories, with their pools, and this product's assignments.
+     *
+     * @var object[]
+     *
+     * @since  2.3.0
+     */
+    public array $itemFieldsData = [];
+
+    /**
+     * The product's variant combinations, in their order.
+     *
+     * @var object[]
+     *
+     * @since  2.3.0
+     */
+    public array $itemCombinations = [];
+
+    /**
+     * The fields a combination may override, read from forms/item.xml (name => descriptor).
+     *
+     * @var array<string, object>
+     *
+     * @since  2.3.0
+     */
+    public array $combinationOverrideFields = [];
+
+    /**
+     * The product's downloadable files for the Downloads tab, in display order; none for a new product.
+     *
+     * @var object[]
+     *
+     * @since  2.3.0
+     */
+    public array $itemDownloads = [];
+
+    /**
+     * The content languages a combination's translatable overrides are entered in: tag, key and title.
+     *
+     * @var list<object>
+     *
+     * @since  2.3.0
+     */
+    public array $contentLanguages = [];
+
+    /**
+     * The one combination the Studio popup edits; null on any other layout.
+     *
+     * @since  2.3.0
+     */
+    public ?object $studioCombination = null;
+
+    /**
+     * The Studio popup's shipping choice for the combination: the choice, the methods it names and the methods it may name.
+     *
+     * @var array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    public array $studioShipments = [];
+
+    /**
      * Render the edit form view.
      *
      * @param string|null $tpl The name of the template file to parse

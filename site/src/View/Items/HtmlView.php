@@ -35,6 +35,7 @@ use Exception;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
@@ -138,6 +139,43 @@ class HtmlView extends BaseHtmlView
      */
     protected bool $searchPartial = false;
 
+    /**
+     * The product the card template draws: the one card a reload asks for, or each related card in turn.
+     *
+     * @since  2.3.0
+     */
+    public ?object $item = null;
+
+    /**
+     * The listing's filter form, for the search tools; null when the model has none.
+     *
+     * @since  2.3.0
+     */
+    public ?Form $filterForm = null;
+
+    /**
+     * The filters the listing applies, without the facet selections a ShowOn rule hides.
+     *
+     * @since  2.3.0
+     */
+    public array $activeFilters = [];
+
+    /**
+     * The manufacturers the listing's products have, by id, for the manufacturer filter.
+     *
+     * @since  2.3.0
+     */
+    public array $availableManufacturers = [];
+
+    /**
+     * The shop's price display settings, resolved once for every price the page draws (PriceSettings::get()).
+     *
+     * @var array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    public array $priceSettings = [];
+
     /** @var string Resolved default card sub-template (the "item" slot) for rows without their own */
     protected $cardTpl = 'item';
 
@@ -212,11 +250,13 @@ class HtmlView extends BaseHtmlView
                 $itemsModel->setState('card.context', self::CONTEXT_RELATED);
             }
 
-            $this->item = $itemsModel->getItem(RequestScalar::int($input, 'id', 0));
+            $item = $itemsModel->getItem(RequestScalar::int($input, 'id', 0));
 
-            if (!$this->item) {
+            if (!$item) {
                 throw new Exception(\Joomla\CMS\Language\Text::_('COM_ALFA_ERROR_ITEM_NOT_FOUND'), 404);
             }
+
+            $this->item = $item;
 
             // Same card chain as the listing, on the SAME single query: the model
             // joined the routed category's layouts (the reload URL carries
@@ -239,7 +279,7 @@ class HtmlView extends BaseHtmlView
                 $this->announceResultSet(kind: ResultSetRenderEvent::KIND_CARD);
             }
 
-            parent::display($this->cardTplFor($this->item));
+            parent::display($this->cardTplFor($item));
 
             return;
         }

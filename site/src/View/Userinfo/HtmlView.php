@@ -20,6 +20,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Router\Route;
+use Joomla\Registry\Registry;
 
 /**
  * User-info view: list + add/edit form for the current customer's rows.
@@ -42,6 +43,13 @@ class HtmlView extends BaseHtmlView
 
     /** @var int Row currently being edited (0 = new). */
     protected $editId = 0;
+
+    /**
+     * The page's options: the menu item's, then the component's.
+     *
+     * @since  2.3.0
+     */
+    public ?Registry $params = null;
 
     /**
      * @inheritDoc

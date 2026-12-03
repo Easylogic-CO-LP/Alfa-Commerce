@@ -53,6 +53,15 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
+     * Each field's global ShowOn rules in words, by field id, for the list (server-side, no JS).
+     *
+     * @var array<int, string>
+     *
+     * @since  2.3.0
+     */
+    public array $showonSummaries = [];
+
+    /**
      * The modal for a product's own texts: a field's token names no product, and the page's product shows its values.
      *
      * @since  2.3.0

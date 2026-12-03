@@ -105,6 +105,15 @@ class HtmlView extends BaseHtmlView
     protected bool $methodsShown = true;
 
     /**
+     * The shop's price display settings, resolved once for every price the page draws (PriceSettings::get()).
+     *
+     * @var array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    public array $priceSettings = [];
+
+    /**
      * Display the view
      *
      * @param string $tpl Template name

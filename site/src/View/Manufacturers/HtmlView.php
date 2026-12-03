@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 
 /**
@@ -40,6 +41,20 @@ class HtmlView extends BaseHtmlView
 
     protected $params;
     protected $showFilters;
+
+    /**
+     * The list's filter form, for the search tools; null when the model has none.
+     *
+     * @since  2.3.0
+     */
+    public ?Form $filterForm = null;
+
+    /**
+     * The filters the list applies.
+     *
+     * @since  2.3.0
+     */
+    public array $activeFilters = [];
 
     /**
      * Display the view

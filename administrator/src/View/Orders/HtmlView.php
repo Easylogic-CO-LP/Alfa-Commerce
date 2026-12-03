@@ -56,6 +56,29 @@ class HtmlView extends BaseHtmlView
     public ?array $reconciliationStatus = null;
 
     /**
+     * The order statuses, by id, for the list's status column.
+     *
+     * @var array<int, object>
+     *
+     * @since  2.3.0
+     */
+    public array $orderStatuses = [];
+
+    /**
+     * The name of the product the list is filtered by; null when no product filter is on.
+     *
+     * @since  2.3.0
+     */
+    public ?string $filteredItemName = null;
+
+    /**
+     * The label of the waiting option when the filters can match no order; null when they can.
+     *
+     * @since  2.3.0
+     */
+    public ?string $unsatisfiableWaiting = null;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.

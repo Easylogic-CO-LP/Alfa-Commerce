@@ -46,6 +46,15 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
+     * Each field's global ShowOn rules in words, by field id, for the list (server-side, no JS).
+     *
+     * @var array<int, string>
+     *
+     * @since  2.3.0
+     */
+    public array $showonSummaries = [];
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
