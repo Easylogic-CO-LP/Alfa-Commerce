@@ -60,7 +60,7 @@ final class CartOpener
         $app = Factory::getApplication();
         $db = Factory::getContainer()->get('DatabaseDriver');
         $repository = $this->repository ?? new CartRepository($db);
-        $keys = new RecognizeKey($app->input);
+        $keys = new RecognizeKey($app->getInput());
         $subject ??= CartSubject::ambient();
         $recognizeKey = $keys->read();
         $namedCartId = $cartId;

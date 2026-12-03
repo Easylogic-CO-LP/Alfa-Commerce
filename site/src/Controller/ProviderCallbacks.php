@@ -168,9 +168,9 @@ trait ProviderCallbacks
      */
     private function answerWebhook(int $code, string $body, string $contentType = 'text/plain; charset=utf-8'): void
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
 
-        $app->setHeader('status', $code, true);
+        $app->setHeader('status', (string) $code, true);
         $app->setHeader('Content-Type', $contentType, true);
         $app->sendHeaders();
 

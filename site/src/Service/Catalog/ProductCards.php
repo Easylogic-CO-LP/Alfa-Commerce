@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
@@ -411,7 +412,7 @@ final class ProductCards
         }
 
         $app = Factory::getApplication();
-        $document = $app->getDocument();
+        $document = $app instanceof CMSWebApplicationInterface ? $app->getDocument() : null;
 
         if (!$document instanceof HtmlDocument) {
             return;

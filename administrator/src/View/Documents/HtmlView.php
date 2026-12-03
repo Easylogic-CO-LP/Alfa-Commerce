@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\DocumentsModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Exception;
@@ -116,7 +117,7 @@ class HtmlView extends BaseHtmlView
                 // read back ONLY on the redisplay the controller asked for
                 // (kept=1). Any other open (the list's or the order's Void
                 // button, or after the dialog was closed by its X) forgets it.
-                $app = Factory::getApplication();
+                $app = WebApp::of(Factory::getApplication());
                 $stateKey = 'com_alfa.edit.documents.void.' . $documentId;
 
                 if (RequestScalar::int($app->getInput(), 'kept') !== 1) {

@@ -11,6 +11,7 @@
 namespace Alfa\Component\Alfa\Administrator\Model\Traits;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 
 // phpcs:disable PSR1.Files.SideEffects
@@ -65,7 +66,11 @@ trait HasDateRangeFilterTrait
     protected function resolveDateRangeFilter(bool $dateOnly = false): void
     {
         $app = Factory::getApplication();
-        $last = (array) $app->getUserState($this->context . '.dateresolved', []);
+
+        // The window the list last resolved is kept in the user state of a web request; a run without one starts from
+        // none and keeps nothing.
+        $web = $app instanceof CMSWebApplicationInterface;
+        $last = $web ? (array) $app->getUserState($this->context . '.dateresolved', []) : [];
 
         $lastRange = (string) ($last['range'] ?? '');
         $lastStart = (string) ($last['start'] ?? '');
@@ -116,6 +121,10 @@ trait HasDateRangeFilterTrait
         $this->setState('filter.date_range', $range);
         $this->setState('filter.date_start', $start);
         $this->setState('filter.date_end', $end);
+
+        if (!$web) {
+            return;
+        }
 
         // loadFormData() binds the form from USER state, not model state, so the resolved
         // pair has to be written back or the calendars render empty next to a live preset.

@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Joomla\CMS\Factory;
@@ -87,7 +88,7 @@ class SectionvariablesField extends FormField
             $pickers[] = ['text' => Text::_('COM_ALFA_PAGESECTION_VARIABLES_PICK_CATEGORY'), 'icon' => 'folder', 'src' => Uri::base(true) . '/' . EditorModals::categories(editor: $editor)];
         }
 
-        Factory::getApplication()->getDocument()->getWebAssetManager()->useScript('com_alfa.section-variables')->useStyle('com_alfa.section-variables');
+        WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()->useScript('com_alfa.section-variables')->useStyle('com_alfa.section-variables');
         Text::script('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED');
 
         return LayoutHelper::render('pagesection.variables', [

@@ -171,7 +171,7 @@ class SearchController extends BaseController
             // endpoint answers before Joomla's page cache could store it, and sends no
             // Cache-Control of its own otherwise, so a proxy is told here.
             if ($results->eventId !== null && $results->responseSpecific) {
-                $this->app->setHeader('Cache-Control', 'no-store, private', true);
+                WebApp::of($this->app)->setHeader('Cache-Control', 'no-store, private', true);
             }
 
             return CatalogSearchPayload::fromResults(

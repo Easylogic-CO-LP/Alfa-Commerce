@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Event\Panel\PanelToolbarEvent;
 use Alfa\Component\Alfa\Administrator\Event\Panel\PanelViewEvent;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Menu\MenuBuilder;
 use Alfa\Component\Alfa\Administrator\Model\PanelModel;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
@@ -215,19 +216,17 @@ class HtmlView extends BaseHtmlView
             return $data;
         }
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $data['id'] = RequestScalar::int($app->getInput(), 'id');
 
         // Restore any submission kept across a failed save, then clear it.
-        if (method_exists($app, 'getUserState')) {
-            $kept = $app->getUserState($identity->stateKey('form'), null);
+        $kept = $app->getUserState($identity->stateKey('form'), null);
 
-            if (\is_array($kept)) {
-                $data['form'] = $kept;
-            }
-
-            $app->setUserState($identity->stateKey('form'), null);
+        if (\is_array($kept)) {
+            $data['form'] = $kept;
         }
+
+        $app->setUserState($identity->stateKey('form'), null);
 
         return $data;
     }

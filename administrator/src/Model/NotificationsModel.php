@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\Database\QueryInterface;
@@ -85,7 +86,7 @@ class NotificationsModel extends AlfaListModel
      */
     protected function populateState($ordering = 'a.created', $direction = 'DESC')
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         $this->setState('filter.scope', $app->getUserStateFromRequest($this->context . '.filter.scope', 'filter_scope', 'history', 'cmd'));
         $this->setState('filter.search', $app->getUserStateFromRequest($this->context . '.filter.search', 'filter_search', '', 'string'));

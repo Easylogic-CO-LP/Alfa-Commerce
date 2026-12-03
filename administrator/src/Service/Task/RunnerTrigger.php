@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Throwable;
@@ -56,7 +57,12 @@ final class RunnerTrigger
     public static function closeSession(): void
     {
         try {
-            Factory::getApplication()->getSession()->close();
+            $app = Factory::getApplication();
+
+            // A web request's session; a run without one holds none open.
+            if ($app instanceof CMSWebApplicationInterface) {
+                $app->getSession()->close();
+            }
         } catch (Throwable) {
             // No session to close.
         }

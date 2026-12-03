@@ -1433,7 +1433,7 @@ class NotificationHelper
 
         // The component owns the assets + script options (page-load only; the AJAX
         // refresh returns clean markup with no asset/scriptOptions noise).
-        $doc = Factory::getApplication()->getDocument();
+        $doc = WebApp::of(Factory::getApplication())->getDocument();
 
         $doc->getWebAssetManager()
             ->useStyle('com_alfa.notifications')

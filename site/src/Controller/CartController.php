@@ -495,7 +495,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         self::verifyTokenAndRespondJson('post', $failMessage);
 
-        $input = $this->app->input;
+        $input = $this->input;
 
         $quantity = RequestScalar::int($input, 'quantity', 1);
         $itemId = RequestScalar::int($input, 'item_id', 0);
@@ -533,7 +533,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     public function updateQuantity()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_ITEM_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_ITEM_UPDATE_SUCCESS');
@@ -941,7 +941,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
     // Updates the cart's shipment id, re-renders the items layout, and returns it as an answer.
     public function updateShipment()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_SHIPMENT_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_SHIPMENT_UPDATE_SUCCESS');
@@ -976,7 +976,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     public function updatePayment()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_PAYMENT_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_PAYMENT_UPDATE_SUCCESS');

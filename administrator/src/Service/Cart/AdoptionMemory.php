@@ -10,6 +10,7 @@
 namespace Alfa\Component\Alfa\Administrator\Service\Cart;
 
 use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 
 defined('_JEXEC') or die;
@@ -52,7 +53,9 @@ final class AdoptionMemory
      */
     public function settled(int $memberId, string $recognizeKey): bool
     {
-        return (string) $this->app->getUserState($this->key($memberId), '') === $recognizeKey;
+        // The session is a web request's; a run without one has settled nothing.
+        return $this->app instanceof CMSWebApplicationInterface
+            && (string) $this->app->getUserState($this->key($memberId), '') === $recognizeKey;
     }
 
     /**
@@ -66,7 +69,9 @@ final class AdoptionMemory
      */
     public function settle(int $memberId, string $recognizeKey): void
     {
-        $this->app->setUserState($this->key($memberId), $recognizeKey);
+        if ($this->app instanceof CMSWebApplicationInterface) {
+            $this->app->setUserState($this->key($memberId), $recognizeKey);
+        }
     }
 
     /**

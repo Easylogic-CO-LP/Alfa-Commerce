@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Service\Cart\CheckoutAddress;
 use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
 use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
@@ -170,7 +171,7 @@ class CartModel extends FormModel
      */
     protected function loadFormData()
     {
-        return (array) Factory::getApplication()->getUserState('com_alfa.cart.form_data', []);
+        return (array) WebApp::of(Factory::getApplication())->getUserState('com_alfa.cart.form_data', []);
     }
 
     /**
@@ -203,7 +204,7 @@ class CartModel extends FormModel
             return 0;
         }
 
-        $picked = (int) Factory::getApplication()->getUserState('com_alfa.cart.userinfo_pick', 0);
+        $picked = (int) WebApp::of(Factory::getApplication())->getUserState('com_alfa.cart.userinfo_pick', 0);
 
         if ($picked > 0) {
             return UserInfoHelper::getRow(userId: $this->currentUserId(), id: $picked) !== null ? $picked : 0;
@@ -226,7 +227,7 @@ class CartModel extends FormModel
      */
     public function getPickedBillingInfoId(): int
     {
-        $picked = Factory::getApplication()->getUserState('com_alfa.cart.userinfo_pick_billing');
+        $picked = WebApp::of(Factory::getApplication())->getUserState('com_alfa.cart.userinfo_pick_billing');
 
         if ($picked === 'new' || (int) $picked <= 0) {
             return 0;
@@ -243,7 +244,7 @@ class CartModel extends FormModel
      */
     public function isNewBillingPicked(): bool
     {
-        return Factory::getApplication()->getUserState('com_alfa.cart.userinfo_pick_billing') === 'new';
+        return WebApp::of(Factory::getApplication())->getUserState('com_alfa.cart.userinfo_pick_billing') === 'new';
     }
 
     /**
@@ -267,7 +268,7 @@ class CartModel extends FormModel
      */
     public function isNewUserInfoPicked(): bool
     {
-        return Factory::getApplication()->getUserState('com_alfa.cart.userinfo_pick') === 'new';
+        return WebApp::of(Factory::getApplication())->getUserState('com_alfa.cart.userinfo_pick') === 'new';
     }
 
     /**

@@ -533,7 +533,7 @@ class MultilingualHelper
 
         if (empty($data)) {
             // Safety-net fallback: callers should always pass $data explicitly.
-            $data = $app->input->get('jform', [], 'array');
+            $data = $app->getInput()->get('jform', [], 'array');
         }
 
         if (empty($data)) {

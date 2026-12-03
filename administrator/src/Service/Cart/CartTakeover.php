@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
@@ -234,7 +235,7 @@ final class CartTakeover
             return;
         }
 
-        $session = Factory::getApplication()->getSession();
+        $session = WebApp::of(Factory::getApplication())->getSession();
         $tokens = array_map('strval', (array) $session->get(self::CONFIRMED, []));
         $tokens[] = $token;
 
@@ -257,7 +258,7 @@ final class CartTakeover
             return false;
         }
 
-        $tokens = (array) Factory::getApplication()->getSession()->get(self::CONFIRMED, []);
+        $tokens = (array) WebApp::of(Factory::getApplication())->getSession()->get(self::CONFIRMED, []);
 
         return \in_array($token, array_map('strval', $tokens), true);
     }

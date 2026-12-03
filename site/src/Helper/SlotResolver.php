@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Helper;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 
 /**
@@ -120,7 +121,7 @@ final class SlotResolver
      */
     private static function searchDirs(string $view): array
     {
-        $template = Factory::getApplication()->getTemplate(true);
+        $template = WebApp::of(Factory::getApplication())->getTemplate(true);
         $dirs = [JPATH_THEMES . '/' . $template->template . '/html/com_alfa/' . $view];
 
         if (!empty($template->parent)) {
