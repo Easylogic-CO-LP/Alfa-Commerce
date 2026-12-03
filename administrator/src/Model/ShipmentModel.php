@@ -22,6 +22,8 @@ use Alfa\Component\Alfa\Administrator\Model\Traits\LocksMethodTypeTrait;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -459,9 +461,14 @@ class ShipmentModel extends AlfaAdminModel
         if ($leaving['count'] > 0 && !$this->getState('unpublish.confirmed', false)) {
             $sentence = Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', $leaving['count']);
             $app = Factory::getApplication();
-            // The back office is shown the sentence with its button below; the REST API answers the error, with its way
-            // to confirm.
-            $this->setError($app->isClient('administrator') ? $sentence : $sentence . ' ' . Text::_('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM_REST'));
+            // The back office is shown the sentence with its button below; the REST API answers the refusal, with its way
+            // to confirm said last.
+            $this->setError($app->isClient('administrator') ? $sentence : new RefusedException(new Refusal(
+                code: 'unconfirmed',
+                sentence: $sentence,
+                status: Refusal::CONFLICT,
+                confirm: Text::_('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM_REST'),
+            )));
 
             // The button sends the back office's own list task again: printed there alone.
             if ($app->isClient('administrator')) {

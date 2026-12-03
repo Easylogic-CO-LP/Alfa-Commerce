@@ -246,7 +246,7 @@ class ExtensionsController extends ApiController
         }
 
         if ($phrase && !\is_string($body['phrase'] ?? null)) {
-            $refusals[] = new Refusal(code: 'invalid', sentence: 'type ' . ClearDataExtensions::PHRASE . ' to confirm.', pointer: '/phrase');
+            $refusals[] = new Refusal(code: 'invalid', sentence: 'the words that confirm it were not sent.', pointer: '/phrase', confirm: 'Send phrase, ' . ClearDataExtensions::PHRASE . ', to confirm.');
         }
 
         if ($refusals !== []) {

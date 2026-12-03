@@ -69,7 +69,8 @@ trait AnswersFromServices
     /**
      * Answer the refusals: the first refusal's status, one error each with its JSON pointer. Nothing was written, and a
      * request that could have saved something says so after each sentence (one that says nothing was saved or changed
-     * already stands as it is); a read (GET, HEAD) saves nothing, so its sentences stand alone.
+     * already stands as it is); a read (GET, HEAD) saves nothing, so its sentences stand alone. A refusal that waits for
+     * a confirmation ends with how to send it ({@see Refusal::$confirm}), after everything else.
      *
      * @param list<Refusal> $refusals The refusals.
      *
@@ -93,7 +94,8 @@ trait AnswersFromServices
             $sentence = rtrim($refusal->placed());
             $sentence = preg_match('/[.!?:]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
             $said = $reads || str_ends_with($sentence, 'Nothing was saved.') || str_ends_with($sentence, 'Nothing was changed.');
-            $errors[] = ['title' => $said ? $sentence : $sentence . ' Nothing was saved.', 'code' => $refusal->status]
+            $title = $said ? $sentence : $sentence . ' Nothing was saved.';
+            $errors[] = ['title' => $refusal->confirm === '' ? $title : $title . ' ' . $refusal->confirm, 'code' => $refusal->status]
                 + ($refusal->pointer === '' ? [] : ['source' => ['pointer' => $refusal->pointer]]);
         }
 

@@ -337,7 +337,7 @@ class MaintenanceController extends ApiController
         $warnings = $this->unknownKeys(body: $body, keys: ['confirm'], what: 'Reset to default');
 
         if (($body['confirm'] ?? null) !== true) {
-            return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: 'confirm: send true to reset the settings GET v1/alfa/reset-defaults lists.', pointer: '/confirm')]);
+            return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: 'the reset of the settings GET v1/alfa/reset-defaults lists was not confirmed.', pointer: '/confirm', confirm: 'Send "confirm": true to reset them.')]);
         }
 
         try {
