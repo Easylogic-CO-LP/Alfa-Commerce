@@ -78,6 +78,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\ItemField;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
+use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Helper\ReadOnlyFields;
 use Joomla\CMS\Component\ComponentHelper;
@@ -319,8 +320,19 @@ try {
     check('[FP3] ★ the Specifications section draws a table row, no other placement does', array_column($drawn, 'row'), array_map(static fn (string $placement): bool => $placement === FieldPlacement::SpecificationsSection->value, array_keys($drawn)));
     check('[FP3] ★ every placement draws the field\'s label with its values', array_column($drawn, 'label'), array_fill(0, \count($drawn), true));
 
+    /** A product's page sections as its page draws them: the page names the product its texts speak of first. */
+    $drawn = static function (object $product): array {
+        PageProduct::set($product);
+
+        try {
+            return PageSections::collect($product);
+        } finally {
+            PageProduct::set(null);
+        }
+    };
+
     // [FP4] the page sections.
-    $sections = PageSections::collect($item);
+    $sections = $drawn($item);
     $byKey = array_column($sections, null, 'key');
     $manual = $item->fields[$fields[FieldPlacement::Manual->value]['id']];
 
@@ -398,8 +410,8 @@ try {
     }
 
     $catalogue = $sized(FieldPlacement::Title->value, true);
-    $catalogueSections = array_column(PageSections::collect($catalogue), null, 'key');
-    $sellingSections = array_column(PageSections::collect($selling), null, 'key');
+    $catalogueSections = array_column($drawn($catalogue), null, 'key');
+    $sellingSections = array_column($drawn($selling), null, 'key');
     $specifications = (string) ($catalogueSections[PageSections::SPECIFICATIONS]['body'] ?? '');
 
     check('[FP6] fixture: the shop shows its catalogue only', (bool) ($catalogue->sellsOnline ?? true), false);
