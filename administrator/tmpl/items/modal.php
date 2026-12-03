@@ -181,7 +181,7 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                 <fieldset class="border rounded p-2 mb-2" data-ew-panel="parts" hidden>
                     <legend class="h6 float-none w-auto px-1 mb-1" data-ew-panel-title></legend>
                     <div class="d-flex flex-wrap gap-3">
-                        <?php foreach (['image' => 'PICTURE', 'name' => 'NAME', 'sku' => 'SKU', 'price' => 'PRICE', 'cart' => 'CART'] as $part => $key) : ?>
+                        <?php foreach (['image' => 'PICTURE', 'name' => 'NAME', 'sku' => 'SKU', 'price' => 'PRICE', 'button' => 'BUTTON'] as $part => $key) : ?>
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox" id="ew-part-<?php echo $part; ?>" data-ew-part="<?php echo $part; ?>">
                                 <label class="form-check-label" for="ew-part-<?php echo $part; ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_PART_' . $key); ?></label>

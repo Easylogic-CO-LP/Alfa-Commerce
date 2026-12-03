@@ -83,7 +83,7 @@ check('[EW2] a category\'s link in the text', w.link(w.categoryAddress(31), 'Pad
 check('[EW3] a card, a variant\'s card', [w.card(12), w.card(12, '17'), w.card(12, '')], ['{aitem 12}', '{aitem 12 variant=17}', '{aitem 12}']);
 check('[EW3] parts in the variable\'s order, whatever the order ticked', w.parts(12, ['sku', 'name', 'image'], '', true), '{aitem 12 show=image,name,sku}');
 check('[EW3] a combination and no links to the product', w.parts(12, ['name', 'image'], '17', false), '{aitem 12 show=image,name variant=17 link=0}');
-check('[EW3] every part', w.parts(12, ['cart', 'price', 'sku', 'name', 'image'], '', true), '{aitem 12 show=image,name,sku,price,cart}');
+check('[EW3] every part', w.parts(12, ['button', 'price', 'sku', 'name', 'image'], '', true), '{aitem 12 show=image,name,sku,price,button}');
 check('[EW3] no part ticked, or an unknown one only: nothing', [w.parts(12, [], '', true), w.parts(12, ['colour'], '', true)], ['', '']);
 
 // [EW4] Categories.
