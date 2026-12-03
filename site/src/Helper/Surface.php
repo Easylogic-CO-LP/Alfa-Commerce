@@ -25,11 +25,11 @@ defined('_JEXEC') or die;
  * shipment methods). This renders them in insertion order, source-agnostic; the
  * template names only WHAT (the owner) and WHERE (typed slot), never WHO contributed.
  *
- * A template override may still pick item fields out of a slot, by field id (int)
- * or machine name (string), e.g. the colour swatches apart from the rest:
+ * A template override may still pick item fields out of a slot by their numbers, e.g. the colour swatches of
+ * field 3 apart from the rest:
  *
- *   echo Surface::render($item, ItemListSurface::BuyForm, only: ['colour']);
- *   echo Surface::render($item, ItemListSurface::BuyForm, except: ['colour']);
+ *   echo Surface::render($item, ItemListSurface::BuyForm, only: [3]);
+ *   echo Surface::render($item, ItemListSurface::BuyForm, except: [3]);
  *
  * A contribution that is not an item field (payment, shipment) has no field, so
  * `only` drops it and `except` keeps it.

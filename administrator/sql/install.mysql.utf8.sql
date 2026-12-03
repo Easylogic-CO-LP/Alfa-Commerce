@@ -2570,7 +2570,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_places` (
   `code2` varchar(2) NOT NULL,
   `code3` varchar(3) NOT NULL,
   `subdivision_code` varchar(6) DEFAULT NULL COMMENT 'The ISO 3166-2 code of a place below a country (GR-I, ES-CN); NULL for a country (its codes are code2 and code3) and for a place without one',
-  `currency_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'FK to #__alfa_currencies.id; 0 = none. The default currency this country uses.',
+  `currency_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'FK to #__alfa_currencies.id: the currency normally used in this place; 0 = none of its own, the place takes the currency of the nearest place above it that has one (PlaceTree::currencyOf())',
   `parent_id` int(11) DEFAULT 0,
   `state` tinyint(1) NOT NULL DEFAULT 1,
   `ordering` int(11) DEFAULT 0,
