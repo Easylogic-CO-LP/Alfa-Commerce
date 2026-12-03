@@ -7,15 +7,14 @@
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as the shop's first active Super User with its API token. The orders are the disputes
- * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id), each placed with a product of
- * the run's that tracks no stock and has no variants, so a line added or a document issued takes no shop stock; the
- * rest is the run's own and removed by id on every exit path: a customer (a Joomla account and its profile, and a
- * profile without an account), an unpublished category and an unpublished product that tracks no stock made over REST,
- * a variant field (two sizes) and a
- * required option field (two colours, both made options of the product over REST) of the run's category, two document
- * series of the run's (a retail receipt's and a credit receipt's), the documents, the credit ledger rows and the
- * addresses the run makes. The receipt series is the type's default for the run alone (the correction draws from the
- * default), the shop's defaults put back after.
+ * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id), each placed with the kit's
+ * product of the run's own, which tracks no stock and has no variants, so a line added or a document issued takes no
+ * shop stock; the rest is the run's own and removed by id on every exit path: a customer (a Joomla account and its
+ * profile, and a profile without an account), an unpublished category and an unpublished product that tracks no stock
+ * made over REST, a variant field (two sizes) and a required option field (two colours, both made options of the
+ * product over REST) of the run's category, two document series of the run's (a retail receipt's and a credit
+ * receipt's), the documents, the credit ledger rows and the addresses the run makes. The receipt series is the type's
+ * default for the run alone (the correction draws from the default), the shop's defaults put back after.
  *
  *   [OP1]  ★ the routes: each new route is routed to its task and asks what its button asks (Orders edit; Issue
  *          Document, the correction: Orders edit and Sales Documents create; Void & Replace: Replace; the customer's
@@ -115,7 +114,7 @@ $tables = array_values(array_filter([
     'alfa_documents', 'alfa_document_items', 'alfa_document_taxes', 'alfa_document_series', 'alfa_customer_credit_accounts',
     'alfa_customer_credit_transactions', 'alfa_order_item_fields', 'alfa_order_shipments', 'alfa_items', 'alfa_categories',
     'alfa_item_fields', 'alfa_item_field_values', 'alfa_item_combinations', 'alfa_users', 'users', 'user_usergroup_map',
-    'alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations',
+    'alfa_inventory_stock', 'alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations',
 ], static fn (string $table): bool => (string) $db->setQuery("SHOW TABLES LIKE '{$p}{$table}'")->loadResult() !== ''));
 $census = static function () use ($db, $p, $tables): array {
     $counts = [];
@@ -174,7 +173,7 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
                 $exec("DELETE FROM `{$p}{$table}` WHERE id_document IN ({$ids})");
             }
 
-            foreach (['alfa_inventory_effect_outbox', 'alfa_inventory_operations', 'alfa_inventory_movements'] as $table) {
+            foreach (['alfa_inventory_effect_outbox', 'alfa_inventory_operations'] as $table) {
                 $exec("DELETE FROM `{$p}{$table}` WHERE source_type = 'document' AND source_id IN ({$ids})");
             }
 
@@ -187,9 +186,7 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
         $exec("DELETE FROM `{$p}alfa_order_item_fields` WHERE id_order IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_order_shipments` WHERE id_order IN ({$list})");
 
-        foreach (['alfa_inventory_reservations', 'alfa_inventory_movements', 'alfa_inventory_operations'] as $table) {
-            $exec("DELETE FROM `{$p}{$table}` WHERE source_type = 'order' AND source_id IN ({$list})");
-        }
+        $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
     }
 
     // The kit's orders and their lines next: a product sold on an order line is never deleted, so the run's product goes
@@ -233,6 +230,13 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
     if ($items !== []) {
         $list = implode(',', $items);
         $combinations = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id IN ({$list})")->loadColumn() ?: []);
+
+        // The stock ledger of the run's products, with the stock records it moved: by product, never by order or
+        // document, so a movement of the run's on a product that is not the run's is left for the census to name. It
+        // goes first: a product's delete retires its stock units, which a record holding stock or a reservation blocks.
+        foreach (['alfa_inventory_reservations', 'alfa_inventory_movements', 'alfa_inventory_stock'] as $table) {
+            $exec("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})");
+        }
 
         foreach ($items as $item) {
             $ask('PATCH', 'v1/alfa/items/' . $item, ['state' => -2]);
@@ -335,19 +339,6 @@ try {
 
     if ($category <= 0 || $product <= 0) {
         throw new RuntimeException('The category or the product was not made: ' . ApiCall::errorTitle($made));
-    }
-
-    // The product the kit's orders are placed with: the run's own, without variants, tracking no stock. A line added to
-    // a paid order and an issued document make every line of the order take its stock, the kit's own line too, and the
-    // shop's products and their stock are never the run's to take.
-    $made = $ask('POST', 'v1/alfa/items', $named($run . ' order product') + [
-        'sku' => $run . '-order', 'state' => 0, 'manage_stock' => 0, 'id_category_default' => $category, 'categories' => [$category],
-        'prices' => [['id' => 0, 'value' => '100.00', 'currency_id' => $currency, 'quantity_start' => 1]],
-    ]);
-    $owned['items'][] = $k->item = (int) ($made['json']['data']['id'] ?? 0);
-
-    if ($k->item <= 0) {
-        throw new RuntimeException('The product of the orders was not made: ' . ApiCall::errorTitle($made));
     }
 
     $field = static function (string $name, int $required, array $labels) use ($db, $p, $fieldNames, $languages, $category, &$owned): array {

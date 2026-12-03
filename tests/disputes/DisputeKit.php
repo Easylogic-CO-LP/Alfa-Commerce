@@ -6,11 +6,13 @@
  * document, a Super User as the identity) and gives the suite its fixtures, its checks and its teardown.
  *
  * Every row a suite makes hangs off disposable orders and methods it creates; all are removed by their ids on every exit
- * path (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, one-time keys), and the
- * census of the tables the suites touch must read the same before and after; of the queue, the bells and the action
- * log, which the shop writes meanwhile, none of the run's own rows may be left, nor a delayed run of the shop's checks
- * its writes owed (DelayedRuns), which the teardown withdraws. No shop stock is used: orders are placed
- * with deduct_stock off.
+ * path (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, stock obligations and
+ * commands, one-time keys), and the census of the tables the suites touch must read the same before and after; of the
+ * queue, the bells and the action log, which the shop writes meanwhile, none of the run's own rows may be left, nor a
+ * delayed run of the shop's checks its writes owed (DelayedRuns), which the teardown withdraws. No shop product is
+ * used: the orders are placed, with deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that
+ * tracks no stock unless the suite asks the kit for stock of its own; finish() removes it last, with its whole stock
+ * ledger and location, and every inventory table must then read as it did before the product was made.
  *
  * The REST suites that share the kit also need harness/ApiCall.php and harness/ApiCallWorker.php, and an active Super
  * User whose API token is on (or none yet: the call makes one for the run and removes it).
@@ -43,6 +45,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
@@ -97,10 +100,11 @@ final class DisputeKit
     public Currency $currency;
 
     /**
-     * The product the kit's orders are placed with: the shop's first published, priced one. The orders are placed
-     * without touching stock, but each line records whether its product tracks stock, and a later change that takes the
-     * order's stock (a line added, a document issued) takes it for that line too: a suite that makes such a change gives
-     * the kit a product of its own that tracks none, before it places an order.
+     * The product the kit's orders are placed with: a product of the run's own (OwnProduct), a copy of the catalogue
+     * presence of the shop's first published, priced product (its names, public price and categories, so the discounts
+     * and methods scoped to them reach the orders the same way), without its variants. The shop's product is only read.
+     * The copy tracks no stock unless the suite asks the kit for stock of its own, received at a location of the run's
+     * own.
      */
     public int $item = 0;
 
@@ -133,7 +137,12 @@ final class DisputeKit
         'alfa_notifications', 'alfa_tasks', 'alfa_payments', 'alfa_user_info', 'action_logs',
     ];
 
-    public function __construct(public readonly string $name)
+    /**
+     * @param string $name The suite's name, printed above its checks and on its closing line.
+     * @param float|null $stock Null: the kit's product tracks no stock. A quantity: it tracks stock, this much received
+     *                          at a location of the run's own, removed with the product.
+     */
+    public function __construct(public readonly string $name, ?float $stock = null)
     {
         $app = Factory::getApplication();
         $this->db = Factory::getContainer()->get('DatabaseDriver');
@@ -148,11 +157,20 @@ final class DisputeKit
         $app->loadIdentity($this->super);
         $this->currency = Currency::getDefault();
         $this->member = $superId;
-        $this->item = (int) $this->db->setQuery(
+        $shopItem = (int) $this->db->setQuery(
             "SELECT i.id FROM `{$this->p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$this->p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
             0,
             1,
         )->loadResult();
+
+        if ($shopItem > 0) {
+            try {
+                $this->item = OwnProduct::copyOf(db: $this->db, shopItemId: $shopItem, tag: 'DK' . $this->run, stock: $stock);
+            } catch (\Throwable $e) {
+                echo '  note [0] the product of the run\'s own was not made: ', $e->getMessage(), "\n";
+            }
+        }
+
         $this->status = (int) $this->db->setQuery(
             "SELECT id FROM `{$this->p}alfa_orders_statuses` WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
                AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = '' AND grants_downloads = 0 AND requires_paid = 0 ORDER BY id",
@@ -168,7 +186,7 @@ final class DisputeKit
         echo $name, "\n", str_repeat('=', 70), "\n\n";
 
         if ($superId <= 0 || $this->item <= 0 || $this->status <= 0) {
-            $this->check('[0] fixtures: a Super User, a priced product and a quiet status', [$superId > 0, $this->item > 0, $this->status > 0], [true, true, true]);
+            $this->check('[0] fixtures: a Super User, a product of the run\'s own and a quiet status', [$superId > 0, $this->item > 0, $this->status > 0], [true, true, true]);
             $this->finish();
         }
     }
@@ -195,6 +213,9 @@ final class DisputeKit
     public function finish(): never
     {
         $this->teardown();
+        // The kit's product last, after the orders that named it: its rows, its stock ledger and its location by their
+        // ids; then every inventory table, by its checksum, as it was before the product was made.
+        $this->check('[census] the kit\'s own product is gone, and every inventory table reads as it did before the run', [OwnProduct::cleanup(db: $this->db), OwnProduct::asFound()], [[], []]);
         $after = $this->census();
         $judged = static fn (array $counts): array => array_filter($counts, static fn (string $table): bool => !BackgroundTables::owns(table: $table, prefix: ''), ARRAY_FILTER_USE_KEY);
         $busy = BackgroundTables::movedLine(before: $this->before, after: $after, prefix: '');
@@ -538,6 +559,11 @@ final class DisputeKit
             if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
                 $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})");
             }
+
+            // The stock obligations and stock commands of the run's orders: their stock ledger goes by product, with the
+            // kit's product, so a movement of theirs on a product that is not the run's is left for the census to name.
+            $exec("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})");
+            $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
 
             $addresses = array_map('intval', $db->setQuery("SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list}) UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})")->loadColumn() ?: []);
             $exec("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");

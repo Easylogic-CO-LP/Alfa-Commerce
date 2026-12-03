@@ -11,8 +11,9 @@
  * reads only what is committed, so the fixtures are committed: a checkout field of the run's own (unpublished, hidden
  * in every section, its column in the customers' table made by its first save and dropped after), two order statuses
  * of the run's own (unpublished, no role, no e-mail on) and an order of the run's own in the second (a guest's, its
- * address test@easylogic.gr, one line of a priced product, placed without touching stock). Everything is removed by
- * id on every exit path, and every table is counted again after.
+ * address test@easylogic.gr, one line of a product of the run's own that tracks no stock, placed without touching
+ * stock). Everything is removed by id on every exit path, every table is counted again after, and every inventory table
+ * must read as it did before.
  *
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
@@ -125,6 +126,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 CliSessionRow::watch();
@@ -315,6 +317,9 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
 
     $owned['orders'] = [];
 
+    // The run's product, after the order that named it: its rows, its stock ledger and its location, by their ids.
+    OwnProduct::cleanup(db: $db);
+
     foreach (array_map('intval', $owned['fields']) as $field) {
         foreach ($fieldTexts as $table) {
             $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_formfield = {$field}")->execute();
@@ -497,8 +502,8 @@ try {
     }
 
     // [SP5] An order of the run's own, placed without touching stock: a guest's (the address test@easylogic.gr, its
-    // own), one line of a priced product, in an order status of the run's own that does nothing (unpublished, no role,
-    // nothing e-mailed, no document, no stock operation, no staff told).
+    // own), one line of a product of the run's own, in an order status of the run's own that does nothing (unpublished,
+    // no role, nothing e-mailed, no document, no stock operation, no staff told).
     $quiet = (object) ['color' => '#ffffff', 'bg_color' => '#654321', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0, 'is_completed' => 0,
         'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
         'email_layout_admin' => 'emails.order.default', 'issues_doc_rules' => '[]', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0,
@@ -511,11 +516,14 @@ try {
         $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_orderstatus, name, name_customer) VALUES (' . $quietId . ', ' . $db->quote($run . ' quiet') . ', ' . $db->quote($run . ' quiet') . ')')->execute();
     }
 
-    $product = (int) $db->setQuery(
+    // The line's product: a copy of the catalogue presence of the shop's first published, priced product that tracks no
+    // stock (OwnProduct). The shop's product is only read.
+    $shopProduct = (int) $db->setQuery(
         "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
         0,
         1,
     )->loadResult();
+    $product = $shopProduct > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run) : 0;
     $methods = $db->setQuery("SELECT id, type FROM `{$p}alfa_payments` WHERE state = 1 ORDER BY id")->loadObjectList() ?: [];
 
     if ($product <= 0 || $methods === []) {
@@ -1197,6 +1205,7 @@ if ($busy !== '') {
 
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
+check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 
