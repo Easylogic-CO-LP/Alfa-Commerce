@@ -2733,7 +2733,8 @@ class PriceIndexSyncService
             // The undiscounted gross: the struck price.
             'base_price_with_tax' => $figure('base_with_tax'),
             'final_price' => $figure('final'),
-            // Derived from money on minor units (PriceResult::getSavingsPercent()), published at two places.
+            // The saving's percent as the price block states it (PriceResult::getSavingsPercent(), on the line's exact
+            // amounts), published at two places: the saving filter and sort read it.
             'discount_percent' => PublishedDecimal::percent($result->getSavingsPercent()),
         ];
     }

@@ -129,12 +129,22 @@ class PriceResult
 
     /**
      * The line's exact net and gross after every discount, as decimal text; the net is null when the
-     * chain cannot be divided. Runtime provenance for presentation only.
+     * chain cannot be divided. Runtime provenance for presentation, and the gross is what the savings
+     * percent is measured against the base on ({@see self::getSavingsPercent()}).
      *
      * @since  2.0.0
      */
     private ?string $shownNetLine;
     private string $shownGrossLine;
+
+    /**
+     * The line's exact gross before any discount, the figure getBaseTotalWithTax() is rounded from, and the exact gross
+     * the after-tax discounts start from, as decimal text: what the savings percent and its stages are measured on.
+     *
+     * @since  2.3.0
+     */
+    private string $baseGrossLine;
+    private string $stageGrossLine;
 
     /**
      * The exact discounted units, once they were asked for.
@@ -189,6 +199,8 @@ class PriceResult
         string $listUnit,
         ?string $shownNetLine,
         string $shownGrossLine,
+        string $baseGrossLine,
+        string $stageGrossLine,
         ?ExplicitPriceInstruction $explicitPrice = null,
         ?Money $explicitTotal = null,
         ?Money $explicitTotalWithTax = null,
@@ -214,6 +226,8 @@ class PriceResult
         $this->listUnit = $listUnit;
         $this->shownNetLine = $shownNetLine;
         $this->shownGrossLine = $shownGrossLine;
+        $this->baseGrossLine = $baseGrossLine;
+        $this->stageGrossLine = $stageGrossLine;
     }
 
     /**
@@ -252,6 +266,8 @@ class PriceResult
             false,
             '0',
             null,
+            '0',
+            '0',
             '0',
         );
         $result->priced = false;
@@ -422,11 +438,11 @@ class PriceResult
      * Both figures are gross, so nothing is compared across a tax boundary, and
      * the numerator cannot be negative because getLineSavingWithTax() cannot be.
      *
-     * Deliberately NOT the same method as getSavingsPercent(), which is
-     * unfloored and can return a negative today on a multi-rate chain with no
-     * discount at all (the blended-reconstruction defect). Flooring THAT one
-     * would change an existing result for an existing caller; the two collapse
-     * into one when the successor item re-authors the gross decomposition.
+     * Deliberately NOT the same method as getSavingsPercent(), which states
+     * what the line's discounts take off its price before them, on the exact
+     * amounts the engine took them from. This one measures the result against
+     * the ordinary pricing it superseded (an explicit price against the
+     * catalogue's), and both of those are money as charged.
      *
      * @return float Percentage with 2 decimal places.
      *
@@ -674,67 +690,73 @@ class PriceResult
     }
 
     /**
-     * Get effective savings percentage
+     * The saving as a percentage of the price before discounts: the figure beside a saving wherever it is stated.
      *
-     * Delegates calculation to DiscountSummary which owns the logic
-     * for handling discount timing and aggregation.
+     * THE RATE THE LINE'S DISCOUNTS TOOK, as the engine applied them, measured on the line's exact gross before any
+     * discount and its exact gross after every discount, before either is rounded to the currency. Never the money
+     * rounded from them: a rule of 10% on 25.338 with 24% tax takes 31.41912 to 28.277208, which reads 10, where the
+     * two rounded to cents (31.42 and 28.28) read 9.99. Never the rules' nominal figures added up either, where the
+     * engine does not add them:
      *
-     * @return float Percentage with 2 decimal places
+     *  - one percentage rule reads its own rate;
+     *  - rules combined in one pool read the sum of their rates, as the pool takes it (capped at 100);
+     *  - sequential rules, and a rule before tax with another after it, read what they compound to: 50% then 5% is
+     *    52.5, not 55, because the second takes its cut from what the first left;
+     *  - a fixed amount reads the share it takes of the price, exactly: 2.00 off 25.338 reads 7.89;
+     *  - a sale reads the share it takes off its list.
+     *
+     * Both amounts are gross, so nothing is compared across a tax boundary; a tax is a factor of both and leaves the
+     * share as it is. With no discount the two are the same amount and the share is 0.
+     *
+     * One method feeds every surface that states the percent: the price block of the product page, of the product
+     * lists' cards, of the cart and of the cart module (layouts/item/price.php), the price index's discount_percent
+     * that the saving filter and sort read, the catalogue search payload, and an order line's stored
+     * discount_percent.
+     *
+     * @return float Percentage with 2 decimal places.
+     *
      * @since  1.0.0
      */
     public function getSavingsPercent(): float
     {
         $this->assertPriced();
 
-        // THE TRUTH RULE:
-        // "Any displayed or persisted 'actual savings percentage' =
-        //  (base - final) / base x 100, DERIVED FROM ACTUAL MONEY, never by
-        //  summing nominal rule percentages."
-        //
-        // This used to delegate to a method of DiscountSummary that returned
-        // each percentage rule's own nominal figure and SUMMED them. Two
-        // stacked rules therefore reported the arithmetic sum rather than what
-        // the customer actually saved: measured, 50% before tax and 5% after
-        // tax reported 55.00% against a real 52.49%.
-        //
-        // One method feeds every surface the rule names (the storefront price
-        // layout, the FROZEN order line's discount_percent, the admin order
-        // line, the price index and the catalogue search payload), so deriving
-        // it from money here is what makes the rule true everywhere at once.
-        //
-        // Both figures are GROSS, so nothing is compared across a tax boundary,
-        // and the result can never exceed 100 the way a nominal sum can.
-        //
-        // On minor units, by the one rule: no float quotient decides a tie.
-        $base = $this->getBaseTotalWithTax();
+        $base = ExactAmount::of($this->baseGrossLine);
 
-        return Money::percentOf(
-            part: $base->subtract($this->total)->getMinorUnits(),
-            whole: $base->getMinorUnits(),
-        );
+        return $base->minus(ExactAmount::of($this->shownGrossLine))->percentOf(whole: $base);
     }
 
     /**
-     * Get discount breakdown by timing, per the truth rule.
+     * The saving by stage, on the same exact amounts as {@see self::getSavingsPercent()}.
      *
-     * Every figure is derived from the money below, never from the rules'
-     * nominal percentages; `total` is the same number {@see self::getSavingsPercent()}
-     * reports, not the two stage figures added together.
+     * Each stage is measured against its own entry, which is what makes the two figures meaningful apart:
      *
-     * @return array ['before_tax' => float, 'after_tax' => float, 'total' => float]
+     *     before_tax   what the rules before tax (or a sale) took, of the gross before any discount
+     *     after_tax    what the rules after tax took, of the gross they started from
+     *
+     * and `total` is NOT their sum: two percentages of different amounts do not add up to a percentage of anything.
+     * It is getSavingsPercent(). A line with no discount states 0 for each.
+     *
+     * @return array{before_tax: float, after_tax: float, total: float}
+     *
      * @since  1.0.0
      */
     public function getSavingsPercentBreakdown(): array
     {
         $this->assertPriced();
 
-        return $this->discounts->getPercentBreakdown(
-            $this->baseTotal,
-            $this->subtotal,
-            $this->taxTotal,
-            $this->total,
-            $this->getBaseTotalWithTax(),
-        );
+        if ($this->discounts->getCount() === 0) {
+            return ['before_tax' => 0.0, 'after_tax' => 0.0, 'total' => 0.0];
+        }
+
+        $base = ExactAmount::of($this->baseGrossLine);
+        $stage = ExactAmount::of($this->stageGrossLine);
+
+        return [
+            'before_tax' => $base->minus($stage)->percentOf(whole: $base),
+            'after_tax' => $stage->minus(ExactAmount::of($this->shownGrossLine))->percentOf(whole: $stage),
+            'total' => $this->getSavingsPercent(),
+        ];
     }
 
     // Metadata

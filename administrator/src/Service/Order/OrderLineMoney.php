@@ -194,9 +194,12 @@ final class OrderLineMoney
             totalTaxIncl: $finalGross,
             discountTaxExcl: $savingNet,
             discountTaxIncl: $savingGross,
-            // Derived from the money that was charged, and floored by
-            // construction because its numerator is.
-            discountPercent: Money::percentOf(part: $savingGross->getMinorUnits(), whole: $baseGross->getMinorUnits()),
+            // The result's own percent, the one the cart showed beside the
+            // saving (PriceResult::getSavingsPercent()): measured on the line's
+            // exact amounts, so a rule of 10% is stored as 10, never as the 9.99
+            // its rounded money reads. Stated only beside a saving the line
+            // states, and never below zero, as the saving is floored.
+            discountPercent: $savingGross->isPositive() ? max(0.0, $price->getSavingsPercent()) : 0.0,
             customUnitPriceTaxIncl: $price->hasExplicitPrice()
                 ? $price->getExplicitPrice()->rate
                 : null,

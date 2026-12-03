@@ -14,13 +14,12 @@ defined('_JEXEC') or die;
 /**
  * Discount Summary
  *
- * Aggregates all discount information and owns discount calculation logic.
+ * The discounts a line was given: their total and the list of applied rules.
  *
  * Responsibilities:
  * - Track total discount amount
  * - Maintain list of applied discounts
- * - Calculate effective discount percentages
- * - Handle discount timing logic (before-tax vs after-tax)
+ * - Answer which rules were applied, by type and code
  * @since  1.0.0
  */
 class DiscountSummary
@@ -74,104 +73,17 @@ class DiscountSummary
         return count($this->applied);
     }
 
-    // Percentage calculations
-
-    /**
-     * Get discount percentage breakdown by timing
-     *
-     * @param Money $baseTotal Original amount before discounts
-     * @param Money $subtotal Amount after discounts, before tax
-     * @param Money $taxTotal Tax amount
-     * @return array ['before_tax' => float, 'after_tax' => float, 'total' => float]
-     * @since  1.0.0
-     */
-    public function getPercentBreakdown(
-        Money $baseTotal,
-        Money $subtotal,
-        Money $taxTotal,
-        Money $total,
-        Money $baseTotalWithTax,
-    ): array {
-        if ($baseTotal->isZero() || empty($this->applied)) {
-            return [
-                'before_tax' => 0.0,
-                'after_tax' => 0.0,
-                'total' => 0.0,
-            ];
-        }
-
-        return $this->calculatePercentBreakdown($baseTotal, $subtotal, $taxTotal, $total, $baseTotalWithTax);
-    }
-
-    /**
-     * Internal: the savings breakdown, per stage, FROM MONEY.
-     *
-     * THE TRUTH RULE: "any
-     * displayed or persisted 'actual savings percentage' = (base - final) /
-     * base x 100, derived from actual money, never by summing nominal rule
-     * percentages", and it says it applies to EVERY surface, which includes
-     * this one.
-     *
-     * Adding up the applied rules' `$discount->percent` would be wrong: two
-     * stacked 20% rules would report 40.00% while the customer saves 36.00%,
-     * because the second rule takes its cut from what the first one left.
-     *
-     * Each stage is measured against ITS OWN entry price, which is what makes
-     * the two figures meaningful separately:
-     *
-     *     before_tax   (baseTotal - subtotal) / baseTotal
-     *     after_tax    ((subtotal + tax) - total) / (subtotal + tax)
-     *
-     * and `total` is NOT their sum. Two percentages taken against different
-     * bases do not add up to a percentage of anything; adding them is a second
-     * form of the same error the rule forbids, so the total is derived once,
-     * from the gross base, and therefore always equals
-     * {@see PriceResult::getSavingsPercent()}, the figure every live surface
-     * already shows.
-     *
-     * @since  1.0.0
-     */
-    private function calculatePercentBreakdown(
-        Money $baseTotal,
-        Money $subtotal,
-        Money $taxTotal,
-        Money $total,
-        Money $baseTotalWithTax,
-    ): array {
-        $subtotalWithTax = $subtotal->add($taxTotal);
-
-        // Each on minor units, by the one rule: no float quotient decides a
-        // tie, and a stage that entered at nothing states 0.0.
-        return [
-            'before_tax' => Money::percentOf(
-                part: $baseTotal->subtract($subtotal)->getMinorUnits(),
-                whole: $baseTotal->getMinorUnits(),
-            ),
-            'after_tax' => Money::percentOf(
-                part: $subtotalWithTax->subtract($total)->getMinorUnits(),
-                whole: $subtotalWithTax->getMinorUnits(),
-            ),
-            'total' => Money::percentOf(
-                part: $baseTotalWithTax->subtract($total)->getMinorUnits(),
-                whole: $baseTotalWithTax->getMinorUnits(),
-            ),
-        ];
-    }
-
-    // NO PER-RULE PERCENTAGE HELPER LIVES HERE ANY MORE.
+    // NO PERCENTAGE IS WORKED OUT HERE.
     //
-    // calculateDiscountPercent() returned a rule's own NOMINAL figure (or a
-    // fixed amount expressed against a base), and getDiscountsByTiming() split
-    // the rules so those figures could be added up per stage. Both existed only
-    // to serve calculatePercentBreakdown(), and that summing is precisely what
-    // the truth rule forbids. The breakdown now measures money, so the two
-    // helpers were removed rather than left as a loaded gun for the next caller
-    // who wants "the percentage of this discount" and gets a number the shopper
-    // never saw.
+    // A saving's percentage, in all and by stage, is measured on the line's
+    // exact amounts, which only the result holds: PriceResult::getSavingsPercent()
+    // and getSavingsPercentBreakdown(). Measured here, on the money handed in,
+    // it was rounded to cents first and a rule of 10% read 9.99.
     //
-    // A rule's nominal value is still available where it BELONGS: on the
-    // AppliedDiscount itself ($percent), which is the rule as configured, not a
-    // claim about what was saved.
+    // Nor is a rule's own figure added up per stage: two stacked 20% rules take
+    // 36%, not 40%, because the second takes its cut from what the first left.
+    // A rule's nominal value is on the AppliedDiscount itself ($percent), which
+    // is the rule as configured, not a claim about what was saved.
 
     // Discount querying
 
