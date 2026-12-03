@@ -68,7 +68,8 @@ class ItemfieldModel extends AlfaAdminModel
     protected $formName = 'itemfield';
 
     /**
-     * @var object|null Item data cache
+     * @var object|false|null The record getItem() read for the form, kept for its data; false when it could not be
+     *                        read, null until it is read.
      *
      * @since  2.0.0
      */
@@ -140,6 +141,12 @@ class ItemfieldModel extends AlfaAdminModel
             }
 
             $data = $this->item;
+
+            // A record that could not be read fills nothing.
+            if (!\is_object($data)) {
+                return [];
+            }
+
             $data->itemfieldsparams = $data->params;
 
             // VISIBILITY: showon rule / effect / depends_on preset live inside

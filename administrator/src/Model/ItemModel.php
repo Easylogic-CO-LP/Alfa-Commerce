@@ -203,18 +203,21 @@ class ItemModel extends AlfaAdminModel
     private const QUANTITY_RULES = ['quantity_min', 'quantity_step', 'quantity_max'];
 
     /**
-     * Method to get the record form.
-     *
-     * @param array $data Data for the form.
-     * @param bool $loadData True if the form is to load its own data (default case), false if not.
-     *
-     * @return Form|bool A Form object on success, false on failure
+     * @var array<int, object|false> The records getItem() read, by id.
      *
      * @since  1.0.0
      */
+    protected $item = [];
 
-    protected $item = null;
-    protected $batch_copymove = false;
+    /**
+     * Products are moved between categories by the category batch command, so the core copy/move branch is off. No
+     * command name turns it off: AdminModel::batch() copies or moves only under a name.
+     *
+     * @var string
+     *
+     * @since  1.0.0
+     */
+    protected $batch_copymove = '';
 
     protected $batch_commands = [
         'category_id' => 'batchCategory',
@@ -931,7 +934,7 @@ class ItemModel extends AlfaAdminModel
         );
 
         if (empty($data)) {
-            $data = ($this->item === null ? $this->getItem() : $this->item);
+            $data = $this->getItem();
         }
 
         return $data;
@@ -2190,6 +2193,7 @@ class ItemModel extends AlfaAdminModel
         $db = $this->alfaDriver();
         $requested = (array) $pks;
         $ids = array_values(array_filter(array_map('intval', $requested), static fn (int $pk): bool => $pk > 0));
+        $result = false;
 
         // A selection that crosses nothing is written in the transaction that
         // locked its rows and read their states. One that crosses goes to the

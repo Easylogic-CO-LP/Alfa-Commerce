@@ -573,11 +573,11 @@ class CartruleModel extends AlfaAdminModel
     protected function prepareTable($table)
     {
         $table->modified = Factory::getDate()->toSql();
-        $table->modified_by = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+        $table->modified_by = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
 
         if (empty($table->id)) {
             $table->created = Factory::getDate()->toSql();
-            $table->created_by = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            $table->created_by = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
         }
 
         // An empty calendar submits '', which a datetime column rejects under
