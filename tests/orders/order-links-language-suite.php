@@ -59,6 +59,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -139,6 +140,8 @@ if ($otherTag === '') {
 /** The route of a site address, absolute, as the e-mails carry it. */
 $route = static fn (string $url): string => Route::link(client: 'site', url: $url, xhtml: false, absolute: true);
 
+// The run's order, for the census: the transaction rolls it back with the tasks it owed.
+$runOrders = [];
 $db->transactionStart();
 
 try {
@@ -148,7 +151,7 @@ try {
         'id_language' => (int) ($languages[$orderTag] ?? 0),
         'source' => 'admin', 'created_by' => 0, 'actor_name' => 'Order links suite', 'allow_empty' => true, 'lines' => [],
     ], manageTransaction: false);
-    $orderId = (int) $order->orderId;
+    $orderId = $runOrders[] = (int) $order->orderId;
     $row = $db->setQuery("SELECT id, id_user, secure_key, id_language FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadObject();
     $key = (string) ($row->secure_key ?? '');
     check('fixture: a guest order of this run, with its key, in the order\'s language', [$orderId > 0, $key !== '', (int) ($row->id_language ?? 0)], [true, true, (int) ($languages[$orderTag] ?? 0)]);
@@ -230,6 +233,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no task of the run\'s order is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
 
 echo "\norder links language: {$pass} passed, {$fail} failed\n";
 

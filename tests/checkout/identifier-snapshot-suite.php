@@ -55,6 +55,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -549,6 +550,7 @@ $teardown = static function () use (
     // The independent answer: every table this suite can write, counted the
     // same way before and after.
     check('and every table it wrote is back where it found it', $censusOf(), $census);
+    check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $ownedOrders), []);
     check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.

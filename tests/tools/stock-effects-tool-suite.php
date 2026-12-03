@@ -103,6 +103,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 MailOff::engage();
 ProcessSeam::engage($db, 'alfa_inventory_effect_outbox', 'alfa_notifications');
 $shopOwes = array_map('intval', $db->setQuery(
@@ -475,6 +476,8 @@ try {
                 $db->setQuery("DELETE FROM `{$p}{$table}` WHERE source_type = 'order' AND source_id = {$ownOrder}")->execute();
             }
 
+            // The work the order's placement and changes owed after their commit, in any state, goes with the order.
+            OrderTasks::remove(db: $db, orderIds: [$ownOrder]);
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$ownOrder}")->execute();
         }
 
@@ -502,13 +505,14 @@ try {
             }
         }
 
-        check('restored: the run\'s own order, product, stock and location are gone, and the inventory is exactly as found',
+        check('restored: the run\'s own order, its tasks, product, stock and location are gone, and the inventory is exactly as found',
             [
                 $ownOrder > 0 ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$ownOrder}")->loadResult() : 0,
+                OrderTasks::left(db: $db, orderIds: [$ownOrder]),
                 OwnProduct::cleanup($db),
                 OwnProduct::asFound(),
             ],
-            [0, [], []]);
+            [0, [], [], []]);
         check('[SH] no shop row changed: the shop\'s obligations and notices were never drained, read as owed or rewritten',
             ProcessSeam::untouched(), []);
     } finally {

@@ -60,6 +60,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 // A notice raised inside an arm's rolled-back transaction stands in the notice journal until a commit that never comes:
 // it is read through the journal, as the row the commit would write.
@@ -1482,6 +1483,7 @@ foreach ($after as $t => $count) {
 }
 
 $check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X4] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('[SH] no shop row was changed: the stub\'s plugin row lived in this process only', ProcessSeam::untouched(), []);

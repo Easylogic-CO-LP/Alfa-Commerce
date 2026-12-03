@@ -71,6 +71,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureId
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -2032,6 +2033,7 @@ foreach ($after as $table => $count) {
 
 $check('[X1] the suite destroyed nothing that was there before it', $destroyed, []);
 $check('[X1] the suite left nothing behind', $leftBehind, []);
+$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $owned['orders']), []);
 
 $check('[X1] non-vacuous: before the teardown this run had committed claims, every one under the user recorded for it, which the teardown deletes by',
     [$claimsBefore[0] > 0, $claimsBefore[0] === $claimsBefore[1]], [true, true]);

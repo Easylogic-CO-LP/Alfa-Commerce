@@ -107,6 +107,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -195,6 +196,8 @@ $before = $census();
 // The fixture transaction rolls the parcels back with what they owed; what a run that stops before its rollback
 // committed is withdrawn from then (DelayedRuns).
 $since = DelayedRuns::since(db: $db);
+// The run's orders, for the census: the fixture transaction rolls them back with the tasks they owed.
+$runOrders = [];
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'IS' . $run);
 // Registered after the fixtures' own teardown, so at shutdown it runs after it, outside any transaction.
@@ -584,7 +587,7 @@ try {
                 'id_order_status' => (int) OrderStatusHelper::getInitialId(), 'id_address_delivery' => 0, 'id_address_invoice' => 0,
                 'source' => 'backend', 'created_by' => $operatorId, 'actor_name' => 'Item shipments suite', 'allow_empty' => true, 'lines' => [],
             ], manageTransaction: false);
-            $orderId = (int) $order->orderId;
+            $orderId = $runOrders[] = (int) $order->orderId;
             $db->setQuery("UPDATE `{$p}alfa_orders` SET id_shipment_method = {$o} WHERE id = {$orderId}")->execute();
             $kept = $delete([$o], true);
             $historical = [
@@ -641,7 +644,7 @@ try {
                 'id_order_status' => (int) OrderStatusHelper::getInitialId(), 'id_address_delivery' => 0, 'id_address_invoice' => 0,
                 'source' => 'admin', 'created_by' => $operatorId, 'actor_name' => 'Item shipments suite', 'allow_empty' => true, 'lines' => [],
             ], manageTransaction: false);
-            $parcelOrder = (int) $placed->orderId;
+            $parcelOrder = $runOrders[] = (int) $placed->orderId;
             $line = static function (int $itemId, ?int $combinationId, string $name) use ($db, $parcelOrder): int {
                 $row = (object) ['id_item' => $itemId, 'id_order' => $parcelOrder, 'id_combination' => $combinationId, 'id_shipment_method' => 0, 'name' => $name, 'quantity' => 1];
                 $db->insertObject('#__alfa_order_items', $row, 'id');
@@ -811,6 +814,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
 check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nitem shipments: {$pass} passed, {$fail} failed\n";

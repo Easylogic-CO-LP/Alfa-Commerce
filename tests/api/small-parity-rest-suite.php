@@ -131,6 +131,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -266,6 +267,8 @@ $runColumns = static fn (): array => array_values(array_filter(
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
 $owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => [], 'notifications' => []];
+// The run's orders, kept after the teardown has emptied its list, for the census.
+$runOrders = [];
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
 $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $logSince, $since, $api, $runColumns, $attentionBefore): void {
@@ -298,7 +301,7 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
             $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute();
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute();
+        OrderTasks::remove(db: $db, orderIds: $orders);
 
         if (!$attentionBefore) {
             $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->execute();
@@ -544,7 +547,7 @@ try {
             // paid, which a change of its quantity is judged by, as the order screen's lines carry them.
             'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
         ]);
-        $owned['orders'][] = $orderId = (int) $made->orderId;
+        $owned['orders'][] = $runOrders[] = $orderId = (int) $made->orderId;
         $orderRoute = 'v1/alfa/orders/' . $orderId;
         $stored = static fn (string $columnName): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($columnName) . " FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadResult();
 
@@ -1213,6 +1216,7 @@ if ($busy !== '') {
 }
 
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[SP9] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
 check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 check('[SP9] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
