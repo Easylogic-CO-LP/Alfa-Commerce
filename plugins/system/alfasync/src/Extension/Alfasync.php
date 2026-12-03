@@ -56,6 +56,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
+use Alfa\Component\Alfa\Administrator\Service\Customer\AccountDeletion;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\FactoryReset;
 use Alfa\Component\Alfa\Administrator\Service\Log\ErrorRecorder;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
@@ -935,7 +936,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Called after a Joomla user is deleted.
+     * Called after a Joomla user is deleted: the customer's data goes and the books keep theirs
+     * ({@see AccountDeletion::forget()}), the price index follows the groups, and staff hear of rules that still name
+     * the account.
      *
      * @param Event|array $event
      * @since  1.0.0
@@ -965,45 +968,13 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             return;
         }
 
+        // The customer's own data goes, what the books keep stays: AccountDeletion is the one path. Its one
+        // transaction leaves everything as it was when a statement fails, and the failure is logged.
         try {
-            $query = $db->getQuery(true)
-                ->delete($db->quoteName('#__alfa_users'))
-                ->where($db->quoteName('id_user') . ' = ' . $userId);
-
-            $db->setQuery($query)->execute();
-            $this->logDebug('onUserAfterDelete', 'Deleted alfa user #' . $userId);
-        } catch (Exception $e) {
-            $this->logError('onUserAfterDelete', ErrorText::of($e), ['user_id' => $userId]);
-        }
-
-        // The account is gone; its orders are not. Clearing id_user is what
-        // tells every consumer "account deleted" (the order keeps its own
-        // customer snapshot) instead of pointing at an id that now means nothing
-        // or, worse, a future user given the same id.
-        try {
-            $query = $db->getQuery(true)
-                ->update($db->quoteName('#__alfa_orders'))
-                ->set($db->quoteName('id_user') . ' = NULL')
-                ->where($db->quoteName('id_user') . ' = ' . $userId);
-
-            $db->setQuery($query)->execute();
-            $this->logDebug('onUserAfterDelete', 'Detached orders of deleted user #' . $userId);
+            $done = AccountDeletion::forget(userId: $userId, name: (string) ($user['name'] ?? ''), email: (string) ($user['email'] ?? ''), db: $db);
+            $this->logDebug('onUserAfterDelete', 'Customer data of deleted user #' . $userId . ' forgotten: ' . json_encode($done));
         } catch (Throwable $e) {
-            $this->logError('onUserAfterDelete', ErrorText::of($e), ['user_id' => $userId, 'table' => 'orders']);
-        }
-
-        // Cascade-equivalent cleanup for the order-status admin recipients
-        // join table. No DB-level FK there (MyISAM compatibility on the
-        // parent table), so we mirror what #__alfa_users cleanup does.
-        try {
-            $query = $db->getQuery(true)
-                ->delete($db->quoteName('#__alfa_orderstatus_recipients'))
-                ->where($db->quoteName('id_user') . ' = ' . $userId);
-
-            $db->setQuery($query)->execute();
-            $this->logDebug('onUserAfterDelete', 'Dropped order-status recipient memberships for user #' . $userId);
-        } catch (Exception $e) {
-            $this->logError('onUserAfterDelete', ErrorText::of($e), ['user_id' => $userId, 'table' => 'orderstatus_recipients']);
+            $this->logError('onUserAfterDelete', ErrorText::of($e), ['user_id' => $userId]);
         }
 
         // The account's set of pricing groups may be held by nobody now.

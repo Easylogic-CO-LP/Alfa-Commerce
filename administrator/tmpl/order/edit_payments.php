@@ -773,6 +773,22 @@ if ($creditMovements !== []) : ?>
 <div class="mt-3">
     <h5><?php echo Text::_('COM_ALFA_ORDER_CREDIT_MOVEMENTS'); ?></h5>
     <p class="small text-muted mb-1"><?php echo Text::_('COM_ALFA_ORDER_CREDIT_MOVEMENTS_HINT'); ?></p>
+    <?php // A movement on the credit account of a deleted customer: the account is kept for the books and reads as such. ?>
+    <?php foreach (array_unique(array_map(static fn (object $movement): int => (int) $movement->id_user, $creditMovements)) as $creditHolderId) :
+        $creditHolder = \Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger::holder($creditHolderId);
+
+        if ($creditHolder['kind'] !== 'deleted') {
+            continue;
+        } ?>
+        <p class="small mb-1">
+            <span class="badge bg-secondary"><?php echo Text::_('COM_ALFA_CUSTOMER_KIND_DELETED'); ?></span>
+            <?php echo Text::sprintf(
+                'COM_ALFA_ORDER_CREDIT_HOLDER_DELETED',
+                $this->escape(trim(($creditHolder['name'] !== '' ? $creditHolder['name'] : '#' . $creditHolderId) . ($creditHolder['email'] !== '' ? ' (' . $creditHolder['email'] . ')' : ''))),
+                \Alfa\Component\Alfa\Site\Service\Pricing\Currency::getDefault()->format(\Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger::balance($creditHolderId), false),
+            ); ?>
+        </p>
+    <?php endforeach; ?>
     <table class="table table-sm align-middle" style="max-width: 46rem;">
         <tbody>
         <?php foreach ($creditMovements as $movement) : ?>

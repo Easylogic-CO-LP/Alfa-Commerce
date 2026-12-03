@@ -259,6 +259,11 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.2.1
      */
     private const NEW_COLUMNS = [
+        '#__alfa_customer_credit_accounts' => [
+            'customer_name' => ["varchar(400) NOT NULL DEFAULT '' COMMENT 'The holder''s name when the holder''s account was deleted, as an order keeps its customer; empty while the account exists'", 'modified'],
+            'customer_email' => ["varchar(254) NOT NULL DEFAULT '' COMMENT 'The holder''s e-mail address when the holder''s account was deleted; empty while the account exists'", 'customer_name'],
+            'holder_deleted' => ["datetime DEFAULT NULL COMMENT 'When the holder''s Joomla account was deleted (UTC); NULL while it exists. The account and its entries stay for the books'", 'customer_email'],
+        ],
         '#__alfa_form_field_groups' => [
             'checked_out_time' => ["datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it'", 'checked_out'],
         ],
