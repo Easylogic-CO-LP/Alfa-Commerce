@@ -854,9 +854,13 @@ try {
         }
 
         // A non-zero rate: a rule worth nothing is skipped before its name is
-        // ever read (PriceComputationEngine::processTaxes()).
+        // ever read (PriceComputationEngine::processTaxes()). Ahead of every
+        // rule the shop has: a shop's rule may carry any ordering, a negative
+        // one too, and of two "only this tax" rules the first applies alone, so
+        // the fixture takes the ordering below the lowest there is.
+        $first = (int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_taxes`")->loadResult() - 1;
         $tax = (object) ['value' => 7, 'behavior' => 0, 'state' => 1, 'created_by' => 0,
-            'modified' => $stamp, 'modified_by' => 0, 'ordering' => -1];
+            'modified' => $stamp, 'modified_by' => 0, 'ordering' => min($first, -1)];
         $db->insertObject('#__alfa_taxes', $tax, 'id');
         $taxId = (int) $tax->id;
         $createdTaxes[] = $taxId;
