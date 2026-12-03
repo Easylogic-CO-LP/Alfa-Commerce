@@ -37,6 +37,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StaffSettleResult;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\CartRules\CouponOutcome;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -1439,7 +1440,7 @@ class OrderopsController extends OrdersController
             }
 
             $this->displayItem($orderId);
-            $this->app->getDocument()->addMeta('credit_payment', [
+            ApiDocument::of($this->app->getDocument())->addMeta('credit_payment', [
                 'payment_id' => (int) $result->payment_id,
                 'amount' => PublishedDecimal::money(Money::of((string) $result->entry->amount, $wallet)->abs()),
                 'balance_after' => PublishedDecimal::money(Money::of((string) $result->entry->balance_after, $wallet)),
@@ -1726,7 +1727,7 @@ class OrderopsController extends OrdersController
                 throw $e;
             }
 
-            $document = $this->app->getDocument();
+            $document = ApiDocument::of($this->app->getDocument());
             $document->setErrors([['title' => ErrorText::of($e), 'code' => 422, 'source' => ['pointer' => '/' . $field]]]);
             $this->app->setHeader('status', '422', true);
 
@@ -1813,7 +1814,7 @@ class OrderopsController extends OrdersController
      */
     private function answerCodedRefusal(string $code, string $sentence): void
     {
-        $document = $this->app->getDocument();
+        $document = ApiDocument::of($this->app->getDocument());
         $document->setErrors([['title' => $sentence, 'code' => 409]]);
         $document->addMeta('code', $code);
         $this->app->setHeader('status', '409', true);
@@ -2313,7 +2314,7 @@ class OrderopsController extends OrdersController
         $paidIn = $payIn ? OrderDocumentIssue::payIn(document: $document) : null;
 
         $this->displayItem($orderId);
-        $meta = $this->app->getDocument();
+        $meta = ApiDocument::of($this->app->getDocument());
         $meta->addMeta('document', [
             'id' => (int) $document->id,
             'doc_type' => (string) $document->doc_type,

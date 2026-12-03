@@ -135,11 +135,11 @@ class InventoryadjustmentsController extends ApiController
 
         // The meta the item write answers with: a replay said, the keys left out named.
         if ($outcome->replayed) {
-            $this->app->getDocument()->addMeta('replayed', true);
+            $document->addMeta('replayed', true);
         }
 
         if ($warnings !== []) {
-            $this->app->getDocument()->addMeta('warnings', $warnings);
+            $document->addMeta('warnings', $warnings);
         }
 
         $this->app->setHeader('status', '200', true);

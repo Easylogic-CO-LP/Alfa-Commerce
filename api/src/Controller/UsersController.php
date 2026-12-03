@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoneyRefusal;
@@ -294,7 +295,7 @@ class UsersController extends ApiController
         }
 
         $this->answer(data: $this->creditOf(profileId: $profileId, userId: $userId), warnings: $warnings);
-        $this->app->getDocument()->addMeta('entry', [
+        ApiDocument::of($this->app->getDocument())->addMeta('entry', [
             'id' => (int) $entry->id,
             'amount' => PublishedDecimal::money(Money::of((string) $entry->amount, $wallet)),
             'balance_after' => PublishedDecimal::money(Money::of((string) $entry->balance_after, $wallet)),

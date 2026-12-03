@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 
@@ -136,7 +137,7 @@ class DocumenttypesController extends ApiController
         $summary = (new DocumentTypeRegistry())->syncProviders();
         $title = Text::sprintf('COM_ALFA_DOCUMENTTYPES_SYNC_RESULT', \count($summary['registered']), \count($summary['errors']));
 
-        $this->app->getDocument()->addMeta('sync', [
+        ApiDocument::of($this->app->getDocument())->addMeta('sync', [
             'registered' => array_values($summary['registered']),
             'errors' => (object) $summary['errors'],
             'title' => $title,

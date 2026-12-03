@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemFieldValueService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Api\Helper\ApiInclude;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -137,7 +138,7 @@ class ItemoptionsController extends ApiController
             }
 
             $this->answer(data: ['id' => $itemId . '-' . $valueId, 'item_id' => $itemId, 'value_id' => $valueId, 'removed' => true]);
-            $this->app->getDocument()->addMeta('cart_selections_removed', $result->cartSelectionsRemoved);
+            ApiDocument::of($this->app->getDocument())->addMeta('cart_selections_removed', $result->cartSelectionsRemoved);
 
             return $this;
         }
