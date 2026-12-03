@@ -22,7 +22,8 @@
  *
  * Its committed fixtures are its orders, each marked by its customer e-mail ('invfx-rq-<run>-<tag>@invalid'), and
  * everything keyed to them: their rows, and the notifications the shop raises about them, each of which carries the
- * exact link to its order (harness/OrderNotifications.php). The teardown removes them on exit and, where pcntl is
+ * exact link to its order (harness/OrderNotifications.php), and the product of its own the orders name, which moves no
+ * stock (harness/OwnProduct.php). The teardown removes them on exit and, where pcntl is
  * available, on SIGTERM and SIGINT (the workers stopped first, an open transaction rolled back), notifications first and
  * the orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite removes every
  * order of its marker, with what hangs off it, before it counts anything. Never run two copies of this suite at once on
@@ -57,16 +58,20 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMoneyLock;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\RefundMark;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
@@ -196,6 +201,24 @@ final class P262StubGateway extends PaymentsPlugin
         return $this->refundPayment($paymentId, $amount, $options);
     }
 
+    /**
+     * The bank decided a dispute of one of this gateway's payments for the customer, told to core as a gateway tells
+     * it: core books the disputed amount as a chargeback of the payment. A chargeback is booked by its dispute only.
+     */
+    public function disputeLost(int $paymentId, string $reference, Money $amount): DisputeVerdict
+    {
+        return $this->dispute(paymentId: $paymentId, reference: $reference)
+            ->lost()
+            ->amount(amount: PublishedDecimal::money(money: $amount), currency: $amount->getCurrency()->getCode())
+            ->save();
+    }
+
+    /** The same case decided for the shop after all: core books the return of its chargeback. */
+    public function disputeWon(int $paymentId, string $reference): DisputeVerdict
+    {
+        return $this->dispute(paymentId: $paymentId, reference: $reference)->won()->save();
+    }
+
     public function onOrderProcessView($event): void
     {
     }
@@ -224,10 +247,14 @@ $attempt = static function (callable $arm) {
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-$itemId = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId = 0;
 $quietStatus = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_orders_statuses`
       WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -307,7 +334,7 @@ $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p,
 
     // The order's own rows; the tables an older or newer schema lacks are skipped (the provenance of an order line
     // also goes with its line, by its foreign key).
-    foreach (['alfa_order_shipment_items', 'alfa_order_item_fields', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule', 'alfa_order_contributions', 'alfa_order_downloads', 'alfa_payments_standard_logs'] as $t) {
+    foreach (['alfa_order_shipment_items', 'alfa_order_item_fields', 'alfa_order_items', 'alfa_order_disputes', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule', 'alfa_order_contributions', 'alfa_order_downloads', 'alfa_payments_standard_logs'] as $t) {
         if (isset($present[strtolower($p . $t)])) {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$t}` WHERE id_order IN ({$list})")->execute());
         }
@@ -319,6 +346,8 @@ $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p,
 
     $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
     $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
+    // The work the orders' writes owed after their commit, kept as tasks about each order.
+    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute());
 
     if ($addresses !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
@@ -329,13 +358,27 @@ $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p,
     return !$failed;
 };
 
-// This run's own: the orders it made, the addresses made since it started.
-$teardown = static function () use (&$orders, &$userInfoMark, &$torn, $purge): void {
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
+
+// This run's own: the orders it made, the addresses made since it started, then its product (after the orders that
+// named it) and the delayed runs its writes owed.
+$teardown = static function () use (&$db, &$orders, &$userInfoMark, &$torn, $purge, $since): void {
     if ($torn) {
         return;
     }
 
     $torn = $purge($orders, static fn (int $id): bool => $id > $userInfoMark);
+
+    try {
+        OwnProduct::cleanup(db: $db);
+    } catch (\Throwable $e) {
+        $torn = false;
+        echo '  note the run\'s product could not be removed: ', $e->getMessage(), "\n";
+    }
+
+    DelayedRuns::withdraw(db: $db, since: $since);
 };
 
 register_shutdown_function($teardown);
@@ -410,6 +453,9 @@ $census = static function () use ($db, $p, $tables): array {
     return $counts;
 };
 $before = $census();
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'pwq' . $run) : 0;
 
 $makeOrder = static function (string $tag, float $price, ?Currency $currency = null) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [
@@ -641,12 +687,12 @@ $states = [
         $pay = $payStub($order, $t, 100.0);
         $r = $stub->reserve($pay, $money('30.00'));
         $key = (string) PaymentLedger::refundReservation((int) $r['reservation'])['key'];
-        // 95.00 charged back meanwhile: 5.00 of room; the provider settles the 30.00.
-        $cb = PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('95.00'), options: ['transaction_id' => 'cb-' . $t]);
+        // 95.00 charged back meanwhile (a dispute of the payment lost): 5.00 of room; the provider settles the 30.00.
+        $stub->disputeLost($pay, 'cb-' . $t, $money('95.00'));
         $stub->settle((int) $r['reservation'], $money('30.00'), 'p-' . $t, ['final' => true]);
 
         return ['order' => $order, 'pay' => $pay, 'row' => (int) $r['reservation'], 'id' => 'p-' . $t, 'figure' => '30.00', 'kind' => 'settled', 'key' => $key, 'keyed' => true, 'bare' => false, 'holdApart' => true,
-            'collect' => static fn () => PaymentLedger::recordReversal(rowId: (int) $cb['row_id'], options: ['transaction_id' => 'won-' . $t])];
+            'collect' => static fn () => $stub->disputeWon($pay, 'cb-' . $t)];
     },
     'K5b reservation keeping a word (R6-1 lane)' => static function (string $t) use ($makeOrder, $payStub, $stub, $money): array {
         $order = $makeOrder($t, 100.0);
@@ -664,20 +710,20 @@ $states = [
     'K6a books-refused gateway_moved row (id)' => static function (string $t) use ($makeOrder, $payStub, $stub, $money): array {
         $order = $makeOrder($t, 100.0);
         $pay = $payStub($order, $t, 100.0);
-        $cb = PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('50.00'), options: ['transaction_id' => 'cb-' . $t]);
+        $stub->disputeLost($pay, 'cb-' . $t, $money('50.00'));
         $kept = $stub->moved($pay, $money('60.00'), ['gateway_moved' => true, 'transaction_id' => 'p-' . $t]);
 
         return ['order' => $order, 'pay' => $pay, 'row' => (int) $kept['refund_id'], 'id' => 'p-' . $t, 'figure' => '60.00', 'kind' => 'settled', 'key' => null, 'keyed' => false, 'bare' => false, 'holdApart' => true,
-            'collect' => static fn () => PaymentLedger::recordReversal(rowId: (int) $cb['row_id'], options: ['transaction_id' => 'won-' . $t])];
+            'collect' => static fn () => $stub->disputeWon($pay, 'cb-' . $t)];
     },
     'K6b books-refused gateway_moved row (bare)' => static function (string $t) use ($makeOrder, $payStub, $stub, $money): array {
         $order = $makeOrder($t, 100.0);
         $pay = $payStub($order, $t, 100.0);
-        $cb = PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('50.00'), options: ['transaction_id' => 'cb-' . $t]);
+        $stub->disputeLost($pay, 'cb-' . $t, $money('50.00'));
         $kept = $stub->moved($pay, $money('60.00'), ['gateway_moved' => true]);
 
         return ['order' => $order, 'pay' => $pay, 'row' => (int) $kept['refund_id'], 'id' => null, 'figure' => '60.00', 'kind' => 'settled', 'key' => null, 'keyed' => false, 'bare' => true, 'figureNamed' => true, 'holdApart' => true,
-            'collect' => static fn () => PaymentLedger::recordReversal(rowId: (int) $cb['row_id'], options: ['transaction_id' => 'won-' . $t])];
+            'collect' => static fn () => $stub->disputeWon($pay, 'cb-' . $t)];
     },
     'K7a H-kept row (id)' => static function (string $t) use ($makeOrder, $payStandard, $stub, $money): array {
         $order = $makeOrder($t, 100.0);
@@ -719,12 +765,12 @@ $states = [
         $r = $stub->reserve($pay, $money('30.00'));
         $key = (string) PaymentLedger::refundReservation((int) $r['reservation'])['key'];
         PaymentLedger::releaseRefund(reservationId: (int) $r['reservation'], reason: 'p262: the provider declined it', options: ['plugin' => 'p262stub']);
-        $cb = PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('95.00'), options: ['transaction_id' => 'cb-' . $t]);
+        $stub->disputeLost($pay, 'cb-' . $t, $money('95.00'));
         $kept = $stub->moved($pay, $money('30.00'), ['gateway_moved' => true, 'request_key' => $key]);
 
         return ['order' => $order, 'pay' => $pay, 'row' => (int) $kept['refund_id'], 'id' => null, 'figure' => '30.00', 'kind' => 'settled', 'key' => $key, 'keyed' => true, 'bare' => false,
             'keyedOne' => true, 'holdApart' => true,
-            'collect' => static fn () => PaymentLedger::recordReversal(rowId: (int) $cb['row_id'], options: ['transaction_id' => 'won-' . $t])];
+            'collect' => static fn () => $stub->disputeWon($pay, 'cb-' . $t)];
     },
     'K9b beyondDecision row (id)' => static function (string $t) use ($makeOrder, $payStub, $stub, $money): array {
         $order = $makeOrder($t, 100.0);
@@ -732,12 +778,12 @@ $states = [
         $r = $stub->reserve($pay, $money('30.00'));
         $key = (string) PaymentLedger::refundReservation((int) $r['reservation'])['key'];
         PaymentLedger::releaseRefund(reservationId: (int) $r['reservation'], reason: 'p262: the provider declined it', options: ['plugin' => 'p262stub']);
-        $cb = PaymentLedger::recordChargeback(paymentId: $pay, amount: $money('95.00'), options: ['transaction_id' => 'cb-' . $t]);
+        $stub->disputeLost($pay, 'cb-' . $t, $money('95.00'));
         $kept = $stub->moved($pay, $money('30.00'), ['gateway_moved' => true, 'request_key' => $key, 'transaction_id' => 'p-' . $t]);
 
         return ['order' => $order, 'pay' => $pay, 'row' => (int) $kept['refund_id'], 'id' => 'p-' . $t, 'figure' => '30.00', 'kind' => 'settled', 'key' => $key, 'keyed' => true, 'bare' => false,
             'holdApart' => true,
-            'collect' => static fn () => PaymentLedger::recordReversal(rowId: (int) $cb['row_id'], options: ['transaction_id' => 'won-' . $t])];
+            'collect' => static fn () => $stub->disputeWon($pay, 'cb-' . $t)];
     },
     // ownRow(): another provider refund (Q 20.00) kept on its own row beside a reservation held under P (the payment
     // cancelled meanwhile). The row is Q's, not the request's: a word under the key is about the reservation.
@@ -1210,6 +1256,8 @@ foreach ($after as $t => $count) {
 }
 
 $check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X2] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";
 

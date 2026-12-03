@@ -259,10 +259,15 @@ $teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated
 
     // 2026-10-05: the price index keys a slot by the SET of pricing groups its customers hold (owner ruling w27-listing-price-two-pricing-groups A):
     // the rows of every set that names one of the fixture groups.
+    // The index keeps its rows by context, and a context names its set, found by the SHA-1 of its list: the contexts
+    // of every such set go with their rows and their rows' discounts, then the sets.
     if ($fixtureGroups !== []) {
-        // 2026-10-06 (INDEX-ASYNC): the index is keyed by the set's id, a set found by the SHA-1 of its list; a sync only asks for a new set, the scheduled task's preparer prepares it.
         $namesOne = implode(' OR ', array_map(static fn (int $g): string => 'FIND_IN_SET(' . $g . ', group_list)', $fixtureGroups));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE group_set_id IN (SELECT id FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne . ')')->execute());
+        $fixtureSets = "SELECT id FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne;
+        $fixtureContexts = "SELECT id FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')';
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index_discounts` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')')->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne)->execute());
     }
     $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'user_usergroup_map` WHERE user_id IN (' . (int) $customerId . ', ' . (int) $operatorId . ')')->execute());
@@ -2225,26 +2230,40 @@ if ($memberId > 0) {
         // One more minor unit against the note this leg settled in full is
         // refused there, and nothing is written. The ledger's warnings go to
         // the orders log.
+        // The ledger queues its sentence for staff screens only, the
+        // administrator and the API, never on a storefront request: the write
+        // runs as the administrator application here, which shares this run's
+        // language, and the site application is put back after it. Staff read
+        // the note's own sentence, what it has left to refund.
         $ceilingMark  = $logSize($ordersLog);
-        $app->getMessageQueue(true);
-        $pastCeiling  = \Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger::create([
-            'id_order'           => (int) $ceilingOrder->id,
-            'id_document'        => (int) $paidNote->id,
-            'payment_type'       => 'refund',
-            'transaction_status' => 'completed',
-            'amount'             => 0.01,
-            'id_payment_method'  => $anyPaymentMethod,
-            'payment_method'     => 'payment-amount-suite',
-            'transaction_id'     => 'PASCN15B' . (int) $paidNote->id,
-        ]);
+        $staffApp     = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+        $staffApp->loadLanguage($app->getLanguage());
+        $staffApp->getMessageQueue(true);
+        Factory::$application = $staffApp;
+
+        try {
+            $pastCeiling  = \Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger::create([
+                'id_order'           => (int) $ceilingOrder->id,
+                'id_document'        => (int) $paidNote->id,
+                'payment_type'       => 'refund',
+                'transaction_status' => 'completed',
+                'amount'             => 0.01,
+                'id_payment_method'  => $anyPaymentMethod,
+                'payment_method'     => 'payment-amount-suite',
+                'transaction_id'     => 'PASCN15B' . (int) $paidNote->id,
+            ]);
+            $ceilingShown = implode("\n", array_map('strval', array_column($staffApp->getMessageQueue(true), 'message')));
+        } finally {
+            Factory::$application = $app;
+        }
+
         $ceilingLine  = $logSince($ordersLog, $ceilingMark);
-        $ceilingShown = implode("\n", array_map('strval', array_column($app->getMessageQueue(true), 'message')));
 
         check('6c.15b A REFUND PAST THE NOTE\'S CEILING IS REFUSED NAMING THE CUSTOMER\'S CREDIT ACCOUNT, NEVER THE WALLET, IN THE LOG AND ON THE SCREEN; NOTHING IS WRITTEN', [
             (int) $pastCeiling,
             str_contains($ceilingLine, "would pay credit note #" . (int) $paidNote->id . ' twice'),
             str_contains($ceilingLine, "already returned to the customer's credit account and through the gateway"),
-            str_contains($ceilingShown, 'already returned to the customer&#039;s credit account and through the gateway'),
+            str_contains($ceilingShown, 'went back to the customer&#039;s credit account and through the gateway'),
             preg_match('/wallet/i', $ceilingLine . $ceilingShown),
             $eight(\Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger::settledRefundForDocument((int) $paidNote->id)),
         ], [0, true, true, true, 0, '10.00000000']);
@@ -2380,10 +2399,12 @@ if ($memberId > 0) {
         } else {
             // The clawback: the note is voided through the issuer, which takes
             // back what the wallet received for it inside its own transaction.
+            // The issuer asks the actor for Sales Documents: Change State, so the
+            // void is the run's Super User's; a guest is refused before anything moves.
             $heldVoided = $attempt(static fn () => \Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer::void(
                 documentId: (int) $heldNote->id,
                 reason:     'payment-amount-suite: 6c.15 the note of a blocked account is voided',
-                actorId:    0,
+                actorId:    $memberId,
             ));
             $heldAfterVoid = [
                 (int) $db->setQuery("SELECT status FROM `{$p}alfa_documents` WHERE id = " . (int) $heldNote->id)->loadResult(),
@@ -2625,7 +2646,7 @@ if ($memberId > 0) {
             // order holds and by nothing else.
             $waitingOrderIn = static function (string $tag) use (
                 $db, $eur, $waitingUserId, $quietStatusId, $items, $anyPaymentMethod, $invoiceSeries, $invoiceLines,
-                $paymentsLog, $logSize, $logSince, &$created, &$waitingOrders, &$documentsCreated
+                $paymentsLog, $logSize, $logSince, $memberId, &$created, &$waitingOrders, &$documentsCreated
             ): object {
                 $made = OrderCreator::create(draft: [
                     'id_user'           => $waitingUserId,
@@ -2664,6 +2685,8 @@ if ($memberId > 0) {
 
                 // No stock moves for any document of this arm: the order
                 // claimed none, and its line names a catalogue product.
+                // The issuer asks the actor for Sales Documents: Create: the
+                // run's Super User issues it, as staff do from the order screen.
                 $invoice = DocumentIssuer::issue(
                     draft: [
                         'doc_type'   => DocumentHelper::TYPE_INVOICE,
@@ -2675,6 +2698,7 @@ if ($memberId > 0) {
                     ],
                     manageTransaction: true,
                     applyStockEffect:  false,
+                    actor:             new User($memberId),
                 );
                 $documentsCreated[] = (int) $invoice->id;
 
@@ -2700,7 +2724,7 @@ if ($memberId > 0) {
             // a draft never answered is refused inside a transaction. $at, when
             // given, is told when the lock is asked for ('asked') and when it is
             // held ('locked').
-            $numberNote = static function (object $order, float $units, ?string $destination, ?callable $at = null) use ($db, $creditSeries, &$documentsCreated): array {
+            $numberNote = static function (object $order, float $units, ?string $destination, ?callable $at = null) use ($db, $creditSeries, $memberId, &$documentsCreated): array {
                 $answer = ['doc' => 0, 'number' => '', 'refused' => ''];
 
                 try {
@@ -2724,7 +2748,7 @@ if ($memberId > 0) {
                     $base     = $unlocked->draft + $named;
                     $answered = DocumentIssuer::beforeIssue(draft: $base);
 
-                    $document = DocumentIssuer::envelope(work: static function () use ($db, $order, $input, $destination, $named, $base, $answered, $at): object {
+                    $document = DocumentIssuer::envelope(work: static function () use ($db, $order, $input, $destination, $named, $base, $answered, $at, $memberId): object {
                         if ($at !== null) {
                             $at('asked');
                         }
@@ -2764,10 +2788,13 @@ if ($memberId > 0) {
                             throw new \RuntimeException('the credit changed under the lock after onDocumentBeforeIssue answered it');
                         }
 
+                        // Issued as the run's Super User, who holds Sales
+                        // Documents: Create, as a credit screen's operator does.
                         return DocumentIssuer::issue(
                             draft:             $answered,
                             manageTransaction: false,
                             applyStockEffect:  false,
+                            actor:             new User($memberId),
                         );
                     });
 
@@ -2841,10 +2868,12 @@ if ($memberId > 0) {
             $poolOf    = static fn (object $order): string => $eight(PaymentLedger::refundableNow(orderId: (int) $order->id)->getAmount());
             $landedOf  = static fn (int $documentId): string => $eight(CustomerCreditLedger::creditNoteNet($documentId));
             $settledOf = static fn (int $documentId): string => $eight(PaymentLedger::settledRefundForDocument($documentId));
+            // Voided by the run's Super User: the issuer asks the actor for Sales
+            // Documents: Change State and refuses a guest.
             $voidNote  = static fn (int $documentId, string $why): string => $attempt(static fn () => DocumentIssuer::void(
                 documentId: $documentId,
                 reason:     'payment-amount-suite: 6c.16 ' . $why,
-                actorId:    0,
+                actorId:    $memberId,
             ));
 
             // Added 2026-10-01 (P-W4 fix pass, review PW4-R2): what a note is
@@ -3055,6 +3084,7 @@ if ($memberId > 0) {
                 ],
                 manageTransaction: true,
                 applyStockEffect:  false,
+                actor:             new User($memberId),
             ));
             $badCredit   = $numberNote($orderF, 1.0, 'bank_transfer');
             $emptyCredit = $numberNote($orderF, 1.0, '');
@@ -4099,17 +4129,49 @@ $operatorPrice->value        = (float) $publicRow->value / 3.0;
 $operatorPrice->usergroup_id = $operatorGroupId;
 $db->insertObject('#__alfa_items_prices', $operatorPrice, 'id');
 
-(new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService())->syncItem((int) $items[0]);
-// 2026-10-06 (INDEX-ASYNC): the index is keyed by the set's id, a set found by the SHA-1 of its list; a sync only asks for a new set, the scheduled task's preparer prepares it.
-(new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService())->prepareGroupSets(seconds: 3600.0, wait: 60);
+// The index keeps its rows by context: a currency class, a place class and a set of pricing groups, the set found by
+// the SHA-1 of its list. A sync only asks for the contexts of a new set and queues their price.set.prepare jobs; until a
+// context is prepared readers do not read it. The contexts of the two new sets are prepared here, in this process,
+// which holds the copy of the group tree the two groups live in, chunk by chunk as the job prepares them; the last
+// chunk marks the context prepared and switches it live.
+$indexSync = new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService();
+$indexSync->syncItem((int) $items[0]);
+$waitingContexts = array_map('intval', $db->setQuery(
+    "SELECT c.id FROM `{$p}alfa_price_contexts` AS c
+      INNER JOIN `{$p}alfa_price_group_sets` AS s ON s.id = c.group_set_id
+      WHERE c.prepared_at IS NULL AND (FIND_IN_SET(" . (int) $groupId . ', s.group_list) OR FIND_IN_SET(' . (int) $operatorGroupId . ', s.group_list))
+      ORDER BY c.id',
+)->loadColumn() ?: []);
+
+foreach ($waitingContexts as $waitingContext) {
+    do {
+        $preparation = $indexSync->prepareContextChunk(contextId: $waitingContext, limit: 200);
+    } while ($preparation['state'] === 'chunk');
+
+    if ($preparation['state'] === 'failed') {
+        echo '  note the preparation of price context ', $waitingContext, ' failed: ', ($preparation['failure'] ?? null)?->getMessage() ?? 'no reason given', "\n";
+    }
+}
 
 // 2026-10-05: the price index keys a slot by the SET of pricing groups its customers hold (owner ruling w27-listing-price-two-pricing-groups A):
 // the customer and the operator each hold one, their own group; the public slot holds none.
+// A slot is read where the storefront reads it: the context PriceIndexSyncService::readContext() answers for a
+// visitor placed in that group alone, in the shop's currency. A group's slot counts only when that context is the
+// group's own and live (ready), so another set's prices read in its place never pass for the group's. The public
+// slot is whatever an anonymous visitor reads.
 $slot = static function (int $usergroup) use ($db, $p, $items, $currency): float {
+    $read = \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService::readContext(
+        context: \Alfa\Component\Alfa\Site\Service\Pricing\PriceContext::forIndex(currencyId: $currency, placeId: 0, usergroupId: $usergroup),
+    );
+
+    if ($read === null || ($usergroup > 0 && !$read['ready'])) {
+        return 0.0;
+    }
+
     return (float) $db->setQuery(
         "SELECT final_price FROM `{$p}alfa_items_price_index`
-          WHERE item_id = " . (int) $items[0] . " AND currency_id = {$currency}
-            AND group_set_id = (SELECT id FROM `{$p}alfa_price_group_sets` WHERE digest = SHA1(" . $db->quote($usergroup > 0 ? (string) $usergroup : '') . ")) ORDER BY valid_from DESC LIMIT 1",
+          WHERE context_id = " . (int) $read['context'] . ' AND item_id = ' . (int) $items[0] . ' AND combination_id = 0
+          ORDER BY valid_from DESC LIMIT 1',
     )->loadResult();
 };
 

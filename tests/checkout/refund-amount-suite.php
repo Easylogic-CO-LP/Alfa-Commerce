@@ -54,10 +54,15 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeWriter;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -205,10 +210,14 @@ $shopCurrency = Currency::getDefault();
 // disposable user of this run, made once the teardown is registered (below).
 $memberId     = 0;
 $memberMade   = 0;
-$itemId       = (int) $db->setQuery(
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read.
+$shopItemId   = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId       = 0;
 $quietStatus  = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_orders_statuses`
       WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -264,8 +273,12 @@ $userInfoMark          = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `
 $walletMark            = (int) $db->setQuery(
     "SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`",
 )->loadResult();
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since                 = DelayedRuns::since(db: $db);
 
 $teardown = static function () use (
+    $since,
     &$db,
     &$p,
     &$created,
@@ -351,6 +364,9 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ')')->execute());
     }
 
+    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
+    $guarded(static fn () => OwnProduct::cleanup(db: $db));
+
     // OWNERSHIP IS THE INTERSECTION OF TWO FACTS. "Named on an order I created"
     // alone deletes a shopper's pre-existing address (UserInfoHelper REUSES it);
     // "newer than my mark" alone deletes a concurrent run's row.
@@ -424,6 +440,9 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . (int) $memberMade)->execute());
     }
 
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
+
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
 };
@@ -443,6 +462,9 @@ $memberId = $memberMade;
 if ($memberMade > 0) {
     $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, 2)")->execute();
 }
+
+// The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'ras' . bin2hex(random_bytes(4))) : 0;
 
 // ═══ fixtures ═══════════════════════════════════════════════════════════════
 
@@ -724,7 +746,7 @@ $check('[L5] one minor unit over the remainder is REFUSED, not capped',
 $check('[L5] …by the remainder cap, not the order pool',
     [
         str_contains($L['result']['reason'] ?? '', 'refundable remainder on payment #'),
-        str_contains($L['result']['reason'] ?? '', 'refundable — store credit'),
+        str_contains($L['result']['reason'] ?? '', 'refundable; store credit'),
     ],
     [true, false]);
 
@@ -1033,7 +1055,7 @@ $pageButtons = static function (string $html): array {
     preg_match_all('/<button\b([^>]*)>(.*?)<\/button>/s', $html, $found, PREG_SET_ORDER);
 
     return array_map(static fn (array $b): array => [
-        'does'  => str_contains($b[1], 'data-alfa-reload') ? 'reload' : (str_contains($b[1], 'data-alfa-close') ? 'close' : 'other'),
+        'does'  => str_contains($b[1], 'data-action-reload') ? 'reload' : (str_contains($b[1], 'data-action-close') ? 'close' : 'other'),
         'label' => trim(html_entity_decode(strip_tags($b[2]), ENT_QUOTES, 'UTF-8')),
     ], $found);
 };
@@ -1051,7 +1073,7 @@ $refusalNotice = [
 $readRefusal = static fn (array $page, string $key, string $actionId): array => [
     'thrown'     => $page['thrown'],
     'says'       => Text::_($key) !== $key && str_contains($page['html'], htmlspecialchars(Text::_($key), ENT_QUOTES, 'UTF-8')),
-    'error_card' => str_contains($page['html'], 'alfa-action-notice__card--error'),
+    'error_card' => str_contains($page['html'], 'action-notice__card--error'),
     // The operator is never shown the action's internal id.
     'no_ids'     => !str_contains($page['html'], $actionId),
     'buttons'    => $pageButtons($page['html']),
@@ -1106,7 +1128,7 @@ $V = $isolated(static function () use ($actionPage, $readRefusal, $pageButtons, 
     $second = $actionPage($fields);
 
     return [
-        'first'  => [$first['thrown'], str_contains($first['html'], 'alfa-action-notice__card--ok'), $pageButtons($first['html'])],
+        'first'  => [$first['thrown'], str_contains($first['html'], 'action-notice__card--ok'), $pageButtons($first['html'])],
         'second' => $readRefusal($second, 'COM_ALFA_ACTION_REFUSED_REPEATED', 'credit_refund_partial_do'),
         'rows'   => $refundFacts($creditPaymentId)['rows'],
         'sum'    => $refundFacts($creditPaymentId)['sum'],
@@ -1157,13 +1179,13 @@ if ($standardShipmentMethod <= 0) {
 }
 
 // ── [V4] OK on the notice reaches the order screen ──────────────────────────
-// The notice's button is data-alfa-reload; action-page.js turns that click into
+// The notice's button is data-action-reload; action-page.js turns that click into
 // the frame message, and the order screen's listener closes the frame and
 // reloads. The gate host has no browser, so the two scripts are read.
 $pageJs  = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/action-page.js');
 $frameJs = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/actions.js');
 $check('[V4] ★ OK posts alfa:action-frame with reload, and the order screen closes the frame and reloads on it', [
-    'click'   => (bool) preg_match("/hasAttribute\\('data-alfa-reload'\\)\\) \\{\\s*AlfaAction\\.reload\\(\\);/", $pageJs),
+    'click'   => (bool) preg_match("/hasAttribute\\('data-action-reload'\\)\\) \\{\\s*AlfaAction\\.reload\\(\\);/", $pageJs),
     'reload'  => (bool) preg_match('/reload: function \\(\\) \\{\\s*this\\.close\\(true\\);/', $pageJs),
     'message' => str_contains($pageJs, "{ messageType: 'alfa:action-frame', reload: !!reload }"),
     'opener'  => (bool) preg_match("/if \\(msg\\.messageType !== 'alfa:action-frame'\\) \\{ return; \\}[\\s\\S]*?inst\\.hide\\(\\);[\\s\\S]*?if \\(msg\\.reload\\) \\{/", $frameJs),
@@ -1179,7 +1201,7 @@ $check('[V4] ★ OK posts alfa:action-frame with reload, and the order screen cl
  */
 $refundForm = static function (int $paymentId) use ($actionPage): array {
     $page = $actionPage(['group' => 'alfa-payments', 'payment_id' => $paymentId, 'action' => 'credit_refund_partial']);
-    $tag  = preg_match('/<input\b[^>]*\bid="alfa-credit-refund-amount"[^>]*>/s', $page['html'], $m) ? $m[0] : '';
+    $tag  = preg_match('/<input\b[^>]*\bid="credit-refund-amount"[^>]*>/s', $page['html'], $m) ? $m[0] : '';
     $attr = static fn (string $name): ?string => preg_match('/\s' . $name . '="([^"]*)"/', $tag, $a) ? $a[1] : null;
 
     return [
@@ -1533,23 +1555,47 @@ $check('[P2] (p262 r3) the Standard plugin\'s wrapper refuses a payment that is 
 // refundFormMaximum(), and every refund it sends refuses a non-positive amount
 // first. Viva refuses a typed partial that is missing or not positive, and
 // every refund passes its wire check, which answers null below one minor unit.
-// Each guard must occur exactly once in its file.
-$cardlinkSource = SourceFile::read(JPATH_BASE . '/plugins/alfa-payments/cardlink/src/Extension/Cardlink.php');
-$vivaSource     = SourceFile::read(JPATH_BASE . '/plugins/alfa-payments/viva/src/Extension/Viva.php');
-$guardOnce      = static fn (string $source, string $guard): bool => substr_count($source, $guard) === 1;
-$check('[P3] the extra gateways still refuse a non-positive amount before calling the ledger or the provider', [
-    'cardlink partial form'   => $guardOnce($cardlinkSource, 'if ($amount === null || !$amount->isPositive() || $amount->greaterThan($maximum)) {'),
-    'cardlink every refund'   => $guardOnce($cardlinkSource, 'if (!$amount->isPositive()) {'),
-    'viva typed partial'      => $guardOnce($vivaSource, 'if ($partial && ($asked === null || !$asked->isPositive())) {'),
-    'viva wire check'         => $guardOnce($vivaSource, 'if ($this->vivaWire(amount: $asked) === null) {'),
-    'viva wire refuses below' => $guardOnce($vivaSource, 'return $wire >= 1 ? $wire : null;'),
-], [
-    'cardlink partial form'   => true,
-    'cardlink every refund'   => true,
-    'viva typed partial'      => true,
-    'viva wire check'         => true,
-    'viva wire refuses below' => true,
-]);
+// Each guard must occur exactly once in its file. Neither gateway ships with the
+// component: each is pinned where it is installed, and one that is not is named
+// as skipped, never read as a pass.
+$guardOnce  = static fn (string $source, string $guard): bool => substr_count($source, $guard) === 1;
+$extraGuards = [
+    'cardlink' => [
+        'file'   => JPATH_BASE . '/plugins/alfa-payments/cardlink/src/Extension/Cardlink.php',
+        'guards' => [
+            'cardlink partial form' => 'if ($amount === null || !$amount->isPositive() || $amount->greaterThan($maximum)) {',
+            'cardlink every refund' => 'if (!$amount->isPositive()) {',
+        ],
+    ],
+    'viva' => [
+        'file'   => JPATH_BASE . '/plugins/alfa-payments/viva/src/Extension/Viva.php',
+        'guards' => [
+            'viva typed partial'      => 'if ($partial && ($asked === null || !$asked->isPositive())) {',
+            'viva wire check'         => 'if ($this->vivaWire(amount: $asked) === null) {',
+            'viva wire refuses below' => 'return $wire >= 1 ? $wire : null;',
+        ],
+    ],
+];
+$extraFound = [];
+
+foreach ($extraGuards as $gateway => $pin) {
+    if (!is_file($pin['file'])) {
+        $skipped('[P3] the ' . $gateway . ' gateway\'s refund guards', 'the ' . $gateway . ' payment plugin is not installed here');
+
+        continue;
+    }
+
+    $source = SourceFile::read($pin['file']);
+
+    foreach ($pin['guards'] as $label => $guard) {
+        $extraFound[$label] = $guardOnce($source, $guard);
+    }
+}
+
+if ($extraFound !== []) {
+    $check('[P3] the extra gateways still refuse a non-positive amount before calling the ledger or the provider',
+        $extraFound, array_fill_keys(array_keys($extraFound), true));
+}
 
 // ONE DECISION, ONE POST (2026-09-25). A refund popup that calls
 // AlfaAction.run() from its own script got three provider refunds from three
@@ -1660,8 +1706,10 @@ $check('[SA1] ★ a completed refund row is offered neither Refund nor Partial r
 // nothing), so the order's pool alone kept Refund on offer while another payment
 // still held money, and every click was refused: the payment's own remainder
 // decides too (review finding R4, 2026-09-25).
+// A chargeback is booked only by its dispute's decision: staff record the bank's case on the payment by hand, for the
+// whole payment, then record that the bank decided it for the customer, which books the chargeback row.
 $saOrderId = $makeOrder((int) $shopCurrency->getId(), 150.0);
-$SA3 = $pluginIsolated(static function () use ($app, $saOrderId, $methodId, $shopCurrency): array {
+$SA3 = $pluginIsolated(static function () use ($app, $db, $p, $eight, $saOrderId, $methodId, $shopCurrency, $superId): array {
     $newPayment = static fn (float $amount, string $tag): int => (int) PaymentLedger::create([
         'id_order'           => $saOrderId,
         'payment_type'       => 'payment',
@@ -1673,11 +1721,17 @@ $SA3 = $pluginIsolated(static function () use ($app, $saOrderId, $methodId, $sho
     ]);
     $chargedBack = $newPayment(100.0, 'A');
     $other       = $newPayment(50.0, 'B');
-    $chargeback  = PaymentLedger::recordChargeback(
-        paymentId: $chargedBack,
-        amount: Money::of(100.0, $shopCurrency),
-        options: ['transaction_id' => 'RAS-SA1-CB-' . $saOrderId],
-    );
+    $staff       = DisputeWriter::staff(user: new User($superId));
+    $opened      = DisputeLedger::for(paymentId: $chargedBack, reference: '', writer: $staff)
+        ->open()
+        ->amount(amount: number_format(100.0, $shopCurrency->getDecimalPlaces(), '.', ''), currency: $shopCurrency->getCode())
+        ->save();
+    $lost        = DisputeLedger::load(disputeId: $opened->disputeId, writer: $staff)->lost()->save();
+    $chargeback  = $db->setQuery(
+        "SELECT COUNT(*) AS c, COALESCE(SUM(ABS(amount)), 0) AS s FROM `{$p}alfa_order_payments`
+          WHERE id_refunded_payment = {$chargedBack} AND payment_type = 'chargeback' AND transaction_status = 'completed'
+            AND id_dispute = " . (int) $opened->disputeId,
+    )->loadAssoc() ?: [];
 
     $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
     $order = $model->getItem($saOrderId);
@@ -1688,7 +1742,7 @@ $SA3 = $pluginIsolated(static function () use ($app, $saOrderId, $methodId, $sho
 
     return [
         'setup'         => [
-            $chargeback['outcome'] ?? '',
+            [$opened->kind, $lost->kind, (int) ($chargeback['c'] ?? 0), $eight($chargeback['s'] ?? 0)],
             PaymentLedger::refundableRemainder($chargedBack)->isPositive(),
             PaymentLedger::refundableNow($saOrderId)->isPositive(),
             (string) $model->getPaymentData($chargedBack)?->transaction_status,
@@ -1700,7 +1754,7 @@ $SA3 = $pluginIsolated(static function () use ($app, $saOrderId, $methodId, $sho
 $check('[SA1] (iii) ★ a payment the bank took back in full is offered neither Refund nor Partial refund while the order still holds money on another payment, which still is (non-vacuous: the order can give money back)',
     $SA3,
     [
-        'setup'         => [PaymentLedger::OUTCOME_RECORDED, false, true, 'completed'],
+        'setup'         => [[DisputeVerdict::WRITTEN, DisputeVerdict::WRITTEN, 1, $eight(100.0)], false, true, 'completed'],
         'charged back'  => [],
         'other payment' => ['refund', 'refund_partial'],
     ]);
@@ -1755,6 +1809,8 @@ foreach ($after as $table => $count) {
 
 $check('[X1] the suite destroyed nothing that was there before it', $destroyed, []);
 $check('[X1] the suite left nothing behind', $leftBehind, []);
+$check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 // Re-authored 2026-10-06 (PDO-FIX). This pinned that the plugin path had
 // COMMITTED its claim, which it did only because the plugin's first log write

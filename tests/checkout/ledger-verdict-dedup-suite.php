@@ -36,8 +36,10 @@
  * already waiting on the lock, so the only check that can see it is the one
  * made under the lock.
  *
- * Every row it creates hangs off one disposable order and is removed on every
- * exit path, including the order's inventory operations; it censuses itself.
+ * Every row it creates hangs off one disposable guest order or the product of
+ * its own that order names (harness/OwnProduct.php, no stock), and is removed
+ * on every exit path, including the order's inventory operations; it censuses
+ * itself.
  *
  * Run against a real install, as the site user:
  *
@@ -73,6 +75,8 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
+use Joomla\CMS\Log\Log;
+use Joomla\CMS\Log\LogEntry;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
@@ -81,6 +85,8 @@ use Joomla\Session\SessionInterface;
 // session table, which no census counts. It is removed when the run ends.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -198,11 +204,14 @@ $before = $census();
 
 // ── what the fixtures need ─────────────────────────────────────────────────
 $shopCurrency = Currency::getDefault();
-$memberId     = (int) $db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id")->loadResult();
-$itemId       = (int) $db->setQuery(
+// The order's line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
+// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
+// only read. The order is a guest's, so no customer account of the shop is named.
+$shopItemId   = (int) $db->setQuery(
     "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
+$itemId       = 0;
 $quietStatus  = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_orders_statuses`
       WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -228,8 +237,11 @@ $config = Factory::getApplication()->getConfig();
 $torn         = false;
 $ownedOrders  = [];
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since        = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$torn, $transactionDepth): void {
+$teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$torn, $transactionDepth, $since): void {
     if ($torn) {
         return;
     }
@@ -272,6 +284,8 @@ $teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$
 
         $statements[] = "DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})";
         $statements[] = "DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})";
+        // The work the orders' writes owed after their commit, kept as tasks about each order.
+        $statements[] = "DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})";
 
         $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $orders));
         $statements[] = "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})";
@@ -293,17 +307,30 @@ $teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$
         }
     }
 
+    // The run's product, after the order that named it: its rows, its stock ledger and its location, by their ids.
+    try {
+        OwnProduct::cleanup(db: $db);
+    } catch (\Throwable $e) {
+        echo '  teardown: the run\'s product: ', $e->getMessage(), "\n";
+    }
+
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
+
     $torn = true;
 };
 
 register_shutdown_function($teardown);
 
-$fixturesReady = $memberId > 0 && $itemId > 0 && $quietStatus > 0 && $methodId > 0;
+// The product of the run's own that the fixture order names: it sells and moves no stock (no stock of its own).
+$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'lvd' . bin2hex(random_bytes(4))) : 0;
+
+$fixturesReady = $itemId > 0 && $quietStatus > 0 && $methodId > 0;
 
 if (!$fixturesReady) {
     echo "  FAIL [F0] fixtures: this install cannot host the suite\n";
     echo '    got  ', json_encode([
-        'member' => $memberId, 'item' => $itemId, 'quiet_status' => $quietStatus,
+        'item' => $itemId, 'quiet_status' => $quietStatus,
         'standard_method_without_status_maps' => $methodId,
     ]), "\n";
     echo "    want every value above to be positive\n";
@@ -316,8 +343,8 @@ if (!$fixturesReady) {
 
 // ═══ fixtures ═══════════════════════════════════════════════════════════════
 $made = OrderCreator::create(draft: [
-    'id_user'           => $memberId,
-    'customer_is_guest' => 0,
+    'id_user'           => 0,
+    'customer_is_guest' => 1,
     'customer_name'     => 'Ledger Verdict',
     'customer_email'    => 'ledger.verdict@example.test',
     'id_currency'       => (int) $shopCurrency->getId(),
@@ -578,12 +605,16 @@ $check(
     [$verdictId, 'LG V8 ' . $run, 'after the order'],
 );
 
-// ── [V9] the side effects of a payload write run after its commit ──────────
+// ── [V9] a payload opens no transaction around its write ──────────────────
 // Status automation, entitlements and document auto-issue call plugin code,
 // and plugin code that throws or opens its own transaction must not reach a
-// payment write that is still open. The change-diff activity row is written
-// in the same post-commit block, so the transaction depth at its INSERT says
-// where that block ran.
+// payment write that is still open. The write owes that work as background
+// tasks, run once the outermost transaction has committed, and its change-diff
+// activity row commits with the write, inside the write's own transaction. A
+// payload merged in a transaction of its own put the write, and the work after
+// it, one level deeper, inside a transaction still open. So the depth at the
+// activity row's INSERT of a write with a payload must be the depth of the same
+// write without one.
 
 /**
  * Run a call with a hook on every activity-row INSERT this connection makes.
@@ -626,11 +657,25 @@ $recordDepth     = static function () use (&$depthAtActivity, $transactionDepth)
     $depthAtActivity[] = $transactionDepth();
 };
 
-$plainSaved = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
+$plainBare = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
+    ->note('LG V9 plain bare ' . $run)
+    ->save());
+$plainBareDepths = $depthAtActivity;
+
+$depthAtActivity = [];
+$plainSaved      = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
     ->note('LG V9 plain ' . $run)
     ->pluginData(['v9' => 'plain'])
     ->save());
 $plainDepths = $depthAtActivity;
+
+$depthAtActivity = [];
+$armedBare       = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
+    ->expectStatus(PaymentLedger::STATUS_COMPLETED)
+    ->note('LG V9 armed bare ' . $run)
+    ->bookkeeping()
+    ->save());
+$armedBareDepths = $depthAtActivity;
 
 $depthAtActivity = [];
 $armedSaved      = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
@@ -641,9 +686,18 @@ $armedSaved      = $onActivityInsert($recordDepth, static fn (): int|false => Pa
     ->save());
 $armedDepths = $depthAtActivity;
 
-$check('[V9] non-vacuous: both writes landed and each logged its change', [$plainSaved, $armedSaved, \count($plainDepths), \count($armedDepths)], [$verdictId, $verdictId, 1, 1]);
-$check('[V9] a save() with a payload runs its side effects after the commit', $plainDepths, [0]);
-$check('[V9] and so does a compare-and-set save() with a payload', $armedDepths, [0]);
+$check(
+    '[V9] non-vacuous: all four writes landed and each logged its change',
+    [$plainBare, $plainSaved, $armedBare, $armedSaved, \count($plainBareDepths), \count($plainDepths), \count($armedBareDepths), \count($armedDepths)],
+    [$verdictId, $verdictId, $verdictId, $verdictId, 1, 1, 1, 1],
+);
+$check(
+    '[V9] non-vacuous: without a payload the activity row commits with the write, inside its own transaction',
+    [($plainBareDepths[0] ?? 0) > 0, ($armedBareDepths[0] ?? 0) > 0],
+    [true, true],
+);
+$check('[V9] a save() with a payload writes at the depth of the same save() without one: no transaction of its own around the write', $plainDepths, $plainBareDepths);
+$check('[V9] and so does a compare-and-set save() with a payload', $armedDepths, $armedBareDepths);
 
 // ── [V10] a verdict with nothing left to change is not a lost race ─────────
 // A redelivered webhook stages the payload it already stored. The conditional
@@ -1245,10 +1299,19 @@ $check('[D16] ★ a genuine booking under a cancelled row\'s reference writes a 
     [true, PaymentLedger::OUTCOME_OK, true]);
 
 // ── [D17] a failed row cannot come back under a reference another owns ─────
-$app->getMessageQueue(true);
+// The ledger writes why it refused to the orders log (com_alfa.orders); on a
+// storefront request it queues no message, so the reason is read in the log.
+$ordersLog = [];
+Log::addLogger(
+    ['logger' => 'callback', 'callback' => static function (LogEntry $entry) use (&$ordersLog): void {
+        $ordersLog[] = (string) $entry->message;
+    }],
+    Log::ALL,
+    ['com_alfa.orders'],
+);
 $revivedF = PaymentLedger::update($rowF, ['id_order' => $orderId, 'transaction_status' => 'completed']);
 $warnedF  = array_values(array_filter(
-    array_map(static fn ($message): string => (string) (\is_array($message) ? ($message['message'] ?? '') : ''), $app->getMessageQueue(true)),
+    $ordersLog,
     static fn (string $text): bool => str_contains($text, 'cannot take reference'),
 ));
 
@@ -1416,6 +1479,8 @@ foreach ($after as $table => $count) {
 
 $check('[X1] the suite destroyed nothing that was there before it', $destroyed, []);
 $check('[X1] the suite left nothing behind', $leftBehind, []);
+$check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X1] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nledger-verdict-dedup: {$pass} passed, {$fail} failed\n";
 
