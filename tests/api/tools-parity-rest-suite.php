@@ -70,6 +70,12 @@
  *          exist, values missing, a reason too long; Repair all of a product that does not exist stopped at it with
  *          nothing repaired; every route asks Super User on the API routes page
  *   [TP13] an inventory location's capabilities read as a list, in the list as in the record, the same list
+ *   [TP14] ★ an extension's route takes the API's own Accept header: a route that answers plain JSON, and one that
+ *          answers other bytes (text/csv), are put on the router taking their own format and application/vnd.api+json;
+ *          Joomla's own negotiation, over the formats the router holds, gives application/vnd.api+json to that header
+ *          (no 406), the route's own format to its own header, to any type and to no header, and none (406) to a type
+ *          neither takes; each answers in its own format whichever it was asked for (json, text/csv); a JSON:API route
+ *          takes JSON:API alone, as every core address does
  *   [TP12] ★ every tools and Dashboard route the API routes page lists was asked by the arms above and none answered
  *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
  *          line the shop's error log (com_alfa_errors.php) holds for it
@@ -109,6 +115,8 @@ use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteDeclaration;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
@@ -135,7 +143,11 @@ use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
+use Joomla\Router\Route;
 use Joomla\Session\SessionInterface;
+use Negotiation\Accept;
+use Negotiation\Exception\InvalidArgument;
+use Negotiation\Negotiator;
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -1036,6 +1048,79 @@ try {
     $teardown();
     $api->close();
 }
+
+// [TP14] An extension's route as the application's router holds it (ApiRouteRegistrar::routeOf()), for routes accepted as
+// a plugin declares them, and the Accept header negotiated over its formats exactly as Joomla's API application does
+// (Negotiator::getBest(), the header against the route's formats; an empty header refused there, which registerFor()
+// turns into any type first). No plugin is installed or asked: the declarations are made from routes written here.
+$negotiate = static function (Route $route, string $accept): ?string {
+    try {
+        $best = (new Negotiator())->getBest($accept, (array) ($route->getDefaults()['format'] ?? []));
+    } catch (InvalidArgument) {
+        $best = null;
+    }
+
+    return $best instanceof Accept ? $best->getValue() : null;
+};
+$extRoutes = [];
+
+foreach (['json' => ['application/json'], 'csv' => ['text/csv'], 'jsonapi' => null] as $word => $format) {
+    $declared = ApiRouteRegistrar::accept(PluginId::from('alfa', 'tpext'), new Route(['GET'], 'v1/alfa/ext/tpext/' . $word, 'tpext.' . $word, [], [
+        'component' => 'com_alfa',
+        'alfa_permission' => 'alfa.tpext.read',
+    ] + ($format === null ? [] : ['format' => $format])), $word);
+    $extRoutes[$word] = $declared instanceof ApiRouteDeclaration ? $declared : null;
+}
+
+$asked = [];
+
+foreach ($extRoutes as $word => $declaration) {
+    if ($declaration === null) {
+        $asked[$word] = 'refused by accept()';
+        continue;
+    }
+
+    $route = ApiRouteRegistrar::routeOf($declaration);
+    $asked[$word] = [
+        'formats' => $route->getDefaults()['format'] ?? null,
+        'api header' => $negotiate($route, ApiRouteRegistrar::JSONAPI),
+        'own header' => $negotiate($route, $declaration->mediaType),
+        'any type' => $negotiate($route, '*/*'),
+        'plain JSON' => $negotiate($route, ApiRouteRegistrar::JSON),
+        'html' => $negotiate($route, 'text/html'),
+        'answers as' => ApiRouteRegistrar::ownFormat($declaration),
+    ];
+}
+
+check('[TP14] ★ an extension\'s route takes the API\'s Accept header beside its own format and answers in its own format', $asked, [
+    'json' => [
+        'formats' => ['application/json', 'application/vnd.api+json'],
+        'api header' => 'application/vnd.api+json',
+        'own header' => 'application/json',
+        'any type' => 'application/json',
+        'plain JSON' => 'application/json',
+        'html' => null,
+        'answers as' => 'json',
+    ],
+    'csv' => [
+        'formats' => ['text/csv', 'application/vnd.api+json'],
+        'api header' => 'application/vnd.api+json',
+        'own header' => 'text/csv',
+        'any type' => 'text/csv',
+        'plain JSON' => null,
+        'html' => null,
+        'answers as' => 'text/csv',
+    ],
+    'jsonapi' => [
+        'formats' => ['application/vnd.api+json'],
+        'api header' => 'application/vnd.api+json',
+        'own header' => 'application/vnd.api+json',
+        'any type' => 'application/vnd.api+json',
+        'plain JSON' => null,
+        'html' => null,
+        'answers as' => 'jsonapi',
+    ],
+]);
 
 // [TP12] Every tools and Dashboard route the API routes page lists, as the arms above asked it: none answered a server
 // error. A server error is shown with the reference its answer carries and the line the shop's error log holds for it.

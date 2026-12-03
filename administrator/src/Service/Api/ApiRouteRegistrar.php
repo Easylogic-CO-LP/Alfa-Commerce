@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Joomla\CMS\Access\Access;
+use Joomla\CMS\Application\ApiApplication;
 use Joomla\CMS\Event\Application\BeforeApiRouteEvent;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -46,6 +47,11 @@ use Throwable;
  *
  * A plugin adds routes of its own under its prefix; it never replaces, removes or shadows a core route: its routes are
  * put after core's, under v1/alfa/ext/, where no core route is registered.
+ *
+ * Every route takes the API's own Accept header, application/vnd.api+json, beside the one format it answers
+ * ({@see self::routeOf()}), so an integrator who sends one set of headers to the whole API reaches every endpoint, and
+ * it answers in that one format, its errors included, whichever of the two it is asked for
+ * ({@see self::answerInOwnFormat()}).
  *
  * @since  2.3.0
  */
@@ -218,17 +224,82 @@ final class ApiRouteRegistrar
         $verdict = self::acceptAll($id, $own->getRoutes());
 
         foreach ($verdict['accepted'] as $declaration) {
-            $router->addRoute(new Route($declaration->methods, $declaration->pattern, 'ext.dispatch', $declaration->rules, [
-                'component' => 'com_alfa',
-                'public' => false,
-                'format' => [$declaration->mediaType],
-                'alfa_ext' => $element,
-                'alfa_ext_task' => $declaration->task,
-                'alfa_ext_route' => $declaration->key,
-            ]));
+            $router->addRoute(self::routeOf($declaration));
         }
 
         ApiRouteRegistry::put($element, $verdict['accepted']);
+    }
+
+    /**
+     * The route the application's router holds for a route a plugin declared: its methods, pattern and rules, the
+     * controller ext.dispatch, and the formats Joomla negotiates the Accept header against: the route's own first, so a
+     * request that takes any type, or sends no Accept header, is given it, then the API's own, JSON:API, which every
+     * Alfa address takes.
+     *
+     * @param ApiRouteDeclaration $declaration The accepted route.
+     *
+     * @since  2.3.0
+     */
+    public static function routeOf(ApiRouteDeclaration $declaration): Route
+    {
+        return new Route($declaration->methods, $declaration->pattern, 'ext.dispatch', $declaration->rules, [
+            'component' => 'com_alfa',
+            'public' => false,
+            'format' => array_values(array_unique([$declaration->mediaType, self::JSONAPI])),
+            'alfa_ext' => $declaration->element,
+            'alfa_ext_task' => $declaration->task,
+            'alfa_ext_route' => $declaration->key,
+        ]);
+    }
+
+    /**
+     * Answer an extension's route in its own format: called by Alfa's webservices plugin once Joomla has routed the
+     * request (onAfterApiRoute), before the token's login. Joomla sets the request's format from the Accept header it
+     * matched, so a plain JSON route asked with the API's header would answer its errors (401, 403, 404, 413, 500) as
+     * JSON:API; set back to the route's own ({@see self::ownFormat()}), every answer of the route reads as when it is
+     * asked for its own format. Any other address, and the routes of maintenance or of a plugin that cannot be loaded,
+     * which name no declaration, keep what Joomla matched.
+     *
+     * @param ApiApplication $app The API application.
+     *
+     * @since  2.3.0
+     */
+    public static function answerInOwnFormat(ApiApplication $app): void
+    {
+        $router = Factory::getContainer()->get(ApiRouter::class);
+
+        if (!str_starts_with(trim((string) $router->getRoutePath(), '/') . '/', self::PREFIX)) {
+            return;
+        }
+
+        try {
+            $vars = (array) ($router->parseApiRoute(strtoupper((string) $app->getInput()->getMethod()))['vars'] ?? []);
+        } catch (Throwable) {
+            return;
+        }
+
+        $declaration = ApiRouteRegistry::get((string) ($vars['alfa_ext'] ?? ''), (string) ($vars['alfa_ext_route'] ?? ''));
+
+        if ($declaration !== null) {
+            $app->getInput()->set('format', self::ownFormat($declaration));
+        }
+    }
+
+    /**
+     * The request format Joomla's API application gives a route's own media type, as its format map does: json for
+     * plain JSON, jsonapi for JSON:API, the media type itself for any other.
+     *
+     * @param ApiRouteDeclaration $declaration The route.
+     *
+     * @since  2.3.0
+     */
+    public static function ownFormat(ApiRouteDeclaration $declaration): string
+    {
+        return match ($declaration->mediaType) {
+            self::JSONAPI => 'jsonapi',
+            self::JSON => 'json',
+            default => $declaration->mediaType,
+        };
     }
 
     /**
