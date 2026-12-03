@@ -159,8 +159,8 @@
      * own form (the search, the sort and the number per page) when it comes before the results region in the page,
      * stands above it in the page's flow (not sticky, not fixed, not beside it) and is close enough that the region's
      * top still lands in view with it (no lower than 40% of the window's height under the header); otherwise the region
-     * itself. The form of the same listing: inside the shop's wrapper the region is in (#alfa-app), which the filters
-     * module replaces as a whole.
+     * itself. The form of the same listing: inside the shop's root the region is in (.alfa-app, the class every part of
+     * the shop is drawn under; on the component's page its wrapper, which the filters module replaces as a whole).
      *
      * @param {Element} region The results region.
      * @param {number}  header The header's height as measured now (Alfa.headerOffset()).
@@ -168,7 +168,7 @@
      * @return {Element} The form or the region.
      */
     function headOf(region, header) {
-        var form = (region.closest('#alfa-app') || document).querySelector(FORM_SELECTOR);
+        var form = (region.closest('.alfa-app') || document).querySelector(FORM_SELECTOR);
 
         if (!form || form.contains(region) || !(form.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING)) {
             return region;

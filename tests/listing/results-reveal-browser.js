@@ -72,9 +72,9 @@ function run(page) {
             return false;
         }
 
-        // Compound selectors of a tag, ids and attributes, as the scripts write them; any other matches nothing.
+        // Compound selectors of a tag, ids, classes and attributes, as the scripts write them; any other matches nothing.
         matches(selector) {
-            const found = /^([a-zA-Z]*)((?:#[\w-]+|\[[\w-]+(?:="[^"\]]*")?\])*)$/.exec(selector);
+            const found = /^([a-zA-Z]*)((?:#[\w-]+|\.[\w-]+|\[[\w-]+(?:="[^"\]]*")?\])*)$/.exec(selector);
 
             if (!found) {
                 return false;
@@ -84,9 +84,13 @@ function run(page) {
                 return false;
             }
 
-            return (found[2].match(/#[\w-]+|\[[^\]]+\]/g) || []).every((part) => {
+            return (found[2].match(/#[\w-]+|\.[\w-]+|\[[^\]]+\]/g) || []).every((part) => {
                 if (part[0] === '#') {
                     return this.id === part.slice(1);
+                }
+
+                if (part[0] === '.') {
+                    return String(this.attrs.class || '').split(/\s+/).includes(part.slice(1));
                 }
 
                 const [, name, value] = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(part);
@@ -222,7 +226,14 @@ function run(page) {
         }));
     }
 
-    const app = doc.body.append(new Element('div', { id: 'alfa-app', attrs: { class: 'alfa-app' } }));
+    // A form#adminForm of another part of the page, before the shop's root and outside it (page.stray).
+    if (page.stray) {
+        doc.body.append(new Element('form', { id: 'adminForm', layout: { docTop: page.stray.docTop, height: page.stray.height } }));
+    }
+
+    // The listing's root: the component's wrapper (its id and the shop's class), or a module's outer element (the class
+    // alone, page.root 'module').
+    const app = doc.body.append(new Element('div', page.root === 'module' ? { attrs: { class: 'alfa-app' } } : { id: 'alfa-app', attrs: { class: 'alfa-app' } }));
     const form = page.form
         ? app.append(new Element('form', { id: 'adminForm', css: { position: page.form.position || 'static' }, layout: { docTop: page.form.docTop, height: page.form.height } }))
         : null;
