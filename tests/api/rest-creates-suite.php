@@ -259,7 +259,7 @@ try {
     $currencyId = $made($currency, 'currencies');
     check('[RC1] ★ a currency without its decimal separator, decimal places and format: 201, each the form\'s default; the thousands separator sent is kept', [
         (int) $currency['status'], ApiCall::errorTitle($currency), $stored('#__alfa_currencies', $currencyId, $currencyColumns),
-    ], [201, '', ['thousand_separator' => ' '] + $defaults('currency', $currencyColumns)]);
+    ], [201, '', array_replace($defaults('currency', $currencyColumns), ['thousand_separator' => ' '])]);
 
     $methodColumns = ['color', 'bg_color', 'show_on_product'];
     $payment = $ask('POST', 'v1/alfa/paymentmethods', $named($run . ' payment') + ['state' => 0]);
