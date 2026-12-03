@@ -16,7 +16,9 @@
  *
  *   [TP1]  ★ document types: listed; one of the run's edited (its colour) and unpublished by PATCH, as its form and the
  *          list's Unpublish; a core type's delete refused (409, kept); the run's deleted (204, gone); Sync providers by
- *          POST documenttypes/sync answers meta.sync (registered, errors by provider)
+ *          POST documenttypes/sync answers meta.sync (registered, errors by provider). ★ Whether a type's documents name
+ *          the document they correct is its family's: requires_original reads required for a credit type and no for
+ *          any other, and a definition that declares otherwise is refused
  *   [TP2]  ★ document series: made by POST (201, Location), read with positions an object, its places' texts written
  *          by language and kept by a PATCH that leaves them out; listed by its type and its code with its documents'
  *          count; a sort the list does not offer refused (400); unpublished by PATCH; deleted (204, gone)
@@ -353,7 +355,7 @@ $count = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResu
 try {
     // [TP1] Document types: a type of the run's own, informational, no provider, named in every language.
     $type = (object) ['alias' => 'suite.' . strtolower($run), 'family' => 'informational', 'quantity_pool' => 'none', 'shows_prices' => 0,
-        'movement_mode' => 'none', 'requires_original' => 'no', 'corrects' => '', 'requires_buyer_tax_id' => 0, 'stock_effect' => 'none',
+        'movement_mode' => 'none', 'corrects' => '', 'requires_buyer_tax_id' => 0, 'stock_effect' => 'none',
         'default_layout' => '', 'icon' => '', 'color' => '', 'ordering' => 0, 'state' => 1, 'is_core' => 0, 'provider' => '', 'provider_version' => '',
         'params' => '{}', 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0];
     $db->insertObject('#__alfa_document_types', $type, 'id');
@@ -366,6 +368,25 @@ try {
     $typeRoute = 'v1/alfa/documenttypes/' . $typeId;
     $listed = $ask('GET', 'v1/alfa/documenttypes?list[limit]=100');
     $edited = $ask('PATCH', $typeRoute, ['color' => '#123456', 'state' => 0]);
+    // Whether a type's documents name the one they correct, as REST reads it: its family's rule.
+    $rules = [];
+
+    foreach ((array) ($listed['json']['data'] ?? []) as $one) {
+        $rules[(string) ($one['attributes']['alias'] ?? '')] = (string) ($one['attributes']['requires_original'] ?? '');
+    }
+
+    $declared = static function (string $family, string $value): string {
+        try {
+            return \Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry::originalRule(family: $family, declared: $value, alias: 'suite.rule');
+        } catch (\RuntimeException) {
+            return 'refused';
+        }
+    };
+    check('[TP1] ★ requires_original is the family\'s: required for a credit type, no for any other; a definition that says otherwise is refused', [
+        $rules[DocumentHelper::TYPE_CREDIT_RECEIPT] ?? null, $rules[DocumentHelper::TYPE_RETAIL_RECEIPT] ?? null, $rules['suite.' . strtolower($run)] ?? null,
+        DocumentHelper::requiresOriginal(docType: DocumentHelper::TYPE_CREDIT_RECEIPT), DocumentHelper::requiresOriginal(docType: DocumentHelper::TYPE_RETAIL_RECEIPT),
+        $declared('credit', 'required'), $declared('credit', 'optional'), $declared('sales', 'required'), $declared('sales', 'no'),
+    ], ['required', 'no', 'no', true, false, 'required', 'refused', 'refused', 'no']);
     $core = $count("SELECT id FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote(DocumentHelper::TYPE_RETAIL_RECEIPT));
     $coreDelete = $ask('DELETE', 'v1/alfa/documenttypes/' . $core);
     $deleted = $ask('DELETE', $typeRoute);

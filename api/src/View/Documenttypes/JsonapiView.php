@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Api\View\Documenttypes;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
 
@@ -79,6 +80,23 @@ class JsonApiView extends ApiItemView
         'state',
         'is_core',
     ];
+
+    /**
+     * A type as a read gives it, with requires_original: whether its documents name the document they correct, which
+     * its family decides ({@see DocumentHelper::requiresOriginal()}), required for a credit type and no for any other.
+     *
+     * @param object $item The type's row.
+     *
+     * @return object
+     *
+     * @since  2.3.0
+     */
+    protected function prepareItem($item)
+    {
+        $item->requires_original = (string) ($item->family ?? '') === DocumentHelper::FAMILY_CREDIT ? 'required' : 'no';
+
+        return parent::prepareItem($item);
+    }
 
     /**
      * The translations a list row carries with include=translations (ListsTranslations).

@@ -31,7 +31,8 @@ $semantics = [
     'COM_ALFA_DOCUMENTTYPE_HEADING_POOL' => Text::_('COM_ALFA_DOCTYPE_POOL_' . strtoupper((string) $item->quantity_pool)),
     'COM_ALFA_DOCUMENTTYPE_SEM_SHOWS_PRICES' => Text::_((int) $item->shows_prices === 1 ? 'JYES' : 'JNO'),
     'COM_ALFA_DOCUMENTTYPE_SEM_MOVEMENT_MODE' => Text::_('COM_ALFA_DOCUMENTTYPE_MOVEMENT_' . strtoupper((string) $item->movement_mode)),
-    'COM_ALFA_DOCUMENTTYPE_SEM_REQUIRES_ORIGINAL' => Text::_('COM_ALFA_DOCUMENTTYPE_REQORIG_' . strtoupper((string) $item->requires_original)),
+    // Whether its documents name the document they correct: its family's rule, a credit's alone.
+    'COM_ALFA_DOCUMENTTYPE_SEM_REQUIRES_ORIGINAL' => Text::_((string) $item->family === DocumentHelper::FAMILY_CREDIT ? 'COM_ALFA_DOCUMENTTYPE_REQORIG_REQUIRED' : 'COM_ALFA_DOCUMENTTYPE_REQORIG_NO'),
     'COM_ALFA_DOCUMENTTYPE_SEM_REQUIRES_TAX_ID' => Text::_((int) $item->requires_buyer_tax_id === 1 ? 'JYES' : 'JNO'),
     'COM_ALFA_DOCUMENTTYPE_HEADING_ORIGIN' => Text::_((int) $item->is_core === 1 ? 'COM_ALFA_DOCUMENTTYPE_BADGE_CORE' : 'COM_ALFA_DOCUMENTTYPE_BADGE_PACKAGE'),
 ];

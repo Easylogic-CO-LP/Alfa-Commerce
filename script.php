@@ -189,7 +189,8 @@ class com_alfaInstallerScript extends InstallerScript
      * ({@see self::showonRulesByNumber()}). The sets of pricing groups' requested_at, prepared_through and left_out (and
      * idx_requested, a key of requested_at alone): a set's preparation before 2.3.0 wrote them, and nothing reads them
      * since a context is prepared instead; the set's prepared_at stays until the build of the price index has switched
-     * ({@see self::migratePriceIndex()}).
+     * ({@see self::migratePriceIndex()}). The document types' requires_original: whether a document names the one it
+     * corrects is its type's family's (a credit does, every other type does not), and a stored copy said otherwise.
      *
      * @var array<string, string[]>
      * @since 2.2.1
@@ -203,6 +204,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_page_sections' => ['type', 'field_id'],
         '#__alfa_item_fields' => ['field_name'],
         '#__alfa_price_group_sets' => ['requested_at', 'prepared_through', 'left_out'],
+        '#__alfa_document_types' => ['requires_original'],
     ];
 
     /**
