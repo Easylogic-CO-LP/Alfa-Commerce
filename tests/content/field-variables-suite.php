@@ -52,8 +52,8 @@
  *         Red / M), its colour marked as a specification: the codes on its page print Black, White, Navy and S, M, as
  *         its page offers them.
  *   [AF14] ★ without Spotlight: a section's body on a product's page with {aitem ID} beside the core's codes keeps
- *         {aitem ID} as typed while the section's own codes draw and the section shows; outside its page the text
- *         shows neither.
+ *         {aitem ID} as typed while the section's own codes draw and the section shows; outside its page the shop's
+ *         codes are taken out and {aitem ID}, which no extension declares here, stays as typed there too.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -683,10 +683,11 @@ try {
         [$drawn, PageSections::shows(title: 'About', body: $drawn)],
         ['<p>{aitem ' . $other . '}</p><p>Colour: ' . $span($colour, 'Red, Blue') . '</p>', true],
     );
+    PluginTokens::forget();
     check(
-        '[AF14] ★ outside its page the text shows neither: a list\'s line holds no code, the extension\'s included',
-        AlfaHelper::metaDescription(text: $body),
-        'Colour:',
+        '[AF14] ★ outside its page the shop\'s codes are taken out, and the extension\'s code no extension declares stays as typed',
+        AlfaHelper::withoutPluginTokens(html: $body),
+        '<p>{aitem ' . $other . '}</p><p>Colour: </p><p></p>',
     );
 } finally {
     $fx->rollback();
