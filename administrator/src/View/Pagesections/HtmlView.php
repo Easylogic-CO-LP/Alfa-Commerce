@@ -13,8 +13,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Pagesections;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\PagesectionsModel;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
@@ -52,7 +54,7 @@ class HtmlView extends BaseHtmlView
         // Assigned, not declared: the trait owns the property.
         $this->alfaEntity = 'pagesection';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), PagesectionsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -83,7 +85,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'pagesections', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'pagesections', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_PAGESECTIONS'), 'list');
 
