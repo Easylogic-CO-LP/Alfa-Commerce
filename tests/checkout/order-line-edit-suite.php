@@ -3169,7 +3169,11 @@ try {
     ]));
     $fqr = $rest('updateLine', $orderF, $fl['FQr'], ['quantity' => 3, 'custom_unit_price_tax_incl' => 0.125]);
     $afterFQ = $state($fl['FQ']);
-    $check('[FR4a] Set 0.125 at 3: 0.38 / 0.31 once, base 46.50 / 37.50 (today\'s 12.50 net x 3), saving 46.12 / 37.19 (99.18%), the gross unit the rate and the net unit 0.31 / 3 at eight decimals; REST stores the identical row',
+    // RE-AUTHORED 2026-12-04 (build 54, FR4a): the stated rate is measured on
+    // the exact line, 0.125 x 3 = 0.375 of 46.50, as the cart measures it:
+    // 99.19, the same rate FR4b re-derives at 1000. The 99.18 it read was the
+    // saving worked back from the 0.38 rounded to cents.
+    $check('[FR4a] Set 0.125 at 3: 0.38 / 0.31 once, base 46.50 / 37.50 (today\'s 12.50 net x 3), saving 46.12 / 37.19 (99.19%, the rate on 0.375 exactly, as at 1000), the gross unit the rate and the net unit 0.31 / 3 at eight decimals; REST stores the identical row',
         [
             'errors' => $fq['errors'], 'rest' => $fqr,
             'total' => [$afterFQ['total_price_tax_incl'], $afterFQ['total_price_tax_excl']],
@@ -3183,7 +3187,7 @@ try {
             'total' => ['0.38000000', '0.31000000'],
             'pair' => ['0.38000000', '0.31000000'],
             'base' => ['46.50000000', '37.50000000'],
-            'saving' => ['46.12000000', '37.19000000', '99.18000000'],
+            'saving' => ['46.12000000', '37.19000000', '99.19000000'],
             'units' => ['0.12500000', '0.10333333'], 'twin' => true,
         ]);
 

@@ -33,6 +33,11 @@
  *         line placed from the cart stores the same 10 (OrderLineMoney::fromPriceResult()).
  *   [SP9] the percent of money is gone from DiscountSummary: no getPercentBreakdown(); the stages are
  *         PriceResult::getSavingsPercentBreakdown().
+ *   [SP10] ★ an order line reads one rate however it is written: a custom price of 0.125 a piece against 15.50 reads
+ *         99.19 at 3 and at 1000 when the engine prices it, when it is re-extended from 1000 to 3, and when it is set
+ *         on the line's stored terms, where the saving worked back from the 0.38 rounded to cents reads 99.18; a 10%
+ *         cut on it reads 99.27 taken off a freshly priced line and off a re-extended one, and taking the cut off
+ *         again returns 99.19.
  *
  * Reads only, and no database: the engine is the shop's own, asked through a subclass that answers the run's currency
  * (Euro, two decimals) instead of reading it, and the Options it reads are the run's, in memory. No product, rule or
@@ -345,6 +350,30 @@ namespace {
         method_exists($site . 'Service\\Pricing\\DiscountSummary', 'getPercentBreakdown'),
         (new ReflectionMethod($site . 'Service\\Pricing\\PriceResult', 'getSavingsPercentBreakdown'))->isPublic(),
     ], [false, true]);
+
+    // == [SP10] an order line's custom price ===================================================================
+    // A product of 12.50 with 24% tax, 15.50 a piece, sold at a custom 0.125 a piece. The row a stored line is read
+    // from is the line's own columns, with the quantity, the stored rate and the manual setting its writer keeps.
+    $explicit = $site . 'Service\Pricing\ExplicitPriceInstruction';
+    $custom = static fn (int $quantity): object => $engine->compute(1, $quantity, [$row('12.5')], [], $tax(24.0), $context, price: $explicit::perUnitTaxIncl('0.125'));
+    $stored = static fn (object $money, int $quantity, string $manual): object => (object) ($money->toColumns() + [
+        'quantity' => $quantity, 'tax_rate' => '24', 'manual_discount_percent' => $manual, 'manual_discount_scope' => 'apply_to_custom_price',
+    ]);
+    $percentOf = static fn (object $money): string => (string) $money->toColumns()['discount_percent'];
+    $fresh3 = $lineMoney::fromPriceResult($custom(3));
+    $at1000 = $stored($lineMoney::fromPriceResult($custom(1000)), 1000, '0');
+    $check('[SP10] 0.125 against 15.50: 99.19 priced at 3 and at 1000, re-extended 1000 -> 3, and set on stored terms at 3', [
+        $percentOf($fresh3), (string) $at1000->discount_percent,
+        $percentOf($lineMoney::rescaledForQuantity($at1000, 3, $euro)),
+        $percentOf($lineMoney::customPriceOnStoredTerms($at1000, '0.125', 3, $euro)),
+    ], ['99.19', '99.19', '99.19', '99.19']);
+    $check('[SP10] the saving worked back from the money at 3, 46.12 of 46.50, reads 99.18, so the arm tells the two apart', $fromRoundedMoney($custom(3)), 99.18);
+    $cut1000 = $stored($lineMoney::fromPriceResult($custom(1000))->withManualDiscountPercent(10, $euro, 1000), 1000, '10');
+    $check('[SP10] a 10% cut on the custom price: 99.27 off the line priced at 3 and off the one re-extended 1000 -> 3; taken off again at 1000, 99.19', [
+        $percentOf($fresh3->withManualDiscountPercent(10, $euro, 3)),
+        $percentOf($lineMoney::rescaledForQuantity($cut1000, 3, $euro)),
+        $percentOf($lineMoney::rescaledForQuantity($cut1000, 1000, $euro)->withPreManualTotals($euro, 1000, 24.0)),
+    ], ['99.27', '99.27', '99.19']);
 
     echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
     exit($fail === 0 ? 0 : 1);

@@ -30,6 +30,10 @@
  *         measured.
  *   [RR8] a form a template makes sticky is part of the header: the region is brought, under it.
  *   [RR9] reduced motion: the same place as [RR1], at once.
+ *   [RR10] the listing's form is found inside the listing's own root, the element of the shop's class (.alfa-app) the
+ *         region is in, whether that is the component's wrapper or a module's outer element without the wrapper's id:
+ *         a listing in such a root that shows no form, with a form#adminForm of another part of the page 160 px above
+ *         it, brings its region to 64 px, as [RR4]; read by the wrapper's id, the other form was taken for its own.
  *
  * Needs node. Nothing is read from or written to a site or a database: the scripts are the repository's
  * (media/js/site), the page is in memory.
@@ -67,6 +71,7 @@ $chameleon = ['position' => 'sticky', 'top' => -74, 'height' => 138];
 $base = [
     'innerHeight' => 800, 'pageHeight' => 3400, 'scrollY' => 0, 'trigger' => 'load', 'reduced' => false, 'stated' => null,
     'header' => $chameleon, 'form' => ['docTop' => 560, 'height' => 48], 'region' => ['docTop' => 616, 'height' => 2400],
+    'root' => 'component', 'stray' => null,
 ];
 $cases = [
     ['id' => 'RR1'] + $base,
@@ -78,6 +83,7 @@ $cases = [
     ['id' => 'RR7', 'stated' => 100] + $base,
     ['id' => 'RR8', 'form' => ['docTop' => 560, 'height' => 48, 'position' => 'sticky']] + $base,
     ['id' => 'RR9', 'reduced' => true] + $base,
+    ['id' => 'RR10', 'root' => 'module', 'stray' => ['docTop' => 400, 'height' => 48], 'form' => null, 'region' => ['docTop' => 560, 'height' => 2400]] + $base,
 ];
 
 $process = proc_open([$node, __DIR__ . '/results-reveal-browser.js'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
@@ -134,6 +140,7 @@ $check('[RR6] a fixed header of 80 px: the form at 80 px', $shown($results['RR6'
 $check('[RR7] the template states 100px: the form at 100 px', $shown($results['RR7'])['form'], 100);
 $check('[RR8] a sticky form is part of the header: the region is brought under it', [$shown($results['RR8'])['region'] >= 64 + 48, $shown($results['RR8'])['form'] >= 0], [true, true]);
 $check('[RR9] reduced motion: the same place as [RR1], in one frame', [$shown($results['RR9']), $results['RR9']['frames'] <= 15], [['header' => 64, 'form' => 64, 'region' => 120], true]);
+$check('[RR10] a listing in a root of the shop\'s class without the wrapper\'s id, a form of another part above it: its region at 64 px, the other form not taken for its own', $shown($results['RR10']), ['header' => 64, 'form' => null, 'region' => 64]);
 
 echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
