@@ -359,9 +359,19 @@
     });
 
     /**
+     * Whether a field's control sits in a field its visibility rule has switched
+     * off (hidden, or inert with Disable): such a field is not asked for, here or
+     * by the server, which drops what is sent for it.
+     */
+    function switchedOff(el) {
+        return !!(el && el.closest('[data-showon-off]'));
+    }
+
+    /**
      * REQUIRED choice fields gate add-to-cart live: the button carries the
      * required field ids; a field counts as answered when a sel[] or opt[]
-     * control of it holds a value. (Payload fields are enforced server-side.)
+     * control of it holds a value, and is not asked for while its visibility
+     * rule switches it off. (Payload fields are enforced server-side.)
      */
     function gateRequired(container) {
         if (!container) {
@@ -386,6 +396,10 @@
                 '[name="sel[' + fid + ']"], [name="opt[' + fid + ']"]'
             );
 
+            if (named.length && Array.prototype.every.call(named, switchedOff)) {
+                return false;
+            }
+
             return !Array.prototype.some.call(named, function (el) {
                 if (el.type === 'radio' || el.type === 'checkbox') {
                     return el.checked && el.value !== '' && el.value !== '0';
@@ -400,6 +414,11 @@
         // a hidden input; empty/blank JSON means "not configured yet".
         var missingPayload = payloadIds.filter(function (fid) {
             var inp = container.querySelector('[name="jform[itemfields_payload][' + fid + ']"]');
+
+            if (switchedOff(inp)) {
+                return false;
+            }
+
             var v = inp ? inp.value.trim() : '';
 
             if (v === '' || v === '{}' || v === 'null') {
@@ -451,6 +470,12 @@
     // satisfy a required configurator).
     document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('[data-item-id]').forEach(gateRequired);
+    });
+
+    // A field shown or hidden by its visibility rule: judge again once the rules
+    // have settled (they settle after the change that moved them).
+    document.addEventListener('alfa:showon-change', function (event) {
+        gateRequired(event.target.closest && event.target.closest('[data-item-id]'));
     });
 
     // The field form is JS-driven (reload here, add-to-cart elsewhere); never let
