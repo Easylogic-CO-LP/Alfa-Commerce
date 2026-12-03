@@ -99,6 +99,29 @@ use Joomla\Event\DispatcherInterface;
 use Joomla\Input\Input;
 use Joomla\Session\SessionInterface;
 
+// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
+// session table, which no census counts. It is removed when the run ends.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+CliSessionRow::watch();
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->createExtensionNamespaceMap();
+$app->loadDocument();
+
+define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+
+// Declared once the component's namespace is mapped: the spy extends a core class, which the autoloader finds only then.
 /**
  * Stands in for the booted standard payment plugin and records every row the core
  * asks it about, then lets the real plugin answer. With $offerNothing it adds no
@@ -201,28 +224,6 @@ final class RefundReversalChargebackSuitePluginSpy extends PaymentsPlugin
         return $this->inner->{$name}(...$arguments);
     }
 }
-
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
-
-$container = Factory::getContainer();
-$container->alias('session', 'session.cli')
-    ->alias('JSession', 'session.cli')
-    ->alias(Session::class, 'session.cli')
-    ->alias(SessionInterface::class, 'session.cli');
-
-$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
-Factory::$application = $app;
-$app->loadLanguage();
-$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
-$app->createExtensionNamespaceMap();
-$app->loadDocument();
-
-define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
-define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
-define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
 $app->loadIdentity(new User(0));
 
@@ -377,11 +378,11 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
 
     try {
         for ($guard = 0; $guard < 8 && $transactionDepth() > 0; $guard++) {
-            echo '  teardown: a transaction was left open at depth ', $transactionDepth(), " — rolling it back\n";
+            echo '  teardown: a transaction was left open at depth ', $transactionDepth(), ", rolling it back\n";
             $db->transactionRollback(true);
         }
     } catch (\Throwable $e) {
-        echo '  teardown: rollback — ', $e->getMessage(), "\n";
+        echo '  teardown: rollback: ', $e->getMessage(), "\n";
     }
 
     $run = static function (string $sql) use ($db): void {
@@ -413,7 +414,7 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
 
             $run("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ')');
         } catch (\Throwable $e) {
-            echo '  teardown: notifications — ', $e->getMessage(), "\n";
+            echo '  teardown: notifications: ', $e->getMessage(), "\n";
         }
 
         // 2026-10-15 (P2-59): and every notice that links to this run's orders, by the exact link to each:
@@ -434,7 +435,7 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
                  SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
             )->loadColumn() ?: [])));
         } catch (\Throwable $e) {
-            echo '  teardown: addresses — ', $e->getMessage(), "\n";
+            echo '  teardown: addresses: ', $e->getMessage(), "\n";
         }
 
         // Fact rows included, by raw DELETE: PaymentLedger::delete() refuses them. The dispute
@@ -455,7 +456,7 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
                 $run("DELETE FROM `{$p}alfa_payments_standard_logs` WHERE id_order IN ({$list})");
             }
         } catch (\Throwable $e) {
-            echo '  teardown: standard logs — ', $e->getMessage(), "\n";
+            echo '  teardown: standard logs: ', $e->getMessage(), "\n";
         }
 
         $addresses = array_values(array_filter($addresses, static fn (int $id): bool => $id > $userInfoMark));
@@ -510,7 +511,7 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
                 ->bind(':hash', $hash);
             $db->setQuery(query: $query)->execute();
         } catch (\Throwable $e) {
-            echo '  teardown: one-time keys — ', $e->getMessage(), "\n";
+            echo '  teardown: one-time keys: ', $e->getMessage(), "\n";
         }
     }
 
@@ -937,7 +938,7 @@ CHILD;
  *
  * @param int           $orderId    The order the other process holds.
  * @param array<string> $statements Run after the lock, before the commit.
- * @param \Closure      $call       fn(): mixed — the call under test.
+ * @param \Closure      $call       fn(): mixed, the call under test.
  *
  * @return array{line:string,rest:string,result:mixed,waited:float}
  */
@@ -1829,7 +1830,7 @@ $paymentKeys = preg_match('/\$item->payments\s*=\s*array_map\((.*?)\$rows\(\$ite
 
 // The sentence, not only the code: a refused model write is a 409 too, so only
 // the words tell REST's own refusal from the ledger's.
-$check('[RC24] ★ REST never adds a reversal or a chargeback as a payment, and a fact row has no status to settle — each a 409 saying so',
+$check('[RC24] ★ REST never adds a reversal or a chargeback as a payment, and a fact row has no status to settle, each a 409 saying so',
     [
         [$restAdd1['code'], $restAdd1['save'] ?? null, str_contains($restAdd1['message'], "recorded from the provider's report, never added as a payment")],
         [$restAdd2['code'], $restAdd2['save'] ?? null, str_contains($restAdd2['message'], "recorded from the provider's report, never added as a payment")],
@@ -1849,7 +1850,7 @@ $cb25    = $attempt(static fn () => PaymentLedger::recordChargeback($paid25, $mo
 $full25  = $rest('refundPayment', $order25, $paid25, ['refund_type' => 'full']);
 $part25  = $rest('refundPayment', $order25, $paid25, ['refund_type' => 'partial']);
 
-$check('[RC25] ★ REST derives the refund label from the ledger: after a 40,00 chargeback, refunding what is left is partial — "full" is a 409 naming "partial", "partial" is booked',
+$check('[RC25] ★ REST derives the refund label from the ledger: after a 40,00 chargeback, refunding what is left is partial: "full" is a 409 naming "partial", "partial" is booked',
     [$outcome($cb25), [$full25['code'], str_contains($full25['message'], '"partial"')], $part25['code'], (string) ($raw($paid25)['transaction_status'] ?? '')],
     ['recorded', [409, true], 0, 'completed']);
 
