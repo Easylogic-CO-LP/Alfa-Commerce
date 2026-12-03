@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Outbound;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\SiteAddress;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
@@ -23,7 +24,6 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PricingIntent;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use DateTimeImmutable;
 use DateTimeZone;
-use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseDriver;
 
@@ -170,7 +170,7 @@ final class OutboundValues
      */
     public static function shop(): string
     {
-        return rtrim(Uri::root(), '/') . '/';
+        return SiteAddress::root();
     }
 
     /**
