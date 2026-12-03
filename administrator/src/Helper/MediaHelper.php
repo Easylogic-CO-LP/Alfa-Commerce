@@ -71,6 +71,14 @@ class MediaHelper
     public const ALT_MAX_LENGTH = 75;
 
     /**
+     * The longest file name a folder takes, its extension included.
+     *
+     * @var int
+     * @since  2.3.0
+     */
+    private const FILE_NAME_MAX = 255;
+
+    /**
      * The thumbnail box a site uses when it stores none (500 x 500; Options' default and the installer's,
      * ComponentOptions::DEFAULTS).
      *
@@ -2257,13 +2265,16 @@ class MediaHelper
             $name .= '-' . OutputFilter::stringURLSafe($suffix);
         }
 
-        // Increment until no file and no row has the stem.
-        $candidate = $name;
-        while (self::stemTaken(basePath: $basePath, stem: $candidate)) {
-            $candidate = StringHelper::increment($candidate, 'dash');
-        }
+        // The first stem no file and no row has; the counter goes on the stem, before the extension (photo-2026.jpg,
+        // then photo-2026-2.jpg), and the name with its extension stays within a file name's 255 characters.
+        $extension = '.' . $outputFormat;
+        $stem = FreeName::after(
+            name: $name,
+            taken: static fn (string $candidate): bool => self::stemTaken(basePath: $basePath, stem: $candidate),
+            limit: self::FILE_NAME_MAX - \strlen($extension),
+        );
 
-        return $candidate . '.' . $outputFormat;
+        return $stem . $extension;
     }
 
     /**

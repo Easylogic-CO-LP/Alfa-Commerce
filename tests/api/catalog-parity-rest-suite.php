@@ -56,6 +56,9 @@
  *   [CP15] ★ Location names each record a write created at its address as before (http://localhost/api/index.php/ and
  *          its route): a category and a product made by the create, Save as Copy, a download, a field value made over
  *          REST, a combination made over REST of that value
+ *   [CP16] ★ two categories named alike, the name ending in a number (Offers <run> 2026), made by POST: the first's
+ *          address is offers-<run>-2026 in every language, the second's offers-<run>-2026-2 after it, never
+ *          offers-<run>-2027
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/catalog-parity-rest-suite.php
  *
@@ -716,6 +719,27 @@ try {
         $apiRoot . 'v1/alfa/items/' . $item . '/downloads/' . $downloadId,
         [201, $apiRoot . 'v1/alfa/itemfields/' . $fid . '/values/' . $valueId], [201, $apiRoot . 'v1/alfa/items/' . $item . '/combinations/' . $variantId],
     ]);
+
+    // [CP16] Two categories of one name that ends in a number, side by side at the top: the second's address.
+    $offers = 'Offers ' . $run . ' 2026';
+    $offersAlias = 'offers-' . strtolower($run) . '-2026';
+    $offerIds = [];
+    $offerStatus = [];
+
+    foreach ([1, 2] as $copyNumber) {
+        $offer = $ask('POST', 'v1/alfa/categories', $named($offers) + ['parent_id' => 0, 'state' => 0]);
+        $offerIds[] = $offerId = (int) ($offer['json']['data']['id'] ?? 0);
+        $owned['categories'][] = $offerId;
+        $offerStatus[] = $offer['status'];
+    }
+
+    $aliasesOf = static fn (int $id): array => array_map(
+        static fn (string $language): string => (string) $oracle->setQuery('SELECT alias FROM ' . $oracle->quoteName($p . 'alfa_categories_' . $language) . ' WHERE id_category = ' . $id)->loadResult(),
+        $languages,
+    );
+    check('[CP16] ★ two categories named "Offers <run> 2026": the first\'s address offers-<run>-2026 in every language, the second\'s -2 after it, never the next year', [
+        $offerStatus, $aliasesOf($offerIds[0]), $aliasesOf($offerIds[1]),
+    ], [[201, 201], array_fill(0, \count($languages), $offersAlias), array_fill(0, \count($languages), $offersAlias . '-2')]);
 } catch (\Throwable $e) {
     check('[CP0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 } finally {

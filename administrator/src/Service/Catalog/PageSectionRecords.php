@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\FreeName;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Joomla\Database\DatabaseInterface;
@@ -157,15 +158,11 @@ final class PageSectionRecords
      */
     public static function freeKey(DatabaseInterface $db, string $key, int $id): string
     {
-        $candidate = $key;
-
-        for ($n = 2; self::reserved($candidate) || self::heldByAnother(db: $db, key: $candidate, id: $id); $n++) {
-            $counter = '-' . $n;
-            // A key at its full length makes room for its counter.
-            $candidate = rtrim(substr($key, 0, self::KEY_LENGTH - \strlen($counter)), '-') . $counter;
-        }
-
-        return $candidate;
+        return FreeName::after(
+            name: $key,
+            taken: static fn (string $candidate): bool => self::reserved($candidate) || self::heldByAnother(db: $db, key: $candidate, id: $id),
+            limit: self::KEY_LENGTH,
+        );
     }
 
     /**

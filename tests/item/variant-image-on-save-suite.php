@@ -20,6 +20,9 @@
  *   [VI5] ★ a save that carries no image writes no media row and no file.
  *   [VI6] ★ an image posted for another product's variant is stored on neither: the save stands and says so.
  *   [VI7] a file that did not arrive whole is stored nowhere: the save stands and names the variant.
+ *   [VI8] ★ an image whose name ends in a number, sent with two saves (photo-2026.png): the first is stored as
+ *         photo-2026, the second as photo-2026-2, the counter after the name and before the extension, never
+ *         photo-2027.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, and no file of the run is left in
  *         the media folder.
  *
@@ -274,6 +277,14 @@ try {
         $broken['saved'], \count($gallery($bare)),
         \in_array(Text::sprintf('COM_ALFA_COMBINATION_IMAGE_NOT_STORED', htmlspecialchars(InventoryUnitException::labelFor(itemId: $product, combinationId: $bare), ENT_QUOTES, 'UTF-8')), $broken['warnings'], true),
     ], [true, 1, true]);
+
+    // [VI8]
+    $firstPhoto = $save($product, [$bare => $dropped('photo-2026')]);
+    $secondPhoto = $save($product, [$bare => $dropped('photo-2026')]);
+    $photos = array_map(static fn (array $row): string => pathinfo($row[1], PATHINFO_FILENAME), \array_slice($gallery($bare), 1));
+    check('[VI8] ★ photo-2026.png sent with two saves: stored as photo-2026, then photo-2026-2 (the counter before the extension), never photo-2027', [
+        $firstPhoto['saved'], $secondPhoto['saved'], $photos, \count(array_filter($runFiles(), static fn (string $file): bool => str_starts_with($file, $stem . '-photo-2027'))),
+    ], [true, true, [$stem . '-photo-2026', $stem . '-photo-2026-2'], 0]);
 } finally {
     $fx->rollback();
 }

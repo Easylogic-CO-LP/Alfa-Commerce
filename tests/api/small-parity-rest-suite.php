@@ -86,9 +86,12 @@
  *          (customers, customer groups, stock locations, webhooks) have none. A record locked by someone else is
  *          released only for a user who may use Global Check-in: the run's user is a Super User, so that refusal
  *          is not asked
+ *   [SP24] ★ two checkout fields named alike, the name ending in a number (Field <run> 2026), made by POST: the first
+ *          has the column field-<run>-2026, the second field-<run>-2026-2 after it, never field-<run>-2027; both
+ *          columns are in the customers' table
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection, and the run's column is gone from the customers' table
+ *          held, counted on a second connection, and the run's columns are gone from the customers' table
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/small-parity-rest-suite.php
  *
@@ -235,12 +238,18 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 
 $userInfoColumns = static fn (): array => array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM ' . $oracle->quoteName($p . 'alfa_user_info'))->loadColumn() ?: []);
 $fieldColumn = 'sp_' . strtolower($run) . '_note';
+// The run's columns in the customers' table: its field's, and every one its fields named "Field <run> 2026" made.
+$numberedStem = 'field-' . strtolower($run) . '-';
+$runColumns = static fn (): array => array_values(array_filter(
+    $userInfoColumns(),
+    static fn (string $column): bool => $column === $fieldColumn || str_starts_with($column, $numberedStem),
+));
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
 $owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => [], 'notifications' => []];
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $since, $api, $fieldColumn, $userInfoColumns, $attentionBefore): void {
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $since, $api, $runColumns, $attentionBefore): void {
     $logged = [];
 
     if ($owned['notifications'] !== []) {
@@ -307,9 +316,9 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
 
     $owned['fields'] = [];
 
-    // The column the field's first save made in the customers' table.
-    if (\in_array($fieldColumn, $userInfoColumns(), true)) {
-        $db->setQuery('ALTER TABLE ' . $db->quoteName($p . 'alfa_user_info') . ' DROP COLUMN ' . $db->quoteName($fieldColumn))->execute();
+    // The columns the run's fields made in the customers' table.
+    foreach ($runColumns() as $made) {
+        $db->setQuery('ALTER TABLE ' . $db->quoteName($p . 'alfa_user_info') . ' DROP COLUMN ' . $db->quoteName($made))->execute();
     }
 
     foreach (array_map('intval', $owned['statuses']) as $status) {
@@ -965,6 +974,27 @@ try {
     sort($checkinWanted);
     check('[SP23] every list with a Check-in has POST <resource>/checkin, and no other resource (customers, customer groups, stock locations, webhooks)', $checkinRoutes, $checkinWanted);
 
+    // [SP24] Two checkout fields of one name that ends in a number, made by POST as the list's New makes them.
+    $numbered = 'Field ' . $run . ' 2026';
+    $numberedField = static function () use ($ask, $errors, $languages, $numbered, &$owned, $oracle, $p): array {
+        $made = $ask('POST', 'v1/alfa/formfields', [
+            'translations' => array_fill_keys($languages, ['name' => $numbered, 'field_label' => $numbered]),
+            'type' => 'text', 'field_name' => $numbered, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+        ]);
+        $id = (int) ($made['json']['data']['id'] ?? 0);
+
+        if ($id > 0) {
+            $owned['fields'][] = $id;
+        }
+
+        return [$made['status'], $errors($made), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$id}")->loadResult()];
+    };
+    $firstNumbered = $numberedField();
+    $secondNumbered = $numberedField();
+    check('[SP24] ★ two checkout fields named "Field <run> 2026": the second\'s column takes -2 after the name, never the next year; both columns made', [
+        $firstNumbered, $secondNumbered, array_values(array_intersect([$numberedStem . '2026', $numberedStem . '2026-2', $numberedStem . '2027'], $userInfoColumns())),
+    ], [[201, [], $numberedStem . '2026'], [201, [], $numberedStem . '2026-2'], [$numberedStem . '2026', $numberedStem . '2026-2']]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -1042,7 +1072,7 @@ if ($busy !== '') {
 }
 
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
-check('[SP9] the run\'s column is gone from the customers\' table', \in_array($fieldColumn, $userInfoColumns(), true), false);
+check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 
