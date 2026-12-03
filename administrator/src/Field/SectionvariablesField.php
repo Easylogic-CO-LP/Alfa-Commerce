@@ -11,8 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\EditorButtons;
+use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
@@ -80,15 +80,19 @@ class SectionvariablesField extends FormField
         $editor = $this->formControl . '_' . (string) ($this->element['editor_field'] ?? 'body');
         $pickers = [];
 
-        if (AlfaHelper::mayOpenScreen(view: 'items', layout: 'modal', user: $user)) {
-            $pickers[] = ['text' => Text::_('COM_ALFA_PAGESECTION_VARIABLES_PICK_PRODUCT'), 'icon' => 'cube', 'src' => Uri::base(true) . '/' . EditorModals::products(editor: $editor)];
+        // The window of the editor's Alfa Commerce button, opened on its Products or its Categories tab.
+        $tabs = (new EditorWindow(screen: EditorWindow::SECTION_SCREEN, editor: $editor))->tabs(user: $user);
+
+        foreach ([EditorWindow::TAB_PRODUCTS => ['COM_ALFA_PAGESECTION_VARIABLES_PICK_PRODUCT', 'cube'], EditorWindow::TAB_CATEGORIES => ['COM_ALFA_PAGESECTION_VARIABLES_PICK_CATEGORY', 'folder']] as $tab => [$key, $icon]) {
+            if (isset($tabs[$tab])) {
+                $pickers[] = ['text' => Text::_($key), 'icon' => $icon, 'src' => Uri::base(true) . '/' . $tabs[$tab], 'action' => EditorButtons::ACTION];
+            }
         }
 
-        if (AlfaHelper::mayOpenScreen(view: 'categories', layout: 'modal', user: $user)) {
-            $pickers[] = ['text' => Text::_('COM_ALFA_PAGESECTION_VARIABLES_PICK_CATEGORY'), 'icon' => 'folder', 'src' => Uri::base(true) . '/' . EditorModals::categories(editor: $editor)];
-        }
-
-        WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()->useScript('com_alfa.section-variables')->useStyle('com_alfa.section-variables');
+        WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()
+            ->useScript('com_alfa.editor-button')
+            ->useScript('com_alfa.section-variables')
+            ->useStyle('com_alfa.section-variables');
         Text::script('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED');
 
         return LayoutHelper::render('pagesection.variables', [

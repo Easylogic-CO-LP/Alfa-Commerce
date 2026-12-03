@@ -27,7 +27,7 @@
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\View\Itemfields\HtmlView;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -67,7 +67,7 @@ $showValues = $this->modalItem > 0;
                     <?php if ($this->modalMayChoose) : ?>
                         <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->chooserAddress()); ?>"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_OTHER_PRODUCT'); ?></a>
                     <?php endif; ?>
-                    <?php if ($this->modalScreen === EditorModals::SECTION_SCREEN) : ?>
+                    <?php if ($this->window->screen === EditorWindow::SECTION_SCREEN) : ?>
                         <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->modalAddress(0)); ?>"><?php echo Text::_('COM_ALFA_ITEMFIELDS_MODAL_PAGE_PRODUCT'); ?></a>
                     <?php endif; ?>
                 </p>

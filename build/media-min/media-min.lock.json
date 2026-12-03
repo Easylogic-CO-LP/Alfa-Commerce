@@ -50,6 +50,7 @@
     "media/js/admin/discount-reach.js": ["519911ad01c4323de5e5fd1032b599290b6d9d39fe8c4f769d7ae1f1e085f5e7", "ed81f7cf9c9f1154c3bff7d02f3e1a91ecf69952d598111a8cbd1c3baeb764e3"],
     "media/js/admin/discount-variants.js": ["ad03ba0e2cbb1ee952dc736aa8ad58e1d930e7f2481d7ad18dac504026f5ef21", "9fac08d0deced694d03bddbfe7403753cabf3c71f097a64484063fe08eff5599"],
     "media/js/admin/document-issue.js": ["65c13ff9e2715605e0cb52230230f2554630a25074d50d6b521c0a048498b63e", "6e368369e84fd91de160737528c0ca1db82f2de9a7f4212d6ddc8b3889e4c539"],
+    "media/js/admin/editor-button.js": ["f5431a26f20ac7fc4d89e30a66c0391aa8581f37cee1bee2a3aae7f5cceac1c5", "ef9adecfc20784ef04b91ab9e69fbf8a899ef5c31ca5ca1cee10de5d45eb4e28"],
     "media/js/admin/email-positions.js": ["cae6f8317bbebfff91fe2215881f1eb01be186eb33719ff553d0f9dd162a9917", "457e818b57e8424e83d78ef61c43d6ae5a6ca7318546281e7c47de09dcbee2af"],
     "media/js/admin/inline-edit.js": ["3fde67836361b9356621abcaa39b6cfe016891bfd17d426f4d7dbb28f25943b4", "4b741b652b356a8cc6a1d6015ad0547e5b095ed0a6bab1c8b8638ede6614fb83"],
     "media/js/admin/integrity-check.js": ["6b41b8799cca4de45031c1b027fd55a8bc3c6143b8f82411f9a347fa1d6dcbd5", "df46afbf6c883bffb69de30f908c739f3c5f20b90fae31095e0c3e917f9a446c"],

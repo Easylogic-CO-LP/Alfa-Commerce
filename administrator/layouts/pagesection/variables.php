@@ -17,11 +17,11 @@
  *   Product details weight, dimensions, SKU and the other details that are not fields
  *   Payment methods all of them ({apayment}, the buy box's block), their names, then each method
  *   Shipping methods the same
- *   Products and categories the product and the category pickers of the editor's Alfa product button
+ *   Products and categories the editor's Alfa Commerce window, opened on its Products or its Categories tab
  * The search above them hides the variables whose name and token do not hold what is typed.
  * Overridable as html/layouts/com_alfa/pagesection/variables.php.
  *
- * @var array{id: string, editor: string, isNew: bool, fields: array, payments: list<array{id: int, name: string, show_on_product: bool}>, shipments: list<array{id: int, name: string, show_on_product: bool}>, pickers: list<array{text: string, icon: string, src: string}>, refresh: string} $displayData
+ * @var array{id: string, editor: string, isNew: bool, fields: array, payments: list<array{id: int, name: string, show_on_product: bool}>, shipments: list<array{id: int, name: string, show_on_product: bool}>, pickers: list<array{text: string, icon: string, src: string, action: string}>, refresh: string} $displayData
  *      id         The panel's id.
  *      editor     The id of the section's editor, without its language (jform_body): the panel puts into the one of
  *                 these the operator last wrote in, else the one shown.
@@ -29,7 +29,7 @@
  *      fields     The data of the layout pagesection.variables_fields.
  *      payments   The published payment methods.
  *      shipments  The published shipping methods.
- *      pickers    The editor's product and category pickers the operator may open.
+ *      pickers    The tabs of the editor's Alfa Commerce window the operator may open, each with the button's action.
  *      refresh    The address the form asks for the fields and the reach again when the categories change.
  */
 
@@ -125,7 +125,7 @@ $methods = [
                     <h4 class="h6 mb-1"><?php echo Text::_('COM_ALFA_PAGESECTION_VARIABLES_CARDS'); ?></h4>
                     <?php foreach ($displayData['pickers'] as $picker) : ?>
                         <button type="button" class="btn btn-sm btn-outline-primary"
-                                data-joomla-editor-button-action="modal"
+                                data-joomla-editor-button-action="<?php echo $esc($picker['action']); ?>"
                                 data-joomla-editor-button-options="<?php echo $esc((string) json_encode(['src' => $picker['src'], 'popupType' => 'iframe', 'textHeader' => $picker['text'], 'iconHeader' => 'icon-' . $picker['icon']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)); ?>">
                             <span class="icon-<?php echo $esc($picker['icon']); ?>" aria-hidden="true"></span>
                             <?php echo $esc($picker['text']); ?>

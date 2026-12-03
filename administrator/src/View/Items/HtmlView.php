@@ -14,7 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\EditorModals;
+use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -65,7 +65,7 @@ class HtmlView extends BaseHtmlView
 
     /**
      * The modal layout is the first step of an editor's Product field button, in a text of no product: a product's name
-     * opens the fields modal for that product ({@see EditorModals::fields()}).
+     * opens the fields of that product ({@see EditorWindow::fields()}).
      *
      * @since  2.3.0
      */
@@ -73,7 +73,7 @@ class HtmlView extends BaseHtmlView
 
     /**
      * The modal layout is the editor's Alfa product button's: a product's name puts {aitem ID} in the text, and the
-     * categories are a link away ({@see EditorModals::categories()}).
+     * categories are a link away ({@see EditorWindow::categories()}).
      *
      * @since  2.3.0
      */
@@ -103,18 +103,12 @@ class HtmlView extends BaseHtmlView
     public array $pickVariants = [];
 
     /**
-     * The editor the modal layout works for, as the editor button named it; '' for a form's product field.
+     * The editor button's window the modal layout is a page of: its editor ('' for a form's product field), the screen
+     * the editor writes on and, on a product's own screen, the product being edited.
      *
      * @since  2.3.0
      */
-    public string $pickEditor = '';
-
-    /**
-     * The screen the editor writes on (option.view), carried to the fields modal of the product chosen.
-     *
-     * @since  2.3.0
-     */
-    public string $pickScreen = '';
+    public EditorWindow $window;
 
     /**
      * The Reach layout's heading: the rule, its standing (DiscountReach::standing()) and the bounded live count of the
@@ -277,11 +271,10 @@ class HtmlView extends BaseHtmlView
     private function preparePicker(): void
     {
         $input = Factory::getApplication()->getInput();
-        $this->pickEditor = RequestScalar::cmd(input: $input, name: 'editor');
-        $this->pickScreen = RequestScalar::cmd(input: $input, name: 'context');
+        $this->window = EditorWindow::fromRequest(input: $input);
 
         $this->pick = match (true) {
-            $this->pickEditor === '' => self::PICK_RECORD,
+            $this->window->editor === '' => self::PICK_RECORD,
             RequestScalar::int(input: $input, name: 'fields') === 1 => self::PICK_FOR_FIELDS,
             default => self::PICK_TOKEN,
         };
@@ -303,8 +296,8 @@ class HtmlView extends BaseHtmlView
     public function pickAddress(): string
     {
         return match ($this->pick) {
-            self::PICK_FOR_FIELDS => EditorModals::productsForFields(screen: $this->pickScreen, editor: $this->pickEditor),
-            self::PICK_TOKEN => EditorModals::products(editor: $this->pickEditor),
+            self::PICK_FOR_FIELDS => $this->window->productsForFields(),
+            self::PICK_TOKEN => $this->window->products(),
             default => 'index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1&' . Session::getFormToken() . '=1',
         };
     }
@@ -316,7 +309,7 @@ class HtmlView extends BaseHtmlView
      */
     public function categoriesAddress(): string
     {
-        return EditorModals::categories(editor: $this->pickEditor);
+        return $this->window->categories();
     }
 
     /**
@@ -328,7 +321,7 @@ class HtmlView extends BaseHtmlView
      */
     public function fieldsAddress(int $itemId): string
     {
-        return EditorModals::fields(screen: $this->pickScreen, itemId: $itemId, editor: $this->pickEditor);
+        return $this->window->fields(itemId: $itemId);
     }
 
     /**
