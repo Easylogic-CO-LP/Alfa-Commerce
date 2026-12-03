@@ -660,7 +660,7 @@ class ItemFieldsAdminHelper
                 . ' ON ovr.field_id = f.id AND ovr.item_id = ' . (int) $itemId,
             )
             ->where('f.state = 1')
-            ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC');
+            ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC');
 
         $scope = 'NOT EXISTS (SELECT 1 FROM ' . $db->qn('#__alfa_item_field_categories', 'sc')
             . ' WHERE sc.item_field_id = f.id)';
@@ -697,7 +697,7 @@ class ItemFieldsAdminHelper
                         . ' ON ovr.field_id = f.id AND ovr.item_id = ' . (int) $itemId,
                     )
                     ->whereIn($db->qn('f.id'), array_map('intval', $retiredIds))
-                    ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC'),
+                    ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC'),
             );
 
             foreach ($db->loadObjectList('id') ?: [] as $id => $field) {
@@ -742,7 +742,7 @@ class ItemFieldsAdminHelper
                         ? '(v.state = 1 OR v.id IN (' . implode(',', $usedValueIds) . '))'
                         : 'v.state = 1',
                 )
-                ->order('v.ordering ASC'),
+                ->order('v.ordering ASC, v.id ASC'),
         );
         $values = $db->loadObjectList('id') ?: [];
 
@@ -781,7 +781,7 @@ class ItemFieldsAdminHelper
                     ->select('value_id')
                     ->from($db->qn('#__alfa_item_info_values'))
                     ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->order($db->qn('ordering') . ' ASC'),
+                    ->order($db->qn('ordering') . ' ASC, ' . $db->qn('value_id') . ' ASC'),
             );
             $selected = array_map('intval', $db->loadColumn() ?: []);
 
@@ -798,7 +798,7 @@ class ItemFieldsAdminHelper
                     ->select($db->qn(['id', 'value_id', 'operation', 'amount', 'apply_on']))
                     ->from($db->qn('#__alfa_item_option_values'))
                     ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->order($db->qn('ordering') . ' ASC'),
+                    ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
             );
 
             foreach ($db->loadObjectList() ?: [] as $optionRow) {
@@ -2268,7 +2268,7 @@ class ItemFieldsAdminHelper
                     . ' ON ovr.field_id = f.id AND ovr.item_id = ' . $itemId,
                 )
                 ->whereIn($db->qn('cv.combination_id'), array_map('intval', array_keys($combinations)))
-                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, v.ordering ASC'),
+                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC, v.ordering ASC, v.id ASC'),
         );
         $links = $db->loadObjectList() ?: [];
 

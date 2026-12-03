@@ -190,7 +190,7 @@ class ItemFieldsHelper
                     ->select('f.*')
                     ->from($db->qn('#__alfa_item_fields', 'f'))
                     ->whereIn($db->qn('f.id'), $missing)
-                    ->order('f.ordering ASC'),
+                    ->order('f.ordering ASC, f.id ASC'),
             );
             $rows = $db->loadObjectList('id') ?: [];
 
@@ -530,7 +530,7 @@ class ItemFieldsHelper
                 ])
                 ->from($db->qn('#__alfa_item_option_values'))
                 ->whereIn($db->qn('item_id'), $itemIds)
-                ->order($db->qn('ordering') . ' ASC'),
+                ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
         );
         $options = $db->loadObjectList('id') ?: [];
 
@@ -541,7 +541,7 @@ class ItemFieldsHelper
                 ->from($db->qn('#__alfa_item_info_values'))
                 ->whereIn($db->qn('item_id'), $itemIds)
                 // Per-item drag order (mirrors the backend Informational list).
-                ->order($db->qn('ordering') . ' ASC'),
+                ->order($db->qn('ordering') . ' ASC, ' . $db->qn('value_id') . ' ASC'),
         );
         $infoByItem = [];
 
