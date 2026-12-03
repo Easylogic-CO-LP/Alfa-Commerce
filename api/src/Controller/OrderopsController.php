@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
@@ -1783,7 +1784,7 @@ class OrderopsController extends OrdersController
         $model = $this->getModel('dispute', 'Administrator', ['ignore_request' => true]);
 
         if (!$model instanceof DisputeModel) {
-            $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Dispute', 'Administrator', ['ignore_request' => true]);
+            $model = Models::create(DisputeModel::class, ['ignore_request' => true]);
         }
 
         $verdict = $model->act(act: $act, payment: $payment, dispute: $dispute, values: $values, user: $this->app->getIdentity());

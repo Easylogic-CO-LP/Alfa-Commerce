@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Api\View\Items;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
@@ -166,7 +168,7 @@ class JsonApiView extends ApiItemView
      */
     public function displayList(?array $items = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemsModel::class);
 
         // The search runs with the list's read: read first, so what it says is known before the document is written.
         if ($items === null) {

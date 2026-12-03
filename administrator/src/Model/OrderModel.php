@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -6688,10 +6689,7 @@ class OrderModel extends AlfaAdminModel
      */
     protected function getRelatedModel(string $name): AdminModel
     {
-        return Factory::getApplication()
-            ->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel($name, 'Administrator', ['ignore_request' => true]);
+        return Models::of(Models::factory()->createModel($name, 'Administrator', ['ignore_request' => true]), AdminModel::class);
     }
 
     /**

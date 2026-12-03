@@ -11,8 +11,10 @@ namespace Alfa\Component\Alfa\Api\View\Catalogitems;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
+use Alfa\Component\Alfa\Api\Model\CatalogitemsModel;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
@@ -129,19 +131,21 @@ class JsonApiView extends BaseApiView
      */
     public function displayList(?array $items = null)
     {
+        $model = Models::of($this->getModel(), CatalogitemsModel::class);
+
         if ($items === null) {
             $items = [];
 
-            foreach ($this->getModel()->getItems() ?: [] as $item) {
+            foreach ($model->getItems() ?: [] as $item) {
                 $items[] = $this->prepareItem($item);
             }
         }
 
-        if ($this->getModel()->pricesPending()) {
+        if ($model->pricesPending()) {
             ApiDocument::of($this->getDocument())->addMeta('prices-pending', true);
         }
 
-        $searchLimit = $this->getModel()->getSearchLimit();
+        $searchLimit = $model->getSearchLimit();
 
         if ($searchLimit !== null) {
             // addMeta() replaces a key: the warnings already given (the page bound's) are kept before this one.
@@ -153,7 +157,7 @@ class JsonApiView extends BaseApiView
             ]]);
         }
 
-        if ($this->getModel()->searchPartial()) {
+        if ($model->searchPartial()) {
             // The same way: after the warnings already given.
             $document = ApiDocument::of($this->getDocument());
             $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
