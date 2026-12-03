@@ -538,6 +538,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const itemsActionUrl = this.filterForm?.dataset?.action;
             if (!itemsActionUrl) return;
 
+            // The id, not the shared class: the listing this module filters is the component's page, once per
+            // page; a catalogue module beside it carries the class too and is never replaced.
             const componentSelector = "#alfa-app[data-view='items']";
 
             // TTL cache: safe now that applyFilteredItems is a PURE function of

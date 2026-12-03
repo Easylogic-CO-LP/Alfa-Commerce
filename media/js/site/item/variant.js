@@ -88,6 +88,8 @@
      * a card: a related product's card on the product page is a card too.
      */
     function isPageProduct(node) {
+        // The id, not the shared class: a module's card sits under .alfa-app too, and only the component's own page
+        // rewrites the address bar.
         var app = node.closest('#alfa-app');
 
         return !!app && app.dataset.view === 'item' && node.classList.contains('item-container');
