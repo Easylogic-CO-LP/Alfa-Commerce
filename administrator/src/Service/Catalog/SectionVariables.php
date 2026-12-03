@@ -122,30 +122,13 @@ final class SectionVariables
      */
     public static function methods(DatabaseInterface $db, string $variable): array
     {
-        [$table, $langPk] = $variable === TextTokens::SHIPPING ? ['#__alfa_shipments', 'id_shipment'] : ['#__alfa_payments', 'id_payment'];
-        $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.show_on_product']))
-            ->from($db->quoteName($table, 'a'))
-            ->where($db->quoteName('a.state') . ' = 1')
-            ->order($db->quoteName('a.ordering') . ' ASC, ' . $db->quoteName('a.id') . ' ASC');
-
-        MultilingualHelper::addMultilingualJoinToQuery(
-            query:             $query,
-            mainAlias:         'a',
-            mainPrimaryColumn: 'id',
-            langTableBase:     $table,
-            langPrimaryColumn: $langPk,
-            fields:            ['name'],
-        );
-
+        $methods = SectionMethods::read(db: $db, kind: $variable === TextTokens::SHIPPING ? SectionMethods::SHIPMENT : SectionMethods::PAYMENT);
         $out = [];
 
-        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
-            $out[] = [
-                'id' => (int) $row->id,
-                'name' => trim((string) ($row->name ?? '')) ?: '#' . (int) $row->id,
-                'show_on_product' => (int) $row->show_on_product === 1,
-            ];
+        foreach ($methods as $method) {
+            if ($method['published']) {
+                $out[] = ['id' => $method['id'], 'name' => $method['name'], 'show_on_product' => $method['show_on_product']];
+            }
         }
 
         return $out;

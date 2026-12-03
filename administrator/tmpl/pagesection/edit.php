@@ -74,8 +74,10 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="col-lg-9">
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_PAGESECTION_FS_CONTENT'); ?></legend>
-                <?php // Where the page shows it first, then its text with the Variables panel beside the editor. ?>
+                <?php // Where the page shows it first, with what the product pages would leave out of it, then its text with
+                      // the Variables panel beside the editor. ?>
                 <?php echo $this->form->renderField('placement'); ?>
+                <?php echo $this->form->getInput('checks'); ?>
                 <div class="row">
                     <div class="col-xl-8">
                         <?php echo $this->form->renderField('body'); ?>
@@ -95,6 +97,14 @@ document.addEventListener('DOMContentLoaded', () => {
             <?php echo $this->form->renderField('with_subcategories'); ?>
             <?php echo $this->form->renderField('excluded_categories'); ?>
             <?php echo $this->form->renderField('reach'); ?>
+            <?php // Try on a product: whether a product's page shows the section, as it stands here, to a visitor. ?>
+            <fieldset class="options-form">
+                <legend><?php echo Text::_('COM_ALFA_PAGESECTION_TRIAL'); ?></legend>
+                <p class="small text-muted"><?php echo Text::_('COM_ALFA_PAGESECTION_TRIAL_HELP'); ?></p>
+                <?php echo $this->form->renderField('trial_item'); ?>
+                <?php echo $this->form->renderField('trial_visitor'); ?>
+                <?php echo $this->form->getInput('trial'); ?>
+            </fieldset>
         </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>

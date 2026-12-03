@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Joomla\CMS\Factory;
@@ -79,6 +80,26 @@ final class ProductMethods
         }
 
         return self::$shopWide[$kind];
+    }
+
+    /**
+     * The product as the method lists judge it, one line of the methods' scope: its categories, its manufacturers and
+     * its own shipping list ({@see ItemShipments::allowed()}, [] for every method). The product page offers the methods
+     * that admit it ({@see AlfaHelper::getFilteredMethods()}), and a section's Try on a product tells why one does not.
+     *
+     * @param object $item The product as its page reads it (categories and manufacturers by id, shipment_scope).
+     *
+     * @return array{categories: int[], manufacturers: int[], shipments: int[]}
+     *
+     * @since  2.3.0
+     */
+    public static function line(object $item): array
+    {
+        return [
+            'categories'    => array_map('intval', array_keys((array) ($item->categories ?? []))),
+            'manufacturers' => array_map('intval', array_keys((array) ($item->manufacturers ?? []))),
+            'shipments'     => ItemShipments::allowed($item->shipment_scope ?? null, null),
+        ];
     }
 
     /**

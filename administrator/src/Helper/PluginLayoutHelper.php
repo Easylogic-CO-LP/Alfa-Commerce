@@ -167,7 +167,7 @@ class PluginLayoutHelper
      *
      * @since  2.0.0
      */
-    private static function siteTemplates(): array
+    public static function siteTemplates(): array
     {
         if (self::$siteTemplates !== null) {
             return self::$siteTemplates;
