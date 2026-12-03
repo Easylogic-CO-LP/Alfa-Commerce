@@ -430,6 +430,38 @@ $since = DelayedRuns::since(db: $db);
 $token = bin2hex(random_bytes(4));
 $fx = new InventoryFixtures(db: $db, token: $token);
 
+// The arms that need a published status that holds reservations take one of the run's own: it asks no payment, grants
+// no download, issues nothing, notifies nobody and comes first in the statuses' order, so no arm depends on the shop's
+// statuses. It is written in this process's own copies of the status tables (tests/harness/ProcessSeam.php), which the
+// server drops with the connection; the shop's tables are never written, and [T-shop] proves it.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+$statusNameTables = [];
+
+foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $p . 'alfa_orders_statuses_') . '%'))->loadColumn() ?: [] as $table) {
+    $name = substr((string) $table, \strlen($p));
+
+    if (preg_match('/^alfa_orders_statuses_[a-z]{2,3}_[a-z]{2,3}$/', $name)) {
+        $statusNameTables[] = $name;
+    }
+}
+
+ProcessSeam::engage($db, 'alfa_orders_statuses', ...$statusNameTables);
+$ownReserving = ProcessSeam::insert('alfa_orders_statuses', [
+    'color' => '#000', 'bg_color' => '#eee', 'stock_operation' => 1, 'is_initial' => 0, 'is_cancelled' => 0,
+    'is_completed' => 0, 'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0,
+    'email_layout_customer' => '', 'email_layout_admin' => '', 'issues_doc_rules' => null, 'issues_delivery_note' => 0,
+    'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0, 'grants_downloads' => 0,
+    'documents_require_paid' => 0, 'state' => 1, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0,
+    'ordering' => (int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_orders_statuses`")->loadResult() - 1,
+]);
+
+foreach ($statusNameTables as $table) {
+    ProcessSeam::link($table, ['id_orderstatus' => $ownReserving, 'name' => 'Reserved ' . $token, 'name_customer' => 'Reserved ' . $token]);
+}
+
+(new \ReflectionProperty(AlfaHelper::class, 'orderStatusesCache'))->setValue(null, null);
+\Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper::clearCache();
+
 // Where a reservation lands is asserted below: the arms run on the shipped default
 // allocation, whatever allocation providers the shop has enabled.
 $withheldProviders = InventoryFixtures::allocationProviders(active: false);
@@ -6626,6 +6658,7 @@ try {
             . implode(',', array_map([$db, 'quote'], $raisedKeys)) . ')',
         ), 0);
     $check('[T-delayed] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+    $check('[T-shop] no shop row was changed: the run\'s reserving status lived in this process only', ProcessSeam::untouched(), []);
 } catch (\Throwable $e) {
     $armFailed('T-residue', $e);
 }
