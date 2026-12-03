@@ -3204,7 +3204,7 @@ try {
     $fq1000 = $drive('saveOrderItem', $fl['FQ'], $orderF, $popup($fl['FQ'], $orderF, $plainId, 1000));
     $fq1000r = $rest('updateLine', $orderF, $fl['FQr'], ['quantity' => 1000]);
     $fr4bRow = $state($fl['FQ']);
-    $check('[FR4b] Leave 3 -> 1000 re-extends the rate (w19-custom-rate-quantity-edit-gross C): 0.125 x 1000 = 125.00 once, split at the frozen 24%, 100.81 (VAT 24.19), the pair the same; base 15500.00 / 12500.00 its own rescaled; saving base - final 15375.00 / 12399.19 and the stated rate re-derived, 99.19, on the exact piece the line keeps, 15.50 and 0.125 as at 3; the gross unit the rate, the net unit 0.10081 — never the rescaled 126.67 / 103.33; both doors identical',
+    $check('[FR4b] Leave 3 -> 1000 re-extends the rate (w19-custom-rate-quantity-edit-gross C): 0.125 x 1000 = 125.00 once, split at the frozen 24%, 100.81 (VAT 24.19), the pair the same; base 15500.00 / 12500.00 its own rescaled; saving base - final 15375.00 / 12399.19 and the stated rate re-derived, 99.19, on the exact piece the line keeps, 15.50 and 0.125 as at 3; the gross unit the rate, the net unit 0.10081, never the rescaled 126.67 / 103.33; both doors identical',
         [
             'errors' => $fq1000['errors'], 'rest' => $fq1000r,
             'total' => [$fr4bRow['total_price_tax_incl'], $fr4bRow['total_price_tax_excl']],
