@@ -338,6 +338,8 @@ $teardown = static function () use (
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$orderList})")->execute());
         }
 
+        // The work the order's changes owed after their commit goes with the order.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$orderList})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$orderList})")->execute());
 

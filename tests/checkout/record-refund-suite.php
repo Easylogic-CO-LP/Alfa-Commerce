@@ -40,15 +40,19 @@
  * itself is proven by refund-reservation-suite.
  *
  * WHAT IT DRIVES. A stub gateway made by this suite (never shipped, never written to
- * disk: put into Joomla's booted-extension cache under the element 'p251bstub')
- * reports refunds on its own payment of a fixture order and reads the books the way a
- * real gateway does (a refund row of that payment under the provider's id ends the
- * report). Then the order screen's offer, the action page, the ledger's verbs, the
- * notice layout, the payment form's save and the REST settle verb are asked.
+ * disk: put into Joomla's booted-extension cache under the element 'p251bstub', and
+ * installed and enabled by a plugin row in this process's own copy of the extensions
+ * table, which the shop and every other process never see) reports refunds on its
+ * own payment of a fixture order and reads the books the way a real gateway does (a
+ * refund row of that payment under the provider's id ends the report). Then the order
+ * screen's offer, the action page, the ledger's verbs, the notice layout, the payment
+ * form's save and the REST settle verb are asked.
  *
- * Every arm that writes runs inside a transaction that is rolled back. The fixture
- * orders carry the leak census's mark (invfx-...@invalid) and are removed on every
- * exit path; the suite censuses itself.
+ * Every arm that writes runs inside a transaction that is rolled back, but one: the
+ * whole payment recorded in [RR4] commits on an order of its own, because the flip it
+ * proves runs only after the staff verb's commit. The fixture orders carry the leak
+ * census's mark (invfx-...@invalid) and are removed on every exit path, with the work
+ * their commits owed; the suite censuses itself.
  *
  * The permissions and the CSRF token of the action page are proven over HTTP on a
  * throwaway site (recon/release-2.1.0/p251b/tools/u251b.sh, e2e); this suite proves
@@ -82,11 +86,14 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -99,6 +106,7 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\MVC\Controller\Exception\Save;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\ParameterType;
@@ -129,6 +137,11 @@ $app->loadIdentity(new User(0));
 
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
+
+// The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
+// (tests/harness/ProcessSeam.php).
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+ProcessSeam::engage($db, 'extensions');
 
 $pass = 0;
 $fail = 0;
@@ -335,6 +348,8 @@ $teardown = static function () use (&$db, &$p, &$orders, &$onceClaims, &$superId
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$standardLogTable}` WHERE id_order IN ({$list})")->execute());
         }
 
+        // The work the run's committed changes owed after their commit (singles, notices), with the orders.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
 
@@ -412,6 +427,9 @@ $makeOrder = static function (string $tag) use ($run, $itemId, $quietStatus, $me
         ]],
     ]);
     $orders[] = (int) $made->orderId;
+    // A provider word inside a caller's transaction is refused; this suite's arms run their words inside transactions
+    // it rolls back, so the run's own orders stand where core's locked staff verb stands (harness/LockedCaller.php).
+    \LockedCaller::adopt(orderId: (int) $made->orderId);
 
     return (int) $made->orderId;
 };
@@ -460,6 +478,16 @@ $otherId = $payStandard($orderOther, 'S2');
 $stub = new P251bStubGateway(['name' => 'p251bstub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['p251bstub:alfa-payments'] = $stub;
+// The core asks a payment plugin only when it is installed and Joomla lists it as enabled for the request: the stub is
+// given its own row, enabled and public, named by its element, in this process's copy of the extensions table. The
+// list of enabled plugins this process already read is dropped and read again now, under the run's guest identity.
+ProcessSeam::insert('extensions', [
+    'package_id' => 0, 'name' => 'p251bstub', 'type' => 'plugin', 'element' => 'p251bstub', 'folder' => 'alfa-payments',
+    'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
+    'manifest_cache' => '{}', 'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+]);
+(new \ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
+PluginHelper::getPlugin('alfa-payments');
 
 $status = static fn (int $id): string => (string) $db->setQuery("SELECT transaction_status FROM `{$p}alfa_order_payments` WHERE id = {$id}")->loadResult();
 $refundRows = static fn (int $paymentId): array => $db->setQuery(
@@ -481,9 +509,10 @@ $check(
         [$status($standardId), $status($stubId), $status($creditId), $status($otherId)],
         (string) $db->setQuery("SELECT payment_method_type FROM `{$p}alfa_order_payments` WHERE id = {$stubId}")->loadResult(),
         $app->bootPlugin('p251bstub', 'alfa-payments') === $stub,
+        AlfaPluginHelper::get()->isAvailable(PluginId::from('alfa-payments', 'p251bstub')),
         PaymentLedger::refundableRemainder($stubId)->getAmount(),
     ],
-    [['completed', 'completed', 'completed', 'completed'], 'p251bstub', true, 20.0],
+    [['completed', 'completed', 'completed', 'completed'], 'p251bstub', true, true, 20.0],
 );
 
 $isolated = static function (callable $arm) use ($db) {
@@ -868,10 +897,16 @@ $R = $isolated(static function () use ($page, $stubId, $recordId, $field, $A, $B
 });
 $check('[RR4] two reports: the first recorded leaves the block on the second alone; the last lifts it', $R, [true, [true, []], true, null, ['refund', 'refund_partial']]);
 
+// The flip of a payment that Record this refund covers, and its status automation, wait for the outermost commit of
+// the staff verb, whatever transaction it runs in: this arm runs the verb as staff run it, outside any transaction, on
+// an order of its own.
+$orderWhole = $makeOrder('whole');
+$wholeId = $payAs($orderWhole, 'G9', 'p251bstub', 20.0);
 $whole = $entry('rpt-' . $run . '-W', 're_rr' . $run . '_W', $money(20.0), '20.00', $code, '2026-10-13 16:00');
-$reported($whole);
-$R = $isolated(static fn (): array => [$record($stubId, $whole['reportId'])['outcome'], array_column($refundRows($stubId), 'refund_type'), $status($stubId)]);
-$check('[RR4] a reported refund of the whole payment is recorded as the canonical verb records any: full, the payment refunded', $R, [PaymentLedger::OUTCOME_OK, ['full'], 'refunded']);
+P251bStubGateway::$reported = [$wholeId => [$whole]];
+$R = [$record($wholeId, $whole['reportId'])['outcome'], array_column($refundRows($wholeId), 'refund_type'), $status($wholeId)];
+P251bStubGateway::$reported = [];
+$check('[RR4] a reported refund of the whole payment is recorded as the canonical verb records any: full, the payment refunded once the verb has committed', $R, [PaymentLedger::OUTCOME_OK, ['full'], 'refunded']);
 
 $reported($F);
 $R = $isolated(static fn (): array => [$record($stubId, $F['reportId']), $untouched()]);
@@ -1474,6 +1509,7 @@ foreach ($after as $t => $count) {
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[SH] no shop row was changed: the stub\'s plugin row lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrecord-refund: {$pass} passed, {$fail} failed\n";
 

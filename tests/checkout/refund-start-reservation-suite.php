@@ -55,8 +55,15 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LedgerSingles.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
+// A notice raised inside an arm's sandbox stands in its notice journal until the commit; the arms read their notices
+// through it (the row the commit would write), and staff archiving one is a clear.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/JournalNotices.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
@@ -89,13 +96,36 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
-$app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
+// The ledger tells staff and an API client why it refused a payment record, on their request, never on a storefront
+// request; this suite reads what it tells staff, so it runs as staff's (administrator) request.
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->getLanguage()->load('plg_alfa-payments_standard', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 $app->loadDocument();
+
+// An administrator request run from the site root in CLI finds no template of its own (JPATH_THEMES is the site's
+// templates folder, so getTemplate() would throw). The site's default template style, the one this suite renders its
+// layouts and e-mails with as a storefront request, is pinned, so they render as before; a site with none stops the
+// run.
+$siteStyle = $container->get('DatabaseDriver')->setQuery(
+    "SELECT template, params, parent FROM #__template_styles WHERE client_id = 0 AND home = '1'",
+    0,
+    1,
+)->loadObject();
+
+if ($siteStyle === null || !is_file(JPATH_THEMES . '/' . $siteStyle->template . '/index.php')) {
+    throw new \RuntimeException('the site has no default template to render with');
+}
+
+(new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))->setValue($app, (object) [
+    'template' => (string) $siteStyle->template,
+    'params'   => new \Joomla\Registry\Registry((string) $siteStyle->params),
+    'parent'   => (string) ($siteStyle->parent ?? ''),
+]);
+$app->set('themeInherits', (string) ($siteStyle->parent ?? ''));
 
 define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
@@ -373,6 +403,10 @@ $makeOrder = static function (string $tag, float $price, ?Currency $currency = n
         'lines' => [['id_item' => $itemId, 'quantity' => 1, 'total_price_tax_excl' => $price, 'total_price_tax_incl' => $price]],
     ]);
     $orders[] = (int) $made->orderId;
+    // A provider word inside a caller's transaction is refused; this suite's single-process arms run their words inside
+    // transactions it rolls back, so the run's own orders stand where core's locked staff verb stands
+    // (harness/LockedCaller.php). The workers adopt nothing.
+    \LockedCaller::adopt(orderId: (int) $made->orderId);
 
     return (int) $made->orderId;
 };
@@ -401,6 +435,20 @@ if (!$ready) {
 
     exit(1);
 }
+
+// The stub gateway is installed and enabled for this process only: Alfa boots a payment plugin only when Joomla lists
+// it as enabled, and names why from its #__extensions row. The row is in this process's copy of #__extensions
+// (harness/ProcessSeam.php); the shop's table is never written. Joomla's plugin list and the payment policy's memo are
+// read again from the copy. The second actor (harness/RefundStartWorker.php) pays through Standard only.
+ProcessSeam::engage($db, 'extensions');
+ProcessSeam::insert('extensions', [
+    'package_id' => 0, 'name' => 'p262stub', 'type' => 'plugin', 'element' => 'p262stub', 'folder' => 'alfa-payments',
+    'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
+    'manifest_cache' => json_encode(['name' => 'p262stub', 'type' => 'plugin', 'version' => '1.0.0']),
+    'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+]);
+(new \ReflectionProperty(\Joomla\CMS\Plugin\PluginHelper::class, 'plugins'))->setValue(null, null);
+\Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy::forget();
 
 $stub = new P262StubGateway(['name' => 'p262stub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
@@ -524,9 +572,9 @@ $orderK = $kwd !== null ? $makeOrder('OK', 10.0, $kwd) : 0;
 $payK = $orderK > 0 ? $payStub($orderK, 'GK', 10.0) : 0;
 
 $check(
-    '[SR0] non-vacuous: the fixture orders hold what the arms need; nothing reserved; the core boots the stub; the money lock is free',
-    [[$poolOf($order1), $poolOf($order2), $poolOf($order3)], [$leftOn($pay1A), $leftOn($pay1B)], $settled3 > 0, $app->bootPlugin('p262stub', 'alfa-payments') === $stub, [$jpy !== null, $kwd !== null]],
-    [[10000, 10000, 7000], [5000, 5000], true, true, [true, true]],
+    '[SR0] non-vacuous: the fixture orders hold what the arms need; nothing reserved; the core boots the stub, which Joomla lists as an installed, enabled plugin; the money lock is free',
+    [[$poolOf($order1), $poolOf($order2), $poolOf($order3)], [$leftOn($pay1A), $leftOn($pay1B)], $settled3 > 0, $app->bootPlugin('p262stub', 'alfa-payments') === $stub, \Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper::get()->isAvailable(\Alfa\Component\Alfa\Administrator\Plugin\PluginId::from('alfa-payments', 'p262stub')), [$jpy !== null, $kwd !== null]],
+    [[10000, 10000, 7000], [5000, 5000], true, true, true, [true, true]],
 );
 
 // [PR1] REVIEW-c8 R1, scenario 1.
@@ -754,9 +802,12 @@ $R = $isolated(static function () use ($reported, $pay2, $order2, $entry, $money
 });
 $check('[OI3] a provider-pending report of the FULL amount: 0.00 left, the payment stays completed', $R, [0, 'completed']);
 $reported([]);
-$R = $isolated(static function () use ($api, $stub, $pay2, $order2, $money, $status, $poolOf, $attempt): array {
+$R = $isolated(static function () use ($api, $stub, $pay2, $order2, $money, $status, $poolOf, $attempt, $db): array {
     $whole = $attempt(static fn () => $stub->reserve($pay2, $money('100.00')));
     $settled = \is_array($whole) ? PaymentLedger::settleRefund(reservationId: $whole['reservation'], amount: $money('100.00'), providerRefundId: 're_oi4', options: ['final' => true]) : $whole;
+    // The flip and the order move a ledger write owes are singles run after the outermost
+    // commit; inside this rolled-back arm they are run where their batch would run them (harness/LedgerSingles.php).
+    LedgerSingles::run($db, $order2);
 
     return [\is_array($settled) ? $settled['outcome'] : $settled, $status($pay2), $poolOf($order2)];
 });
@@ -1340,7 +1391,7 @@ $check(
 // [RQ14] (gap 2) a reservation carries at most one provider refund id.
 echo "\n[RQ14] a different provider refund under a reservation that holds one: every figure and id kept, nothing counted twice\n";
 
-$R = $isolated(static function () use ($pay2, $order2, $money, $run, $stub, $rowOf, $status, $reservedOf, $poolOf, $refundRows): array {
+$R = $isolated(static function () use ($pay2, $order2, $money, $run, $stub, $rowOf, $status, $reservedOf, $poolOf, $refundRows, $db): array {
     $r = $stub->reserve($pay2, $money('60.00'));
     $id = $r['reservation'];
     $a = PaymentLedger::holdRefund(reservationId: $id, providerRefundId: 'rq14-a-' . $run);
@@ -1352,6 +1403,9 @@ $R = $isolated(static function () use ($pay2, $order2, $money, $run, $stub, $row
     $afterC = [$row['amount'], $row['transaction_id'], $row['transaction_status'], $reservedOf($order2), $poolOf($order2), $status($pay2)];
     $repeat = PaymentLedger::settleRefund(reservationId: $id, amount: $money('15.00'), providerRefundId: 'rq14-b-' . $run)['outcome'];
     $settledA = PaymentLedger::settleRefund(reservationId: $id, amount: $money('60.00'), providerRefundId: 'rq14-a-' . $run);
+    // The flip and the order move a ledger write owes are singles run after the outermost
+    // commit; inside this rolled-back arm they are run where their batch would run them (harness/LedgerSingles.php).
+    LedgerSingles::run($db, $order2);
 
     return [$a['outcome'], $b['outcome'], $b['refund_id'] !== $id, $afterB, $c['outcome'], $c['refund_id'] !== $id, $afterC, $repeat, $settledA['outcome'], $settledA['refund_id'] === $id, $refundRows($order2), $reservedOf($order2), $status($pay2)];
 });
@@ -1680,9 +1734,15 @@ echo "\n[RQ25] a provider refund beyond the decision: booked or kept and blockin
 
 $beyondTold = static fn (int $orderId): array => [
     (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'payment.refund_beyond_decision'")->loadResult(),
-    (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` n JOIN `{$p}alfa_order_payments` op ON n.dedup_key LIKE CONCAT('payments.refund.beyond.', op.id, '.%') WHERE op.id_order = {$orderId} AND op.payment_type = 'payment' AND n.severity = 'danger'")->loadResult(),
+    \count(array_filter(
+        array_merge([], ...array_map(
+            static fn ($paymentId): array => \Alfa\Component\Alfa\Administrator\Helper\NotificationHelper::keys('payments.refund.beyond.' . (int) $paymentId . '.'),
+            $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId} AND payment_type = 'payment'")->loadColumn() ?: [],
+        )),
+        static fn (string $key): bool => (\JournalNotices::row($db, $key)['severity'] ?? '') === 'danger',
+    )),
 ];
-$unreconciledNotes = static fn (int $paymentId): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.refund.unreconciled.' . $paymentId))->loadResult();
+$unreconciledNotes = static fn (int $paymentId): int => \JournalNotices::row($db, 'payments.refund.unreconciled.' . $paymentId) !== null ? 1 : 0;
 $R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $beyondTold, $poolOf, $db, $p): array {
     $r = $stub->reserve($pay2, $money('40.00'));
     PaymentLedger::settleRefund(reservationId: $r['reservation'], amount: $money('40.00'), providerRefundId: 'rq25-a1-' . $run, options: ['final' => true]);
@@ -1693,9 +1753,9 @@ $R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $bey
     $idless = PaymentLedger::refundPayment($pay2, $money('5.00'), ['gateway_moved' => true, 'request_key' => $r['key']]);
     $idlessAgain = PaymentLedger::refundPayment($pay2, $money('5.00'), ['gateway_moved' => true, 'request_key' => $r['key']]);
 
-    $title = (string) $db->setQuery("SELECT title FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.refund.beyond.' . $pay2 . '.' . (int) $further['refund_id']))->loadResult();
+    $title = (string) (\JournalNotices::row($db, 'payments.refund.beyond.' . $pay2 . '.' . (int) $further['refund_id'])['title'] ?? '');
 
-    return [$further['outcome'], $told, $again['outcome'], $afterAgain, [$idless['outcome'], $idlessAgain['outcome'], $idlessAgain['refund_id'] === $idless['refund_id']], $beyondTold($order2), $poolOf($order2), str_contains($title, 'the provider refunded beyond the staff decision')];
+    return [$further['outcome'], $told, $again['outcome'], $afterAgain, [$idless['outcome'], $idlessAgain['outcome'], $idlessAgain['refund_id'] === $idless['refund_id']], $beyondTold($order2), $poolOf($order2), $title === NotificationText::snapshot(NotificationText::of('COM_ALFA_NOTIFY_REFUND_BEYOND_TITLE', $pay2))];
 });
 $check(
     '[RQ25] after a used-up reservation (40.00 settled), the provider refunds 15.00 more under the same key: booked (the books hold it) and surfaced once (one timeline entry, one danger notification); the same report again is a duplicate and tells nobody again; an id-less 5.00 more under the key: booked and surfaced, its resend a duplicate of the same row; 40.00 left',
@@ -1829,7 +1889,7 @@ echo "\n[RQ27] a settled provider refund not in the books: one timeline entry, o
 
 $R = $isolated(static function () use ($pay2, $order2, $money, $run, $reported, $entry, $db, $p): array {
     $key = static fn (string $reportId): string => 'payments.unbooked.' . $pay2 . '.' . substr(hash('sha256', $reportId), 0, 40);
-    $notice = static fn (string $reportId): ?array => $db->setQuery("SELECT severity, title, dismissed FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($key($reportId)))->loadAssoc() ?: null;
+    $notice = static fn (string $reportId): ?array => \JournalNotices::row($db, $key($reportId));
     $events = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$order2} AND event = 'payment.refund_unbooked_reported'")->loadResult();
     $exact = 'refund:rq27-' . $run;
     $other = 'refund:rq27x-' . $run;
@@ -1838,10 +1898,10 @@ $R = $isolated(static function () use ($pay2, $order2, $money, $run, $reported, 
         $entry($other, 'rq27x-' . $run, null, '12.00', '2026-10-16 08:05', 'settled'),
     ]]);
     $blocked = PaymentLedger::refundStartRefusal(orderId: $order2) !== null;
-    $first = [$events(), $notice($exact) === null ? null : [$notice($exact)['severity'], str_contains((string) $notice($exact)['title'], 'not in the books'), $notice($exact)['dismissed']], $notice($other) !== null];
+    $first = [$events(), $notice($exact) === null ? null : [$notice($exact)['severity'], (string) $notice($exact)['title'] === NotificationText::snapshot(NotificationText::of('COM_ALFA_NOTIFY_REFUND_UNBOOKED_TITLE', $pay2)), $notice($exact)['dismissed']], $notice($other) !== null];
     PaymentLedger::refundStartRefusal(orderId: $order2);
     PaymentLedger::unbookedProviderRefundsOfPayment($pay2);
-    $relisted = [$events(), (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.unbooked.' . $pay2 . '.%'))->loadResult()];
+    $relisted = [$events(), \JournalNotices::count($db, 'payments.unbooked.' . $pay2 . '.')];
     $recorded = PaymentLedger::recordReportedRefund($pay2, $exact);
     $dismissed = PaymentLedger::dismissReportedRefund($pay2, $other, 'the provider shows this refund twice');
     $reported([]);
@@ -1996,13 +2056,22 @@ echo "\n[RQ30] a provider refund staff resolved, re-reported: one new blocking r
 // The payment's notices about refunds (the unreconciled one, beyond-the-decision ones, unbooked reports): staff archive
 // them once they resolved the report; the arm counts what is open afterwards.
 $paymentNotices = static function (int $paymentId, bool $archive) use ($db, $p): int {
-    $where = "(dedup_key = " . $db->quote('payments.refund.unreconciled.' . $paymentId) . " OR dedup_key LIKE " . $db->quote('payments.refund.beyond.' . $paymentId . '.%') . " OR dedup_key LIKE " . $db->quote('payments.unbooked.' . $paymentId . '.%') . ') AND dismissed IS NULL';
+    $open = static fn (): array => array_values(array_filter(
+        array_unique([
+            'payments.refund.unreconciled.' . $paymentId,
+            ...\Alfa\Component\Alfa\Administrator\Helper\NotificationHelper::keys('payments.refund.beyond.' . $paymentId . '.'),
+            ...\Alfa\Component\Alfa\Administrator\Helper\NotificationHelper::keys('payments.unbooked.' . $paymentId . '.'),
+        ]),
+        static fn (string $key): bool => ($row = \JournalNotices::row($db, $key)) !== null && $row['dismissed'] === null,
+    ));
 
     if ($archive) {
-        $db->setQuery("UPDATE `{$p}alfa_notifications` SET dismissed = UTC_TIMESTAMP() WHERE {$where}")->execute();
+        foreach ($open() as $key) {
+            \Alfa\Component\Alfa\Administrator\Helper\NotificationHelper::clear($key);
+        }
     }
 
-    return (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE {$where}")->loadResult();
+    return \count($open());
 };
 $idlessUnreconciled = static function (string $tag) use ($stub, $pay2, $money, $run, $lostDispute, $wonDispute): array {
     $r = $stub->reserve($pay2, $money('60.00'));
@@ -2119,11 +2188,11 @@ $R = array_map(static fn (bool $keepsListing) => $isolated(static function () us
     $pid = 'rq34-' . ($keepsListing ? 'k' : 'c') . '-' . $run;
     $reportId = 'refund:' . $pid;
     $key = 'payments.unbooked.' . $pay2 . '.' . substr(hash('sha256', $reportId), 0, 40);
-    $open = static fn (): bool => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($key) . ' AND dismissed IS NULL')->loadResult() === 1;
+    $open = static fn (): bool => ($row = \JournalNotices::row($db, $key)) !== null && $row['dismissed'] === null;
     $reported([$pay2 => [$entry($reportId, $pid, $money('30.00'), '30.00', '2026-10-19 10:00', 'settled')]]);
     $before = [PaymentLedger::refundStartRefusal(orderId: $order2) !== null, $open()];
     $booked = $stub->moved($pay2, $money('30.00'), ['gateway_moved' => true, 'transaction_id' => $pid])['outcome'];
-    $after = [PaymentLedger::refundStartRefusal(orderId: $order2), $open(), (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($key))->loadResult()];
+    $after = [PaymentLedger::refundStartRefusal(orderId: $order2), $open(), \JournalNotices::row($db, $key) !== null ? 1 : 0];
     $reported([]);
     P262StubGateway::$ignoreBooks = false;
 
@@ -2318,8 +2387,12 @@ $R = $isolated(static function () use ($xStatus, $xMethod, $makeOrder, $money, $
     $pay = $paid($o, 'X1');
     $refund = $pending($o, $pay, '100.00');
     $first = PaymentLedger::update($refund, ['id_order' => $o, 'transaction_status' => 'completed']);
+    // The flip and the order move a ledger write owes are singles run after the outermost
+    // commit; inside this rolled-back arm they are run where their batch would run them (harness/LedgerSingles.php).
+    LedgerSingles::run($db, $o);
     $once = [$status($pay), $moves($o), $orderStatus($o) === $refundedStatus];
     $again = PaymentLedger::update($refund, ['id_order' => $o, 'transaction_status' => 'completed', 'note' => 'saved again']);
+    LedgerSingles::run($db, $o);
     $results['update'] = [$first, $once, $again, $status($pay), $moves($o)];
 
     // The payment form.
@@ -2327,6 +2400,7 @@ $R = $isolated(static function () use ($xStatus, $xMethod, $makeOrder, $money, $
     $pay = $paid($o, 'X2');
     $refund = $pending($o, $pay, '100.00');
     $saved = $form(['id' => $refund, 'id_order' => $o, 'transaction_status' => 'refunded'])['saved'];
+    LedgerSingles::run($db, $o);
     $results['form'] = [$saved, $status($pay), $moves($o)];
 
     // The REST settle verb, twice.
@@ -2334,20 +2408,26 @@ $R = $isolated(static function () use ($xStatus, $xMethod, $makeOrder, $money, $
     $pay = $paid($o, 'X3');
     $refund = $pending($o, $pay, '100.00');
     $rest = $restSettle($o, $refund, ['to_status' => 'completed']);
+    LedgerSingles::run($db, $o);
     $restAgain = $restSettle($o, $refund, ['to_status' => 'completed']);
+    LedgerSingles::run($db, $o);
     $results['rest'] = [$rest['code'], $restAgain['code'], $status($pay), $moves($o)];
 
     // A partial settle that does not cover the payment.
     $o = $makeOrder('X4', 100.0);
     $pay = $paid($o, 'X4');
     $refund = $pending($o, $pay, '40.00');
-    $results['partial'] = [PaymentLedger::update($refund, ['id_order' => $o, 'transaction_status' => 'completed']), $status($pay), $moves($o)];
+    $partialSaved = PaymentLedger::update($refund, ['id_order' => $o, 'transaction_status' => 'completed']);
+    LedgerSingles::run($db, $o);
+    $results['partial'] = [$partialSaved, $status($pay), $moves($o)];
 
     // A plugin's compare-and-set (the builder with expectStatus): the same rule.
     $o = $makeOrder('X5', 100.0);
     $pay = $paid($o, 'X5');
     $refund = $pending($o, $pay, '100.00');
-    $results['cas'] = [PaymentLedger::updateIfStatus($refund, ['id_order' => $o, 'transaction_status' => 'refunded'], 'pending'), $status($pay), $moves($o)];
+    $casVerdict = PaymentLedger::updateIfStatus($refund, ['id_order' => $o, 'transaction_status' => 'refunded'], 'pending');
+    LedgerSingles::run($db, $o);
+    $results['cas'] = [$casVerdict, $status($pay), $moves($o)];
 
     return $results;
 });
@@ -2505,7 +2585,7 @@ echo "\n[RQ45] a settled report listed, dropped, listed again: its notice and ti
 $R = $isolated(static function () use ($pay2, $order2, $money, $run, $reported, $entry, $db, $p): array {
     $reportId = 'refund:rq45-' . $run;
     $key = 'payments.unbooked.' . $pay2 . '.' . substr(hash('sha256', $reportId), 0, 40);
-    $open = static fn (): bool => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($key) . ' AND dismissed IS NULL')->loadResult() === 1;
+    $open = static fn (): bool => ($row = \JournalNotices::row($db, $key)) !== null && $row['dismissed'] === null;
     $timeline = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$order2} AND event = 'payment.refund_unbooked_reported'")->loadResult();
     $listing = [$entry($reportId, 'rq45-' . $run, $money('30.00'), '30.00', '2026-10-19 11:00', 'settled')];
     $reported([$pay2 => $listing]);
@@ -2571,11 +2651,16 @@ $R = $isolated(static function () use ($xStatus, $xMethod, $makeOrder, $money, $
     $pay = (int) PaymentLedger::create(['id_order' => $o, 'payment_type' => 'payment', 'transaction_status' => 'completed', 'amount' => '100.00', 'id_payment_method' => $method, 'transaction_id' => 'RQ46-' . $run]);
     $order = $model()->getItem($o);
     $id = PaymentLedger::for($order)->refund()->refundedPayment($pay)->amount($money('100.00'))->completed()->transactionId('rq46-' . $run)->save();
+    // The flip and the order move a ledger write owes are singles run after the outermost
+    // commit; inside this rolled-back arm they are run where their batch would run them (harness/LedgerSingles.php).
+    LedgerSingles::run($db, $o);
     $first = [(int) $id > 0, $status($pay), $moves($o)];
     $again = PaymentLedger::update((int) $id, ['id_order' => $o, 'note' => 'saved again']);
+    LedgerSingles::run($db, $o);
     $o2 = $makeOrder('RQ46B', 100.0);
     $pay2nd = (int) PaymentLedger::create(['id_order' => $o2, 'payment_type' => 'payment', 'transaction_status' => 'completed', 'amount' => '100.00', 'id_payment_method' => $method, 'transaction_id' => 'RQ46B-' . $run]);
     $partial = PaymentLedger::for($model()->getItem($o2))->refund()->refundedPayment($pay2nd)->amount($money('40.00'))->completed()->transactionId('rq46b-' . $run)->save();
+    LedgerSingles::run($db, $o2);
 
     return [$first, [$again, $status($pay), $moves($o)], [(int) $partial > 0, $status($pay2nd), $moves($o2)]];
 });
@@ -2912,6 +2997,9 @@ $R = $isolated(static function () use ($stub, $makeOrder, $payStub, $money, $run
     $std = (int) PaymentLedger::create(['id_order' => $o2, 'payment_type' => 'payment', 'transaction_status' => 'completed', 'amount' => '100.00', 'id_payment_method' => $method, 'transaction_id' => 'RQ58B-' . $run]);
     $pending = (int) PaymentLedger::create(['id_order' => $o2, 'payment_type' => 'refund', 'transaction_status' => 'pending', 'amount' => '100.00', 'id_refunded_payment' => $std, 'id_payment_method' => $method]);
     $standard = $form(['id' => $pending, 'id_order' => $o2, 'transaction_status' => 'completed']);
+    // The flip and the order move a ledger write owes are singles run after the outermost
+    // commit; inside this rolled-back arm they are run where their batch would run them (harness/LedgerSingles.php).
+    LedgerSingles::run($db, $o2);
 
     return [[$byForm['saved'], $byForm['messages'] === [$sentence]], [$byRest['code'], str_contains($byRest['message'], 'payment provider')], $byUpdate, $still, $provider['outcome'], $books, [$standard['saved'], $status($std)]];
 });
@@ -2924,6 +3012,9 @@ $R = $isolated(static function () use ($stub, $makeOrder, $payStub, $money, $run
     $pay = $payStub($order, 'RQ59', 100.0);
     $r = $stub->reserve($pay, $money('100.00'));
     $booked = $stub->settle($r['reservation'], $money('100.00'), 'rq59-' . $run, ['final' => true]);
+    // The flip and the order move a ledger write owes are singles run after the outermost
+    // commit; inside this rolled-back arm they are run where their batch would run them (harness/LedgerSingles.php).
+    LedgerSingles::run($db, $order);
     $refund = (int) $booked['refund_id'];
     $before = [$status($pay), (string) $rowOf($refund)['transaction_status']];
     $moves = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$order} AND event LIKE 'order.status%'")->loadResult();
@@ -2938,6 +3029,7 @@ $R = $isolated(static function () use ($stub, $makeOrder, $payStub, $money, $run
         $app->loadIdentity(new User(0));
     }
 
+    LedgerSingles::run($db, $order);
     $reevaluated = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$order} AND event = " . $db->quote(PaymentLedger::EVENT_REFUND_REEVALUATED))->loadResult();
 
     return [$booked['outcome'], $before[0], $verdict, (string) $rowOf($refund)['transaction_status'], $status($pay), $reevaluated, $moves() - $movesBefore];
@@ -3074,6 +3166,9 @@ $R = $isolated(static function () use ($stub, $makeOrder, $payStub, $payStandard
     $refund = (int) PaymentLedger::create(['id_order' => $o2, 'payment_type' => 'refund', 'transaction_status' => 'pending', 'amount' => '100.00', 'id_refunded_payment' => $std, 'id_payment_method' => (int) $db->setQuery("SELECT id_payment_method FROM `{$p}alfa_order_payments` WHERE id = {$std}")->loadResult()]);
     $stdFailed = $form(['id' => $refund, 'id_order' => $o2, 'transaction_status' => 'failed'])['saved'];
     $stdRevived = $form(['id' => $refund, 'id_order' => $o2, 'transaction_status' => 'completed'])['saved'];
+    // The flip and the order move a ledger write owes are singles run after the outermost
+    // commit; inside this rolled-back arm they are run where their batch would run them (harness/LedgerSingles.php).
+    LedgerSingles::run($db, $o2);
 
     return [[$direct, $failed, $revived['saved'], $revived['messages'] === [$sentence], $byUpdate, $byRest['code']], $still, $provider['outcome'], $books, [$stdFailed, $stdRevived, $status($std)]];
 });
@@ -3770,7 +3865,7 @@ if ($worker !== null) {
                 $w = $variant === 'stranded' ? $read($writerC) : null;
                 $again = [$read($holder2), $read($holder2)];
                 $settledB = (string) $db->setQuery("SELECT COALESCE(SUM(amount), 0) FROM `{$p}alfa_order_payments` WHERE id_refunded_payment = {$payB} AND payment_type = 'refund' AND transaction_status IN ('refunded', 'completed')")->loadResult();
-                $notices = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.refund.unreconciled.' . $payB))->loadResult();
+                $notices = \JournalNotices::row($db, 'payments.refund.unreconciled.' . $payB) !== null ? 1 : 0;
                 $rounds[$variant] = [
                     $held[0]['phase'] ?? $held[0]['error'] ?? null, $again[0]['phase'] ?? $again[0]['error'] ?? null,
                     $y['outcome'] ?? $y['error'] ?? null, $y['thenOutcome'] ?? null,
@@ -3997,6 +4092,7 @@ foreach ($after as $t => $count) {
 $check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X4] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[X5] no shop row changed: the stub gateway\'s #__extensions row was this process\'s copy alone', ProcessSeam::untouched(), []);
 
 echo "\nrefund-start-reservation: {$pass} passed, {$fail} failed\n";
 

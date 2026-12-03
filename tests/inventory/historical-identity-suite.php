@@ -242,6 +242,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Model\InventoryauditModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\AddToCartCommand;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CommitmentRequest;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -431,12 +432,16 @@ $unpin = static function () use ($params, &$pinned): void {
 
 register_shutdown_function($unpin);
 
+// The fixtures' categories are unpublished (the harness never leaves a published
+// category on the shop), and every arm asks what a product's own identity shows: the
+// shop shows a product by its own state, whatever its categories' states.
 $shop = static fn (array $overrides): array => array_merge([
     'backorder'         => 'deny',
     'min_qty'           => 0,
     'negative_physical' => 0,
     'over_shipment'     => 'strict',
     'stock_action'      => 0,
+    CatalogAccessPolicy::CATEGORY_RULE_OPTION => CatalogAccessPolicy::CATEGORY_RULE_SHOWN,
 ], $overrides);
 
 // ── oracles: raw SQL on the suite's own connection ───────────────────────────
@@ -571,12 +576,20 @@ $page = static function (int $itemId) use ($mvc, $notShown): ?object {
     return \is_object($item) ? $item : null;
 };
 
-$counts = static function (array $ids) use ($mvc): array {
+/**
+ * The availability split over the given products. The model keeps the two counts for the
+ * rest of the process, by the statement and the values bound to it (the filter module asks
+ * for them more than once on one page), and an arm reads them again after the stock moved:
+ * each reading also names an id no product has (a negative one, of its own), so its
+ * statement is its own and the counts are read from the records.
+ */
+$countsRead = 0;
+$counts = static function (array $ids) use ($mvc, &$countsRead): array {
     ItemFieldsHelper::clearCache();
 
     $model = $mvc->createModel(name: 'Items', prefix: 'Site', config: ['ignore_request' => true]);
     $model->setState(property: 'plugin.layouts', value: false);
-    $model->setState(property: 'filter.id', value: $ids);
+    $model->setState(property: 'filter.id', value: [...$ids, -(++$countsRead)]);
 
     return $model->getAvailableStockCounts();
 };
@@ -1176,6 +1189,8 @@ $arm('H1', 'a line sold on the product itself before it had combinations is fulf
     // Sold on the product itself: a line still to fulfil (2), one fulfilled (2) and one fulfilled (1).
     $shape = $fx->legacyParentShape(receive: 5.0, lines: [2, 2, 1], deducted: [0.0, 2.0, 1.0], itemColumns: $published(category: $category));
     ['item_id' => $item, 'combination_id' => $variant, 'order_id' => $orderId] = $shape;
+    // A price row for every shopper: a product with no price cannot be sold.
+    $fx->price(itemId: $item, combinationId: null, value: 10.0);
     [$open, , $returned] = $shape['line_ids'];
     $fx->linkValues(combinationId: $variant, valueIds: [(int) $field['values']['H1 variant']]);
     $fx->receive(itemId: $item, combinationId: $variant, quantity: 3.0);
@@ -1248,6 +1263,8 @@ $arm('H2', 'the product\'s own stock is never reopened for sale', static functio
     $field    = $fx->choiceField(values: ['H2 variant'], categoryId: $category);
     $shape    = $fx->legacyParentShape(receive: 5.0, lines: [1], deducted: [0.0], itemColumns: $published(category: $category));
     ['item_id' => $item, 'combination_id' => $variant] = $shape;
+    // A price row for every shopper: a product with no price cannot be sold.
+    $fx->price(itemId: $item, combinationId: null, value: 10.0);
     $fx->linkValues(combinationId: $variant, valueIds: [(int) $field['values']['H2 variant']]);
     $before = $ledger(itemId: $item);
 
@@ -1520,6 +1537,8 @@ $arm('H7', 'deleting a combination that order history names archives it: gone fr
     $fieldId  = (int) $field['field_id'];
     [$soldValue, $keptValue] = [(int) $field['values']['H7 sold'], (int) $field['values']['H7 kept']];
     $item     = $fx->item(columns: $published(category: $category));
+    // A price row for every shopper: a product with no price cannot be sold.
+    $fx->price(itemId: $item, combinationId: null, value: 10.0);
 
     $generate(itemId: $item, fieldId: $fieldId, valueIds: [$soldValue, $keptValue]);
     [$sold, $kept] = [$combinationOfValue(itemId: $item, valueId: $soldValue), $combinationOfValue(itemId: $item, valueId: $keptValue)];
@@ -1727,6 +1746,8 @@ $arm('H10', 'an open line still to deduct from a combination keeps it from being
     $fieldId  = (int) $field['field_id'];
     [$soldValue, $keptValue] = [(int) $field['values']['H10 sold'], (int) $field['values']['H10 kept']];
     $item     = $fx->item(columns: $published(category: $category));
+    // A price row for every shopper: a product with no price cannot be sold.
+    $fx->price(itemId: $item, combinationId: null, value: 10.0);
 
     $generate(itemId: $item, fieldId: $fieldId, valueIds: [$soldValue, $keptValue]);
     [$sold, $kept] = [$combinationOfValue(itemId: $item, valueId: $soldValue), $combinationOfValue(itemId: $item, valueId: $keptValue)];
@@ -1833,6 +1854,8 @@ $arm('H11', 'a shelf that cannot supply the smallest sale is out of stock everyw
     /** A published product with quantity rules and stock on the shelf. */
     $product = static function (array $rules, float $onShelf) use ($fx, $published, $category): int {
         $itemId = $fx->item(columns: array_merge($published(category: $category), $rules));
+        // A price row for every shopper: a product with no price cannot be sold.
+        $fx->price(itemId: $itemId, combinationId: null, value: 10.0);
         $fx->receive(itemId: $itemId, combinationId: null, quantity: $onShelf);
 
         return $itemId;
@@ -1937,6 +1960,8 @@ $arm('H12', 'a variant product opens on its configured default only while that c
     $field    = $fx->choiceField(values: ['H12 a', 'H12 b', 'H12 c'], categoryId: $category);
     $fieldId  = (int) $field['field_id'];
     $item     = $fx->item(columns: $published(category: $category));
+    // A price row for every shopper: a product with no price cannot be sold.
+    $fx->price(itemId: $item, combinationId: null, value: 10.0);
 
     $make = static function (string $label, array $columns) use ($fx, $item, $field): int {
         $combinationId = $fx->combination(itemId: $item, columns: array_merge(['state' => 1], $columns));
@@ -1994,6 +2019,8 @@ $arm('H13', 'a return onto a unit whose records went missing is recorded and hol
     // movements stay) while its figures claim 5: its stock records are missing.
     $category = $fx->category(state: 0);
     $item     = $fx->item(columns: $published(category: $category));
+    // A price row for every shopper: a product with no price cannot be sold.
+    $fx->price(itemId: $item, combinationId: null, value: 10.0);
     $fx->receive(itemId: $item, combinationId: null, quantity: 3.0);
     $sale   = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 1]]);
     $lineId = $sale['line_ids'][0];
@@ -2067,8 +2094,10 @@ $arm('H13', 'a return onto a unit whose records went missing is recorded and hol
         $failure instanceof InventoryIntegrityException ? $failure->held : null,
     ];
 
+    // The receipt goes to the kernel's adjust() itself, the one way to add stock, so its
+    // refusal is the kernel's own exception (the fixtures' receive() reports a refusal as text).
     check('H13 …and the kernel refuses to take stock in on it or to claim it, as held; nothing is written', [
-        $asHeld(failure: $threw(call: fn () => $fx->receive(itemId: $item, combinationId: null, quantity: 1.0))),
+        $asHeld(failure: $threw(call: fn () => $fx->adjust(itemId: $item, combinationId: null, quantityDelta: 1.0))),
         $asHeld(failure: $threw(call: fn () => $kernel->reserve(
             lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 1, 'line_id' => $next['line_ids'][0]]],
             sourceType: 'order',
@@ -2333,6 +2362,8 @@ $arm('H15', 'deleting a product with order history archives it: it leaves every 
     // the trash, so no open line keeps the product from leaving.
     $item = $fx->item(columns: ['state' => 1, 'stock_action' => -1, 'min_qty' => 0, 'backorder' => 'allow']);
     $fx->restrictToGroup(itemId: $item, groupId: $superGroup);
+    // A price row for every shopper: a product with no price cannot be sold.
+    $fx->price(itemId: $item, combinationId: null, value: 10.0);
     $fx->receive(itemId: $item, combinationId: null, quantity: 1.0);
     $shipped = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 1]]);
     $fulfil(orderId: $shipped['order_id']);
@@ -2389,7 +2420,9 @@ $arm('H15', 'deleting a product with order history archives it: it leaves every 
         sourceId: $pending['order_id'],
         context: $fx->context(),
     ));
-    $receipt = $threw(call: fn () => $fx->receive(itemId: $item, combinationId: null, quantity: 1.0));
+    // The receipt goes to the kernel's adjust() itself, the one way to add stock, so its
+    // refusal is the kernel's own exception (the fixtures' receive() reports a refusal as text).
+    $receipt = $threw(call: fn () => $fx->adjust(itemId: $item, combinationId: null, quantityDelta: 1.0));
 
     check('H15 nothing new is reserved or received on it: the reservation is refused as not sellable, the receipt as archived; nothing is written', [
         $short(failure: $refusal),
@@ -3101,6 +3134,8 @@ $arm('H21', 'an archived product is frozen until it is restored to the active ca
     // recorded as bound to the combination.
     $shape = $fx->legacyParentShape(receive: 2.0, lines: [2], deducted: [2.0], itemColumns: $published(category: $category));
     ['item_id' => $item, 'combination_id' => $variant] = $shape;
+    // A price row for every shopper: a product with no price cannot be sold.
+    $fx->price(itemId: $item, combinationId: null, value: 10.0);
     $parentLine = $shape['line_ids'][0];
     $fx->linkValues(combinationId: $variant, valueIds: [$soldValue]);
 
@@ -3157,7 +3192,9 @@ $arm('H21', 'an archived product is frozen until it is restored to the active ca
         $states, $itemState(itemId: $item), $archiveCommands(itemId: $item),
     ], [['publish' => $restoreFirst, 'unpublish' => $restoreFirst, 'trash' => $restoreFirst], CombinationState::ARCHIVED, ['archive']]);
 
-    $receipt = $threw(call: fn () => $fx->receive(itemId: $item, combinationId: $variant, quantity: 1.0));
+    // The receipt goes to the kernel's adjust() itself, the one way to add stock, so its
+    // refusal is the kernel's own exception (the fixtures' receive() reports a refusal as text).
+    $receipt = $threw(call: fn () => $fx->adjust(itemId: $item, combinationId: $variant, quantityDelta: 1.0));
 
     check('H21 nothing is received on it, not even on its current combination: refused as archived; nothing is written', [
         $short(failure: $receipt), $receipt instanceof InventoryUnitException ? $receipt->reason : null, $ledger(itemId: $item) === $before,

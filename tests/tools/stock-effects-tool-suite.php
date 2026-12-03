@@ -45,8 +45,11 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockEffectsDrainJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -115,6 +118,14 @@ $run = bin2hex(random_bytes(3));
 $ownOrder = 0;
 $ownAddress = 0;
 $ownLocation = 0;
+// The stock drain job the tool's plan made, when it joined none that waited, and the runner's record of its last tick
+// as it was before the tool's steps ticked and as those steps left it: the run's own, put back by the teardown.
+$ownDrainJob = 0;
+$lastTick = static fn (): ?string => ($value = $db->setQuery(
+    "SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote(Runner::META_LAST_TICK),
+)->loadResult()) === null ? null : (string) $value;
+$lastTickFound = $lastTick();
+$lastTickRun = $lastTickFound;
 // When the run began, before its first fixture: a committed write (the run's order, its product) can owe one of the
 // shop's checks a delayed run that no id of the run names, and the teardown below withdraws those owed since then.
 $since = DelayedRuns::since(db: $db);
@@ -280,15 +291,24 @@ try {
 
     check('D1. the check raises one notice for movements nothing announced',
         $stranded !== null && $stranded->dismissed === null, true);
-    check('D2. saying how many', (string) ($stranded->message ?? ''),
-        Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2));
+    // A notice keeps its words in the shop's default administrator language, with its key
+    // and count, and each reader reads it in his own language.
+    check('D2. saying how many',
+        [(string) ($stranded->message ?? ''), $stranded !== null ? NotificationText::message(row: $stranded) : ''],
+        [NotificationText::snapshot(text: NotificationText::of('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2)), Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2)]);
     check('D3. only users who may open Tools see it', (string) ($stranded->view_access ?? ''), 'alfa.tools');
     check('D4. or use its link', (string) ($stranded->url_access ?? ''), 'alfa.tools');
     check('D5. which opens the Background screen', (string) ($stranded->url ?? ''), 'index.php?option=com_alfa&view=tasks');
 
     // ── E. THE TOOL, RUN THROUGH ITS PLAN AND ITS STEPS ──────────────────────
     // The plan queues the stock drain job (or joins the one waiting); each step works that job.
+    $drainBefore = Runner::latestJob(scopeKey: StockEffectsDrainJob::NAME);
     $plan = ToolRegistry::execute(actionId: 'inventory.effects', planning: true);
+    $drainPlanned = Runner::latestJob(scopeKey: StockEffectsDrainJob::NAME);
+
+    if ($drainPlanned !== null && $drainPlanned['id'] !== ($drainBefore['id'] ?? 0)) {
+        $ownDrainJob = $drainPlanned['id'];
+    }
     check('E1. the plan counts what is owed', [$plan->getError(), $plan->getTotal()], ['', 2]);
 
     $offset = 0;
@@ -296,6 +316,7 @@ try {
 
     do {
         $chunk = ToolRegistry::execute(actionId: 'inventory.effects', offset: $offset);
+        $lastTickRun = $lastTick();
         $rounds++;
         $next = $chunk->getNextOffset();
 
@@ -326,8 +347,16 @@ try {
     $stranded = $notice(InventoryEffectOutbox::NOTICE_STRANDED);
     // `?? 'gone'` would read a standing notice's NULL `dismissed` as missing — test the row.
     check('F1. while something is still owed the notice stands, with the new count',
-        [$stranded !== null && $stranded->dismissed === null, (string) ($stranded->message ?? '')],
-        [true, Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 1)]);
+        [
+            $stranded !== null && $stranded->dismissed === null,
+            (string) ($stranded->message ?? ''),
+            $stranded !== null ? NotificationText::message(row: $stranded) : '',
+        ],
+        [
+            true,
+            NotificationText::snapshot(text: NotificationText::of('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 1)),
+            Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 1),
+        ]);
 
     $drop($poison);
     InventoryEffectOutbox::doSyncNotice();
@@ -451,6 +480,26 @@ try {
 
         if ($ownAddress > 0) {
             $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = {$ownAddress}")->execute();
+        }
+
+        // The drain job the plan made, by its id, whatever state its steps left it in; a job the plan joined is the
+        // shop's and stays.
+        if ($ownDrainJob > 0) {
+            $db->setQuery(
+                "DELETE FROM `{$p}alfa_tasks` WHERE id = {$ownDrainJob} AND type = 'job' AND handler = " . $db->quote(StockEffectsDrainJob::NAME),
+            )->execute();
+        }
+
+        // The runner's last tick as found, while the record is still the one the tool's steps wrote: a tick of the
+        // shop's own since then is left as it is.
+        if ($lastTickRun !== $lastTickFound && $lastTick() === $lastTickRun) {
+            $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(Runner::META_LAST_TICK))->execute();
+
+            if ($lastTickFound !== null) {
+                $db->setQuery(
+                    "INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote(Runner::META_LAST_TICK) . ', ' . $db->quote($lastTickFound) . ')',
+                )->execute();
+            }
         }
 
         check('restored: the run\'s own order, product, stock and location are gone, and the inventory is exactly as found',

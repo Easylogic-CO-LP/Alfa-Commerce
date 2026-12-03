@@ -276,6 +276,8 @@ $teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCo
                 . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('orders.activitylog.' . $orderId)
                 . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('order:' . $orderId),
             )->execute();
+            // The work the order's changes owed after their commit goes with the order.
+            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
     }

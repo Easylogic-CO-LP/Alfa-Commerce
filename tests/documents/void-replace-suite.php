@@ -202,6 +202,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\CorrectionStrategies;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditCalculator;
@@ -475,6 +476,8 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
         // pointing at an order that is gone (tests/harness/OrderNotifications.php).
         $guarded(static fn () => OrderNotifications::forget(db: $db, orderIds: [(int) $orderId]));
 
+        // The work the order's changes owed after their commit goes with the order.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 
@@ -7287,11 +7290,25 @@ try {
 
         return $row === null ? [] : [(string) $row['transaction_status'], (int) $row['id_document'], $minor($row['amount']), (int) $row['id_order']];
     };
-    /** The bell's notices keyed by one payment row. */
-    $noticeRD = static fn (int $rowId): array => $oracle->setQuery(
-        "SELECT severity, notify_group, title, message, url FROM `{$p}alfa_notifications` WHERE dedup_key = "
-        . $oracle->quote('payments.refund.unreconciled.' . $rowId)
-    )->loadAssocList() ?: [];
+    /**
+     * The bell's notices keyed by one payment row, as the bell shows them to this run's reader, whose language the
+     * sentences below are written in. A notice keeps its group as a language key and its title and message as keys
+     * with their parameters, beside a copy in the shop's default administrator language, and the bell says them in
+     * the reader's language (NotificationText).
+     */
+    $noticeRD = static fn (int $rowId): array => array_map(
+        static fn (object $row): array => [
+            'severity'     => (string) $row->severity,
+            'notify_group' => NotificationText::group($row),
+            'title'        => NotificationText::title($row),
+            'message'      => NotificationText::message($row),
+            'url'          => (string) $row->url,
+        ],
+        $oracle->setQuery(
+            "SELECT severity, notify_group, title, title_key, message, message_key, text_domain, text_args, url FROM `{$p}alfa_notifications` WHERE dedup_key = "
+            . $oracle->quote('payments.refund.unreconciled.' . $rowId)
+        )->loadObjectList() ?: [],
+    );
     $escRD = static fn (string $sentence): string => htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8');
     $voidedOnCreateRD = static fn (string $number): string => sprintf(
         'This refund names document %s, which has been voided. A refund is recorded only against an issued document, so nothing was recorded.',

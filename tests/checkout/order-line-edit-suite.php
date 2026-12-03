@@ -122,6 +122,7 @@ use Alfa\Component\Alfa\Administrator\Controller\OrderController;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRenderer;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
@@ -137,6 +138,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceComputationEngine;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
@@ -463,6 +465,8 @@ $teardown = static function () use ($since, $db, $p, &$created, $langTables, $ta
         );
     }
 
+    // The work the order's changes owed after their commit goes with the order.
+    $sweep("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orders})");
     $sweep("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$orders})");
 
     // The cold-pricing accounts. Each drive removes its own, so this finds one
@@ -814,6 +818,11 @@ $writes = static fn (array $seen): array => array_values(array_filter(
  * then new, and any pricing call inside the drive reads the tables the
  * recorder watches. A drive whose context did not take the account is not
  * run: every "reads no pricing table" leg taken here would pass unproven.
+ * The loader also keeps each product's price rows for the whole process,
+ * whatever the context, so a new context alone no longer makes a pricing call
+ * read the price table: the drive runs with every row the loader kept
+ * forgotten, as a writer of the rows forgets them (forgetLoaded()), so a
+ * pricing call inside it reads the price table as well.
  * The customer is restored and the account removed before this returns; the
  * teardown removes one a fatal left behind.
  *
@@ -847,6 +856,8 @@ $coldPricing = static function (int $orderId, callable $run) use ($db, $p, $tag,
         if (OrderHelper::buildOrderPriceContext($orderId)->getUserId() !== $freshUser) {
             throw new \RuntimeException('The cold-pricing account ' . $freshUser . ' did not reach the order\'s price context.');
         }
+
+        PriceDataLoader::forgetLoaded();
 
         return $run();
     } finally {
@@ -3477,7 +3488,7 @@ try {
     ]));
     $apiLines = [];
 
-    foreach ((array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getItem(pk: $orderF)->lines ?? []) as $apiLine) {
+    foreach ((array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getApiItem(pk: $orderF)->lines ?? []) as $apiLine) {
         $apiLines[(int) $apiLine['id']] = $apiLine;
     }
 
@@ -3579,6 +3590,9 @@ try {
             'document' => $firstDocument,
             'showPrices' => true,
         ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+        // A document prints its numbers with the decimal separator of its own language (DocumentRenderer::separators()):
+        // 0,1008 on a Greek document, 0.1008 on an English one.
+        $frPrints = static fn (string $figure): string => str_replace('.', DocumentRenderer::separators(document: $firstDocument)['decimal'], $figure);
 
         // RE-AUTHORED 2026-10-05 (unit F; INDEX-v2 3.2 F-1): a part document
         // allocates the line's gross cumulatively and its net is the split of
@@ -3589,12 +3603,15 @@ try {
         // prints the unit of its own total, under the shop's default (Auto) the
         // fewest decimals that give the line back: 50.40 over 500 is 0,1008. It
         // printed the order line's stored 0,10081, which times 500 is 50.405.
-        $check('[FR8] two invoices of 500 each: the first freezes the rate and the net unit 0.10081 and states half the line, 62.50, with its split at 24%, 50.40; the second takes the remainder, 62.50 / 50.41; the tax rows 50.40 / 12.10 and 50.41 / 12.09; the first prints its own net per unit, 0,1008, never the order line\'s 0,10081 and never a two-decimal 0,10',
+        $check('[FR8] two invoices of 500 each: the first freezes the rate and the net unit 0.10081 and states half the line, 62.50, with its split at 24%, 50.40; the second takes the remainder, 62.50 / 50.41; the tax rows 50.40 / 12.10 and 50.41 / 12.09; the first prints its own net per unit, 0,1008, never the order line\'s 0,10081 and never a two-decimal 0,10, in the separators of the document\'s language',
             [
                 'issued' => $frIssued,
                 'lines' => array_map($docLine, $frDocuments),
                 'taxes' => array_map($docTaxes, $frDocuments),
-                'printed' => [str_contains($printed, '>0,1008<'), str_contains($printed, '50,40'), str_contains($printed, '>0,10<'), str_contains($printed, '0,10081')],
+                'printed' => [
+                    str_contains($printed, '>' . $frPrints('0.1008') . '<'), str_contains($printed, $frPrints('50.40')),
+                    str_contains($printed, '>' . $frPrints('0.10') . '<'), str_contains($printed, $frPrints('0.10081')),
+                ],
             ],
             [
                 'issued' => '',
@@ -3985,7 +4002,7 @@ try {
 
     /** Each API order line's manual intent and custom price (minor units), by line id. */
     $apiIntent = static function (int $order) use ($factory): array {
-        $item = $factory->createModel('Order', 'Api', ['ignore_request' => true])->getItem($order);
+        $item = $factory->createModel('Order', 'Api', ['ignore_request' => true])->getApiItem($order);
         $out = [];
 
         foreach ((array) ($item->lines ?? []) as $apiLine) {
@@ -5741,7 +5758,7 @@ try {
         $mail = LayoutHelper::render('emails.partials.order_items', ['items' => OrderHelper::getOrderItems(orderId: $orderId)], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
         $api = [];
 
-        foreach ((array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getItem(pk: $orderId)->lines ?? []) as $apiLine) {
+        foreach ((array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getApiItem(pk: $orderId)->lines ?? []) as $apiLine) {
             $api[(int) $apiLine['id']] = $apiLine;
         }
 
@@ -5777,7 +5794,7 @@ try {
     $restNetLO = static fn (): array => array_values(array_map(
         static fn (array $apiLine): array => [$apiLine['unit_price_tax_excl']['amount'] ?? null, $apiLine['unit_price_tax_excl']['minor_units'] ?? null],
         array_filter(
-            (array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getItem(pk: $orderU)->lines ?? []),
+            (array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getApiItem(pk: $orderU)->lines ?? []),
             static fn (array $apiLine): bool => (int) $apiLine['id'] === $lu['LO'],
         ),
     ));
@@ -5813,7 +5830,7 @@ try {
             'custom' => $underSetting('currency', static fn () => array_map(
                 static fn (array $apiLine) => $apiLine['custom_unit_price_tax_incl']['formatted'] ?? null,
                 array_values(array_filter(
-                    (array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getItem(pk: $orderU)->lines ?? []),
+                    (array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getApiItem(pk: $orderU)->lines ?? []),
                     static fn (array $apiLine): bool => \in_array((int) $apiLine['id'], [$lu['LR'], $lu['LC']], true),
                 )),
             )),
@@ -5846,7 +5863,7 @@ try {
         $screen4 = $orderLine->total_price_tax_incl->format();
     }
 
-    $api4 = $factory->createModel('Order', 'Api', ['ignore_request' => true])->getItem(pk: $orderU4);
+    $api4 = $factory->createModel('Order', 'Api', ['ignore_request' => true])->getApiItem(pk: $orderU4);
     $check('[LU3] (control) an order frozen at scale 4 on the two-decimal shop currency: order screen, orders list, popup, e-mail and REST print its units at four decimals, 12,4000 € and 10,0000 €, its total 37,2000 €, and the REST currency block says 4',
         [
             'units' => $seen4,
@@ -5867,7 +5884,7 @@ try {
     ];
     $restU = static fn (): array => array_map(
         static fn (array $apiLine): array => [$apiLine['unit_price_tax_incl'], $apiLine['unit_price_tax_excl'], $apiLine['total_price_tax_incl'], $apiLine['total_price_tax_excl'], $apiLine['custom_unit_price_tax_incl']],
-        (array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getItem(pk: $orderU)->lines ?? []),
+        (array) ($factory->createModel('Order', 'Api', ['ignore_request' => true])->getApiItem(pk: $orderU)->lines ?? []),
     );
     $beforeFlip = [$storedU(), $underSetting('auto', $restU)];
     $screenAuto = $underSetting('auto', static fn () => $unitSurfaces($orderU, $pick(['LO']))['LO']['screen']);
@@ -6058,6 +6075,9 @@ try {
 
         return $cells[1];
     };
+    // A document prints its numbers with the decimal separator of its language, and these name none: English's
+    // (DocumentRenderer::separators()).
+    $printsAs = static fn (string $figure): string => str_replace('.', DocumentRenderer::separators(document: (object) ['currency_scale' => null])['decimal'], $figure);
     $legacyPrint = [
         ['unit_price_tax_excl' => '11.032258', 'total_tax_excl' => '11.03', 'quantity' => '1.00000000'],
         ['unit_price_tax_excl' => '-32.83871', 'total_tax_excl' => '-32.84', 'quantity' => '1.00000000'],
@@ -6070,8 +6090,8 @@ try {
             'currency' => $underSetting('currency', static fn () => [$printedUnits(null, $legacyPrint), $printedUnits(0, $wholePrint)]),
         ],
         [
-            'auto' => [['11,03', '-32,84', '0,1008'], ['333,3']],
-            'currency' => [['11,03', '-32,84', '0,10'], ['333']],
+            'auto' => [[$printsAs('11.03'), $printsAs('-32.84'), $printsAs('0.1008')], [$printsAs('333.3')]],
+            'currency' => [[$printsAs('11.03'), $printsAs('-32.84'), $printsAs('0.10')], ['333']],
         ]);
 
     // ══ [LU1d] [LU4] [LD2] HELD WITH THE OrderModel AND DocumentIssuer HUNKS OF UNIT L ══
@@ -6222,11 +6242,14 @@ try {
             $apiAfter[(int) $apiLine['id_order_item']] = $apiLine['custom_unit_price_tax_incl'] ?? '(no key)';
         }
 
+        $reprinted = $db->setQuery("SELECT * FROM `{$p}alfa_documents` WHERE id = " . $unitDocument)->loadObject();
         $reprint = LayoutHelper::render('documents.partials.lines', [
             'lines' => $db->setQuery("SELECT * FROM `{$p}alfa_document_items` WHERE id_document = " . $unitDocument . ' ORDER BY id')->loadObjectList() ?: [],
-            'document' => $db->setQuery("SELECT * FROM `{$p}alfa_documents` WHERE id = " . $unitDocument)->loadObject(),
+            'document' => $reprinted,
             'showPrices' => true,
         ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+        // In the decimal separator of the document's own language, as a document prints every number.
+        $reprintedUnit = '>' . str_replace('.', DocumentRenderer::separators(document: $reprinted)['decimal'], '0.10081') . '<';
         $creditCell = [
             $underSetting(null, static fn () => $pickerCells($orderU)[$unitDocument][$lu['LT']] ?? null),
             $underSetting('currency', static fn () => $pickerCells($orderU)[$unitDocument][$lu['LT']] ?? null),
@@ -6308,7 +6331,7 @@ try {
                 'draft' => $creditDraft[0]['custom_unit_price_tax_incl'] ?? '(no key)',
                 'picker' => $creditCell,
                 'rest' => $apiAfter[$lu['LT']] ?? '(no line)',
-                'reprint' => str_contains($reprint, '>0,10081<'),
+                'reprint' => str_contains($reprint, $reprintedUnit),
                 'credit' => $creditDocument > 0 ? ($docRates($creditDocument)[(string) $lu['LT']] ?? '(no line)') : '(no credit)',
                 'agreed_part' => $ratePart,
             ],

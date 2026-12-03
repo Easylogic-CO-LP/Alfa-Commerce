@@ -369,6 +369,9 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
         $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_inventory_movements` WHERE source_type = 'order' AND source_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})");
+        // The work the orders' changes owed after their commit, with the orders; the order the dashboard arm removes
+        // early is on this list too.
+        $exec("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})");
         // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
         $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})");
         $exec("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");
@@ -1170,7 +1173,10 @@ try {
             // Re-authored (copy-clean 2026-10-12, owner ruling): was a09e770479b3d0c1b6373ab2f58a20f3;
             // exactly two string tokens of these methods changed, the arrow in two exception
             // messages (' → ' -> ' -> '), and nothing else.
-            'code'    => '5819ba81a057b3f480045714dd6b0a28',
+            // store() calls the guard first; it takes the columns the database computes itself (customer_name_rest)
+            // off the row around the parent's store and puts them back after it, so no value given to one is ever
+            // written.
+            'code'    => '2b2c21c153f65514a88615bda8beedc8',
         ]);
 } catch (\Throwable $e) {
     $raised('[OC3]', $e);
@@ -1761,6 +1767,10 @@ try {
     $malform($zRest);
     $was      = $footprint($zRest, ['order.transition_refused']);
     $conflict = [409, 'Save', $sentence];
+    // A new parcel names its shipping method, or the verb refuses its body (400) before it reads the order. The verb
+    // reads the order's currency before it reads the method, so an id that names no method is enough to reach the
+    // refusal under test, on any install, and the arm depends on no method of the shop's.
+    $noMethod = 1 + (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_shipments`")->loadResult();
 
     $check('[OC5] ★ REST: every verb on such an order answers 409 with the sentence, where an unhandled refusal would read "Internal server error": add a payment, settle one, refund one, add a line, change one, remove one, add a shipment, change one, move the status, delete the order; the order is as it was',
         [
@@ -1770,7 +1780,7 @@ try {
             'addLine'        => $rest('addLine', $zRest, [], ['id_item' => $ghostItem, 'quantity' => 1]),
             'updateLine'     => $rest('updateLine', $zRest, ['lineId' => $lineOf($zRest)], ['quantity' => 2]),
             'removeLine'     => $rest('removeLine', $zRest, ['lineId' => $lineOf($zRest)], []),
-            'addShipment'    => $rest('addShipment', $zRest, [], ['shipping_cost_tax_incl' => 1.0]),
+            'addShipment'    => $rest('addShipment', $zRest, [], ['id_shipment_method' => $noMethod, 'shipping_cost_tax_incl' => 1.0]),
             'updateShipment' => $rest('updateShipment', $zRest, ['shipmentId' => $restShip], ['tracking_number' => 'OC' . $run]),
             'changeStatus'   => $rest('changeStatus', $zRest, [], ['id_order_status' => $statusB]),
             'delete'         => $rest('delete', $zRest, [], [], OrderCurrencySuiteOrdersController::class),

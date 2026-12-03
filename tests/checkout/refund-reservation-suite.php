@@ -66,6 +66,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -93,13 +95,35 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
-$app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
+// The ledger tells staff and an API client why it refused a payment record, on their request, never on a storefront
+// request; this suite reads what it tells staff, so it runs as staff's (administrator) request.
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->getLanguage()->load('plg_alfa-payments_standard', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 $app->loadDocument();
+
+// An administrator request run from the site root in CLI finds no template of its own (JPATH_THEMES is the site's
+// templates folder, so getTemplate() would throw). The site's default template style, the one this suite renders its
+// layouts with as a storefront request, is pinned, so they render as before; a site with none stops the run.
+$siteStyle = $container->get('DatabaseDriver')->setQuery(
+    "SELECT template, params, parent FROM #__template_styles WHERE client_id = 0 AND home = '1'",
+    0,
+    1,
+)->loadObject();
+
+if ($siteStyle === null || !is_file(JPATH_THEMES . '/' . $siteStyle->template . '/index.php')) {
+    throw new \RuntimeException('the site has no default template to render with');
+}
+
+(new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))->setValue($app, (object) [
+    'template' => (string) $siteStyle->template,
+    'params'   => new \Joomla\Registry\Registry((string) $siteStyle->params),
+    'parent'   => (string) ($siteStyle->parent ?? ''),
+]);
+$app->set('themeInherits', (string) ($siteStyle->parent ?? ''));
 
 define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
@@ -437,6 +461,9 @@ $makeOrder = static function (string $tag, float $price, int $userId = 0, ?Curre
         ]],
     ]);
     $orders[] = (int) $made->orderId;
+    // A provider word inside a caller's transaction is refused; this suite's arms run their words inside transactions
+    // it rolls back, so the run's own orders stand where core's locked staff verb stands (harness/LockedCaller.php).
+    \LockedCaller::adopt(orderId: (int) $made->orderId);
 
     return (int) $made->orderId;
 };
@@ -560,6 +587,20 @@ $order17 = $makeOrder('O17', 100.0);
 $pay17A = $payStandard($order17, 'S17A', 60.0);
 $pay17B = $payStub($order17, 'G17B', 40.0);
 
+// The stub gateway is installed and enabled for this process only: Alfa boots a payment plugin only when Joomla lists
+// it as enabled, and names why from its #__extensions row. The row is in this process's copy of #__extensions
+// (harness/ProcessSeam.php); the shop's table is never written. Joomla's plugin list and the payment policy's memo are
+// read again from the copy.
+ProcessSeam::engage($db, 'extensions');
+ProcessSeam::insert('extensions', [
+    'package_id' => 0, 'name' => 'p251estub', 'type' => 'plugin', 'element' => 'p251estub', 'folder' => 'alfa-payments',
+    'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
+    'manifest_cache' => json_encode(['name' => 'p251estub', 'type' => 'plugin', 'version' => '1.0.0']),
+    'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+]);
+(new \ReflectionProperty(\Joomla\CMS\Plugin\PluginHelper::class, 'plugins'))->setValue(null, null);
+\Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy::forget();
+
 $stub = new P251eStubGateway(['name' => 'p251estub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['p251estub:alfa-payments'] = $stub;
@@ -581,15 +622,16 @@ $reported = static function (array $byPayment): void {
 };
 
 $check(
-    '[RS0] non-vacuous: the fixture orders hold what the examples need; with nothing reported, O1 may refund 70.00, O2 100.00, O3 20.00 (minor units), and the core boots the stub for its element',
+    '[RS0] non-vacuous: the fixture orders hold what the examples need; with nothing reported, O1 may refund 70.00, O2 100.00, O3 20.00 (minor units), and the core boots the stub for its element, which Joomla lists as an installed, enabled plugin',
     [
         [$status($pay1), $status($payA), $status($payB), $status($pay3), $status($payM)],
         [$poolOf($order1), $poolOf($order2), $poolOf($order3), $poolOf($order4), $poolOf($orderM)],
         [$refusalOf($order1), $refusalOf($order2)],
         $app->bootPlugin('p251estub', 'alfa-payments') === $stub,
+        \Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper::get()->isAvailable(\Alfa\Component\Alfa\Administrator\Plugin\PluginId::from('alfa-payments', 'p251estub')),
         [$settled1 > 0, $settled3 > 0, $settled4 > 0, $settled5 > 0, $settled6 > 0, $settled7 > 0],
     ],
-    [['completed', 'completed', 'completed', 'completed', 'completed'], [7000, 10000, 2000, 7000, 10000], [null, null], true, [true, true, true, true, true, true]],
+    [['completed', 'completed', 'completed', 'completed', 'completed'], [7000, 10000, 2000, 7000, 10000], [null, null], true, true, [true, true, true, true, true, true]],
 );
 
 $isolated = static function (callable $arm) use ($db) {
@@ -1722,6 +1764,7 @@ foreach ($after as $t => $count) {
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[X4] no shop row changed: the stub gateway\'s #__extensions row was this process\'s copy alone', ProcessSeam::untouched(), []);
 
 echo "\nrefund-reservation: {$pass} passed, {$fail} failed\n";
 

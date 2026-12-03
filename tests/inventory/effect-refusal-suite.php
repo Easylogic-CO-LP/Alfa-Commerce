@@ -1105,6 +1105,13 @@ $noticeOf = static function (string $key) use ($db, $p): ?array {
     return $notice;
 };
 
+/**
+ * A notice's words as the table keeps them: a key and its parameters said in the shop's default administrator
+ * language, as core writes every notice (each reader then reads it in his own language). Parameters that are keys are
+ * said in that language too; literal text is kept as written.
+ */
+$keptText = static fn (string $key, mixed ...$args): string => NotificationText::snapshot(text: NotificationText::of($key, ...$args));
+
 // =============================================================================
 // [E1] Classification of a failed effect
 // =============================================================================
@@ -1317,12 +1324,12 @@ try {
     $notice = $db->setQuery(
         "SELECT message FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($key),
     )->loadResult();
-    $refusedText = Text::sprintf('COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG', $operatorReason);
+    $refusedText = $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG', $operatorReason);
 
     $check('[E4] the notice "' . $key . '" carries the refused text with the operator\'s reason, not the retry text or the service\'s message', [
         $notice,
-        $refusedText !== Text::sprintf('COM_ALFA_NOTIFY_STOCK_ORDER_MSG', $operatorReason),
-        $refusedText !== Text::sprintf('COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG', $reason),
+        $refusedText !== $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_MSG', $operatorReason),
+        $refusedText !== $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG', $reason),
         str_starts_with($refusedText, 'COM_ALFA_'),
     ], [$refusedText, true, true, false]);
 
@@ -1501,8 +1508,12 @@ try {
         ], [
             $operatorReason,
             true,
-            Text::sprintf('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $sold['order']),
-            Text::sprintf('COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG', $operatorReason),
+            $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $sold['order']),
+            // The drain gives the notice the line's sentence as its key and values.
+            $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG', NotificationText::join(
+                items: [NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $sold['line'], $sold['combination'])],
+                separator: ' ',
+            )),
         ]);
 
         $said = array_values(array_filter(
@@ -1573,8 +1584,8 @@ try {
             Text::_('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG') !== 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG',
         ], [
             true,
-            Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', '#' . $ghost),
-            Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG', $operatorReason),
+            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', '#' . $ghost),
+            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG', $operatorReason),
             true,
         ]);
     }
@@ -1627,8 +1638,8 @@ try {
             $refusedText,
             $noticeText(),
         ], [
-            Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG', $operatorReason),
-            Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $serviceMessage),
+            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG', $operatorReason),
+            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $serviceMessage),
         ]);
 
         // The notice a drain raises for stock other claims reserve stands under
@@ -1669,8 +1680,8 @@ try {
             $noticeText(),
             str_contains($reservedReason, 'COM_ALFA_'),
         ], [
-            Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG', $reservedReason),
-            Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $floorMessage),
+            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG', $reservedReason),
+            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $floorMessage),
             false,
         ]);
     }
@@ -3167,7 +3178,10 @@ try {
             wanted: 3.0,
         );
         $sentence = $refusal->operatorMessage();
-        $noticeText = Text::sprintf('COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG', $sentence);
+        // The notice is given the sentence as its keys and values, and keeps it in the shop's default
+        // administrator language.
+        $keptSentence = $keptText(NotificationText::SENTENCES, $refusal->noticeText());
+        $noticeText = $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG', $refusal->noticeText());
         $ledger = $ledgerChecksum(itemId: $held['item']);
 
         $check(label: '[E19a] precondition: the line was placed as a stock claim and holds nothing; the record holds 5 with the other order\'s 3 reserved; the refusal\'s sentence names the unit as it is, markup included', got: [
@@ -3219,10 +3233,10 @@ try {
             $notice['open'] ?? null,
             $notice['title'] ?? null,
             $notice['message'] ?? null,
-            str_contains(haystack: $noticeText, needle: $sentence),
+            str_contains(haystack: $noticeText, needle: $keptSentence),
             str_contains(haystack: (string) ($notice['url'] ?? ''), needle: 'view=tasks'),
             $notice['access'] ?? null,
-        ], want: [true, Text::sprintf('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $orderId), $noticeText, true, true, 'alfa.tools']);
+        ], want: [true, $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $orderId), $noticeText, true, true, 'alfa.tools']);
 
         $activity = $db->setQuery(
             "SELECT summary, context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}"
@@ -3500,7 +3514,10 @@ try {
         $drained = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $documentId, onlySourceType: 'document');
         $owed = $obligation(sourceType: 'document', sourceId: $documentId);
         $notice = $noticeOf(key: $documentKey);
-        $noticeText = Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG', $sentence);
+        // The notice is given the sentence as its keys and values, and keeps it in the shop's default
+        // administrator language.
+        $keptSentence = $keptText(NotificationText::SENTENCES, $refusal->noticeText());
+        $noticeText = $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG', $refusal->noticeText());
 
         $check(label: '[E19d] the issued document\'s effect meets the same refusal: it stays owed (failed, the service\'s text as its last error), is reported under reservedFloor and not as a refusal for good, and nothing moves', got: [
             $drained['claimed'],
@@ -3529,9 +3546,9 @@ try {
             $notice['open'] ?? null,
             $notice['title'] ?? null,
             $notice['message'] ?? null,
-            str_contains(haystack: $noticeText, needle: $sentence),
+            str_contains(haystack: $noticeText, needle: $keptSentence),
             str_contains(haystack: (string) ($notice['url'] ?? ''), needle: 'view=tasks'),
-        ], want: [true, Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', '#' . $documentId), $noticeText, true, true]);
+        ], want: [true, $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', '#' . $documentId), $noticeText, true, true]);
     }
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19d', e: $e);

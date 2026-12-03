@@ -60,8 +60,13 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
+// A notice raised inside an arm's rolled-back transaction stands in the notice journal until a commit that never comes:
+// it is read through the journal, as the row the commit would write.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/JournalNotices.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
@@ -71,8 +76,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMoneyLock;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\RefundMark;
-use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDisputeEmail;
-use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDisputeEvent;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
@@ -83,6 +86,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
@@ -111,6 +115,11 @@ $app->loadIdentity(new User(0));
 
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
+
+// The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
+// (tests/harness/ProcessSeam.php).
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+ProcessSeam::engage($db, 'extensions');
 
 $pass = 0;
 $fail = 0;
@@ -300,16 +309,15 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
         // The payments of these orders, read before their rows go (their notifications are keyed by payment id).
         $payKeys = $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [];
-        // The disputes that booked the run's chargebacks, should one outlive its isolated arm: their notices, the e-mail
-        // and event work they queued about these orders and their outgoing rows, then the records, before the payment
-        // rows they name.
+        // The disputes that booked the run's chargebacks, should one outlive its isolated arm: their notices and their
+        // outgoing rows, then the records, before the payment rows they name (the work they queued goes with the
+        // orders' own, below).
         $disputeIds = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->loadColumn() ?: []);
 
         foreach ($disputeIds as $disputeId) {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(DisputeLedger::NOTICE_PREFIX . $disputeId))->execute());
         }
 
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list}) AND handler IN (" . $db->quote(OrderDisputeEmail::NAME) . ', ' . $db->quote(OrderDisputeEvent::NAME) . ')')->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic = " . $db->quote(OutboundTopics::ORDER_DISPUTE) . " AND subject_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->execute());
 
@@ -327,6 +335,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.refund.beyond.' . (int) $payKey . '.%'))->execute());
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.unbooked.' . (int) $payKey . '.%'))->execute());
         }
+        // The work the run's committed changes owed after their commit (singles, notices, the disputes' e-mail and
+        // event work), with the orders.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
 
         if ($addresses !== []) {
@@ -377,6 +388,9 @@ $makeOrder = static function (string $tag, float $price, ?Currency $currency = n
         'lines' => [['id_item' => $itemId, 'quantity' => 1, 'total_price_tax_excl' => $price, 'total_price_tax_incl' => $price]],
     ]);
     $orders[] = (int) $made->orderId;
+    // A provider word inside a caller's transaction is refused; this suite's arms run their words inside transactions
+    // it rolls back, so the run's own orders stand where core's locked staff verb stands (harness/LockedCaller.php).
+    \LockedCaller::adopt(orderId: (int) $made->orderId);
 
     return (int) $made->orderId;
 };
@@ -409,6 +423,16 @@ if (!$ready) {
 $stub = new P262StubGateway(['name' => 'p262stub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments'] = $stub;
+// The core asks a payment plugin only when it is installed and Joomla lists it as enabled for the request: the stub is
+// given its own row, enabled and public, named by its element, in this process's copy of the extensions table. The
+// list of enabled plugins this process already read is dropped and read again now, under the run's guest identity.
+ProcessSeam::insert('extensions', [
+    'package_id' => 0, 'name' => 'p262stub', 'type' => 'plugin', 'element' => 'p262stub', 'folder' => 'alfa-payments',
+    'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
+    'manifest_cache' => '{}', 'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+]);
+(new \ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
+PluginHelper::getPlugin('alfa-payments');
 
 $money = static fn (string $amount, ?Currency $currency = null): Money => Money::of($amount, $currency ?? $shopCurrency);
 // A chargeback is booked by its dispute only. $lostDispute: the payment's own plugin tells core that the bank decided a
@@ -897,8 +921,13 @@ foreach ($states as $stateName => $build) {
                     if ($added) {
                         // The listing and the notification name the figures.
                         $html = LayoutHelper::render('order.unbooked_refunds', ['unbooked' => PaymentLedger::unbookedProviderRefunds(orderId: $s['order']), 'currency' => PaymentLedger::paidTotal($s['order'])->getCurrency()], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
-                        $note = (string) $db->setQuery("SELECT message FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.refund.unreconciled.' . $s['pay']))->loadResult();
-                        $got['shown'] = [str_contains($html, $s['figure']) && str_contains($html, $wordFigure), str_contains($note, 'Refund #' . $s['row']) && str_contains($note, $s['figure'])];
+                        $note = (string) (\JournalNotices::row($db, 'payments.refund.unreconciled.' . $s['pay'])['message'] ?? '');
+                        // The stored notice is in the shop's default administrator language: it names the payment and
+                        // the refund row as that language's sentence does.
+                        $named = NotificationText::snapshot(NotificationText::of('COM_ALFA_NOTIFY_KEPT_WORD_MSG', $s['pay'], $s['row'], '', '', '', ''));
+                        $rowAt = strpos($named, '#' . $s['row'], (int) strpos($named, '#' . $s['pay']) + \strlen('#' . $s['pay']));
+                        $named = $rowAt === false ? $named : substr($named, 0, $rowAt + \strlen('#' . $s['row']));
+                        $got['shown'] = [str_contains($html, $s['figure']) && str_contains($html, $wordFigure), str_contains($note, $named) && str_contains($note, $s['figure'])];
                         $want['shown'] = [true, true];
 
                         // Record this refund, once the books can take it: the latest settled figure; the earlier words in its audit.
@@ -1455,6 +1484,7 @@ foreach ($after as $t => $count) {
 $check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X4] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[SH] no shop row was changed: the stub\'s plugin row lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrefund-kept-word-matrix: {$pass} passed, {$fail} failed\n";
 
