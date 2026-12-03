@@ -450,7 +450,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_discounts` (
   `modified` datetime NOT NULL,
   `modified_by` int(11) DEFAULT 0,
   `ordering` int(11) DEFAULT 0,
-  `apply_before_tax` tinyint(4) NOT NULL COMMENT '0 => discount applied before tax,\r\n1 => discount applied after tax',
+  `apply_before_tax` tinyint(4) NOT NULL COMMENT '1 = the discount is taken from the price before tax, 0 = from the price after tax',
   `new_products` tinyint(1) NOT NULL DEFAULT 0 COMMENT '0 = reaches new products; 1 = leaves out products new within the shop''s days (Options > General > Products); 2 = leaves out products new within new_days',
   `new_days` int(11) NOT NULL DEFAULT 0 COMMENT 'The rule''s own days a product counts as new for, when new_products is 2; else 0',
   `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the shop''s filters offer the rule (the Discount section of a filters panel, the listing''s bar); 0 = not offered there, though a menu item''s preset or the REST API''s filter[discount] may still name it',
