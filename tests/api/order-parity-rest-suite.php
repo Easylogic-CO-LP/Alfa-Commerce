@@ -476,6 +476,12 @@ try {
     ], $held]);
     $added = $ask('POST', $linesRoute, $base + ['selection' => [(string) $size => $small], 'options' => [(string) $colour => $red]]);
     $line = (int) (array_values(array_diff($lines($o1), $held))[0] ?? 0);
+
+    // A refusal names its cause: the order screen's own sentence, which the checks below do not show.
+    if ((int) $added['status'] !== 200) {
+        echo '  note [OP2] the line was refused ' . (int) $added['status'] . ': ' . ApiCall::errorTitle($added) . "\n";
+    }
+
     $k->check('[OP2] ★ a line with the small size and the red colour: 200, the small variant, both choices frozen', [
         (int) $added['status'], $line > 0, (int) ($lineRow($line)['id_combination'] ?? 0) === $comboS, $frozen($line),
     ], [200, true, true, [[$size, $small], [$colour, $red]]]);
@@ -705,6 +711,11 @@ try {
         \array_key_exists('fingerprint', $quiet) ? $quiet['fingerprint'] : 'absent',
     ], [false, true, true, null]);
     $grown = $ask('POST', "v1/alfa/orders/{$o3}/lines", $base + ['selection' => [(string) $size => $small], 'options' => [(string) $colour => $red]]);
+
+    if ((int) $grown['status'] !== 200) {
+        echo '  note [OP9] the line was refused ' . (int) $grown['status'] . ': ' . ApiCall::errorTitle($grown) . "\n";
+    }
+
     $proposal = $attributes($ask('GET', $correctionRoute));
     $documents = $documentsOf($o3);
     $stale = $ask('POST', $correctionRoute, ['fingerprint' => 'not-the-preview']);
