@@ -2289,10 +2289,9 @@ class MediaHelper
     ): string {
         $name = OutputFilter::stringURLSafe(pathinfo($name, PATHINFO_FILENAME));
 
-        // Append suffix if provided (e.g., 'thumb' -> 'my-article-thumb')
-        if (!empty($suffix)) {
-            $name .= '-' . OutputFilter::stringURLSafe($suffix);
-        }
+        // The suffix ends the name whole ('thumb' -> 'my-article-thumb'), however long the name is cut.
+        $tail = OutputFilter::stringURLSafe($suffix);
+        $tail = $tail !== '' ? '-' . $tail : '';
 
         // The first stem no file and no row has; the counter goes on the stem, before the extension (photo-2026.jpg,
         // then photo-2026-2.jpg). The stem leaves room for the longest extension an image of it can be written with (a
@@ -2311,6 +2310,7 @@ class MediaHelper
             taken: static fn (string $candidate): bool => self::stemTaken(basePath: $basePath, stem: $candidate),
             limit: $stemRoom,
             inBytes: true,
+            tail: $tail,
         );
 
         return $stem . '.' . $outputFormat;

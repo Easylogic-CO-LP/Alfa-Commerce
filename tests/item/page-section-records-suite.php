@@ -29,7 +29,8 @@
  *   [PR8] ★ the one rule behind every free name (FreeName::after: section keys, aliases, checkout field columns,
  *         uploaded files) answers within its limit, counted in characters, never cutting inside one: a free name of
  *         300 Greek letters is cut to 255, a taken one to 253 with -2; a name of 255 letters of two bytes each is
- *         kept whole; a cut that ends at a dash leaves none; a number the name ends in is never the counter.
+ *         kept whole; a cut that ends at a dash leaves none; a number the name ends in is never the counter; a tail (a
+ *         thumbnail's -thumb) is kept whole, the name cut before it and the counter after it.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -352,6 +353,17 @@ try {
     check('[PR8] a cut that ends at a dash leaves none; a number the name ends in is never the counter', [
         $freeAmong([], 'abc-defgh', 4), $freeAmong(['abc-2026'], 'abc-2026', 64), $freeAmong(['abc-2026', 'abc-2026-2'], 'abc-2026', 64),
     ], ['abc', 'abc-2026-2', 'abc-2026-3']);
+    $longStem = str_repeat('a', 250);
+    $withTail = static fn (array $held, string $name, int $limit): string => FreeName::after(
+        name: $name,
+        taken: static fn (string $candidate): bool => \in_array($candidate, $held, true),
+        limit: $limit,
+        inBytes: true,
+        tail: '-thumb',
+    );
+    check('[PR8] ★ a tail is kept whole: a thumbnail of a 250-character name is its first 244 and -thumb, never the name\'s next free one; taken, the counter goes after the tail', [
+        $withTail([$longStem], $longStem, 250), $withTail(['photo-thumb'], 'photo', 250), $withTail([str_repeat('a', 244) . '-thumb'], $longStem, 250),
+    ], [str_repeat('a', 244) . '-thumb', 'photo-thumb-2', str_repeat('a', 242) . '-thumb-2']);
 } finally {
     $fx->rollback();
     PageSectionRecords::forget();

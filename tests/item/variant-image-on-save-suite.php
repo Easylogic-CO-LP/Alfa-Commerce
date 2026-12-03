@@ -27,7 +27,8 @@
  *         the file name is spelled in Latin letters whatever the setting, and the stem, which runs past the room, is
  *         cut so the file name stays within a file name's 255 bytes and the folder and file name within the path
  *         the media table keeps (MediaHelper::PATH_LENGTH), with room for any image extension: both saves are made, the
- *         first file and the second (-2 after the cut) are stored, on disk and in the variant's gallery.
+ *         first file and the second (-2 after the cut) are stored, on disk and in the variant's gallery. Each one's
+ *         thumbnail keeps -thumb whole, the name cut before it, so a thumbnail never takes the next image's -2.
  *   [VI10] ★ an outside image kept by its address (type url) of 600 characters is saved and read back whole; an address
  *         past the path the shop keeps (MediaHelper::PATH_LENGTH) is refused in words, on the screen or by its pointer
  *         over the REST API (kept as an address or to be fetched), and writes no row.
@@ -323,6 +324,13 @@ try {
         array_map(static fn (array $row): bool => mb_strlen($row[1], 'UTF-8') <= MediaHelper::PATH_LENGTH, \array_slice($gallery($bare), 3)),
         array_map(static fn (array $row): bool => $onDisk($row[1]), \array_slice($gallery($bare), 3)),
     ], [[true, true], [true, true], [true, true]]);
+    check('[VI9] ★ each image\'s thumbnail keeps -thumb whole, cut before it, so it never takes the next image\'s -2', array_map(
+        static fn (array $row): array => [pathinfo($row[2], PATHINFO_FILENAME), \strlen(basename($row[2])) <= 255, $onDisk($row[2])],
+        \array_slice($gallery($bare), 3),
+    ), [
+        [rtrim(substr($spelled, 0, $stemRoom - 6), '-') . '-thumb', true, true],
+        [rtrim(substr($spelled, 0, $stemRoom - 8), '-') . '-thumb-2', true, true],
+    ]);
 
     // [VI10] An outside image kept by its address (type url), on a variant of its own.
     $linked = $fx->combination(itemId: $product, columns: []);
