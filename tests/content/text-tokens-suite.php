@@ -51,7 +51,16 @@
  *         filter[fields][5]), a switch at 0 none. {acategory all show=products} names the whole shop (id 0, detail
  *         all). Refused: a filter without show=products, a bad value (manufacturer=0, manufacturer=3,,7, price_min=-1,
  *         price_min=1,5, on_sale=2, field5=0, field0=, fieldx=), all without show=products or in a list.
- *   [TT13] ★ a manufacturer's ways: {amanufacturer 3} and {amanufacturer 9,3,5} name their manufacturers in the order
+ *   [TT13] ★ the address a products grid links to (TextTokens::address()): the category's page, or the page of all
+ *         the products, with the variable's filters and sort in the page's own form, each value of a list its own key
+ *         (filter[manufacturer][]=3&filter[manufacturer][]=7, filter[fields][5][]=12) and list[fullordering]=, exactly
+ *         as the editor window's Link writes the same choices; no filter and no order is the plain page.
+ *   [TT14] ★ a product's parts: {aitem 12 show=image,name,sku,price,button} takes the five words of TextTokens::PARTS
+ *         in any order and letter case, kept in the order written, each once, spaces inside quotes read through;
+ *         TextToken::parts() lists them, [] for a card; with variant= and sku= as a card; link=0 or 1 with show= only.
+ *         A word not a part (cart, the window's old word, among them), an empty part or link=2 is a bad value; link=
+ *         without show= an unknown option; the save names each.
+ *   [TT15] ★ a manufacturer's ways: {amanufacturer 3} and {amanufacturer 9,3,5} name their manufacturers in the order
  *         written, spaces around the commas read through, a number written twice counted once; the cards take logo=
  *         and name= as 0 or 1; show=products takes one manufacturer, count= as how many, order=, link= and the filters
  *         of a category's products but manufacturer=, field<N>= among them, TextTokens::filters() giving them as an
@@ -59,6 +68,8 @@
  *         count= or a filter on the cards, logo= or name= on the products, count=0, manufacturer=, a bad value. The
  *         save names a refused one with its reason; {amanufacturer} is a variable's name, never taken for a misspelt
  *         one, a misspelt one ({amanufacturr 3}) is offered as it, and the names near the others are offered as before.
+ *         Its products are read from the list of all the products filtered by it (TextTokens::manufacturerFilters()),
+ *         and their link is that list's address with the filters and sort (filter[manufacturer][]=3 first).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/text-tokens-suite.php
  *
@@ -400,14 +411,103 @@ $check('[TT12] the save names a refused filter with its reason',
         ['typed' => '{acategory all}', 'reason' => TextTokens::BAD_VALUE],
     ]);
 
+echo "\nthe address a products grid links to\n";
+/** The address of a recognised {acategory ... show=products} variable's page, as its grid's link writes it before routing. */
+$address = static function (string $typed): string {
+    preg_match('/^\{([a-z]+)([^{}]*)\}$/i', $typed, $parts);
+    $token = TextTokens::parse(name: $parts[1], said: $parts[2], typed: $typed);
+    $order = (string) $token->option('order', '');
+
+    return TextTokens::address(categoryId: $token->id, filters: TextTokens::filters(token: $token), ordering: $order !== '' ? TextTokens::ORDERS[$order] : '');
+};
+$check('[TT13] ★ every filter and the sort, in the page\'s own form, exactly as the editor window\'s Link writes them (editor-window-output [EW5])',
+    $address('{acategory 31 show=products manufacturer=3,7 price_min=10 price_max=50 on_sale=1 new=1 featured=1 field5=12,13 count=4 order=price}'),
+    'index.php?option=com_alfa&view=items&category_id=31&filter[manufacturer][]=3&filter[manufacturer][]=7&filter[price_min]=10'
+    . '&filter[price_max]=50&filter[on_sale]=1&filter[new]=1&filter[featured]=1&filter[fields][5][]=12&filter[fields][5][]=13'
+    . '&list[fullordering]=pf.final_price%20ASC');
+$check('[TT13] ★ all the products filtered; no filter and no order: the plain page; a switch at 0, count= and link= add nothing',
+    [
+        $address('{acategory all show=products on_sale=1 count=8}'),
+        $address('{acategory 31 show=products}'),
+        $address('{acategory 31 show=products count=4 on_sale=0 link=0}'),
+        $address('{acategory all show=products}'),
+    ],
+    [
+        'index.php?option=com_alfa&view=items&filter[on_sale]=1',
+        'index.php?option=com_alfa&view=items&category_id=31',
+        'index.php?option=com_alfa&view=items&category_id=31',
+        'index.php?option=com_alfa&view=items',
+    ]);
+$check('[TT13] several fields by their numbers, each value its own key; the order\'s space written %20',
+    $address('{acategory 31 show=products field8=40 field5=12 order=name-desc}'),
+    'index.php?option=com_alfa&view=items&category_id=31&filter[fields][5][]=12&filter[fields][8][]=40&list[fullordering]=name%20DESC');
+
+echo "\na product's parts\n";
+/** A recognised token's id, variant, parts and link=, or the reason it is refused. */
+$parts = static function (string $typed): array|string {
+    preg_match('/^\{([a-z]+)([^{}]*)\}$/i', $typed, $said);
+    $token = TextTokens::parse(name: $said[1], said: $said[2], typed: $typed);
+
+    return $token instanceof TextToken ? [$token->id, (int) $token->option('variant', 0), $token->parts(), (string) $token->option('link', '')] : $token;
+};
+$check('[TT14] ★ the five parts, in the order written, whatever their letter case, each once; spaces inside quotes read through',
+    [
+        $parts('{aitem 12 show=image,name,sku,price,button}'),
+        $parts('{aitem 12 show=Price,NAME,image}'),
+        $parts('{aitem 12 show=name,image,name}'),
+        $parts('{aitem 12 show="image, name"}'),
+    ],
+    [
+        [12, 0, ['image', 'name', 'sku', 'price', 'button'], ''],
+        [12, 0, ['price', 'name', 'image'], ''],
+        [12, 0, ['name', 'image'], ''],
+        [12, 0, ['image', 'name'], ''],
+    ]);
+$check('[TT14] ★ with variant=, by a SKU, and link=0 or 1; a card has no parts',
+    [
+        $parts('{aitem 12 show=price variant=17}'),
+        $parts('{aitem sku=AB-1 show=sku}'),
+        $parts('{aitem 12 show=name link=0}'),
+        $parts('{aitem 12 show=name link=1}'),
+        $parts('{aitem 12}'),
+        $parts('{aitem 12 variant=17}'),
+    ],
+    [
+        [12, 17, ['price'], ''],
+        [0, 0, ['sku'], ''],
+        [12, 0, ['name'], '0'],
+        [12, 0, ['name'], '1'],
+        [12, 0, [], ''],
+        [12, 17, [], ''],
+    ]);
+$check('[TT14] ★ a word not a part is refused, the window\'s old word cart among them; an empty part; link=2',
+    [
+        $parts('{aitem 12 show=cart}'),
+        $parts('{aitem 12 show=name,cart}'),
+        $parts('{aitem 12 show=image,,name}'),
+        $parts('{aitem 12 show=""}'),
+        $parts('{aitem 12 show=picture}'),
+        $parts('{aitem 12 show=name link=2}'),
+    ],
+    array_fill(0, 6, TextTokens::BAD_VALUE));
+$check('[TT14] link= says whether the parts link: without show= it is an unknown option',
+    [$parts('{aitem 12 link=0}'), $parts('{aitem sku=AB-1 link=1}')],
+    [TextTokens::UNKNOWN_OPTION, TextTokens::UNKNOWN_OPTION]);
+$check('[TT14] the save names a refused part with its reason',
+    TextTokens::unrecognised('<p>{aitem 12 show=cart} {aitem 12 link=0} {aitem 12 show=name,button link=0}</p>'),
+    [
+        ['typed' => '{aitem 12 show=cart}', 'reason' => TextTokens::BAD_VALUE],
+        ['typed' => '{aitem 12 link=0}', 'reason' => TextTokens::UNKNOWN_OPTION],
+    ]);
+
 echo "\na manufacturer's ways\n";
-$check('[TT13] ★ {amanufacturer 3} names manufacturer 3; a list names its manufacturers in the order written, spaces around the commas read through, a number written twice once',
+$check('[TT15] ★ {amanufacturer 3} names manufacturer 3; a list names its manufacturers in the order written, spaces around the commas read through, a number written twice once',
     [$read('{amanufacturer 3}'), $ids('{amanufacturer 9,3,5}'), $ids('{amanufacturer 9, 3 ,5}'), $ids('{amanufacturer 3,5,3}'), $read('{AManufacturer 3,5}')[0]],
     [[3, '', []], [9, 3, 5], [9, 3, 5], [3, 5], 3]);
-$check('[TT13] ★ the cards take logo= and name= as 0 or 1, in any order',
+$check('[TT15] ★ the cards take logo= and name= as 0 or 1, in any order',
     [$read('{amanufacturer 3,5 logo=0}'), $read('{amanufacturer 3 name=0 logo=1}'), $read('{amanufacturer 3 logo=2}'), $read('{amanufacturer 3 name=no}')],
     [[3, '', ['logo' => '0']], [3, '', ['name' => '0', 'logo' => '1']], TextTokens::BAD_VALUE, TextTokens::BAD_VALUE]);
-$check('[TT13] ★ show=products takes count= as how many, order=, link= and the filters, field<N>= among them',
+$check('[TT15] ★ show=products takes count= as how many, order=, link= and the filters, field<N>= among them',
     [
         $read('{amanufacturer 3 show=Products count=4 order=Price link=0}'),
         $filters('{amanufacturer 3 show=products field8=40 price_max=50 on_sale=1 price_min=10 new=1 featured=1 field5=12,13}'),
@@ -418,13 +518,13 @@ $check('[TT13] ★ show=products takes count= as how many, order=, link= and the
         ['price_min' => '10', 'price_max' => '50', 'on_sale' => '1', 'new' => '1', 'featured' => '1', 'fields' => [5 => '12,13', 8 => '40']],
         [],
     ]);
-$check('[TT13] ★ no number names nothing; 0, a word, all or a decimal is refused',
+$check('[TT15] ★ no number names nothing; 0, a word, all or a decimal is refused',
     [$read('{amanufacturer}'), $read('{amanufacturer show=products}'), $read('{amanufacturer 0}'), $read('{amanufacturer brembo}'), $read('{amanufacturer all show=products}'), $read('{amanufacturer 1.5}'), $read('{amanufacturer 3,0}')],
     [TextTokens::NAMES_NOTHING, TextTokens::NAMES_NOTHING, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE, TextTokens::BAD_VALUE]);
-$check('[TT13] ★ a list with show=products, a show it does not take, count=0, a bad filter value are refused',
+$check('[TT15] ★ a list with show=products, a show it does not take, count=0, a bad filter value are refused',
     [$read('{amanufacturer 3,5 show=products}'), $read('{amanufacturer 3 show=children}'), $read('{amanufacturer 3 show=path}'), $read('{amanufacturer 3 show=products count=0}'), $read('{amanufacturer 3 show=products price_min=-1}'), $read('{amanufacturer 3 show=products field5=0}')],
     array_fill(0, 6, TextTokens::BAD_VALUE));
-$check('[TT13] ★ an option a way does not take is refused: count=, order=, link= or a filter on the cards, logo= or name= on the products, manufacturer= anywhere',
+$check('[TT15] ★ an option a way does not take is refused: count=, order=, link= or a filter on the cards, logo= or name= on the products, manufacturer= anywhere',
     [
         $read('{amanufacturer 3 count=1}'),
         $read('{amanufacturer 3 order=price}'),
@@ -438,14 +538,14 @@ $check('[TT13] ★ an option a way does not take is refused: count=, order=, lin
         $read('{amanufacturer 3 item=12}'),
     ],
     array_fill(0, 10, TextTokens::UNKNOWN_OPTION));
-$check('[TT13] ★ the save names a refused manufacturer variable with its reason; a recognised one is not named',
+$check('[TT15] ★ the save names a refused manufacturer variable with its reason; a recognised one is not named',
     TextTokens::unrecognised('<p>{amanufacturer 3} {amanufacturer 3 show=products count=4 on_sale=1} {amanufacturer 3,5 show=products} {amanufacturer 3 on_sale=1} {amanufacturer}</p>'),
     [
         ['typed' => '{amanufacturer 3,5 show=products}', 'reason' => TextTokens::BAD_VALUE],
         ['typed' => '{amanufacturer 3 on_sale=1}', 'reason' => TextTokens::UNKNOWN_OPTION],
         ['typed' => '{amanufacturer}', 'reason' => TextTokens::NAMES_NOTHING],
     ]);
-$check('[TT13] ★ amanufacturer is a variable\'s name, never a misspelt one; a misspelt or an old one is offered as it; the names near the others are offered as before',
+$check('[TT15] ★ amanufacturer is a variable\'s name, never a misspelt one; a misspelt or an old one is offered as it; the names near the others are offered as before',
     [
         TextTokens::meant('amanufacturer'),
         TextTokens::meant('amanufacturr'),
@@ -464,9 +564,20 @@ $check('[TT13] ★ amanufacturer is a variable\'s name, never a misspelt one; a 
             ['typed' => '{afeild 3}', 'reason' => TextTokens::NOT_A_VARIABLE],
         ],
     ]);
-$check('[TT13] the name ends where the word ends: {amanufacturers 3} is not {amanufacturer 3}',
+$check('[TT15] the name ends where the word ends: {amanufacturers 3} is not {amanufacturer 3}',
     [$read('{amanufacturer-3}'), preg_match(TextTokens::pattern(TextTokens::NAMES), '{amanufacturers 3}'), TextTokens::meant('amanufacturers')],
     [TextTokens::NOT_A_VARIABLE, 0, 'amanufacturer']);
+$check('[TT15] ★ its products are read from the list of all the products filtered by it, the manufacturer first; their link is that list\'s address with the filters and the sort',
+    [
+        TextTokens::manufacturerFilters(token: TextTokens::parse(name: 'amanufacturer', said: ' 3 show=products field5=12,13 on_sale=1', typed: '{amanufacturer 3 show=products field5=12,13 on_sale=1}')),
+        TextTokens::address(categoryId: 0, filters: TextTokens::manufacturerFilters(token: TextTokens::parse(name: 'amanufacturer', said: ' 3 show=products new=1 field5=12,13', typed: '{amanufacturer 3 show=products new=1 field5=12,13}')), ordering: TextTokens::ORDERS['price']),
+        TextTokens::address(categoryId: 0, filters: TextTokens::manufacturerFilters(token: TextTokens::parse(name: 'amanufacturer', said: ' 7 show=products', typed: '{amanufacturer 7 show=products}'))),
+    ],
+    [
+        ['manufacturer' => '3', 'on_sale' => '1', 'fields' => [5 => '12,13']],
+        'index.php?option=com_alfa&view=items&filter[manufacturer][]=3&filter[new]=1&filter[fields][5][]=12&filter[fields][5][]=13&list[fullordering]=pf.final_price%20ASC',
+        'index.php?option=com_alfa&view=items&filter[manufacturer][]=7',
+    ]);
 
 echo "\ntext tokens: {$pass} passed, {$fail} failed\n";
 

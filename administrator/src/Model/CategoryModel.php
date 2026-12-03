@@ -54,12 +54,28 @@ class CategoryModel extends AlfaAdminModel
     use HasFeaturedTrait;
 
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
+    /**
      * The admin-contract entity this model serves.
      *
      *
      * @since  2.0.0
      */
     protected string $alfaEntity = 'category';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
 
     /*
      * CONTRACT COVERAGE NOTES:

@@ -23,10 +23,11 @@
  *          logo keeps its name under name=0, so a card is never an empty link.
  *   [MV5]  ★ {amanufacturer M1 show=products}: the products of M1 in every category, as the shop's list of all its
  *          products lists them with filter[manufacturer]=M1 in its address (the oracle: ItemsModel read from the
- *          request), then the link to that list, worded "All products of" the name; link=0 none.
+ *          request), then the link to that list, worded "All products of" the name, written as the link under a
+ *          category's products is (TextTokens::address(): filter[manufacturer][]=M1, routed); link=0 none.
  *   [MV6]  ★ each filter alone (price_max=, price_min=, on_sale=1, new=1, featured=1, field<N>=): the grid is that list
  *          with the filter in its address too, and holds the products the fixtures say; two filters narrow together;
- *          the link after the grid carries the filters and the sort.
+ *          the link after the grid carries the filters and the sort, each value of a list its own key.
  *   [MV7]  ★ count= and order=: the products in the order asked (oldest, newest), as many as asked.
  *   [MV8]  ★ not shown: an unpublished manufacturer and one that does not exist print nothing, as a card or as
  *          products (the unpublished one's product is published), and are left out of a list.
@@ -438,7 +439,7 @@ try {
 
         return $ids;
     };
-    $productsOf = static fn (int $manufacturerId, string $query = ''): string => Route::_('index.php?option=com_alfa&view=items&filter[manufacturer]=' . $manufacturerId . $query, false);
+    $productsOf = static fn (int $manufacturerId, string $query = ''): string => Route::_('index.php?option=com_alfa&view=items&filter[manufacturer][]=' . $manufacturerId . $query, false);
     $words = static fn (string $name): string => Text::sprintf('COM_ALFA_VARIABLE_MANUFACTURER_LINK', htmlspecialchars($name, ENT_QUOTES, 'UTF-8'));
 
     // [MV5] Its products.
@@ -497,7 +498,7 @@ try {
     check(
         '[MV6] ★ the link after the grid carries the filters and the sort, as the list reads them from its address',
         $more($prepare('{amanufacturer ' . $m1 . ' show=products new=1 ' . $field . '=' . $red . ',' . $blue . ' order=newest}'))[0] ?? null,
-        $productsOf($m1, '&filter[new]=1&filter[fields][' . $toneId . ']=' . $red . ',' . $blue . '&list[fullordering]=' . rawurlencode(TextTokens::ORDERS['newest'])),
+        $productsOf($m1, '&filter[new]=1&filter[fields][' . $toneId . '][]=' . $red . '&filter[fields][' . $toneId . '][]=' . $blue . '&list[fullordering]=' . rawurlencode(TextTokens::ORDERS['newest'])),
     );
 
     // [MV7] How many, and the order.

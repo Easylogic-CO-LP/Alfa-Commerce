@@ -48,6 +48,14 @@ class WebhookModel extends AlfaAdminModel
     protected string $alfaEntity = 'webhook';
 
     /**
+     * The states its list's Change status sets: Enable (published) and Pause (unpublished).
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0];
+
+    /**
      * @var string Message prefix for translations.
      *
      * @since  2.3.0
@@ -319,9 +327,8 @@ class WebhookModel extends AlfaAdminModel
     public function delete(&$pks)
     {
         $pks = array_map('intval', (array) $pks);
-        $webhooks = array_values(array_filter($pks, static fn (int $id): bool => (string) (OutboundConsumers::find(id: $id)->kind ?? '') === OutboundConsumers::KIND_WEBHOOK));
 
-        if ($webhooks !== $pks) {
+        if (array_diff($pks, $this->listRows(ids: $pks)) !== []) {
             $this->setError(Text::_('COM_ALFA_WEBHOOK_ERROR_NOT_WEBHOOK'));
 
             return false;
@@ -337,7 +344,8 @@ class WebhookModel extends AlfaAdminModel
     }
 
     /**
-     * Enable or pause webhooks, the consumers of the shop's changes read again.
+     * Enable or pause webhooks, the consumers of the shop's changes read again. A selection that names a consumer that
+     * is not a webhook changes nothing.
      *
      * @param array $pks Record ids (by reference, as the parent contract).
      * @param int $value 1 to enable, 0 to pause.
@@ -348,9 +356,49 @@ class WebhookModel extends AlfaAdminModel
      */
     public function publish(&$pks, $value = 1)
     {
+        $pks = array_map('intval', (array) $pks);
+
+        // The consumers' table holds the plugins' consumers too: they are paused and resumed on Outgoing
+        // notifications, with its permission, never here.
+        if (array_diff($pks, $this->listRows(ids: $pks)) !== []) {
+            $this->setError(Text::_('COM_ALFA_WEBHOOK_ERROR_NOT_WEBHOOK'));
+            $pks = [];
+
+            return false;
+        }
+
         $done = parent::publish($pks, $value);
         OutboundFeed::forget();
 
         return $done;
+    }
+
+    /**
+     * Which of the ids are webhooks: the consumers' table also holds the plugins' consumers, which this list does not
+     * show.
+     *
+     * @param array<int> $ids The ids.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    protected function listRows(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+
+        return array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName(OutboundFeed::CONSUMERS))
+                ->whereIn($db->quoteName('id'), $ids)
+                ->where($db->quoteName('kind') . ' = ' . $db->quote(OutboundConsumers::KIND_WEBHOOK)),
+        )->loadColumn() ?: []);
     }
 }

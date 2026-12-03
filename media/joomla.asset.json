@@ -319,6 +319,14 @@
       "uri": "com_alfa/site/tokens.min.css"
     },
     {
+      "name": "com_alfa.variables",
+      "type": "style",
+      "uri": "com_alfa/site/variables.min.css",
+      "dependencies": [
+        "com_alfa.tokens"
+      ]
+    },
+    {
       "name": "com_alfa.stepper",
       "type": "style",
       "uri": "com_alfa/site/stepper.min.css",

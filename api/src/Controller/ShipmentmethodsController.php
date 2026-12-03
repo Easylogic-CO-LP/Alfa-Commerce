@@ -125,8 +125,10 @@ class ShipmentmethodsController extends ApiController
     /**
      * The model, told whether the request confirms a delete that products' shipping lists still name beside other
      * methods: force=1 on the DELETE, as a forced order transition is asked. Without it such a delete answers 409
-     * with the count; a delete that would leave a product limited to nothing answers 409 whatever is sent. Each model
-     * is kept for the answer's warnings ({@see self::stateWarnings()}).
+     * with the count; a delete that would leave a product limited to nothing answers 409 whatever is sent. So is a
+     * change of the list's Change status (POST v1/alfa/shipmentmethods/state) that would leave products with no
+     * published method on their lists: confirmed by force=1, as the list's confirmation button sends it again. Each
+     * model is kept for the answer's warnings ({@see self::stateWarnings()}).
      *
      * @param string $name The model name.
      * @param string $prefix The class prefix.
@@ -142,6 +144,7 @@ class ShipmentmethodsController extends ApiController
 
         if ($model instanceof ShipmentModel) {
             $model->setState('delete.confirmed', RequestScalar::bool($this->input, 'force'));
+            $model->setState('unpublish.confirmed', RequestScalar::bool($this->input, 'force'));
             $this->methodModels[] = $model;
         }
 

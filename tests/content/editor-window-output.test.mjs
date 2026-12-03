@@ -18,10 +18,18 @@
  *         and for all the products {acategory all show=products ...}.
  *   [EW6] the filters read from the part: ticked boxes and prices of 0 or more, in the part's order; an empty or a
  *         negative price, an unticked or a disabled box left out.
- *   [EW7] manufacturers: cards {amanufacturer 3,5} in the order ticked, Logo and Name unticked logo=0 and name=0,
+ *   [EW7] ★ the window and the shop agree: for the same choices, the address of the link under a products grid,
+ *         which the shop writes from the variable the window puts (TextTokens, run by PHP: TextTokens::address()), is
+ *         the window's Link address, key for key. Needs php on the path (or PHP=/path/to/php).
+ *   [EW8] ★ the window and the shop agree on a product's parts: each {aitem ... show=...} the window writes, every part
+ *         alone and all five, with variant= and link=0, is read by the shop's reader (TextToken::parts()) as the parts
+ *         ticked, in the window's order, on the same variant, without the link when it is left out.
+ *   [EW9] manufacturers: cards {amanufacturer 3,5} in the order ticked, Logo and Name unticked logo=0 and name=0,
  *         nothing with neither; Its products of the first ticked with the Filters part's words (on_sale=1 field5=12),
  *         count=, order= and link=0, as a category's products write them; a link to the manufacturer's page,
- *         view=manufacturer&id=3, with no filter, its words, title and new tab as every link's.
+ *         view=manufacturer&id=3, with no filter, its words, title and new tab as every link's. ★ The link under a
+ *         manufacturer's products, as the shop writes it (TextTokens::manufacturerFilters() and address()), is the
+ *         window's address of all the products filtered by that manufacturer, with the same filters and sort.
  *
  *   node tests/content/editor-window-output.test.mjs        (from the repository, or from the site's com_alfa folder
  *                                                             with the path to the media script as the argument)
@@ -31,7 +39,8 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -87,7 +96,7 @@ check('[EW2] a category\'s link in the text', w.link(w.categoryAddress(31), 'Pad
 check('[EW3] a card, a variant\'s card', [w.card(12), w.card(12, '17'), w.card(12, '')], ['{aitem 12}', '{aitem 12 variant=17}', '{aitem 12}']);
 check('[EW3] parts in the variable\'s order, whatever the order ticked', w.parts(12, ['sku', 'name', 'image'], '', true), '{aitem 12 show=image,name,sku}');
 check('[EW3] a combination and no links to the product', w.parts(12, ['name', 'image'], '17', false), '{aitem 12 show=image,name variant=17 link=0}');
-check('[EW3] every part', w.parts(12, ['cart', 'price', 'sku', 'name', 'image'], '', true), '{aitem 12 show=image,name,sku,price,cart}');
+check('[EW3] every part', w.parts(12, ['button', 'price', 'sku', 'name', 'image'], '', true), '{aitem 12 show=image,name,sku,price,button}');
 check('[EW3] no part ticked, or an unknown one only: nothing', [w.parts(12, [], '', true), w.parts(12, ['colour'], '', true)], ['', '']);
 
 // [EW4] Categories.
@@ -156,16 +165,70 @@ check('[EW6] ticked boxes and prices of 0 or more, in the part\'s order', w.read
 ]);
 check('[EW6] no part: no filter', w.readFilters(null), []);
 
-// [EW7] Manufacturers.
-check('[EW7] one card; several in the order ticked', [w.manufacturerVariable([3], 'card'), w.manufacturerVariable(['9', '3', '5'], 'card')],
+// [EW7] The window and the shop's reader.
+const catalog = [resolve(here, '../../administrator/src/Service/Catalog'), resolve(here, '../../src/Service/Catalog')]
+    .find((folder) => existsSync(resolve(folder, 'TextTokens.php')));
+/** Each variable as the shop reads it: the address of its products grid's link, or why it is refused. */
+const shopReads = (variables) => JSON.parse(execFileSync(process.env.PHP || 'php', ['-r', `
+    define('_JEXEC', 1);
+    require ${JSON.stringify(resolve(catalog, 'TextToken.php'))};
+    require ${JSON.stringify(resolve(catalog, 'TextTokens.php'))};
+    use Alfa\\Component\\Alfa\\Administrator\\Service\\Catalog\\TextToken;
+    use Alfa\\Component\\Alfa\\Administrator\\Service\\Catalog\\TextTokens;
+    $out = [];
+    foreach (json_decode(stream_get_contents(STDIN), true) as $typed) {
+        preg_match('/^\\{([a-z]+)([^{}]*)\\}$/i', $typed, $p);
+        $t = TextTokens::parse(name: $p[1], said: $p[2], typed: $typed);
+        $order = $t instanceof TextToken ? (string) $t->option('order', '') : '';
+        $out[] = match (true) {
+            !$t instanceof TextToken => $t,
+            $t->name === TextTokens::ITEM => [$t->id, (int) $t->option('variant', 0), $t->parts(), (string) $t->option('link', '1')],
+            $t->name === TextTokens::MANUFACTURER => TextTokens::address(categoryId: 0, filters: TextTokens::manufacturerFilters(token: $t), ordering: $order !== '' ? TextTokens::ORDERS[$order] : ''),
+            default => TextTokens::address(categoryId: $t->id, filters: TextTokens::filters(token: $t), ordering: $order !== '' ? TextTokens::ORDERS[$order] : ''),
+        };
+    }
+    echo json_encode($out);
+`], { input: JSON.stringify(variables), encoding: 'utf8' }));
+
+const sorts = { price: 'pf.final_price ASC', 'name-desc': 'name DESC', oldest: 'a.id ASC' };
+const asked = [
+    [31, filters, 'price', 4],
+    [31, [filters[0], filters[3]], 'name-desc', 0],
+    ['all', [filters[4], filters[7]], 'oldest', 8],
+    [31, [], '', 0],
+    [31, [filters[1], filters[7], filters[8]], '', 2],
+];
+const shop = catalog === undefined ? null : shopReads(asked.map(([id, chosen, order, number]) => w.categoryVariable([id], 'products', { filters: chosen, number, order })));
+check('[EW7] ★ the shop\'s reader is found beside this test', catalog !== undefined, true);
+check('[EW7] ★ for the same choices, the link under the products grid is the window\'s Link address',
+    shop, asked.map(([id, chosen, order]) => w.categoryAddress(id, chosen, order ? sorts[order] : '')));
+
+// [EW8] A product's parts, as the shop reads them.
+const partsAsked = [
+    ...['image', 'name', 'sku', 'price', 'button'].map((part) => [[part], '', true]),
+    [['button', 'price', 'sku', 'name', 'image'], '', true],
+    [['price', 'name'], '17', false],
+    [['button'], '17', true],
+];
+const partsRead = catalog === undefined ? null : shopReads(partsAsked.map(([chosen, variant, linked]) => w.parts(12, chosen, variant, linked)));
+check('[EW8] ★ each part the window writes, alone and together, with variant= and link=0, is read by the shop as ticked, in the window\'s order',
+    partsRead, partsAsked.map(([chosen, variant, linked]) => [
+        12,
+        Number(variant || 0),
+        ['image', 'name', 'sku', 'price', 'button'].filter((part) => chosen.includes(part)),
+        linked ? '1' : '0',
+    ]));
+
+// [EW9] Manufacturers.
+check('[EW9] one card; several in the order ticked', [w.manufacturerVariable([3], 'card'), w.manufacturerVariable(['9', '3', '5'], 'card')],
     ['{amanufacturer 3}', '{amanufacturer 9,3,5}']);
-check('[EW7] Logo or Name unticked: logo=0, name=0; both ticked write neither; neither ticked: nothing', [
+check('[EW9] Logo or Name unticked: logo=0, name=0; both ticked write neither; neither ticked: nothing', [
     w.manufacturerVariable([3, 5], 'card', { logo: false, name: true }),
     w.manufacturerVariable([3], 'card', { logo: true, name: false }),
     w.manufacturerVariable([3], 'card', { logo: true, name: true }),
     w.manufacturerVariable([3], 'card', { logo: false, name: false }),
 ], ['{amanufacturer 3,5 logo=0}', '{amanufacturer 3 name=0}', '{amanufacturer 3}', '']);
-check('[EW7] Its products take the first ticked; Logo and Name are not theirs', [
+check('[EW9] Its products take the first ticked; Logo and Name are not theirs', [
     w.manufacturerVariable([3, 5], 'products', { logo: false, name: false }),
     w.manufacturerVariable(['3'], 'products'),
 ], ['{amanufacturer 3 show=products}', '{amanufacturer 3 show=products}']);
@@ -178,17 +241,24 @@ const makerFilters = [
     { name: 'field5', param: 'filter[fields][5][]', value: '12' },
     { name: 'field5', param: 'filter[fields][5][]', value: '13' },
 ];
-check('[EW7] Its products filtered, with how many, the sort and no link after them, in the variable\'s words',
+check('[EW9] Its products filtered, with how many, the sort and no link after them, in the variable\'s words',
     w.manufacturerVariable([3], 'products', { filters: makerFilters, number: 4, order: 'price', link: false }),
     '{amanufacturer 3 show=products price_min=10 price_max=50 on_sale=1 new=1 featured=1 field5=12,13 count=4 order=price link=0}');
-check('[EW7] the products\' words are a category\'s: the same choices give the same words after the name',
+check('[EW9] the products\' words are a category\'s: the same choices give the same words after the name',
     w.manufacturerVariable([3], 'products', { filters: [makerFilters[2]], number: 8, order: 'newest' }).replace('{amanufacturer 3', ''),
     w.categoryVariable([31], 'products', { filters: [makerFilters[2]], number: 8, order: 'newest' }).replace('{acategory 31', ''));
-check('[EW7] nothing ticked: nothing', [w.manufacturerVariable([], 'card'), w.manufacturerVariable([], 'products')], ['', '']);
-check('[EW7] a link to the manufacturer\'s page carries its number and no filter', [w.manufacturerAddress(3), w.manufacturerAddress('7')],
+check('[EW9] nothing ticked: nothing', [w.manufacturerVariable([], 'card'), w.manufacturerVariable([], 'products')], ['', '']);
+check('[EW9] a link to the manufacturer\'s page carries its number and no filter', [w.manufacturerAddress(3), w.manufacturerAddress('7')],
     ['index.php?option=com_alfa&view=manufacturer&id=3', 'index.php?option=com_alfa&view=manufacturer&id=7']);
-check('[EW7] the link in the text, its words, title and new tab as every link\'s', w.link(w.manufacturerAddress(3), 'Brembo & co', 'Our "brakes"', true),
+const makerAsked = [
+    [3, makerFilters.filter((filter) => filter.name !== 'price_min'), 'price', 4],
+    [3, [makerFilters[2]], 'oldest', 0],
+    [7, [], '', 0],
+];
+const makerShop = catalog === undefined ? null : shopReads(makerAsked.map(([id, chosen, order, number]) => w.manufacturerVariable([id], 'products', { filters: chosen, number, order })));
+check('[EW9] ★ the link under a manufacturer\'s products, as the shop writes it, is the window\'s address of all the products filtered by it, with the same filters and sort',
+    makerShop, makerAsked.map(([id, chosen, order]) => w.categoryAddress('all', [{ name: 'manufacturer', param: 'filter[manufacturer][]', value: String(id) }, ...chosen], order ? sorts[order] : '')));
+check('[EW9] the link in the text, its words, title and new tab as every link\'s', w.link(w.manufacturerAddress(3), 'Brembo & co', 'Our "brakes"', true),
     '<a href="index.php?option=com_alfa&amp;view=manufacturer&amp;id=3" title="Our &quot;brakes&quot;" target="_blank" rel="noopener">Brembo &amp; co</a>');
-
 console.log("\neditor window output: " + pass + ' passed, ' + fail + ' failed');
 process.exit(fail === 0 ? 0 : 1);

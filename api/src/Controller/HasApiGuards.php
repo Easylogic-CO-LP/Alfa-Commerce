@@ -56,8 +56,9 @@ use RuntimeException;
  *      the stored translations of a required multilingual field it leaves out.
  *
  * Every controller answers as {@see AnswersFromServices} writes, and has the
- * one list's Batch ({@see RunsListBatch}), routed only for a resource whose
- * list has one.
+ * one list's Batch ({@see RunsListBatch}), the one list's Check-in
+ * ({@see RunsListCheckin}) and the one list's Change status
+ * ({@see RunsListStatus}), each routed only for a resource whose list has it.
  *
  * @since  2.0.0
  */
@@ -65,6 +66,8 @@ trait HasApiGuards
 {
     use AnswersFromServices;
     use RunsListBatch;
+    use RunsListCheckin;
+    use RunsListStatus;
 
     /**
      * The most records one page of a list answers: a page size limit, shared by the lists that read every row of a
@@ -151,8 +154,9 @@ trait HasApiGuards
     /**
      * Whether a record of this resource is deleted from the trash only: true where the
      * administrator's list moves a record to the trash before it deletes it, its Delete being the trashed view's Empty
-     * trash. A DELETE of a record in any other state then answers 409 and deletes nothing; a PATCH of state -2 trashes
-     * it first. Resources the administrator deletes without a trash step keep their one-call delete.
+     * trash. A DELETE of a record in any other state then answers 409 and deletes nothing; the list's Trash, POST
+     * <resource>/state with state -2, moves it there first. Resources the administrator deletes without a trash step keep
+     * their one-call delete.
      *
      * @since  2.2.1
      */
@@ -331,6 +335,13 @@ trait HasApiGuards
             // The list's Batch (RunsListBatch), routed only for a resource whose list has one: the list's Batch button
             // asks Edit.
             'batch' => ['edit'],
+            // The list's Check-in (RunsListCheckin), routed only for a resource whose list has one: the list's
+            // Check-in button shows to Edit.
+            'checkin' => ['edit'],
+            // The list's Change status (RunsListStatus), routed only for a resource whose list has one: its Publish,
+            // Unpublish, Archive, Trash, Feature and Unfeature ask Change State alone.
+            'changeState' => ['edit.state'],
+            'changeFeatured' => ['edit.state'],
         ];
     }
 
@@ -687,8 +698,8 @@ trait HasApiGuards
         }
 
         throw new Save(
-            'Only a record in the trash is deleted, as in the administrator: move it to the trash first (PATCH v1/alfa/'
-            . $this->contentType . '/' . $id . ' with state -2), then delete it. Nothing was deleted.',
+            'Only a record in the trash is deleted, as in the administrator: move it to the trash first (POST v1/alfa/'
+            . $this->contentType . '/state with {"cid": [' . $id . '], "state": -2}), then delete it. Nothing was deleted.',
             409,
         );
     }

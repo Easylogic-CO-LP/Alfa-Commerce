@@ -79,6 +79,13 @@
  *          true (422). The reset itself is not run
  *   [SP22] ★ gap 54, the Options' Permissions tab read: the rules stored (what PATCH v1/config/com_alfa takes),
  *          every permission once with its title, each group with what it holds
+ *   [SP23] ★ gap 56, a list's Check-in: the run's order status, locked as its form locks it, released (one
+ *          checked in, the list's sentence), asked again nothing to release; refused with nothing released: an id
+ *          that is not one, a record that does not exist (its sentence names it), cid not a list (422 at their
+ *          pointers). Every list with a Check-in has the route, asking Edit as its button; the lists without one
+ *          (customers, customer groups, stock locations, webhooks) have none. A record locked by someone else is
+ *          released only for a user who may use Global Check-in: the run's user is a Super User, so that refusal
+ *          is not asked
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -326,6 +333,8 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
 register_shutdown_function($teardown);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
+// A key's value as the answer carries it: null when it is there as null, 'absent' when the answer leaves it out.
+$keyed = static fn (array $values, string $key): mixed => \array_key_exists($key, $values) ? $values[$key] : 'absent';
 $errors = static fn (array $answer): array => array_map(
     static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''),
     (array) ($answer['json']['errors'] ?? []),
@@ -611,7 +620,7 @@ try {
             $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $addable, 'quantity' => 2]);
             check('[SP10] ★ gap 24: Preview of an add answers the columns the save would write and the figures the line would show; nothing written', [
                 $refusal($addPreview), (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), (int) ($attributes($addPreview)['columns']['id_item'] ?? 0),
-                $attributes($addPreview)['line_id'] ?? 'absent', ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
+                $keyed($attributes($addPreview), 'line_id'), ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
             ], [null, 2, $addable, null, true, true]);
         } else {
             echo "  note [SP10] no published product without combinations is priced for the run's order; the add's Preview is judged by its refusals\n";
@@ -762,9 +771,9 @@ try {
     $lastingNotice = $notice(0);
     // The run's two, by id: both are made in the same second, so the bell's order (severity, then the newest) is not
     // what is judged here.
-    $mine = static function (array $answer) use ($dismissibleNotice, $lastingNotice): array {
+    $mine = static function (array $answer) use ($dismissibleNotice, $lastingNotice, $keyed): array {
         $rows = array_map(
-            static fn (array $row): array => [(int) $row['id'], (string) ($row['attributes']['title'] ?? ''), $row['attributes']['dismissible'] ?? null, $row['attributes']['read'] ?? 'absent'],
+            static fn (array $row): array => [(int) $row['id'], (string) ($row['attributes']['title'] ?? ''), $row['attributes']['dismissible'] ?? null, $keyed((array) ($row['attributes'] ?? []), 'read')],
             array_values(array_filter((array) ($answer['json']['data'] ?? []), static fn (array $row): bool => \in_array((int) ($row['id'] ?? 0), [$dismissibleNotice, $lastingNotice], true))),
         );
         sort($rows);
@@ -910,6 +919,52 @@ try {
         $superGroups !== [] && array_values(array_filter($superGroups, static fn (array $group): bool => \count((array) $group['holds']) !== \count($tabNames))) === [],
     ], [200, true, true, true, [], true]);
 
+    // [SP23] gap 56, a list's Check-in, on the run's own order status: locked as its form locks it (checked out by the
+    // run's user), then released through the Order Statuses list's Check-in. Each refusal comes first and releases
+    // nothing.
+    $lockOf = static fn (): int => (int) $oracle->setQuery("SELECT COALESCE(checked_out, 0) FROM `{$p}alfa_orders_statuses` WHERE id = {$statusId}")->loadResult();
+    $db->setQuery("UPDATE `{$p}alfa_orders_statuses` SET checked_out = " . (int) $api->userId . ", checked_out_time = UTC_TIMESTAMP() WHERE id = {$statusId}")->execute();
+    $missingStatus = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_orders_statuses`")->loadResult();
+    $checkinNotId = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId, 'x']]);
+    $checkinNoRecord = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId, $missingStatus]]);
+    $checkinNoList = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => $statusId]);
+    $lockedAfterRefusals = $lockOf();
+    $checkedIn = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId]]);
+    $lockedAfterCheckin = $lockOf();
+    $checkedInAgain = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId]]);
+    check('[SP23] ★ gap 56: the list\'s Check-in releases the run\'s locked status (200, one checked in, the list\'s sentence); asked again, there is nothing to release (0)', [
+        $checkedIn['status'], $checkedIn['json']['meta']['checkin'] ?? null, (string) ($checkedIn['json']['meta']['message'] ?? '') !== '', $lockedAfterCheckin,
+        $checkedInAgain['status'], $checkedInAgain['json']['meta']['checkin']['checked_in'] ?? null,
+    ], [200, ['cid' => [$statusId], 'checked_in' => 1], true, 0, 200, 0]);
+    check('[SP23] refused with nothing released: an id that is not one (422 /cid/1), a record that does not exist (422 /cid/1, named), cid not a list (422 /cid)', [
+        $errors($checkinNotId), $errors($checkinNoRecord), str_contains(ApiCall::errorTitle($checkinNoRecord), (string) $missingStatus), $errors($checkinNoList), $lockedAfterRefusals,
+    ], [['422 /cid/1'], ['422 /cid/1'], true, ['422 /cid'], (int) $api->userId]);
+
+    if ($checkinNoRecord['status'] !== 422) {
+        echo '  note [SP23] a record that does not exist: ' . $checkinNoRecord['status'] . ' ' . ApiCall::errorTitle($checkinNoRecord) . "\n";
+    }
+
+    // Every list with a Check-in has its route, and no other resource has one.
+    $checkinLists = [
+        'cartrules' => 'cartrules', 'categories' => 'categories', 'currencies' => 'currencies', 'discounts' => 'discounts',
+        'formfieldgroups' => 'formfields', 'formfields' => 'formfields', 'itemfields' => 'itemfields', 'items' => 'items',
+        'labels' => 'labels', 'manufacturers' => 'manufacturers', 'orders' => 'orders', 'orderstatuses' => 'orderstatuses',
+        'pagesections' => 'pagesections', 'paymentmethods' => 'payments', 'places' => 'places', 'shipmentmethods' => 'shipments',
+        'taxes' => 'taxes',
+    ];
+    $checkinRoutes = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_ends_with($entry['route']->getPattern(), '/checkin')) {
+            $checkinRoutes[] = $entry['route']->getPattern();
+        }
+    }
+
+    $checkinWanted = array_map(static fn (string $resource): string => 'v1/alfa/' . $resource . '/checkin', array_keys($checkinLists));
+    sort($checkinRoutes);
+    sort($checkinWanted);
+    check('[SP23] every list with a Check-in has POST <resource>/checkin, and no other resource (customers, customer groups, stock locations, webhooks)', $checkinRoutes, $checkinWanted);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -942,6 +997,11 @@ try {
         'GET v1/alfa/permissions' => ['permissions.rules', ['core.admin']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
+
+    foreach ($checkinLists as $resource => $section) {
+        $want['POST v1/alfa/' . $resource . '/checkin'] = [$resource . '.checkin', ['alfa.' . $section . '.edit']];
+    }
+
     $routed = [];
 
     foreach (ApiRouteRegistrar::collectCore() as $entry) {

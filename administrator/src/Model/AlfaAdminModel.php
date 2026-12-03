@@ -33,6 +33,7 @@ use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeDeleteEvent;
@@ -164,6 +165,16 @@ abstract class AlfaAdminModel extends AdminModel
     protected $batch_commands = [];
 
     /**
+     * Whether the records carry an edit lock (checked_out): their form takes it and the list's Check-in releases it.
+     * Off by default: a model whose table has the lock says so. The REST API offers POST <resource>/checkin for such a
+     * model alone.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = false;
+
+    /**
      * Whether this model runs a list's Batch: it declares batch commands of its own. Read from the class, without a
      * model made.
      *
@@ -172,6 +183,65 @@ abstract class AlfaAdminModel extends AdminModel
     public static function hasBatch(): bool
     {
         return (new ReflectionClass(static::class))->getDefaultProperties()['batch_commands'] !== [];
+    }
+
+    /**
+     * The states the record's list's Change status sets, as its buttons set them: Publish 1, Unpublish 0, Archive 2,
+     * Trash -2, each one its list offers. None by default: a model whose list has a Change status declares its own. The
+     * REST API offers POST <resource>/state for such a model alone, taking these values only.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [];
+
+    /**
+     * The states the record's list's Change status sets ({@see self::$listStates}); none for a list without one. Read
+     * from the class, without a model made.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    public static function listStates(): array
+    {
+        return (new ReflectionClass(static::class))->getDefaultProperties()['listStates'];
+    }
+
+    /**
+     * A list's selection (cid) judged: the records that are the list's ({@see self::listRows()}), and the refusal of each
+     * one that is not, at its place in the post (/cid/<n>). The list's Batch, its Check-in and its Change status over the
+     * REST API name their records by id.
+     *
+     * @param list<int> $records The records, as posted.
+     *
+     * @return array{0: list<int>, 1: list<Refusal>} The rows, and the refusals.
+     *
+     * @since  2.3.0
+     */
+    public function judgeSelection(array $records): array
+    {
+        $found = $this->listRows(ids: $records);
+        $refusals = [];
+
+        foreach ($records as $index => $id) {
+            if (!\in_array($id, $found, true)) {
+                $refusals[] = new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_BATCH_NO_RECORD', $id), pointer: '/cid/' . $index);
+            }
+        }
+
+        return [$found, $refusals];
+    }
+
+    /**
+     * Whether this model's list has a Check-in: its records carry an edit lock. Read from the class, without a model
+     * made.
+     *
+     * @since  2.3.0
+     */
+    public static function hasCheckin(): bool
+    {
+        return (new ReflectionClass(static::class))->getDefaultProperties()['checks_out'] === true;
     }
 
     /**
@@ -205,15 +275,7 @@ abstract class AlfaAdminModel extends AdminModel
         $commands = \is_array($commands) ? $commands : [];
         $fields = $this->batchFields();
         $records = array_values(array_map('intval', (array) $pks));
-        $table = $this->getTable();
-        $found = $this->batchRowsOf(table: $table->getTableName(), ids: $records, key: $table->getKeyName());
-        $refusals = [];
-
-        foreach ($records as $index => $id) {
-            if (!\in_array($id, $found, true)) {
-                $refusals[] = new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_BATCH_NO_RECORD', $id), pointer: '/cid/' . $index);
-            }
-        }
+        [$found, $refusals] = $this->judgeSelection(records: $records);
 
         if (array_intersect_key($commands, array_flip($fields)) === []) {
             $refusals[] = new Refusal(code: 'invalid', sentence: Text::sprintf('COM_ALFA_BATCH_NO_FIELD', implode(', ', $fields)), pointer: '/batch');
@@ -314,6 +376,23 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
+     * Which of the ids are records of the list: rows of the model's table. A model whose table also holds rows its list
+     * does not show keeps to its own.
+     *
+     * @param array<int> $ids The ids.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    protected function listRows(array $ids): array
+    {
+        $table = $this->getTable();
+
+        return $this->batchRowsOf(table: $table->getTableName(), ids: $ids, key: $table->getKeyName());
+    }
+
+    /**
      * Which of the ids are rows of the table.
      *
      * @param string $table The table.
@@ -379,7 +458,9 @@ abstract class AlfaAdminModel extends AdminModel
      * Release edit locks: part of editing, so it needs the entity's edit or create permission.
      *
      * Create counts because saving a new record checks it back in straight away. A form closed
-     * before its record ever existed has nothing to release and is never refused.
+     * before its record ever existed has nothing to release and is never refused. A key that is
+     * no record of the entity is refused by its place in the keys sent (a RefusedException, at
+     * /cid/<n> for the REST API) before any lock is released.
      *
      * @param mixed $pks The primary key or keys to check in.
      *
@@ -390,13 +471,25 @@ abstract class AlfaAdminModel extends AdminModel
     public function checkin($pks = [])
     {
         $user = $this->getCurrentUser();
+        $keys = array_values(array_map('intval', (array) $pks));
+
+        if (array_filter($keys) === []) {
+            return parent::checkin($pks);
+        }
 
         if (
-            array_filter((array) $pks) !== []
-            && !AlfaHelper::can(section: $this->alfaEntity, action: 'edit', user: $user)
+            !AlfaHelper::can(section: $this->alfaEntity, action: 'edit', user: $user)
             && !AlfaHelper::can(section: $this->alfaEntity, action: 'create', user: $user)
         ) {
             $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
+
+            return false;
+        }
+
+        [, $refusals] = $this->judgeSelection(records: $keys);
+
+        if ($refusals !== []) {
+            $this->setError(new RefusedException(refusal: $refusals[0]));
 
             return false;
         }

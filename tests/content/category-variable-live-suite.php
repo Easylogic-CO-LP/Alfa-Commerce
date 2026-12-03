@@ -46,10 +46,18 @@
  *          oracle: ItemsModel read from the request, its first products), and holds the products the fixtures say.
  *   [CV14] ★ two filters together narrow as the page narrows: both apply.
  *   [CV15] ★ {acategory all show=products ...}: the whole shop's first products after the filters, as the shop's
- *          products page lists them, then the link to that page, worded as the whole shop's; link=0 none.
+ *          products page lists them, then the link to that page with the filters, worded as the whole shop's; link=0
+ *          none.
  *   [CV16] ★ a filter value deleted later: it drops out of its list (manufacturer=M3,M2 with M3 deleted is
  *          manufacturer=M2), and a filter of only deleted values lists what the page lists, nothing, so the grid prints
  *          nothing. A text shows 4 products grids at most, the same category asked with other filters counting again.
+ *   [CV17] ★ the link under a filtered grid opens the filtered list: its address is the category's page (or the
+ *          shop's products page) with the grid's filters and order in the page's own form (filter[manufacturer][]=,
+ *          filter[fields][N][]=, list[fullordering]=), routed; and the page at that address, read from the request as
+ *          a visitor's click reads it, lists the grid's products first, then the rest.
+ *   [CV18] ★ the variables' stylesheet (com_alfa.variables, media/css/site/variables.css): a page whose variables draw
+ *          nothing does not get it; a page that draws a category's cards gets it, registered from the component's
+ *          assets, once.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the
  *          shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -231,6 +239,12 @@ $dom = static function (string $html): DOMXPath {
 
 $class = static fn (string $name): string => 'contains(concat(" ", normalize-space(@class), " "), " ' . $name . ' ")';
 
+$assetActive = static function (string $type, string $name) use ($app): bool {
+    $assets = $app->getDocument()->getWebAssetManager();
+
+    return $assets->assetExists($type, $name) && $assets->isAssetActive($type, $name);
+};
+
 /** The cards of a text, each as its markup holds it: its category, link, the classes inside the link in order, path, separators, name, number, picture. */
 $cards = static function (string $html) use ($dom, $class): array {
     $x = $dom($html);
@@ -390,8 +404,22 @@ try {
         'path' => $path, 'seps' => array_fill(0, max(0, \count($path) - 1), [$separator, 'true']), 'name' => $names[$id], 'count' => null, 'image' => null,
     ];
 
+    // [CV18] first, on a page that has drawn no variable yet.
+    $prepare('[{acategory ' . $missing . '}|{acategory ' . $missing . ' show=path}|{acategory ' . $missing . ' show=children}]');
+    $unstyled = $assetActive('style', 'com_alfa.variables');
+
     // [CV1] One card.
     $one = $prepare('<p>{acategory ' . $c . '}</p>');
+    $prepare('{acategory ' . $a . ' show=path}');
+    $styles = array_filter(
+        $app->getDocument()->getWebAssetManager()->getAssets('style', true),
+        static fn (object $asset): bool => $asset->getName() === 'com_alfa.variables',
+    );
+    check(
+        '[CV18] ★ variables that draw nothing add no stylesheet; a category\'s cards bring the variables\' stylesheet from the component\'s assets, once',
+        [$unstyled, $assetActive('style', 'com_alfa.variables'), \count($styles), str_contains((string) (reset($styles) ?: null)?->getUri(false), 'com_alfa/site/variables')],
+        [false, true, 1, true],
+    );
     check(
         '[CV1] ★ {acategory C}: one list of one card, a link to its page holding the categories above it from the top and its name',
         [$lists($one), $cards($one)],
@@ -676,7 +704,7 @@ try {
             html_entity_decode($more[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8'),
             trim($more[2] ?? ''),
         ],
-        [$page(0, ['manufacturer' => (string) $m1], 8), $sorted([$q1, $q3]), Route::_('index.php?option=com_alfa&view=items', false), Text::_('COM_ALFA_VARIABLE_ALL_PRODUCTS_LINK')],
+        [$page(0, ['manufacturer' => (string) $m1], 8), $sorted([$q1, $q3]), Route::_('index.php?option=com_alfa&view=items&filter[manufacturer][]=' . $m1, false), Text::_('COM_ALFA_VARIABLE_ALL_PRODUCTS_LINK')],
     );
     $wholeSale = $grid('all show=products count=8 manufacturer=' . $m2 . ' on_sale=1');
     check(
@@ -712,6 +740,67 @@ try {
         [substr_count($limited, '<div class="alfa-products">'), str_ends_with($limited, '[]')],
         [TextVariables::CATEGORIES_PER_TEXT, true],
     );
+
+    // [CV17] The link under a filtered grid.
+    /** The page at a not yet routed address, as a visitor's click on its routed form reads it: its products, in order. */
+    $pageAt = static function (string $address) use ($app): array {
+        parse_str((string) parse_url($address, PHP_URL_QUERY), $vars);
+        $input = $app->getInput();
+        $keys = ['option', 'view', 'id', 'category_id', 'filter', 'list'];
+        $before = [];
+
+        foreach ($keys as $key) {
+            $before[$key] = $input->get($key, null, 'raw');
+            $input->set($key, $vars[$key] ?? null);
+        }
+
+        try {
+            return array_map(static fn (object $row): int => (int) $row->id, array_values(array_filter((array) Models::create(ItemsModel::class, [])->getItems(), 'is_object')));
+        } finally {
+            foreach ($before as $key => $value) {
+                $input->set($key, $value);
+            }
+        }
+    };
+    /** A grid's products and the address its link leads to, unescaped. */
+    $linked = static function (string $said) use ($prepare, $productIds): array {
+        $html = $prepare('{acategory ' . $said . '}');
+        preg_match('/<p class="products-more">\s*<a href="([^"]*)"/', $html, $more);
+
+        return [$productIds($html), html_entity_decode($more[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8')];
+    };
+    $asked = [
+        // The category's two products of M2, the oldest first: the grid shows one.
+        $k . ' show=products count=1 manufacturer=' . $m2 . ' order=oldest' => [
+            'index.php?option=com_alfa&view=items&category_id=' . $k . '&filter[manufacturer][]=' . $m2 . '&list[fullordering]=a.id%20ASC',
+            [$q2, $q4],
+        ],
+        // Two manufacturers and two values of the field, the newest first.
+        $k . ' show=products count=1 manufacturer=' . $m1 . ',' . $m2 . ' ' . $field . '=' . $red . ',' . $blue . ' order=newest' => [
+            'index.php?option=com_alfa&view=items&category_id=' . $k . '&filter[manufacturer][]=' . $m1 . '&filter[manufacturer][]=' . $m2
+            . '&filter[fields][' . $toneId . '][]=' . $red . '&filter[fields][' . $toneId . '][]=' . $blue . '&list[fullordering]=a.id%20DESC',
+            [$q4, $q1],
+        ],
+        // The whole shop's products of M1, the oldest first.
+        'all show=products count=1 manufacturer=' . $m1 . ' order=oldest' => [
+            'index.php?option=com_alfa&view=items&filter[manufacturer][]=' . $m1 . '&list[fullordering]=a.id%20ASC',
+            [$q1, $q3],
+        ],
+    ];
+    $hrefs = [];
+    $opened = [];
+    $wanted = [];
+
+    foreach ($asked as $said => [$address, $want]) {
+        [$shown, $href] = $linked($said);
+        $listed = $pageAt($address);
+        $hrefs[$said] = $href === Route::_($address, false);
+        $opened[$said] = [$shown, \array_slice($listed, 0, \count($shown)), $listed];
+        $wanted[$said] = [[$want[0]], [$want[0]], $want];
+    }
+
+    check('[CV17] ★ the link\'s address is the category\'s page, or the shop\'s products page, with the grid\'s filters and order in the page\'s own form, routed', $hrefs, array_fill_keys(array_keys($asked), true));
+    check('[CV17] ★ the page at that address lists the grid\'s products first, then the rest', $opened, $wanted);
 } finally {
     $fx->rollback();
 

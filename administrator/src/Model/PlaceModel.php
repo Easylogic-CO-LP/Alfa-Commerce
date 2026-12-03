@@ -41,6 +41,14 @@ use Throwable;
 class PlaceModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
+    /**
      * How many products the warning of a deleted place names before it counts the rest.
      *
      * @since  2.2.1
@@ -52,6 +60,14 @@ class PlaceModel extends AlfaAdminModel
      * @since  2.0.0
      */
     protected string $alfaEntity = 'place';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
     /**
      * @var string The prefix to use with controller messages.
      *

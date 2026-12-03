@@ -41,12 +41,28 @@ use Throwable;
 class FormfieldModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
+    /**
      * The admin-contract entity of this screen.
      *
      *
      * @since  2.0.0
      */
     protected string $alfaEntity = 'formfield';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
 
     /*
      * CONTRACT COVERAGE NOTES:
@@ -180,6 +196,15 @@ class FormfieldModel extends AlfaAdminModel
      * @since  2.3.0
      */
     public const COLUMN_NAME_MAX = 64;
+
+    /**
+     * The sections a field shows in, each its own column of the field's row and its own chip on the list: the
+     * registration form, the checkout's delivery details and its invoice details.
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const VISIBILITY_SECTIONS = ['registration', 'shipping', 'billing'];
 
     /**
      * Unparameterised MySQL types accepted as-is (no size/precision).
@@ -769,7 +794,7 @@ class FormfieldModel extends AlfaAdminModel
      */
     public function setVisibility(int $id, string $section, int $level): int
     {
-        if (!\in_array($section, ['registration', 'shipping', 'billing'], true)) {
+        if (!\in_array($section, self::VISIBILITY_SECTIONS, true)) {
             throw new RuntimeException(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
         }
 
@@ -803,6 +828,41 @@ class FormfieldModel extends AlfaAdminModel
         SetupHelper::invalidateFor($this->alfaEntity);
 
         return $level;
+    }
+
+    /**
+     * What the list says of a field whose visibility in one section was set, as the chip's click and the REST API's
+     * visibility route answer it. It names the field, since rows of chips look alike and the click that changed one has
+     * to say which: by its name in the operator's language (the name lives only in the per-language tables), its
+     * machine key when that language has none. The level said is the one stored, which the floor of a system row can
+     * have raised.
+     *
+     * @param int $id The field.
+     * @param string $section registration | shipping | billing.
+     * @param int $level The level stored ({@see self::setVisibility()}).
+     *
+     * @since  2.3.0
+     */
+    public function visibilitySentence(int $id, string $section, int $level): string
+    {
+        $name = MultilingualHelper::getTranslatedValue(
+            id:                $id,
+            tableName:         '#__alfa_form_fields',
+            primaryColumnName: 'id_formfield',
+            field:             'name',
+        );
+
+        if ($name === '') {
+            $table = $this->getTable();
+            $name = $table->load($id) ? (string) $table->field_name : '';
+        }
+
+        return Text::sprintf(
+            'COM_ALFA_FORMFIELD_VISIBILITY_SET',
+            $name,
+            Text::_('COM_ALFA_FORM_LBL_SHOW_' . strtoupper($section === 'shipping' ? 'delivery' : ($section === 'billing' ? 'invoice' : 'registration'))),
+            Text::_('COM_ALFA_FORM_FIELD_LEVEL_' . (['HIDDEN', 'OPTIONAL', 'REQUIRED'][$level] ?? 'HIDDEN')),
+        );
     }
 
     /**

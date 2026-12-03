@@ -45,6 +45,11 @@ use Throwable;
  *                             description
  *   {aitem 2531}              the product's card, as the shop's lists draw it; variant=17 opening on variant 17;
  *                             {aitem sku=AB-12} the product or the variant whose SKU is AB-12
+ *   {aitem 2531 show=image,name,price,button}
+ *                             only those parts of the product, in the order written: its picture, its name, its SKU,
+ *                             its price as its card draws it, its card's button (Add to cart, or Choose options for a
+ *                             product with choices to make); variant= and sku= as for the card, link=0 without the
+ *                             link to its page
  *   {acategory 31}            the category's card: a link to its page with the categories above it and its name;
  *                             {acategory 31,32,33} the cards of several, in the order written; image=1 adds each one's
  *                             picture, count=1 its number of products
@@ -52,12 +57,13 @@ use Throwable;
  *                             the cards of the categories inside it, in the tree's order; {acategory 30,40
  *                             show=children} those inside 30, then those inside 40, in one list
  *   {acategory 31 show=products}
- *                             the category's first products as cards, with a link to it; count=, order=, link=0, and
- *                             the filters of its page: manufacturer=3,7, price_min=10, price_max=50, on_sale=1, new=1,
- *                             featured=1, field5=12,13
+ *                             the category's first products as cards, with a link to its page; count=, order=,
+ *                             link=0, and the filters of its page: manufacturer=3,7, price_min=10, price_max=50,
+ *                             on_sale=1, new=1, featured=1, field5=12,13; the link carries the filters and the order,
+ *                             so it opens the list the grid shows the start of
  *   {acategory all show=products}
  *                             the whole shop's first products, with the same options, and a link to the shop's
- *                             products page
+ *                             products page, carrying them the same way
  *   {acategory 31 show=path}  the categories from the top down to it, each a link to its page
  *   {amanufacturer 3}         the manufacturer's card: a link to its page with its logo and its name;
  *                             {amanufacturer 3,5,9} the cards of several, in the order written; logo=0 and name=0 leave
@@ -74,9 +80,11 @@ use Throwable;
  * A variable with nothing to show prints nothing, its name included, and a line it leaves empty is taken out
  * ({@see TextTokens::replace()}). Each variable is drawn by its layout of the component, layouts/tokens/<name>.php
  * ({@see self::draw()}), which a template overrides as html/layouts/com_alfa/tokens/<name>.php; a category's products and its
- * path have layouts of their own, acategory_products.php and acategory_path.php, and so have a manufacturer's
- * products, amanufacturer_products.php. A product card is the listing's card,
- * overridden as the listing's is. The data of a text is read once per kind, never once per token: the page's product
+ * path have layouts of their own, acategory_products.php and acategory_path.php, a product's parts aitem_parts.php, and a
+ * manufacturer's products amanufacturer_products.php. A product card is the listing's card, overridden as the listing's
+ * is. The categories' cards, the paths, a product's parts and the manufacturers' cards bring a small stylesheet of
+ * their layout (com_alfa.variables, media/css/site/variables.css), once on a page that draws one of them, which a
+ * template replaces by Joomla's media override. The data of a text is read once per kind, never once per token: the page's product
  * from what its page already read, the other products, the cards, the categories' products and the categories shown as
  * cards or paths of the text together, each within its display limit.
  *
@@ -95,7 +103,8 @@ final class TextVariables
 
     /**
      * The most cards one text draws one by one ({aitem}): a display limit, counted as PRODUCTS_PER_TEXT is, each
-     * product or variant once.
+     * product or variant once as a card and once in parts ({aitem 12 show=name,price}), however many of its parts the
+     * text shows where.
      *
      * @since  2.3.0
      */
@@ -217,9 +226,9 @@ final class TextVariables
      * One variable drawn by its layout of the component (layouts/tokens/<name>.php), or a template's override of it
      * (html/layouts/com_alfa/tokens/<name>.php): the one place a variable's markup comes from.
      *
-     * @param string $name The layout's name: afield, aproduct, apayment, ashipping, aitem, acategory (a category's
-     *                     cards), acategory_products or acategory_path, amanufacturer (a manufacturer's cards) or
-     *                     amanufacturer_products.
+     * @param string $name The layout's name: afield, aproduct, apayment, ashipping, aitem, aitem_parts, acategory (a
+     *                     category's cards), acategory_products or acategory_path, amanufacturer (a manufacturer's
+     *                     cards) or amanufacturer_products.
      * @param array<string, mixed> $displayData What the layout draws.
      *
      * @since  2.3.0
@@ -263,6 +272,8 @@ final class TextVariables
         $methods = [];
         $units = [];
         $skus = [];
+        $parts = [];
+        $partSkus = [];
         $categories = [];
         $shownCategories = [];
         $manufacturers = [];
@@ -284,11 +295,24 @@ final class TextVariables
 
                 case TextTokens::ITEM:
                     $unit = self::unitKey(token: $token);
+                    $inParts = $token->parts() !== [];
+                    $seen = $inParts ? isset($parts[$unit]) : isset($units[$unit]);
 
-                    if ($cards && !isset($units[$unit]) && \count($units) < self::CARDS_PER_TEXT) {
+                    // A card and the parts count alike, a product's card and its parts once each.
+                    if (!$cards || $seen || \count($units) + \count($parts) >= self::CARDS_PER_TEXT) {
+                        break;
+                    }
+
+                    if ($inParts) {
+                        $parts[$unit] = true;
+                    } else {
                         $units[$unit] = true;
+                    }
 
-                        if ($token->id === 0) {
+                    if ($token->id === 0) {
+                        if ($inParts) {
+                            $partSkus[] = (string) $token->option('sku');
+                        } else {
                             $skus[] = (string) $token->option('sku');
                         }
                     }
@@ -352,28 +376,50 @@ final class TextVariables
             $itemIds[] = $pageItemId;
         }
 
-        $numbered = [];
-
-        foreach (array_keys($units) as $unit) {
-            if (!str_starts_with($unit, 'sku:')) {
-                $numbered[] = array_map('intval', explode('|', $unit));
-            }
-        }
+        $numbered = self::numbered(units: $units);
+        $numberedParts = self::numbered(units: $parts);
+        $none = ['units' => [], 'skus' => [], 'categories' => [], 'parts' => []];
 
         return [
             'page' => $pageItemId,
             'named' => $named,
             'units' => $units,
+            'parts' => $parts,
             'categories' => $categories,
             'values' => $fieldIds === [] || $itemIds === [] ? [] : FieldValues::of(itemIds: $itemIds, fieldIds: array_keys($fieldIds), pageItemId: $pageItemId),
             'labels' => $fieldIds === [] ? [] : FieldValues::labels(fieldIds: array_keys($fieldIds)),
             'details' => !$details || $itemIds === [] ? [] : ProductDetails::of(itemIds: $itemIds, pageItem: $page),
             'payment' => isset($methods[TextTokens::PAYMENT]) ? ProductMethods::of(kind: ProductMethods::PAYMENT, item: $page) : [],
             'shipment' => isset($methods[TextTokens::SHIPPING]) ? ProductMethods::of(kind: ProductMethods::SHIPMENT, item: $page) : [],
-            'cards' => $numbered === [] && $skus === [] && $categories === [] ? ['units' => [], 'skus' => [], 'categories' => []] : ProductCards::of(units: $numbered, skus: $skus, categories: array_values($categories)),
+            'cards' => $numbered === [] && $skus === [] && $categories === [] && $numberedParts === [] && $partSkus === []
+                ? $none
+                : ProductCards::of(units: $numbered, skus: $skus, categories: array_values($categories), parts: $numberedParts, partSkus: $partSkus),
             'categoryCards' => self::readCategoryCards(tokens: $shownCategories),
             'manufacturers' => self::readManufacturers(tokens: $manufacturers),
         ];
+    }
+
+    /**
+     * The units named by their number, as [product id, variant id]; those named by a SKU are left out.
+     *
+     * @param array<string, true> $units The units, by {@see self::unitKey()}.
+     *
+     * @return list<array{0: int, 1: int}>
+     *
+     * @since  2.3.0
+     */
+    private static function numbered(array $units): array
+    {
+        $numbered = [];
+
+        foreach (array_keys($units) as $unit) {
+            if (!str_starts_with($unit, 'sku:')) {
+                [$itemId, $variantId] = array_map('intval', explode('|', $unit));
+                $numbered[] = [$itemId, $variantId];
+            }
+        }
+
+        return $numbered;
     }
 
     /**
@@ -502,7 +548,7 @@ final class TextVariables
     {
         return match ($token->name) {
             TextTokens::PAYMENT, TextTokens::SHIPPING => self::methods(token: $token, methods: $token->name === TextTokens::PAYMENT ? $read['payment'] : $read['shipment'], page: $page),
-            TextTokens::ITEM => self::card(token: $token, read: $read),
+            TextTokens::ITEM => $token->parts() === [] ? self::card(token: $token, read: $read) : self::parts(token: $token, read: $read),
             TextTokens::CATEGORY => match ($token->show()) {
                 TextTokens::SHOW_PRODUCTS => self::grid(token: $token, read: $read),
                 TextTokens::SHOW_PATH => self::path(token: $token, read: $read),
@@ -624,6 +670,70 @@ final class TextVariables
     }
 
     /**
+     * A product's parts ({aitem 12 show=image,name,price,button}), '' when the product is not shown or none of the parts
+     * asked has anything to show: each part asked that has something, in the order written. The picture's alt is the
+     * product's name when the name is not shown beside it, empty when it is (the name says it once). The page gets the
+     * variables' stylesheet, the price's looks when a price is drawn, and the buy form's scripts when a button is.
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function parts(TextToken $token, array $read): string
+    {
+        $unit = self::unitKey(token: $token);
+
+        if (!isset($read['parts'][$unit])) {
+            return '';
+        }
+
+        if ($token->id === 0) {
+            $unit = (string) ($read['cards']['skus'][mb_strtolower(trim((string) $token->option('sku')))] ?? '');
+        }
+
+        $product = $unit === '' ? null : ($read['cards']['parts'][$unit] ?? null);
+
+        if ($product === null) {
+            return '';
+        }
+
+        $shown = [
+            'image' => $product['image'] !== '',
+            'name' => $product['name'] !== '',
+            'sku' => $product['sku'] !== '',
+            'price' => trim(strip_tags($product['price'])) !== '',
+            'button' => $product['cart'] !== '',
+        ];
+        $asked = array_values(array_filter($token->parts(), static fn (string $part): bool => $shown[$part] ?? false));
+
+        if ($asked === []) {
+            return '';
+        }
+
+        [$itemId, $variantId] = array_map('intval', explode('|', $unit));
+        $button = \in_array('button', $asked, true);
+
+        if ($button || \in_array('price', $asked, true)) {
+            ProductCards::partsAssets(buy: $button);
+        }
+
+        return self::styled(html: self::draw(name: 'aitem_parts', displayData: [
+            'itemId' => $itemId,
+            'variantId' => $variantId,
+            'parts' => $asked,
+            'link' => (string) $token->option('link', '1') === '0' ? '' : $product['link'],
+            'name' => $product['name'],
+            'sku' => $product['sku'],
+            'image' => $product['image'],
+            'imageAlt' => \in_array('name', $asked, true) ? '' : $product['name'],
+            'price' => $product['price'],
+            'button' => $product['cart'],
+            'action' => $product['action'],
+        ]));
+    }
+
+    /**
      * A category variable's cards, '' when none of its categories is shown: the categories it names, or those inside
      * them for show=children, each a card of the categories above it and its name, with its picture and its number of
      * products when the variable asks.
@@ -649,13 +759,13 @@ final class TextVariables
             return '';
         }
 
-        return self::draw(name: TextTokens::CATEGORY, displayData: [
+        return self::styled(html: self::draw(name: TextTokens::CATEGORY, displayData: [
             'show' => $token->show(),
             'categoryIds' => $token->ids,
             'cards' => $cards,
             'image' => (string) $token->option('image', '0') === '1',
             'count' => (int) $token->option('count', 0) === 1,
-        ]);
+        ]));
     }
 
     /**
@@ -681,7 +791,30 @@ final class TextVariables
             $parts[] = ['id' => $part['id'], 'name' => $part['name'], 'link' => CategoryCards::link(categoryId: $part['id'])];
         }
 
-        return self::draw(name: TextTokens::CATEGORY . '_path', displayData: ['categoryId' => $token->id, 'parts' => $parts]);
+        return self::styled(html: self::draw(name: TextTokens::CATEGORY . '_path', displayData: ['categoryId' => $token->id, 'parts' => $parts]));
+    }
+
+    /**
+     * A variable's markup, its page given the variables' stylesheet (com_alfa.variables, media/css/site/variables.css)
+     * when it draws anything: the layout of a category's cards, a path and a product's parts, which a template replaces
+     * by Joomla's media override. Asked again by every variable drawn, it is put on the page once.
+     *
+     * @param string $html The variable's markup, '' when it draws nothing.
+     *
+     * @since  2.3.0
+     */
+    private static function styled(string $html): string
+    {
+        $app = Factory::getApplication();
+        $document = $app instanceof SiteApplication ? $app->getDocument() : null;
+
+        if ($html !== '' && $document instanceof HtmlDocument) {
+            $assets = $document->getWebAssetManager();
+            $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+            $assets->useStyle('com_alfa.variables');
+        }
+
+        return $html;
     }
 
     /**
@@ -734,18 +867,19 @@ final class TextVariables
             return '';
         }
 
-        return self::draw(name: TextTokens::MANUFACTURER, displayData: [
+        return self::styled(html: self::draw(name: TextTokens::MANUFACTURER, displayData: [
             'manufacturerIds' => $token->ids,
             'cards' => $cards,
             'logo' => (string) $token->option('logo', '1') !== '0',
             'name' => (string) $token->option('name', '1') !== '0',
-        ]);
+        ]));
     }
 
     /**
      * A manufacturer's grid of product cards ({amanufacturer 3 show=products}), '' when the manufacturer is not shown,
      * its grid is beyond the grids' limit, or it shows no product. The link after it leads to the list of all the
-     * manufacturer's products, filtered and sorted as the grid ({@see ManufacturerCards::productsLink()}).
+     * manufacturer's products, filtered and sorted as the grid: the grid's own link, the page of all the products with
+     * the grid's filters, the manufacturer's first, and its sort ({@see TextTokens::address()}).
      *
      * @param TextToken $token The variable.
      * @param array<string, mixed> $read What the text's variables name.
@@ -765,7 +899,7 @@ final class TextVariables
         return self::draw(name: TextTokens::MANUFACTURER . '_products', displayData: [
             'manufacturerId' => $token->id,
             'name' => $manufacturer['name'],
-            'link' => ManufacturerCards::productsLink(manufacturerId: $token->id, filters: TextTokens::filters(token: $token), ordering: $asked['order']),
+            'link' => $grid['link'],
             'cards' => $grid['cards'],
             'showLink' => (string) $token->option('link', '1') !== '0',
         ]);
@@ -774,9 +908,9 @@ final class TextVariables
     /**
      * A manufacturer variable's products as the cards read them ({@see ProductCards::of()}): the whole shop's (category
      * 0) after the manufacturer and the filters it names, as the list of the manufacturer's products gives them in its
-     * address (filter[manufacturer]=3 and the rest, {@see TextTokens::filters()}), with the count and the shop's order
-     * asked ('' for the shop's own). The whole shop's listing with the manufacturer's filter is the one that lists a
-     * manufacturer's products: its page has no list of its own and reads no filter.
+     * address (filter[manufacturer][]=3 and the rest, {@see TextTokens::manufacturerFilters()}), with the count and the
+     * shop's order asked ('' for the shop's own). The whole shop's listing with the manufacturer's filter is the one
+     * that lists a manufacturer's products: its page has no list of its own and reads no filter.
      *
      * @param TextToken $token The variable.
      *
@@ -792,7 +926,7 @@ final class TextVariables
             'id' => 0,
             'count' => (int) $token->option('count', 0),
             'order' => $order !== '' ? TextTokens::ORDERS[$order] : '',
-            'filters' => ['manufacturer' => (string) $token->id] + TextTokens::filters(token: $token),
+            'filters' => TextTokens::manufacturerFilters(token: $token),
         ];
     }
 

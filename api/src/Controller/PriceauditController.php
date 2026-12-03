@@ -113,7 +113,7 @@ class PriceauditController extends ApiController
             throw new Save(Text::_('COM_ALFA_PRICE_AUDIT_RECHECK_FAILED'), 500, $e);
         }
 
-        $this->answer(data: self::published(status: $this->model()->getStatus()), status: 202);
+        $this->answer(data: self::published(status: $this->model()->getStatus()));
         $this->app->getDocument()->addMeta('message', Text::_($queued->joined ? 'COM_ALFA_PRICE_AUDIT_RECHECK_JOINED' : 'COM_ALFA_PRICE_AUDIT_RECHECK_QUEUED'));
         $this->acceptedFor(job: $queued->id);
 

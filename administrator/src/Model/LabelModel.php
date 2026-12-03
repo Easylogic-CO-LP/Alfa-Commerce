@@ -32,10 +32,26 @@ use Throwable;
 class LabelModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
+    /**
      * @var string The entity a plugin targets with $context->targets('label').
      * @since  2.3.0
      */
     protected string $alfaEntity = 'label';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
 
     /**
      * @var string The prefix to use with controller messages.

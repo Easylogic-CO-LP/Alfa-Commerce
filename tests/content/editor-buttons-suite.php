@@ -502,7 +502,7 @@ try {
             isset($elements($productsTab['html'], 'data-ew-part-link')[0]['checked']),
             \count($elements($productsTab['html'], 'data-ew-combination')),
         ],
-        [['words', 'title', 'blank'], true, ['image', 'name', 'sku', 'price', 'cart'], true, 1],
+        [['words', 'title', 'blank'], true, ['image', 'name', 'sku', 'price', 'button'], true, 1],
     );
     $withVariants = $modal('Items', ['context' => 'com_content.article', 'editor' => $editor, 'filter' => ['search' => 'id:' . $variants]]);
     $variantRow = $elements($withVariants['html'], 'data-ew-product')[0] ?? [];

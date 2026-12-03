@@ -38,7 +38,7 @@
     'use strict';
 
     /** The parts a product's Parts can show, in the order the variable lists them. */
-    const PARTS = ['image', 'name', 'sku', 'price', 'cart'];
+    const PARTS = ['image', 'name', 'sku', 'price', 'button'];
 
     /** The shows of a category that take one category. */
     const ONE_CATEGORY = ['products', 'path', 'link'];

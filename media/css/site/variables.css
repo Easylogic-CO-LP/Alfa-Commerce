@@ -1,0 +1,148 @@
+/**
+ * Alfa Commerce: the shop's variables in a text, laid out.
+ *
+ * The categories a text shows as cards ({acategory 31,32} and {acategory 30 show=children}: ul.category-cards), a
+ * category's path ({acategory 31 show=path}: nav.category-trail, and span.category-path above a card's name), and a
+ * product's parts ({aitem 12 show=image,name,price,button}: div.product-parts). Layout, spacing and a light border
+ * only: the colours and the fonts are the template's, read through. Every rule is under :where(), so a template's own
+ * rule wins without !important, and a template replaces the whole file by Joomla's media override: its own
+ * css/com_alfa/site/variables.min.css (and variables.css, read with Debug System on), in media/templates/site/<template>/
+ * for a template of Joomla 4 and later, in templates/<template>/ for an older one.
+ *
+ * Loaded once per page, by the drawing of the variables, and only on a page that draws one of them:
+ *
+ *     $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
+ *     $wa->useStyle('com_alfa.variables');
+ *
+ * @package     com_alfa
+ * @copyright   (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license     GNU General Public License version 3 or later; see LICENSE
+ * @author      Agamemnon Fakas <info@easylogic.gr>
+ */
+
+/* A CATEGORY'S PATH, the parts on one line that wraps between them, the separator kept apart from the words. Shared by
+   the path of its own (nav.category-trail) and the path above a card's name (span.category-path). */
+:where(.category-trail, .category-path) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.4rem;
+}
+
+:where(.category-trail) {
+    margin-block: 1rem;
+}
+
+:where(.category-path-sep) {
+    opacity: 0.6;
+}
+
+/* THE CATEGORIES AS CARDS: a grid of as many columns as fit, each card at least 12rem wide, one column on a phone. */
+:where(ul.category-cards) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
+    gap: 1rem;
+    margin: 1rem 0;
+    padding: 0;
+    list-style: none;
+}
+
+:where(.category-card) {
+    display: flex;
+    margin: 0;
+}
+
+/* The whole card is its link: the picture, the categories above it, then its name, from the top down. */
+:where(.category-card-link) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.75rem;
+    border: 1px solid var(--alfa-hairline, #e2e2e2);
+    border-radius: var(--alfa-radius, 0);
+    text-decoration: none;
+    color: inherit;
+}
+
+:where(.category-card-link:hover .category-name, .category-card-link:focus-visible .category-name) {
+    text-decoration: underline;
+}
+
+:where(.category-card .category-image) {
+    display: block;
+}
+
+:where(.category-card .category-image img) {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+}
+
+:where(.category-card .category-path) {
+    font-size: 0.875em;
+}
+
+:where(.category-card .category-name) {
+    font-weight: 600;
+}
+
+:where(.category-count) {
+    font-weight: normal;
+    opacity: 0.7;
+}
+
+/* A PRODUCT'S PARTS: the link's parts side by side, wrapping, with the button after them (or before, when written
+   first); the picture held small, so the parts sit in a line of text's width. */
+:where(.product-parts) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-block: 1rem;
+}
+
+:where(.product-parts-link) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    color: inherit;
+}
+
+:where(a.product-parts-link) {
+    text-decoration: none;
+}
+
+:where(a.product-parts-link:hover .product-parts-name, a.product-parts-link:focus-visible .product-parts-name) {
+    text-decoration: underline;
+}
+
+:where(.product-parts-image) {
+    display: block;
+    flex: 0 0 auto;
+}
+
+:where(.product-parts-image img) {
+    display: block;
+    width: 6rem;
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: contain;
+    border: 1px solid var(--alfa-hairline, #e2e2e2);
+    border-radius: var(--alfa-radius, 0);
+}
+
+:where(.product-parts-name) {
+    font-weight: 600;
+}
+
+:where(.product-parts-sku) {
+    opacity: 0.7;
+}
+
+:where(.product-parts-buy, .product-parts-form) {
+    margin: 0;
+}

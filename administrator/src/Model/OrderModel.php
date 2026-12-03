@@ -122,6 +122,14 @@ use Throwable;
  */
 class OrderModel extends AlfaAdminModel
 {
+    /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  2.3.0
+     */
+    protected $checks_out = true;
+
     protected $text_prefix = 'COM_ALFA';
     public $typeAlias = 'com_alfa.order';
     protected $formName = 'order';
@@ -134,6 +142,14 @@ class OrderModel extends AlfaAdminModel
      * @since  2.0.0
      */
     protected string $alfaEntity = 'order';
+
+    /**
+     * The states its list's Change status sets: Trash and, in the trash, Restore (published).
+     *
+     * @var list<int>
+     * @since  2.3.0
+     */
+    protected array $listStates = [1, -2];
 
     /**
      * Whether the form being preprocessed is the MAIN order form. This model loads three
