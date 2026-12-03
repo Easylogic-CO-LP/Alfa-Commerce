@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoneyRefusal;
@@ -333,6 +334,56 @@ final class CustomerCreditLedger
     }
 
     /**
+     * Whose credit account this is, as an order tells its customer ({@see OrderIdentity::forOrder()}): the live Joomla
+     * account while it exists (kind account); once it is deleted, the name and e-mail address the credit account kept
+     * of its holder then, and when (kind deleted). The account and its entries stay for the books after the holder's
+     * account is deleted ({@see \Alfa\Component\Alfa\Administrator\Service\Customer\AccountDeletion}) and read as
+     * they did. An account whose holder was deleted before it kept them reads as deleted with neither. Kind none: no
+     * Joomla account and no credit account under that number.
+     *
+     * @param int $userId The Joomla user id the account is kept under.
+     *
+     * @return array{kind: string, name: string, email: string, deleted: ?string} deleted: when, UTC, if known.
+     *
+     * @since  2.3.0
+     */
+    public static function holder(int $userId): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $account = $userId > 0 ? $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['customer_name', 'customer_email', 'holder_deleted']))
+                ->from($db->quoteName('#__alfa_customer_credit_accounts'))
+                ->where($db->quoteName('id_user') . ' = :userId')
+                ->bind(':userId', $userId, ParameterType::INTEGER),
+        )->loadObject() : null;
+        $deleted = static fn (?object $kept): array => [
+            'kind' => 'deleted',
+            'name' => (string) ($kept->customer_name ?? ''),
+            'email' => (string) ($kept->customer_email ?? ''),
+            'deleted' => $kept?->holder_deleted !== null ? (string) $kept->holder_deleted : null,
+        ];
+
+        if ($account !== null && $account->holder_deleted !== null) {
+            return $deleted($account);
+        }
+
+        $live = $userId > 0 ? $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['name', 'email']))
+                ->from($db->quoteName('#__users'))
+                ->where($db->quoteName('id') . ' = :userId')
+                ->bind(':userId', $userId, ParameterType::INTEGER),
+        )->loadObject() : null;
+
+        if ($live !== null) {
+            return ['kind' => 'account', 'name' => (string) $live->name, 'email' => (string) $live->email, 'deleted' => null];
+        }
+
+        return $account !== null ? $deleted(null) : ['kind' => 'none', 'name' => '', 'email' => '', 'deleted' => null];
+    }
+
+    /**
      * Is this currency something other than the one the shop settles in?
      *
      * The currency contract makes this an identity
@@ -542,7 +593,12 @@ final class CustomerCreditLedger
         // about it depends on whether the note is numbered, which the screen
         // showing this knows and the ledger does not.
         if ($account === null) {
-            return "the customer's account (user #{$userId}) no longer exists.";
+            $holder = self::holder(userId: $userId);
+
+            // The holder's account was deleted: its credit account stays for the books, under the name it kept.
+            return $holder['kind'] === 'deleted'
+                ? "the customer's account (user #{$userId}) was deleted; its credit account is kept for the books and takes no new entries."
+                : "the customer's account (user #{$userId}) no longer exists.";
         }
 
         // A blocked account passes only while it awaits activation: a code,
@@ -1231,7 +1287,11 @@ final class CustomerCreditLedger
         );
 
         if ((int) $db->loadResult() === 0) {
-            throw new RuntimeException("CustomerCreditLedger: user #{$userId} does not exist.");
+            $holder = self::holder(userId: $userId);
+
+            throw new RuntimeException($holder['kind'] === 'deleted'
+                ? "CustomerCreditLedger: the account of user #{$userId} was deleted; its credit account is kept for the books and takes no new entries."
+                : "CustomerCreditLedger: user #{$userId} does not exist.");
         }
 
         $now = Factory::getDate('now', 'UTC')->toSql();
@@ -1281,6 +1341,12 @@ final class CustomerCreditLedger
                 if ($account === null) {
                     throw new RuntimeException('could not create the credit account row.');
                 }
+            }
+
+            // An account kept for the books after its holder's account was deleted takes no entry, whoever holds the
+            // number now.
+            if (($account->holder_deleted ?? null) !== null) {
+                throw new RuntimeException("CustomerCreditLedger: the account of user #{$userId} was deleted; its credit account is kept for the books and takes no new entries.");
             }
 
             // 2. Balance from the LEDGER, inside the lock
@@ -1481,7 +1547,9 @@ final class CustomerCreditLedger
         $amount = ExactAmount::ofMoney(self::walletMoney($amount)->abs())->text();
 
         if ($userId <= 0) {
-            throw new CreditNoteRefusedException(reason: 'a guest order cannot be paid from a credit account.');
+            throw new CreditNoteRefusedException(reason: OrderIdentity::forOrder($order)['kind'] === OrderIdentity::KIND_DELETED
+                ? "the order's customer account was deleted; its credit account is kept for the books and takes no new entries."
+                : 'a guest order cannot be paid from a credit account.');
         }
 
         if (!self::walletMoney($amount)->isPositive()) {

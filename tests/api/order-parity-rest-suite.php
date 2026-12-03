@@ -434,7 +434,7 @@ try {
 
         // This area's routes, each named whole: a route another area adds beside them (an order document's pay-in) is
         // that area's suite's.
-        if (preg_match('#^v1/alfa/(orders/:id/(credit-payments|documents|correction|actions|(payments/:paymentId|shipments/:shipmentId)/actions/:actionId)|users/:id/(credit(/add|/deduct)?|addresses(/:addressId)?)|documents/:id/(replacement|replace))$#', $pattern)) {
+        if (preg_match('#^v1/alfa/(orders/:id/(credit-payments|documents|correction|actions|(payments/:paymentId|shipments/:shipmentId)/actions/:actionId)|users/:id/(credit(/add|/deduct)?|addresses(/:addressId)?)|credit-accounts/:id|documents/:id/(replacement|replace))$#', $pattern)) {
             foreach ($entry['route']->getMethods() as $method) {
                 $routes[$method . ' ' . $pattern] = [$entry['route']->getController(), $entry['access']?->permissions];
             }
@@ -446,6 +446,7 @@ try {
     $issue = ['alfa.orders.edit', 'alfa.documents.create'];
     $k->check('[OP1] ★ each route runs its task and asks what its button asks', $routes, [
         'DELETE v1/alfa/users/:id/addresses/:addressId' => ['users.deleteAddress', ['alfa.users.edit']],
+        'GET v1/alfa/credit-accounts/:id' => ['users.creditAccount', ['alfa.users.view']],
         'GET v1/alfa/documents/:id/replacement' => ['documents.replacement', ['alfa.documents.replace']],
         'GET v1/alfa/orders/:id/actions' => ['orderops.actions', $edit],
         'GET v1/alfa/orders/:id/correction' => ['orderops.correction', $issue],

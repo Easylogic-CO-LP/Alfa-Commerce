@@ -3243,6 +3243,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_customer_credit_accounts` (
   `balance` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'CACHE of SUM(transactions.amount), refreshed under the row lock, never authoritative',
   `created` datetime NOT NULL,
   `modified` datetime DEFAULT NULL,
+  `customer_name` varchar(400) NOT NULL DEFAULT '' COMMENT 'The holder''s name when the holder''s account was deleted, as an order keeps its customer; empty while the account exists',
+  `customer_email` varchar(254) NOT NULL DEFAULT '' COMMENT 'The holder''s e-mail address when the holder''s account was deleted; empty while the account exists',
+  `holder_deleted` datetime DEFAULT NULL COMMENT 'When the holder''s Joomla account was deleted (UTC); NULL while it exists. The account and its entries stay for the books',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_user` (`id_user`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Customer credit: per-user lock anchor + balance cache';
