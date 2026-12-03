@@ -107,6 +107,15 @@ class HtmlView extends BaseHtmlView
     public EditorWindow $window;
 
     /**
+     * The tabs of the editor's window the user may open, the tab => its address ({@see EditorWindow::tabs()}).
+     *
+     * @var array<string, string>
+     *
+     * @since  2.3.0
+     */
+    public array $windowTabs = [];
+
+    /**
      * The product whose values the modal shows: the product of the texts on its own screen, or the product chosen; 0
      * for none.
      *
@@ -191,6 +200,7 @@ class HtmlView extends BaseHtmlView
     {
         $input = Factory::getApplication()->getInput();
         $this->window = EditorWindow::fromRequest(input: $input);
+        $this->windowTabs = $this->window->tabs(user: $this->getCurrentUser());
         $this->modalMayChoose = AlfaHelper::mayOpenScreen(view: 'items', layout: 'modal', user: $this->getCurrentUser());
         $itemId = max(0, RequestScalar::int(input: $input, name: 'item'));
 

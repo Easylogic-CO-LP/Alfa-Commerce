@@ -18,12 +18,15 @@ use Alfa\Component\Alfa\Administrator\Helper\EditorWindow;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\CategoriesModel;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\FilterChoices;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * View class for a list of Categories.
@@ -45,18 +48,50 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
-     * The editor button's window the modal layout is a page of.
+     * The editor button's window the modal layout is a page of, its Categories tab.
      *
      * @since  2.3.0
      */
     public EditorWindow $window;
 
     /**
-     * Whether the modal layout offers the products back: to a user who may open them.
+     * The tabs of the editor's window the user may open, the tab => its address ({@see EditorWindow::tabs()}).
+     *
+     * @var array<string, string>
+     * @since  2.3.0
+     */
+    public array $windowTabs = [];
+
+    /**
+     * The Filters page's category ({@see EditorWindow::categoryFilters()}): its number, 'all' for all the products,
+     * '' on the list of the categories.
      *
      * @since  2.3.0
      */
-    public bool $pickProducts = false;
+    public string $filtersFor = '';
+
+    /**
+     * The Filters page's category as staff know it: its name in their language, else its number; All products.
+     *
+     * @since  2.3.0
+     */
+    public string $filtersName = '';
+
+    /**
+     * The Filters page's choices ({@see FilterChoices::of()}).
+     *
+     * @var array{manufacturers: list<array{id: int, name: string}>, fields: list<array{id: int, name: string, values: list<array{id: int, name: string}>}>, prices: bool}
+     * @since  2.3.0
+     */
+    public array $filterChoices = ['manufacturers' => [], 'fields' => [], 'prices' => false];
+
+    /**
+     * Whether the shop has a page of all its products, so All products is offered as a link too
+     * ({@see FilterChoices::allProductsPage()}).
+     *
+     * @since  2.3.0
+     */
+    public bool $allProductsLink = false;
 
     /**
      * Display the view
@@ -79,10 +114,9 @@ class HtmlView extends BaseHtmlView
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
 
-        // The modal layout picks a category for the Alfa product button's token: no toolbar.
+        // The modal layout is the Categories tab of the editor's window: no toolbar.
         if ($this->getLayout() === 'modal') {
-            $this->window = EditorWindow::fromRequest(input: Factory::getApplication()->getInput());
-            $this->pickProducts = AlfaHelper::mayOpenScreen(view: 'items', layout: 'modal', user: $this->getCurrentUser());
+            $this->prepareWindow();
         } else {
             $this->addToolbar();
         }
@@ -96,36 +130,43 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The orders the categories modal offers for {acategory 5 order=...}: each word of the variable with the name the
-     * shop's listing gives its sort (the storefront's own sort list, components/com_alfa/forms/filter_items.xml), only
-     * the sorts that list offers, in the variable's order.
-     *
-     * @return array<string, string> The word => the sort's name.
+     * The Categories tab of the editor's window: its tabs, whether All products can be a link, and on its Filters page
+     * (filters=31, filters=all) the category and the choices a shopper has on its page.
      *
      * @since  2.3.0
      */
-    public function variableOrders(): array
+    private function prepareWindow(): void
     {
-        // The sort names are the storefront's words.
-        Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_SITE);
+        $input = Factory::getApplication()->getInput();
+        $this->window = EditorWindow::fromRequest(input: $input);
+        $this->windowTabs = $this->window->tabs(user: $this->getCurrentUser());
+        $this->allProductsLink = FilterChoices::allProductsPage(db: Factory::getContainer()->get(DatabaseInterface::class));
 
-        $path = JPATH_SITE . '/components/com_alfa/forms/filter_items.xml';
-        $xml = is_file($path) ? simplexml_load_file($path) : false;
-        $labels = [];
+        $filters = RequestScalar::cmd(input: $input, name: 'filters');
+        $categoryId = ctype_digit($filters) ? (int) $filters : 0;
 
-        foreach ($xml ? ($xml->xpath('//fields[@name="list"]/field[@name="fullordering"]/option') ?: []) : [] as $option) {
-            $labels[(string) $option['value']] = Text::_((string) $option);
+        if ($filters !== 'all' && $categoryId <= 0) {
+            return;
         }
 
-        $orders = [];
+        $this->filtersFor = $categoryId > 0 ? (string) $categoryId : 'all';
+        $this->filtersName = $categoryId > 0
+            ? ((string) MultilingualHelper::getTranslatedValue(id: $categoryId, tableName: '#__alfa_categories', primaryColumnName: 'id_category', field: 'name') ?: '#' . $categoryId)
+            : Text::_('COM_ALFA_EDITOR_WINDOW_ALL_PRODUCTS');
+        $this->filterChoices = FilterChoices::of(categoryId: $categoryId);
+    }
 
-        foreach (TextTokens::ORDERS as $word => $ordering) {
-            if (isset($labels[$ordering])) {
-                $orders[$word] = $labels[$ordering];
-            }
-        }
-
-        return $orders;
+    /**
+     * The sorts the Categories tab offers for its products (order=) and its links (list[fullordering])
+     * ({@see FilterChoices::sorts()}).
+     *
+     * @return array<string, array{label: string, ordering: string}>
+     *
+     * @since  2.3.0
+     */
+    public function sorts(): array
+    {
+        return FilterChoices::sorts();
     }
 
     /**
@@ -137,16 +178,6 @@ class HtmlView extends BaseHtmlView
     public function pickAddress(): string
     {
         return $this->window->categories();
-    }
-
-    /**
-     * The products modal of the Alfa product button, for the same editor ({@see EditorWindow::products()}).
-     *
-     * @since  2.3.0
-     */
-    public function productsAddress(): string
-    {
-        return $this->window->products();
     }
 
     /**

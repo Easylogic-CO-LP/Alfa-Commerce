@@ -22,8 +22,9 @@ use Joomla\Input\Input;
  *
  *   Products     the products and their variants: a link to a product, its card {aitem 12} or its parts
  *                (items, layout modal);
- *   Categories   the categories: their cards {acategory 31,32}, subcategories, products, path, or a link to one,
- *                filtered or not (categories, layout modal);
+ *   Categories   the categories and All products: their cards {acategory 31,32}, subcategories, products, path,
+ *                or a link to one, the products and the link filtered on a Filters page (categories, layout modal,
+ *                filters=31 or filters=all);
  *   Fields       the shop's fields {afield 3}, offered only where a field variable means something (FIELD_SCREENS):
  *                on a product's own texts that product's fields, in a page section the fields of each page's product
  *                or of one product chosen, elsewhere the products first, to choose whose fields (itemfields, layout
@@ -174,16 +175,16 @@ final class EditorWindow
     }
 
     /**
-     * The Categories tab's step for a link to one category with filters: the choices a shopper has on that category's
-     * page.
+     * The Categories tab's Filters page: the choices a shopper has on a category's page, or on the page of all the
+     * products, for a link to it or for its products in the text.
      *
-     * @param int $categoryId The category.
+     * @param int $categoryId The category, 0 for all the products.
      *
      * @since  2.3.0
      */
-    public function categoryLink(int $categoryId): string
+    public function categoryFilters(int $categoryId): string
     {
-        return $this->address(view: 'categories', query: ['link' => max(0, $categoryId)]);
+        return $this->address(view: 'categories', query: ['filters' => $categoryId > 0 ? (string) $categoryId : 'all']);
     }
 
     /**

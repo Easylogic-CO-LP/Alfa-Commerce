@@ -104,9 +104,9 @@
       }
     },
     {
-      "name": "com_alfa.variable-options",
+      "name": "com_alfa.editor-window",
       "type": "script",
-      "uri": "com_alfa/admin/variable-options.min.js",
+      "uri": "com_alfa/admin/editor-window.min.js",
       "dependencies": [
         "core"
       ],
