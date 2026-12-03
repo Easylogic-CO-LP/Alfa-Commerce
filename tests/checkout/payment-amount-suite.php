@@ -104,6 +104,23 @@ $p  = $db->getPrefix();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 ProcessSeam::engage($db, 'usergroups');
 
+// The run's checkout is offered methods of its own only, in this process's copies of the method tables
+// (tests/harness/OwnMethods.php): the Standard payment, a carrier that charges 5.00 for any cart to any place, offered
+// first, and one that charges nothing. Every shop method is unpublished there and only there, so no arm depends on how
+// the shop's methods are set up. They are made before the first cart is priced, as the published methods are read
+// once per process.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+$carrierZone = static fn (string $cost): array => ['cost-per-place' => ['cost-per-place0' => ['costs' => ['costs0' => [
+    'zip-start' => '0', 'zip-end' => '999999', 'weight-max' => '100000', 'width-max' => '100000', 'height-max' => '100000',
+    'depth-max' => '100000', 'amount-start' => '0', 'amount-end' => '0', 'cost' => $cost,
+]]]]];
+[$ownPayment, $chargingCarrier] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'payment-amount payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'payment-amount carrier', 'params' => $carrierZone('5.00')],
+);
+$freeCarrier = OwnMethods::shipment(['type' => 'standard', 'name' => 'payment-amount free carrier', 'params' => $carrierZone('0'), 'ordering' => 1]);
+
 $pass = 0;
 $fail = 0;
 $skip = 0;
@@ -624,32 +641,17 @@ check('   which is less than the undiscounted total', $r['paid'] < $r['goods'] +
 // ── 2. zero shipping still produces a payment for the goods ────────────────
 // Before the fix a free-shipping order produced NO payment row at all, because
 // the amount it computed was zero.
-// A method that charges nothing — collection in person, on this install. The
-// scenario only means anything if such a method is actually offered.
+// A method that charges nothing. The scenario only means anything if such a
+// method is actually offered.
 $freeShipment = 0;
 
-// Where to look: the place a carrier charging no carriage actually serves. Read
-// rather than hardcoded, so this keeps meaning something on an install whose
-// free method is scoped differently.
-$freeShipmentPlace = (int) $db->setQuery(
-    "SELECT COALESCE(MIN(NULLIF(sp.place_id, 0)), 0) FROM `{$p}alfa_shipments` s
-       LEFT JOIN `{$p}alfa_shipment_places` sp ON sp.shipment_id = s.id
-     WHERE s.state = 1",
-)->loadResult();
+// The run's own carrier that charges nothing, at the place every other arm delivers to: offered there, and the
+// placement records no carriage.
+$trial = $place([$items[0] => 1], 84, '', 0, false, $freeCarrier);
 
-foreach ($db->setQuery("SELECT id FROM `{$p}alfa_shipments` WHERE state = 1 ORDER BY id")->loadColumn() as $candidate) {
-    // A DESTINATION THE FREE CARRIER ACTUALLY SERVES. This used to pass no
-    // place at all, which skipped place filtering and offered every carrier;
-    // now that an unknown destination admits only carriers naming no place,
-    // the search has to look somewhere real or it finds nothing and this
-    // scenario silently stops testing what it is named for.
-    $trial = $place([$items[0] => 1], $freeShipmentPlace, '', 0, false, (int) $candidate);
-
-    if (cents($trial['shipping']) === 0 && $trial['ok']) {
-        $freeShipment = (int) $candidate;
-        $r = $trial;
-        break;
-    }
+if (cents($trial['shipping']) === 0 && $trial['ok']) {
+    $freeShipment = $freeCarrier;
+    $r = $trial;
 }
 
 check('2. a method that charges no carriage is available', $freeShipment > 0, true);
@@ -4320,7 +4322,7 @@ check('the CLI session row this run started is gone', $sessionCreated === '' ? -
 $fx->teardown();
 echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', (array) ($created['carts'] ?? [])))), '; users=', implode(',', array_unique(array_map('intval', (array) (array_merge($usersCreated, [$customerId, $operatorId]))))), '; documents=', implode(',', array_unique(array_map('intval', (array) ($documentsCreated)))), '; currencies=', implode(',', array_unique(array_map('intval', (array) ($currenciesCreated)))), '; series=', implode(',', array_unique(array_map('intval', (array) ($seriesCreated)))), '; credit_rows=', implode(',', array_unique(array_map('intval', (array) ($creditRowsCreated)))), '; session=', $sessionCreated, "\n";
 
-check('[SH] no shop row was changed: the groups lived in this process only', ProcessSeam::untouched(), []);
+check('[SH] no shop row was changed: the groups and the methods lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\npayment amount: {$pass} passed, {$fail} failed" . ($skip > 0 ? ", {$skip} skipped" : '') . "\n";
 
