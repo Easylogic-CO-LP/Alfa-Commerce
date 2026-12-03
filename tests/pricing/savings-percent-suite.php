@@ -38,6 +38,13 @@
  *         on the line's stored terms, where the saving worked back from the 0.38 rounded to cents reads 99.18; a 10%
  *         cut on it reads 99.27 taken off a freshly priced line and off a re-extended one, and taking the cut off
  *         again returns 99.19.
+ *   [SP11] ★ a stored order line keeps the exact figures of a piece beside its cents, and an edit measures on them: a
+ *         piece of 25.338 with 24% tax and a rule of 10% keeps 31.41912 before any discount and 28.277208 after it; a
+ *         manual 10% on the line keeps 25.4494872 and reads 19; cleared again the line reads 10, where the cents read
+ *         9.99 (28.28 of 31.42); a quantity edit keeps the three as they are. A custom 24.00 a piece set on the line's
+ *         stored terms reads 23.61, as the same price set on a freshly priced line does, where the cents of the base
+ *         read 23.62. A line written before the figures were kept is read from its money per piece, as the update
+ *         fills it.
  *
  * Reads only, and no database: the engine is the shop's own, asked through a subclass that answers the run's currency
  * (Euro, two decimals) instead of reading it, and the Options it reads are the run's, in memory. No product, rule or
@@ -374,6 +381,41 @@ namespace {
         $percentOf($lineMoney::rescaledForQuantity($cut1000, 3, $euro)),
         $percentOf($lineMoney::rescaledForQuantity($cut1000, 1000, $euro)->withPreManualTotals($euro, 1000, 24.0)),
     ], ['99.27', '99.27', '99.19']);
+
+    // == [SP11] the exact figures a stored line keeps ===========================================================
+    // The line of SP1: one piece of 25.338 with 24% tax and a rule of 10% before tax, charged 28.28 of 31.42. A stored line is read as its
+    // columns, so a row is what toColumns() wrote, with the quantity and the manual setting beside it.
+    $kept = static fn (object $money, int $quantity, string $manual): object => (object) ($money->toColumns() + [
+        'quantity' => $quantity, 'tax_rate' => '24', 'manual_discount_percent' => $manual, 'manual_discount_scope' => 'exclude_custom_price',
+    ]);
+    $exactOf = static fn (object $money): array => array_map(
+        static fn (string $column): string => (string) $money->toColumns()[$column],
+        ['exact_base_unit_tax_incl', 'exact_reference_unit_tax_incl', 'exact_final_unit_tax_incl'],
+    );
+    $ruled = static fn (?string $customRate = null): object => $engine->compute(1, 1, [$row('25.338')], [$rule('ten', '10')], $tax(24.0), $context, price: $customRate === null ? null : $explicit::perUnitTaxIncl($customRate));
+    $ruledLine = $lineMoney::fromPriceResult($ruled());
+    $manualLine = $ruledLine->withManualDiscountPercent(10, $euro, 1);
+    $cleared = $lineMoney::rescaledForQuantity($kept($manualLine, 1, '10'), 1, $euro)->withPreManualTotals($euro, 1, 24.0);
+    $check('[SP11] the line keeps a piece exactly: 31.41912 before any discount, 28.277208 as the rule leaves it and as it is charged', $exactOf($ruledLine), ['31.41912000', '28.27720800', '28.27720800']);
+    $check('[SP11] a manual 10% keeps 25.4494872 as charged, the base and the reference as they were, and reads 19', [$exactOf($manualLine), $percentOf($manualLine)], [['31.41912000', '28.27720800', '25.44948720'], '19']);
+    $check('[SP11] ★ the manual discount cleared, the rule reads 10 again: 28.277208 of 31.41912, never the 9.99 of the cents', [$percentOf($cleared), $exactOf($cleared)], ['10', ['31.41912000', '28.27720800', '28.27720800']]);
+    $check('[SP11] the cents of the cleared line, 28.28 of 31.42, read 9.99, so the arm tells the two apart', $moneyClass::percentOf(part: 314, whole: 3142), 9.99);
+    $check('[SP11] a quantity edit 1 -> 1000 reprices nothing: the three are kept, and so is the rate', [$exactOf($moved = $lineMoney::rescaledForQuantity($kept($ruledLine, 1, '0'), 1000, $euro)), $percentOf($moved)], [['31.41912000', '28.27720800', '28.27720800'], '10']);
+    $check('[SP11] ★ a custom 24.00 a piece reads 23.61 set on a freshly priced line and set on the line\'s stored terms alike', [
+        $percentOf($lineMoney::fromPriceResult($ruled('24'))),
+        $percentOf($onTerms = $lineMoney::customPriceOnStoredTerms($kept($ruledLine, 1, '0'), '24', 1, $euro)),
+        $exactOf($onTerms),
+    ], ['23.61', '23.61', ['31.41912000', '28.27720800', '24.00000000']]);
+    $check('[SP11] the cents of the base, 24.00 against 31.42, read 23.62, so the arm tells the two apart', $moneyClass::percentOf(part: 3142 - 2400, whole: 3142), 23.62);
+    $before = (object) [
+        'quantity' => 3, 'tax_rate' => '24', 'manual_discount_percent' => '0', 'manual_discount_scope' => 'exclude_custom_price',
+        'base_total_tax_excl' => '76.01', 'base_total_tax_incl' => '94.26', 'reference_total_tax_excl' => '68.41', 'reference_total_tax_incl' => '84.83',
+        'total_price_tax_excl' => '68.41', 'total_price_tax_incl' => '84.83', 'discount_amount_tax_excl' => '7.60', 'discount_amount_tax_incl' => '9.43',
+        'discount_percent' => '10.00', 'payable_unit' => '31.42',
+    ];
+    $check('[SP11] a line written before the figures were kept is read from its money per piece, 94.26 and 84.83 over 3, as the update fills it; its rate stays its own', [
+        $exactOf($legacy = $lineMoney::rescaledForQuantity($before, 1000, $euro)), $percentOf($legacy),
+    ], [['31.42000000', '28.27666667', '28.27666667'], '10']);
 
     echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
     exit($fail === 0 ? 0 : 1);

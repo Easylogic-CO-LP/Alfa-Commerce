@@ -345,6 +345,9 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_order_items' => [
             'stated_unit_tax_excl' => ["decimal(24,8) DEFAULT NULL COMMENT 'The stored price (a price row''s own value or a sale''s own price) the line''s final net unit is, frozen at placement: the unit prints as it by the stored-price rule. NULL when that unit was computed, on a line whose quantity or money changed since, and on a line placed before this column'", 'payable_unit'],
             'stated_unit_tax_incl' => ["decimal(24,8) DEFAULT NULL COMMENT 'The stored price the line''s final gross unit is, frozen at placement; NULL as stated_unit_tax_excl'", 'stated_unit_tax_excl'],
+            'exact_base_unit_tax_incl' => ["decimal(24,8) DEFAULT NULL COMMENT 'The undiscounted gross of one piece, exact to 8 decimals, that base_total_tax_incl is rounded from: what the saving percent is measured against. NULL on a line without whole-line money; a line written before this column holds base_total_tax_incl over its quantity'", 'stated_unit_tax_incl'],
+            'exact_reference_unit_tax_incl' => ["decimal(24,8) DEFAULT NULL COMMENT 'The gross of one piece the ordinary pricing charges, exact to 8 decimals: what a manual discount is taken off and cleared back to on a line without a custom price. NULL and filled as exact_base_unit_tax_incl, from reference_total_tax_incl'", 'exact_base_unit_tax_incl'],
+            'exact_final_unit_tax_incl' => ["decimal(24,8) DEFAULT NULL COMMENT 'The gross charged for one piece after every discount, exact to 8 decimals (a custom price of 0.125 is 0.125, where 3 pieces are charged 0.38): what the saving percent measures. NULL and filled as exact_base_unit_tax_incl, from total_price_tax_incl'", 'exact_reference_unit_tax_incl'],
         ],
         '#__alfa_document_items' => [
             'stated_unit_tax_excl' => ["decimal(24,8) DEFAULT NULL COMMENT 'FROZEN AT ISSUE: the stored price the line''s net unit prints as, from the order line when the document carries the whole of it (on a credit, from the corrected line when it credits the whole of that). NULL on a partial line, on every line without money and on every document issued before this column: the unit prints by the line rule'", 'custom_unit_price_tax_incl'],
@@ -2370,6 +2373,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->addMissingKeys();
         $this->keyPlaceColumns();
         $this->exactPriceValues();
+        $this->fillExactLineUnits();
         $this->wideMetaValues();
         $this->migratePriceIndex(type: $type);
         $this->recordSchemaVersion();
@@ -4064,6 +4068,59 @@ class com_alfaInstallerScript extends InstallerScript
             Factory::getApplication()->enqueueMessage($this->installerText(
                 key:      'COM_ALFA_INSTALL_META_VALUES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not widen the facts table for the price check\'s stored findings: %2$s Install the package again.',
+                values:   [$this->packageVersion, $e->getMessage()],
+            ), 'warning');
+        }
+    }
+
+    /**
+     * Every order line with whole-line money holds the exact figures of its piece (#__alfa_order_items
+     * exact_base_unit_tax_incl, exact_reference_unit_tax_incl and exact_final_unit_tax_incl), on every install and
+     * update. A line written before them, or by a writer that does not know them, has only its money: each column it
+     * lacks is filled from it, base_total_tax_incl, reference_total_tax_incl and total_price_tax_incl over the line's
+     * quantity, held at the eighth place and rounded once half away from zero, as the order line reads a line that
+     * lacks them (OrderLineMoney): 46.50 over 3 pieces is 15.50, 0.38 over 3 is 0.12666667. A value a line holds is
+     * never changed, and a line with no whole-line money or no quantity is left without them. A failure is said, never
+     * a failed install: such a line is read from its money until the next installation fills it.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function fillExactLineUnits(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $table = $db->replacePrefix('#__alfa_order_items');
+
+        // Each column from its money over the quantity: divided at thirty places, so the one rounding at the eighth is
+        // the rounding of the exact quotient (a quantity has too few digits for thirty places to fall on a half).
+        $piece = static fn (string $exact, string $total): string => $db->quoteName($exact) . ' = COALESCE(' . $db->quoteName($exact)
+            . ', ROUND(CAST(' . $db->quoteName($total) . ' AS DECIMAL(65,30)) / ' . $db->quoteName('quantity') . ', 8))';
+
+        try {
+            $db->setQuery(
+                'UPDATE ' . $db->quoteName($table) . ' SET '
+                . implode(', ', [
+                    $piece('exact_base_unit_tax_incl', 'base_total_tax_incl'),
+                    $piece('exact_reference_unit_tax_incl', 'reference_total_tax_incl'),
+                    $piece('exact_final_unit_tax_incl', 'total_price_tax_incl'),
+                ])
+                . ' WHERE ' . $db->quoteName('base_total_tax_excl') . ' IS NOT NULL AND ' . $db->quoteName('base_total_tax_incl') . ' IS NOT NULL'
+                . ' AND ' . $db->quoteName('reference_total_tax_incl') . ' IS NOT NULL AND ' . $db->quoteName('quantity') . ' > 0'
+                . ' AND (' . $db->quoteName('exact_base_unit_tax_incl') . ' IS NULL OR ' . $db->quoteName('exact_reference_unit_tax_incl') . ' IS NULL'
+                . ' OR ' . $db->quoteName('exact_final_unit_tax_incl') . ' IS NULL)',
+            )->execute();
+            $filled = (int) $db->getAffectedRows();
+
+            if ($filled > 0) {
+                self::maintenanceLog(
+                    line: sprintf('Update to %s: %d order lines of %s hold the exact figures of a piece, from their money.', self::SCHEMA_VERSION, $filled, $table),
+                    priority: \Joomla\CMS\Log\Log::INFO,
+                );
+            }
+        } catch (\Throwable $e) {
+            Factory::getApplication()->enqueueMessage($this->installerText(
+                key:      'COM_ALFA_INSTALL_EXACT_UNITS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not fill the exact figures of the order lines: %2$s Their saving percent is read from their money until the package is installed again.',
                 values:   [$this->packageVersion, $e->getMessage()],
             ), 'warning');
         }

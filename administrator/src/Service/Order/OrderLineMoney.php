@@ -93,6 +93,7 @@ final class OrderLineMoney
     public const AUTHORITY_COLUMNS = [
         'base_total_tax_excl', 'base_total_tax_incl', 'reference_total_tax_excl', 'reference_total_tax_incl',
         'discount_amount_tax_excl', 'discount_amount_tax_incl', 'discount_percent', 'original_product_price',
+        'exact_base_unit_tax_incl', 'exact_reference_unit_tax_incl', 'exact_final_unit_tax_incl',
     ];
 
     /**
@@ -130,11 +131,13 @@ final class OrderLineMoney
      * @param string|null $statedUnitTaxExcl The stored price the final net unit is; null when it is computed, and
      *                                       on every line whose money was rewritten since it was priced.
      * @param string|null $statedUnitTaxIncl The stored price the final gross unit is; null as the net one.
-     * @param ExactAmount|null $exactBaseGross The undiscounted gross the engine measured, exact, when it priced the line;
-     *                                         null: the base money is the line's exact base.
-     * @param ExactAmount|null $exactFinalGross The final gross before it is rounded to the currency, when it is finer
-     *                                          than the money: the engine's exact figure, a custom unit rate times the
-     *                                          quantity, a manual cut taken off either; null: the final money.
+     * @param string|null $exactBaseUnit The undiscounted gross of one piece, exact to the eighth place: the figure
+     *                                   the saving percent is measured against ({@see self::statedRate()}); null on a
+     *                                   line of no quantity.
+     * @param string|null $exactReferenceUnit The gross of one piece the ordinary pricing charges, exact as the base:
+     *                                        what a manual discount is taken off on a line without a custom price.
+     * @param string|null $exactFinalUnit The gross charged for one piece after every discount, exact as the base: a
+     *                                    custom price of 0.125 is 0.125 where the line of 3 is charged 0.38.
      */
     private function __construct(
         public readonly Money $baseTotalTaxExcl,
@@ -157,8 +160,9 @@ final class OrderLineMoney
         private readonly ?string $refusal,
         public readonly ?string $statedUnitTaxExcl = null,
         public readonly ?string $statedUnitTaxIncl = null,
-        private readonly ?ExactAmount $exactBaseGross = null,
-        private readonly ?ExactAmount $exactFinalGross = null,
+        public readonly ?string $exactBaseUnit = null,
+        public readonly ?string $exactReferenceUnit = null,
+        public readonly ?string $exactFinalUnit = null,
     ) {
     }
 
@@ -229,9 +233,11 @@ final class OrderLineMoney
             refusal: self::refusalAt(unit: ChargeableQuantity::ofUnit(unit: $price->getPayableUnitExact(), currency: $price->getCurrency()), quantity: $price->getQuantity()),
             statedUnitTaxExcl: PriceUnits::stored(price: $price, figure: 'subtotal'),
             statedUnitTaxIncl: PriceUnits::stored(price: $price, figure: 'final'),
-            // The exact figures the percent was measured on, kept for a manual cut taken off this line.
-            exactBaseGross: $price->getExactBaseTotalWithTax(),
-            exactFinalGross: $price->getExactTotalWithTax(),
+            // The exact figures the percent was measured on, per piece, kept with the line: a later edit measures
+            // on them, never on the cents.
+            exactBaseUnit: self::perPiece(line: $price->getExactBaseTotalWithTax(), quantity: $price->getQuantity()),
+            exactReferenceUnit: self::perPiece(line: $price->getReference()->getExactTotalWithTax(), quantity: $price->getQuantity()),
+            exactFinalUnit: self::perPiece(line: $price->getExactTotalWithTax(), quantity: $price->getQuantity()),
         );
     }
 
@@ -258,8 +264,9 @@ final class OrderLineMoney
      * A custom unit rate (custom_unit_price_tax_incl) charges the final: a
      * stated line carries no manual discount, so the rate's own whole line is
      * the final pair. The saving is base - final and its percentage is taken
-     * of the base gross, measured on the rate times the quantity exactly
-     * ({@see self::statedRate()}); the units are the whole line over the quantity, as
+     * of the base gross, measured per piece on the rate itself and the base
+     * over the quantity ({@see self::statedRate()}), the exact figures the
+     * line keeps; the units are the whole line over the quantity, as
      * every other line's are. A unit, an original price, a percentage or a
      * custom whole line the line carries is not read: each is derived here.
      * A gross is split at the line's tax_rate. A quantity its payable unit
@@ -304,9 +311,11 @@ final class OrderLineMoney
 
         [$finalNet, $finalGross] = $pair('total_price') ?? throw new DomainException('A line states what it charges, whole: total_price_tax_excl and total_price_tax_incl.');
         $saving = $pair('discount_amount');
-        [$baseNet, $baseGross] = $pair('base_total')
+        $basePair = $pair('base_total');
+        $referencePair = $pair('reference_total');
+        [$baseNet, $baseGross] = $basePair
             ?? ($saving === null ? [$finalNet, $finalGross] : [$finalNet->add($saving[0]), $finalGross->add($saving[1])]);
-        [$referenceNet, $referenceGross] = $pair('reference_total') ?? [$finalNet, $finalGross];
+        [$referenceNet, $referenceGross] = $referencePair ?? [$finalNet, $finalGross];
 
         $rate = $stated($line->custom_unit_price_tax_incl ?? null)
             ? ExplicitPriceInstruction::canonicalRate(value: $line->custom_unit_price_tax_incl)
@@ -317,7 +326,11 @@ final class OrderLineMoney
             default => ExactAmount::ofMoney($baseGross)->dividedBy(whole: $quantity, places: Currency::SCALE_MAX)->text(),
         };
         $savingGross = $baseGross->subtract($finalGross)->nonNegative();
-        $exactFinal = self::exactAtRate(rate: $rate, quantity: $quantity, gross: $finalGross, currency: $currency);
+        // What the writer stated, per piece: the custom rate where the line charges it, else each gross over the
+        // quantity; a base or a reference it does not state is the final, and so is its exact piece.
+        $exactFinal = self::chargedUnit(rate: $rate, quantity: $quantity, gross: $finalGross, currency: $currency);
+        $exactBase = $basePair === null && $saving === null ? $exactFinal : self::perPiece(line: ExactAmount::ofMoney($baseGross), quantity: $quantity);
+        $exactReference = $referencePair === null ? $exactFinal : self::perPiece(line: ExactAmount::ofMoney($referenceGross), quantity: $quantity);
 
         [$unitExcl, $unitIncl] = self::unitsOf(net: $finalNet, gross: $finalGross, quantity: $quantity, rate: $rate, chargedAtRate: true, currency: $currency);
 
@@ -330,9 +343,7 @@ final class OrderLineMoney
             totalTaxIncl: $finalGross,
             discountTaxExcl: $baseNet->subtract($finalNet)->nonNegative(),
             discountTaxIncl: $savingGross,
-            discountPercent: $savingGross->isPositive()
-                ? self::statedRate(base: ExactAmount::ofMoney($baseGross), final: $exactFinal ?? ExactAmount::ofMoney($finalGross))
-                : 0.0,
+            discountPercent: $savingGross->isPositive() ? self::statedRate(base: $exactBase, final: $exactFinal) : 0.0,
             customUnitPriceTaxIncl: $rate,
             unitTaxExcl: $unitExcl,
             unitTaxIncl: $unitIncl,
@@ -342,7 +353,9 @@ final class OrderLineMoney
             customTotalTaxIncl: $rate === null ? null : $finalGross,
             payableUnit: $payableUnit,
             refusal: self::refusalAt(unit: ChargeableQuantity::ofUnit(unit: $payableUnit, currency: $currency), quantity: $quantity),
-            exactFinalGross: $exactFinal,
+            exactBaseUnit: $exactBase,
+            exactReferenceUnit: $exactReference,
+            exactFinalUnit: $exactFinal,
         );
     }
 
@@ -377,9 +390,11 @@ final class OrderLineMoney
      * move it (5.00% stays 5.00%, where a recomputation could say 5.01%). A
      * custom rate re-extended to a new quantity is the exception: its final no
      * longer moves with its base, so its rate is re-derived as base - final
-     * over base, with the final the rate times the quantity exactly, less any
-     * cut ({@see self::statedRate()}): 0.125 against 15.50 reads 99.19 at 3
-     * and at 1000, as the Set at 3 does.
+     * over base, on the exact figures the line keeps per piece, its final
+     * piece the rate less any cut ({@see self::statedRate()}): 0.125 against
+     * 15.50 reads 99.19 at 3 and at 1000, as the Set at 3 does. A quantity
+     * edit reprices nothing, so the exact base, reference and final of a piece
+     * are carried as the line holds them ({@see self::storedUnits()}).
      *
      * The per-unit columns are derived from the rescaled whole line the way
      * PriceResult derives them, whole-line / quantity. The custom price, a
@@ -488,14 +503,17 @@ final class OrderLineMoney
         // stored tax rate. A manual cut that reduces the custom price comes off that gross, and the
         // charged net is the split of what is left. At the quantity it holds, the line keeps the pair
         // it stores.
-        $exactFinal = null;
+        // A quantity edit reprices nothing, so a piece is what it was: the exact figures are the line's own, and only
+        // a re-extended custom rate states its final piece again, the rate less its cut.
+        [$exactBase, $exactReference, $exactFinal] = self::storedUnits(row: $row, quantity: $oldQuantity);
+        $reExtended = $rate !== null && $moved;
 
-        if ($rate !== null && $moved) {
+        if ($reExtended) {
             $customGross = Money::ofRateTimesQuantity(rate: $rate, quantity: $newQuantity, currency: $currency);
             $customNet = self::netAtStoredRate(gross: $customGross, taxRate: $taxRate);
             $finalGross = self::cutBy(amount: $customGross, percent: $customCut);
             $finalNet = self::netAtStoredRate(gross: $finalGross, taxRate: $taxRate);
-            $exactFinal = self::exactlyCut(amount: ExactAmount::of($rate)->times($newQuantity), percent: $customCut);
+            $exactFinal = self::held(amount: self::exactlyCut(amount: ExactAmount::of($rate), percent: $customCut));
         }
 
         $savingNet = $baseNet->subtract(other: $finalNet)->nonNegative();
@@ -515,8 +533,8 @@ final class OrderLineMoney
             discountTaxExcl: $savingNet,
             discountTaxIncl: $savingGross,
             discountPercent: match (true) {
-                $exactFinal === null => (float) $row->discount_percent,
-                $savingGross->isPositive() => self::statedRate(base: ExactAmount::ofMoney($baseGross), final: $exactFinal),
+                !$reExtended => (float) $row->discount_percent,
+                $savingGross->isPositive() => self::statedRate(base: $exactBase, final: $exactFinal),
                 default => 0.0,
             },
             customUnitPriceTaxIncl: $rate,
@@ -535,7 +553,9 @@ final class OrderLineMoney
             // At the same quantity the money is the line's own, so the stored price that priced it still does.
             statedUnitTaxExcl: $newQuantity === $oldQuantity ? self::storedText(value: $row->stated_unit_tax_excl ?? null) : null,
             statedUnitTaxIncl: $newQuantity === $oldQuantity ? self::storedText(value: $row->stated_unit_tax_incl ?? null) : null,
-            exactFinalGross: $exactFinal,
+            exactBaseUnit: $exactBase,
+            exactReferenceUnit: $exactReference,
+            exactFinalUnit: $exactFinal,
         );
     }
 
@@ -605,6 +625,8 @@ final class OrderLineMoney
             $referenceNet = $kept->referenceTotalTaxExcl;
             $referenceGross = $kept->referenceTotalTaxIncl;
             $baseUnitTaxExcl = $kept->baseUnitTaxExcl;
+            $exactBase = $kept->exactBaseUnit;
+            $exactReference = $kept->exactReferenceUnit;
         } else {
             // Placeholders only: the writer drops every authority column for such a row.
             $baseNet = $net;
@@ -612,11 +634,12 @@ final class OrderLineMoney
             $referenceNet = $net;
             $referenceGross = $gross;
             $baseUnitTaxExcl = ExactAmount::ofMoney($net->divide(divisor: $quantity))->text();
+            $exactBase = $rate;
+            $exactReference = $rate;
         }
 
         $storedSavingNet = $baseNet->subtract(other: $net)->nonNegative();
         $storedSavingGross = $baseGross->subtract(other: $gross)->nonNegative();
-        $exactFinal = ExactAmount::of($rate)->times($quantity);
 
         [$setUnitExcl, $setUnitIncl] = self::unitsOf(net: $net, gross: $gross, quantity: $quantity, rate: $rate, chargedAtRate: true, currency: $currency);
 
@@ -629,9 +652,7 @@ final class OrderLineMoney
             totalTaxIncl: $gross,
             discountTaxExcl: $storedSavingNet,
             discountTaxIncl: $storedSavingGross,
-            discountPercent: $storedSavingGross->isPositive()
-                ? self::statedRate(base: ExactAmount::ofMoney($baseGross), final: $exactFinal)
-                : 0.0,
+            discountPercent: $storedSavingGross->isPositive() ? self::statedRate(base: $exactBase, final: $rate) : 0.0,
             customUnitPriceTaxIncl: $rate,
             unitTaxExcl: $setUnitExcl,
             unitTaxIncl: $setUnitIncl,
@@ -642,7 +663,10 @@ final class OrderLineMoney
             // The custom rate is the gross a piece is charged.
             payableUnit: $rate,
             refusal: self::refusalAt(unit: ChargeableQuantity::ofUnit(unit: $rate, currency: $currency), quantity: $quantity),
-            exactFinalGross: $exactFinal,
+            exactBaseUnit: $exactBase,
+            exactReferenceUnit: $exactReference,
+            // The custom rate is the gross a piece is charged, exactly.
+            exactFinalUnit: $rate,
         );
     }
 
@@ -672,7 +696,10 @@ final class OrderLineMoney
      *     ({@see self::netAtStoredRate()}); exact on a single rate only.
      *
      * The saving is re-derived as base - final and the stated rate with it
-     * (one whole-line meaning); the per-unit columns follow the whole line,
+     * (one whole-line meaning), the rate on the exact figures of a piece: the
+     * reference's exact piece, or the custom rate, against the exact base
+     * (a rule of 10% on 25.338 reads 10 again once a manual discount on it is
+     * cleared, never the 9.99 of 28.28 against 31.42); the per-unit columns follow the whole line,
      * except that a custom rate finer than the currency shows the rate
      * itself. Base, reference and the custom price stay as they are.
      *
@@ -710,7 +737,8 @@ final class OrderLineMoney
         $baseNet = $this->baseTotalTaxExcl;
         $baseGross = $this->baseTotalTaxIncl;
         $savingGross = $baseGross->subtract($gross)->nonNegative();
-        $exactFinal = self::exactAtRate(rate: $rate, quantity: $quantity, gross: $gross, currency: $currency);
+        // What a piece is charged before the manual discount: the custom rate, else what the ordinary pricing charges.
+        $exactFinal = $rate === null ? $this->exactReferenceUnit : self::chargedUnit(rate: $rate, quantity: $quantity, gross: $gross, currency: $currency);
 
         [$preUnitExcl, $preUnitIncl] = self::unitsOf(net: $net, gross: $gross, quantity: $quantity, rate: $rate, chargedAtRate: true, currency: $currency);
 
@@ -723,9 +751,7 @@ final class OrderLineMoney
             totalTaxIncl: $gross,
             discountTaxExcl: $baseNet->subtract($net)->nonNegative(),
             discountTaxIncl: $savingGross,
-            discountPercent: $savingGross->isPositive()
-                ? self::statedRate(base: $this->exactBaseGross ?? ExactAmount::ofMoney($baseGross), final: $exactFinal ?? ExactAmount::ofMoney($gross))
-                : 0.0,
+            discountPercent: $savingGross->isPositive() ? self::statedRate(base: $this->exactBaseUnit, final: $exactFinal) : 0.0,
             customUnitPriceTaxIncl: $this->customUnitPriceTaxIncl,
             unitTaxExcl: $preUnitExcl,
             unitTaxIncl: $preUnitIncl,
@@ -735,8 +761,9 @@ final class OrderLineMoney
             customTotalTaxIncl: $this->customTotalTaxIncl,
             payableUnit: $this->payableUnit,
             refusal: $this->refusal,
-            exactBaseGross: $this->exactBaseGross,
-            exactFinalGross: $exactFinal,
+            exactBaseUnit: $this->exactBaseUnit,
+            exactReferenceUnit: $this->exactReferenceUnit,
+            exactFinalUnit: $exactFinal,
         );
     }
 
@@ -808,8 +835,8 @@ final class OrderLineMoney
 
         $savingNet = $baseNet->subtract($newNet)->nonNegative();
         $savingGross = $baseGross->subtract($newGross)->nonNegative();
-        // The same cut taken off the line's exact final, so the percent is the rate the line's prices and its cut took.
-        $exactFinal = self::exactlyCut(amount: $this->exactFinalGross ?? ExactAmount::ofMoney($finalGross), percent: $percent);
+        // The same cut taken off a piece's exact final, so the percent is the rate the line's prices and its cut took.
+        $exactFinal = $this->exactFinalUnit === null ? null : self::held(amount: self::exactlyCut(amount: ExactAmount::of($this->exactFinalUnit), percent: $percent));
 
         $rate = $this->customUnitPriceTaxIncl === null ? null : ExplicitPriceInstruction::canonicalRate(value: $this->customUnitPriceTaxIncl);
         [$cutUnitExcl, $cutUnitIncl] = self::unitsOf(net: $newNet, gross: $newGross, quantity: $quantity, rate: $rate, chargedAtRate: $percent == 0.0, currency: $currency);
@@ -823,9 +850,7 @@ final class OrderLineMoney
             totalTaxIncl: $newGross,
             discountTaxExcl: $savingNet,
             discountTaxIncl: $savingGross,
-            discountPercent: $savingGross->isPositive()
-                ? self::statedRate(base: $this->exactBaseGross ?? ExactAmount::ofMoney($baseGross), final: $exactFinal)
-                : 0.0,
+            discountPercent: $savingGross->isPositive() ? self::statedRate(base: $this->exactBaseUnit, final: $exactFinal) : 0.0,
             customUnitPriceTaxIncl: $this->customUnitPriceTaxIncl,
             unitTaxExcl: $cutUnitExcl,
             unitTaxIncl: $cutUnitIncl,
@@ -839,6 +864,10 @@ final class OrderLineMoney
             // unit and quantity are as they were.
             payableUnit: $this->payableUnit,
             refusal: $this->refusal,
+            // Base and reference are what the cut leaves alone; the final piece is the cut one.
+            exactBaseUnit: $this->exactBaseUnit,
+            exactReferenceUnit: $this->exactReferenceUnit,
+            exactFinalUnit: $exactFinal,
         );
     }
 
@@ -1015,44 +1044,112 @@ final class OrderLineMoney
     }
 
     /**
-     * THE ONE MEASURE OF A LINE'S PERCENT: what the final takes off the base, of the base, on exact amounts, as
-     * PriceResult::getSavingsPercent() measures a line the engine priced; never below zero, as the saving is floored.
-     * A custom unit price of 0.125 against a base of 15.50 a piece reads 99.19 at 3 pieces (0.375 of 46.50) and at
-     * 1000 (125.00 of 15500.00), where the saving worked back from the money rounded to cents read 99.18 at 3
-     * (0.38 of 46.50).
+     * THE ONE MEASURE OF A LINE'S PERCENT: what a piece's final takes off its base, of the base, on the exact figures
+     * the line keeps per piece, as PriceResult::getSavingsPercent() measures a line the engine priced; never below
+     * zero, as the saving is floored. The quantity does not enter it: a custom price of 0.125 against 15.50 reads
+     * 99.19 at 3 pieces and at 1000, where the saving worked back from the money rounded to cents read 99.18 at 3
+     * (0.38 of 46.50); a rule of 10% on 25.338 with 24% tax reads 10 (28.277208 of 31.41912), where the cents read
+     * 9.99 (28.28 of 31.42). Without a base or a final there is nothing to measure: 0.
      *
-     * @param ExactAmount $base The undiscounted whole-line gross.
-     * @param ExactAmount $final The whole-line gross charged, before it is rounded to the currency where that is known.
+     * @param string|null $base The undiscounted gross of a piece, exact.
+     * @param string|null $final The gross charged for a piece, exact.
      *
      * @return float The percentage, at two decimals.
      *
      * @since  2.3.0
      */
-    private static function statedRate(ExactAmount $base, ExactAmount $final): float
+    private static function statedRate(?string $base, ?string $final): float
     {
-        return max(0.0, $base->minus($final)->percentOf(whole: $base));
+        if ($base === null || $final === null) {
+            return 0.0;
+        }
+
+        $whole = ExactAmount::of($base);
+
+        return max(0.0, $whole->minus(ExactAmount::of($final))->percentOf(whole: $whole));
     }
 
     /**
-     * A custom rate's whole line, exact: the rate times the quantity, when the gross charged is that product rounded
-     * once, as every writer charges it; null without a rate, or when the gross is some other figure, which is then
-     * its own exact amount.
+     * An exact figure held as its column holds it, at the eighth place, rounded once half away from zero where it
+     * has more: 0.12345678 less 7.5% is 0.11419752 (0.1141975215).
+     *
+     * @param ExactAmount $amount The figure.
+     *
+     *
+     * @since  2.3.0
+     */
+    private static function held(ExactAmount $amount): string
+    {
+        return $amount->roundedAt(places: Currency::SCALE_MAX)->text();
+    }
+
+    /**
+     * A piece of an exact whole line, held at the eighth place: 0.375 over 3 is 0.125; null for a line of no
+     * quantity, which has no piece.
+     *
+     * @param ExactAmount $line The whole-line figure.
+     * @param int $quantity The line's quantity.
+     *
+     *
+     * @since  2.3.0
+     */
+    private static function perPiece(ExactAmount $line, int $quantity): ?string
+    {
+        return $quantity > 0 ? $line->dividedBy(whole: $quantity, places: Currency::SCALE_MAX)->text() : null;
+    }
+
+    /**
+     * What a piece is charged, exact, for the gross a line charges: the custom rate, when the gross is the rate times
+     * the quantity rounded once, as every writer charges it; else the gross per piece.
      *
      * @param string|null $rate The canonical custom rate, or null.
-     * @param int $quantity The line's quantity.
+     * @param int $quantity The line's quantity, above zero.
      * @param Money $gross The whole-line gross charged.
      * @param Currency $currency The line's currency.
      *
      *
      * @since  2.3.0
      */
-    private static function exactAtRate(?string $rate, int $quantity, Money $gross, Currency $currency): ?ExactAmount
+    private static function chargedUnit(?string $rate, int $quantity, Money $gross, Currency $currency): ?string
     {
-        if ($rate === null || !Money::ofRateTimesQuantity(rate: $rate, quantity: $quantity, currency: $currency)->equals($gross)) {
-            return null;
+        if ($rate !== null && Money::ofRateTimesQuantity(rate: $rate, quantity: $quantity, currency: $currency)->equals($gross)) {
+            return $rate;
         }
 
-        return ExactAmount::of($rate)->times($quantity);
+        return self::perPiece(line: ExactAmount::ofMoney($gross), quantity: $quantity);
+    }
+
+    /**
+     * The exact figures a stored line keeps per piece: its base, its reference and its final, as its columns hold
+     * them. A column a line does not hold (a line written before them, or by a writer that does not know them) is its
+     * whole-line money over its quantity, the figure the update filled every earlier line with: all such a line has.
+     *
+     * @param object $row The stored order line.
+     * @param int $quantity Its stored quantity, above zero.
+     *
+     * @return array{0: string|null, 1: string|null, 2: string|null} [base, reference, final].
+     *
+     * @since  2.3.0
+     */
+    private static function storedUnits(object $row, int $quantity): array
+    {
+        $unit = static function (string $exact, string $total) use ($row, $quantity): ?string {
+            $held = $row->{$exact} ?? null;
+
+            if ($held !== null && $held !== '') {
+                return ExactAmount::ofNumber($held)->text();
+            }
+
+            $money = $row->{$total} ?? null;
+
+            return $money === null || $money === '' ? null : self::perPiece(line: ExactAmount::ofNumber($money), quantity: $quantity);
+        };
+
+        return [
+            $unit('exact_base_unit_tax_incl', 'base_total_tax_incl'),
+            $unit('exact_reference_unit_tax_incl', 'reference_total_tax_incl'),
+            $unit('exact_final_unit_tax_incl', 'total_price_tax_incl'),
+        ];
     }
 
     /**
@@ -1133,6 +1230,10 @@ final class OrderLineMoney
             // The stored price the units print as; NULL once the line's money is rewritten.
             'stated_unit_tax_excl' => $unit($this->statedUnitTaxExcl),
             'stated_unit_tax_incl' => $unit($this->statedUnitTaxIncl),
+            // The exact figures a piece's percent is measured on, beside the cents the money is rounded to.
+            'exact_base_unit_tax_incl' => $unit($this->exactBaseUnit),
+            'exact_reference_unit_tax_incl' => $unit($this->exactReferenceUnit),
+            'exact_final_unit_tax_incl' => $unit($this->exactFinalUnit),
         ];
     }
 

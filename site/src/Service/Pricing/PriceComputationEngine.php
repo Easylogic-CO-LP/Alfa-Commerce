@@ -476,6 +476,8 @@ class PriceComputationEngine
             $finalPrice,
             new DiscountSummary($beforeTaxDiscountTotal->add($afterTaxDiscountTotal), $appliedDiscounts),
             $breakdown,
+            // The exact gross the ordinary pricing reached, before the override stage replaces the shown one.
+            $shownGross->text(),
         );
 
         $explicitNet = null;
