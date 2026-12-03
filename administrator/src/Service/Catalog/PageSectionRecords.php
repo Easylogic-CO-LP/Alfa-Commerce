@@ -334,7 +334,7 @@ final class PageSectionRecords
     /**
      * Whether a section's categories reach a product of these categories: a section that names none, or one of the
      * product's, or with the subcategories one above one of the product's; and none of the categories it is not shown
-     * in is one of the product's or above one of them.
+     * in is one of the product's or above one of them ({@see self::refusalOf()}).
      *
      * @param array $section The section (categories, with_subcategories, excluded).
      * @param list<int> $categoryIds The product's categories.
@@ -345,25 +345,48 @@ final class PageSectionRecords
      */
     public static function reaches(array $section, array $categoryIds, ?array $parents = null): bool
     {
+        return self::refusalOf(section: $section, categoryIds: $categoryIds, parents: $parents) === null;
+    }
+
+    /**
+     * Why a section's categories do not reach a product of these categories, the one judge of {@see self::reaches()}:
+     * the categories it is not shown in that hold the product (one of its categories, or one above them), which win
+     * whatever it names; else, when it names categories and the product is in none of them (with the subcategories:
+     * in none of them nor below one), the categories it names. Null when the section reaches the product. A section's
+     * Try on a product names them.
+     *
+     * @param array $section The section (categories, with_subcategories, excluded).
+     * @param list<int> $categoryIds The product's categories.
+     * @param array<int, int>|null $parents The categories' parents (id => parent id); read when a section needs them
+     *                                      and none are given.
+     *
+     * @return array{excluded: list<int>, named: list<int>}|null
+     *
+     * @since  2.3.0
+     */
+    public static function refusalOf(array $section, array $categoryIds, ?array $parents = null): ?array
+    {
         $categoryIds = array_values(array_unique(array_map('intval', $categoryIds)));
-        $named = array_map('intval', (array) ($section['categories'] ?? []));
-        $excluded = array_map('intval', (array) ($section['excluded'] ?? []));
+        $named = array_values(array_map('intval', (array) ($section['categories'] ?? [])));
+        $excluded = array_values(array_map('intval', (array) ($section['excluded'] ?? [])));
         $withSubcategories = !empty($section['with_subcategories']);
-        $lineage = null;
+        $lineage = [];
 
         if ($excluded !== [] || ($named !== [] && $withSubcategories)) {
             $lineage = self::withAncestors(categoryIds: $categoryIds, parents: $parents ?? self::parents());
         }
 
-        if ($excluded !== [] && array_intersect($excluded, $lineage ?? []) !== []) {
-            return false;
+        $holding = array_values(array_intersect($excluded, $lineage));
+
+        if ($holding !== []) {
+            return ['excluded' => $holding, 'named' => []];
         }
 
-        if ($named === []) {
-            return true;
+        if ($named === [] || array_intersect($named, $withSubcategories ? $lineage : $categoryIds) !== []) {
+            return null;
         }
 
-        return array_intersect($named, $withSubcategories ? ($lineage ?? []) : $categoryIds) !== [];
+        return ['excluded' => [], 'named' => $named];
     }
 
     /**

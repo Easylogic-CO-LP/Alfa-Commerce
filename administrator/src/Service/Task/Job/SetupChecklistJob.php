@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTemplateCheck;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResultJob;
@@ -23,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 use Throwable;
 
 /**
@@ -37,7 +39,8 @@ use Throwable;
  * catalogue (the SKUs held twice), so none waits for another inside one long piece. A step whose plugin is gone when its
  * turn comes is left out; a step that throws, core's or a plugin's, is kept as not checked with why and logged
  * (SetupHelper::failedRow()), and the others run. The last step of the job keeps the checklist whole and brings the
- * notification in line. Light: it reads, and writes the result only.
+ * notification in line, and the notice of the places the site template's product pages leave out
+ * (SectionTemplateCheck::notify()). Light: it reads, and writes the result only.
  *
  * It runs under whatever ticks the runner: an administrator page, a storefront page, the REST API or the console. No
  * core step reads the request or the administrator application: each reads the database, the component's and
@@ -134,6 +137,10 @@ final class SetupChecklistJob extends StoredResultJob
     protected function kept(StoredResult $store, array $summary): void
     {
         SetupHelper::follow();
+
+        // The site template changes outside the shop: the notice of the places its product pages leave out is brought in
+        // line with it here, every six hours, as well as after each write of the sections.
+        SectionTemplateCheck::notify(db: Factory::getContainer()->get(DatabaseInterface::class));
     }
 
     protected function sentence(array $summary): ?NotificationText

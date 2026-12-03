@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ConditionNotice;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 
@@ -41,6 +42,13 @@ final class SectionTemplateCheck
      * @since  2.3.0
      */
     public const NOTICE = 'alfa.sections.template';
+
+    /**
+     * What the work after a write of the sections does, as the log names it ({@see self::notify()}).
+     *
+     * @since  2.3.0
+     */
+    public const NOTICE_FOLLOWED = 'the notice of the places the site template leaves out brought in line after a change of the sections';
 
     /**
      * The name of a main layout of the product page: not a part (default_images.php), as Joomla names a view's layouts.
@@ -152,8 +160,11 @@ final class SectionTemplateCheck
     }
 
     /**
-     * Bring the notice in line with the places of the published sections: raised, or said again, while a product page
-     * of the site template leaves one out; taken away once none does.
+     * Bring the notice in line with the places of the published sections ({@see ConditionNotice::follow()}): its facts
+     * are each place a product page of the site template leaves out, by the page's file (file:place). A place newly
+     * left out raises it again, unread, even after it was dismissed; a place no longer left out brings it up to date in
+     * place, its read and dismissed state kept; none left out withdraws it. The same gaps found again leave a dismissed
+     * notice dismissed.
      *
      * @param DatabaseInterface $db The database.
      *
@@ -169,23 +180,34 @@ final class SectionTemplateCheck
         }
 
         $gaps = self::gaps(placements: array_values($placements));
+        $facts = [];
 
-        if ($gaps === []) {
-            if (NotificationHelper::exists(self::NOTICE)) {
-                NotificationHelper::clear(dedupKey: self::NOTICE, hard: true);
+        foreach ($gaps as $gap) {
+            foreach ($gap['places'] as $placement) {
+                $facts[] = $gap['file'] . ':' . $placement->value;
             }
-
-            return;
         }
 
-        // Said in the reader's language: each page a sentence of its file and the names of the places it leaves out.
+        ConditionNotice::follow(key: self::NOTICE, facts: $facts, push: static fn () => self::push(gaps: $gaps));
+    }
+
+    /**
+     * The notice naming the template's pages and the places each leaves out, in the reader's language; it opens the
+     * Page sections list.
+     *
+     * @param list<array{file: string, places: list<PageSectionPlacement>}> $gaps The gaps ({@see self::gaps()}).
+     *
+     * @since  2.3.0
+     */
+    private static function push(array $gaps): void
+    {
         $sentences = [NotificationText::key('COM_ALFA_NOTIFY_SECTIONS_TEMPLATE_MESSAGE')];
 
         foreach ($gaps as $gap) {
             $sentences[] = NotificationText::key(
                 'COM_ALFA_PAGESECTION_TEMPLATE_LEAVES_OUT',
                 $gap['file'],
-                NotificationText::join(array_map(static fn (PageSectionPlacement $placement): array => NotificationText::key($placement->text()), $gap['places']), ', '),
+                NotificationText::join(items: array_map(static fn (PageSectionPlacement $placement): array => NotificationText::key($placement->text()), $gap['places']), separator: ', '),
             );
         }
 
