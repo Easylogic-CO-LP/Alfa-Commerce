@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldActions;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
@@ -255,7 +256,8 @@ class ProductfieldsController extends ApiController
      *
      * @return array{0: int, 1: int}
      *
-     * @throws ResourceNotFound When either is not there (404).
+     * @throws ResourceNotFound When the product is not there (404).
+     * @throws RefusedException When the product's fields popup does not list the field (404).
      *
      * @since  2.3.0
      */
@@ -270,7 +272,7 @@ class ProductfieldsController extends ApiController
         }
 
         if (ItemFieldsAdminHelper::getShowonPopupData(itemId: $itemId, fieldId: $fieldId) === null) {
-            throw new ResourceNotFound('The product has no item field ' . $fieldId . '.', 404);
+            throw RefusedException::notFound(code: 'not_found', sentence: 'The product has no item field ' . $fieldId . '.');
         }
 
         return [$itemId, $fieldId];

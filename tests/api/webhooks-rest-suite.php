@@ -34,7 +34,7 @@
  *         sent answers 409 and stays
  *   [WH10] Retry and Discard on the changes given up: meta says how many; Delete a finished change 204, one waiting 409
  *   [WH11] ★ the API routes page lists every route with the permission it asks: Webhooks: View, Create, Edit, Delete,
- *          and Use Maintenance Tools for the deliveries' actions
+ *          Change State for the list's Enable and Pause, and Use Maintenance Tools for the deliveries' actions
  *   [WH12] ★ a DELETE removes the webhook with every change it was owed: 204; asked again, 404
  *   [WH13] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, read on a second connection
@@ -381,6 +381,7 @@ try {
         'POST v1/alfa/webhooks/:id/deliveries/retry' => ['alfa.tools'],
         'POST v1/alfa/webhooks/:id/secret' => ['alfa.webhooks.edit'],
         'POST v1/alfa/webhooks/:id/test' => ['alfa.webhooks.edit'],
+        'POST v1/alfa/webhooks/state' => ['alfa.webhooks.edit.state'],
     ]);
 
     // [WH12]

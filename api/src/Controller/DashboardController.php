@@ -15,11 +15,11 @@ use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
-use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use RuntimeException;
 
@@ -114,7 +114,7 @@ class DashboardController extends ApiController
      *
      * @return static
      *
-     * @throws ResourceNotFound When the viewer sees no such tile (404).
+     * @throws RefusedException When the viewer sees no such tile (404).
      * @throws Save When its check could not be queued (500), logged.
      *
      * @since  2.3.0
@@ -128,7 +128,7 @@ class DashboardController extends ApiController
         }
 
         if ($recheck === null) {
-            throw new ResourceNotFound(Text::_('COM_ALFA_DASHBOARD_RECHECK_NONE'), 404);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_DASHBOARD_RECHECK_NONE'));
         }
 
         $result = $recheck['result'];

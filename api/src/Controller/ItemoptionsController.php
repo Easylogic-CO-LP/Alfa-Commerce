@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemFieldValueService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Api\Helper\ApiInclude;
 use Joomla\CMS\Factory;
@@ -254,7 +255,7 @@ class ItemoptionsController extends ApiController
     /**
      * An option of the product as read; 404 when the value is not one of its options.
      *
-     * @throws ResourceNotFound When it is not (404).
+     * @throws RefusedException When it is not (404).
      *
      * @since  2.3.0
      */
@@ -266,7 +267,7 @@ class ItemoptionsController extends ApiController
             }
         }
 
-        throw new ResourceNotFound(Text::sprintf('COM_ALFA_OPTION_NOT_FOUND', (string) $valueId), 404);
+        throw RefusedException::notFound(code: 'not_found', sentence: Text::sprintf('COM_ALFA_OPTION_NOT_FOUND', (string) $valueId));
     }
 
     /**

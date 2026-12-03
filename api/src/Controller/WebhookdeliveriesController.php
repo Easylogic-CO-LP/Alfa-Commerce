@@ -13,10 +13,10 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
-use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
@@ -229,14 +229,14 @@ class WebhookdeliveriesController extends ApiController
      * @param int $webhookId The webhook.
      * @param int $deliveryId The change.
      *
-     * @throws ResourceNotFound When it is not (404).
+     * @throws RefusedException When it is not (404).
      *
      * @since  2.3.0
      */
     private function requireDelivery(int $webhookId, int $deliveryId): void
     {
         if ($this->deliveryConsumer(deliveryId: $deliveryId) !== $webhookId) {
-            throw new ResourceNotFound(Text::sprintf('COM_ALFA_API_WEBHOOK_DELIVERY_NOT_FOUND', $deliveryId), 404);
+            throw RefusedException::notFound(code: 'not_found', sentence: Text::sprintf('COM_ALFA_API_WEBHOOK_DELIVERY_NOT_FOUND', $deliveryId));
         }
     }
 }

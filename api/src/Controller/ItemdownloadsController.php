@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Service\Download\ItemDownloadFiles;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -495,7 +496,7 @@ class ItemdownloadsController extends ApiController
     /**
      * The product's file the route names; 404 when the product has no such file.
      *
-     * @throws ResourceNotFound When it has none (404).
+     * @throws RefusedException When it has none (404).
      *
      * @since  2.3.0
      */
@@ -507,7 +508,7 @@ class ItemdownloadsController extends ApiController
             }
         }
 
-        throw new ResourceNotFound(Text::_('COM_ALFA_DOWNLOADS_ERROR_NOT_FOUND'), 404);
+        throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_DOWNLOADS_ERROR_NOT_FOUND'));
     }
 
     /**
