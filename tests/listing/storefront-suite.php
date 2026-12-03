@@ -1,17 +1,9 @@
 <?php
 
 /**
- * THE STOREFRONT: ONLY FEATURED IN THE ITEMS, CATEGORIES AND MANUFACTURERS MODULES, AN ALT ON EVERY IMAGE, THE TWO SWITCHES
- * OF THE DISCOUNT FILTER, THE PRODUCT PAGE'S CHOICE FOR ITS PAYMENT AND SHIPPING METHODS, AND WHAT THE PAGE SECTIONS'
- * STYLESHEET SAYS.
+ * THE STOREFRONT: AN ALT ON EVERY IMAGE, THE TWO SWITCHES OF THE DISCOUNT FILTER, THE PRODUCT PAGE'S CHOICE FOR ITS
+ * PAYMENT AND SHIPPING METHODS, AND WHAT THE PAGE SECTIONS' STYLESHEET SAYS.
  *
- *   [SF1] ★ Only featured in the items, categories and manufacturers modules, as the catalogue module has it: an items tab
- *         hands the listing its featured filter whatever the source (the featured products of its category alone, all of
- *         them without it), its best sellers are ranked among the featured products, its View all link keeps to them and
- *         a tab of the whole catalogue with no label of its own is named Featured; the categories module keeps the
- *         featured categories at its first level, each with every category inside it; the manufacturers module keeps the
- *         featured manufacturers, of all or of the chosen ones; each setting is a Joomla switch, No by default, named in
- *         the module's language file.
  *   [SF2] ★ an alt on the four images that had none or an empty one: the manufacturer page's logo, the manufacturers
  *         list's logos, the subcategory strip and the choice field's image cards: the image's own description, else the
  *         record's name; where the name is the control's own text already, the image is kept out of the accessibility
@@ -32,7 +24,8 @@
  *         writes on its own meanwhile (harness BackgroundTables).
  *
  * A later page's one call to a search engine is proven by tests/search/later-page-engine-suite.php; the discount filter's
- * module side, which needs no database, by tests/modules/filters-suite.php, arm [FS9].
+ * module side, which needs no database, by tests/modules/filters-suite.php, arm [FS9]; Only featured in the catalogue
+ * module's tabs by tests/catalog/featured-suite.php, arm [FE6], and tests/modules/catalog-suite.php, arm [CT11].
  *
  * Fixtures: a category of this run's own with three categories inside it (and one more inside the first), three
  * manufacturers, three products and two discount rules, written by SQL inside one transaction that is rolled back. The
@@ -61,9 +54,6 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
-use Alfa\Module\AlfaCategories\Site\Helper\AlfaCategoriesHelper;
-use Alfa\Module\AlfaItems\Site\Helper\AlfaItemsHelper;
-use Alfa\Module\AlfaManufacturers\Site\Helper\AlfaManufacturersHelper;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
@@ -95,10 +85,6 @@ Factory::$language = $english;
 $app->loadLanguage($english);
 $english->load('com_alfa', JPATH_ADMINISTRATOR);
 $english->load('com_alfa', JPATH_SITE);
-
-foreach (['mod_alfa_items', 'mod_alfa_categories', 'mod_alfa_manufacturers'] as $moduleName) {
-    $english->load($moduleName, JPATH_SITE) || $english->load($moduleName, JPATH_SITE . '/modules/' . $moduleName);
-}
 
 $app->createExtensionNamespaceMap();
 MailOff::engage();
@@ -200,7 +186,7 @@ function images_of(string $html): array
     return $out;
 }
 
-echo "The storefront: only featured in the modules, every image's alt, the discount filter's switches, the methods choice\n", str_repeat('=', 70), "\n";
+echo "The storefront: every image's alt, the discount filter's switches, the methods choice\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
 $census = static function () use ($oracle, $p): array {
@@ -299,13 +285,6 @@ try {
 
         return (int) $row->id;
     };
-    $ids = static fn (array $rows): array => array_values(array_map(static fn (object $row): int => (int) $row->id, $rows));
-    $sorted = static function (array $values): array {
-        sort($values);
-
-        return $values;
-    };
-
     $c0 = $category('shelf', 0, 0);
     $c1 = $category('one', $c0, 1);
     $c2 = $category('two', $c0, 0);
@@ -321,72 +300,6 @@ try {
     $r2 = $discount(0);
     echo 'fixture ids: categories=' . implode(',', [$c0, $c1, $c2, $c3, $c4]) . ' manufacturers=' . implode(',', [$m1, $m2, $m3])
         . ' items=' . implode(',', [$p1, $p2, $p3]) . ' rules=' . implode(',', [$r1, $r2]) . " (inside the rolled-back transaction)\n";
-
-    // [SF1] Only featured in the three modules.
-    $modules = ['error' => null];
-
-    try {
-        $items = static fn (bool $featured, string $source = 'items'): array => $ids(AlfaItemsHelper::getItems(
-            params: new Registry(['bestsellers_cache' => 0]),
-            contextCategoryId: $c0,
-            scopeCategoryIds: [],
-            source: $source,
-            limit: 10,
-            ordering: 'a.id DESC',
-            labelIds: [],
-            featured: $featured,
-        ));
-        $modules['items'] = [$items(true), $items(false)];
-
-        // A module's tabs as the module reads them, its own cache off.
-        $tabParams = new Registry(['cache' => '0', 'bestsellers_cache' => 0, 'tabs' => [
-            ['source' => 'items', 'categories' => [$c0], 'featured' => '1', 'limit' => 10, 'ordering' => 'a.id DESC', 'show_link' => 1],
-            ['source' => 'items', 'categories' => [], 'featured' => '1', 'limit' => 4, 'ordering' => 'a.id DESC', 'show_link' => 1],
-            ['source' => 'items', 'categories' => [], 'featured' => '0', 'limit' => 4, 'ordering' => 'a.id DESC', 'show_link' => 1],
-        ]]);
-        $modules['tabs'] = array_map(
-            static fn (array $tab): array => [$tab['featured'], $tab['label'], str_contains(urldecode(html_entity_decode((string) $tab['link'])), 'filter[featured]=1')],
-            (new \ReflectionMethod(AlfaItemsHelper::class, 'groupDefinitions'))->invoke(null, $tabParams),
-        );
-        $groups = AlfaItemsHelper::getGroups(params: $tabParams, moduleId: 0);
-        $modules['firstTab'] = $ids((array) ($groups[0]['items'] ?? []));
-
-        // Best sellers among the featured products: every product the ranking names is featured.
-        $ranked = AlfaItemsHelper::queryBestSellerIds(days: 0, categoryIds: [], limit: 100, featured: true);
-        $modules['ranked'] = $ranked === [] ? [] : array_map('intval', $db->setQuery(
-            'SELECT id FROM ' . $db->quoteName('#__alfa_items') . ' WHERE featured <> 1 AND id IN (' . implode(',', array_map('intval', $ranked)) . ')',
-        )->loadColumn() ?: []);
-        $helperSource = text_of(first_file(JPATH_SITE . '/modules/mod_alfa_items/src/Helper/AlfaItemsHelper.php'));
-        $modules['rankedApart'] = [
-            str_contains($helperSource, "[\$days, \$categoryIds, \$wanted, \$featured],"),
-            str_contains($helperSource, "md5(serialize([\$days, \$categoryIds, \$wanted, \$featured])),"),
-            (bool) preg_match('/\$ordering,\s*\$labelIds,\s*\$featured,\s*\(int\) \$params->get\(\'bestsellers_days\', 90\),/', $helperSource),
-        ];
-
-        // The categories module: its first level, each with every category inside it.
-        CategoryHelper::clearCache();
-        $nodes = static function (array $settings) use ($c0): array {
-            $out = [];
-
-            foreach (AlfaCategoriesHelper::nodes(params: new Registry($settings + ['parent' => $c0, 'levels' => 2, 'open' => 'all']), currentId: 0) as $node) {
-                $out[(int) $node->id] = array_map(static fn (object $child): int => (int) $child->id, $node->children);
-            }
-
-            ksort($out);
-
-            return $out;
-        };
-        $modules['categories'] = [$nodes(['featured' => 1]), $nodes(['featured' => 0])];
-
-        // The manufacturers module: of all, or of the chosen ones.
-        $entries = static fn (array $settings): array => $sorted(array_map(
-            static fn (object $entry): int => (int) $entry->id,
-            AlfaManufacturersHelper::entries(new Registry($settings + ['manufacturers' => [$m1, $m2, $m3], 'ordering' => 'ordering'])),
-        ));
-        $modules['manufacturers'] = [$entries(['featured' => 1]), $entries(['featured' => 0]), $entries(['featured' => 1, 'manufacturers' => [$m2, $m3]])];
-    } catch (\Throwable $e) {
-        $modules['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
-    }
 
     // [SF3] The discount filter's two switches.
     $filter = ['error' => null];
@@ -490,7 +403,7 @@ try {
         $app->loadIdentity($operator);
     }
 
-    $result = ['ids' => compact('c0', 'c1', 'c2', 'c3', 'c4', 'm1', 'm2', 'm3', 'p1', 'p2', 'p3', 'r1', 'r2'), 'modules' => $modules, 'filter' => $filter];
+    $result = ['ids' => compact('c0', 'c1', 'c2', 'c3', 'c4', 'm1', 'm2', 'm3', 'p1', 'p2', 'p3', 'r1', 'r2'), 'filter' => $filter];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -505,43 +418,7 @@ if (isset($result['error'])) {
     check('the fixtures and the readings', $result, 'readings');
 } else {
     ['c0' => $c0, 'c1' => $c1, 'c2' => $c2, 'c3' => $c3, 'c4' => $c4, 'm1' => $m1, 'm2' => $m2, 'm3' => $m3, 'p1' => $p1, 'p2' => $p2, 'p3' => $p3, 'r1' => $r1, 'r2' => $r2] = $result['ids'];
-    $modules = $result['modules'];
     $filter = $result['filter'];
-
-    echo "\nonly featured in the modules\n";
-
-    if ($modules['error'] !== null) {
-        check('[SF1] ★ the modules read in this process', $modules['error'], null);
-    } else {
-        check('[SF1] ★ an items tab of a category: its featured products alone with Only featured (the newest first), every product without it',
-            $modules['items'], [[$p3, $p1], [$p3, $p2, $p1]]);
-        check('[SF1] ★ a tab keeps to the featured products, its View all link keeps the filter, and a tab of the whole catalogue with no label is named Featured',
-            $modules['tabs'], [
-                [true, 'SF category shelf ' . $run, true],
-                [true, Text::_('MOD_ALFA_ITEMS_TAB_FEATURED'), true],
-                [false, Text::_('MOD_ALFA_ITEMS_SOURCE_ITEMS'), false],
-            ]);
-        check('[SF1] the module\'s first tab, read through its own path, lists the featured products of its category', $modules['firstTab'], [$p3, $p1]);
-        check('[SF1] ★ the best sellers among the featured products name no product that is not featured, and their ranking and the tab\'s stored items are kept apart from the others',
-            [$modules['ranked'], $modules['rankedApart']], [[], [true, true, true]]);
-        check('[SF1] ★ the categories module: the featured categories at its first level, each with every category inside it; all of them without Only featured',
-            $modules['categories'], [[$c1 => [$c4], $c3 => []], [$c1 => [$c4], $c2 => [], $c3 => []]]);
-        check('[SF1] ★ the manufacturers module: the featured manufacturers, of all and of the chosen ones; all of them without Only featured',
-            $modules['manufacturers'], [[$m1, $m3], [$m1, $m2, $m3], [$m3]]);
-    }
-
-    $switch = ['radio', 'joomla.form.field.radio.switcher', '0', 'integer', ['0', '1']];
-    check('[SF1] each module\'s setting is a Joomla switch, No by default: the items tab, the categories module, the manufacturers module', [
-        field_of(first_file(JPATH_SITE . '/modules/mod_alfa_items/forms/tab.xml'), '//field[@name="featured"]'),
-        field_of(first_file(JPATH_SITE . '/modules/mod_alfa_categories/mod_alfa_categories.xml'), '//fieldset[@name="basic"]/field[@name="featured"]'),
-        field_of(first_file(JPATH_SITE . '/modules/mod_alfa_manufacturers/mod_alfa_manufacturers.xml'), '//fieldset[@name="basic"]/field[@name="featured"]'),
-    ], [$switch, $switch, $switch]);
-    $moduleKeys = static fn (string $module): array => keys_of(first_file(JPATH_SITE . '/language/en-GB/' . $module . '.ini', JPATH_SITE . '/modules/' . $module . '/language/en-GB/' . $module . '.ini'));
-    check('[SF1] every key of the setting is in the module\'s language file', [
-        array_values(array_diff(['MOD_ALFA_ITEMS_FEATURED_LBL', 'MOD_ALFA_ITEMS_FEATURED_DESC', 'MOD_ALFA_ITEMS_TAB_FEATURED'], $moduleKeys('mod_alfa_items'))),
-        array_values(array_diff(['MOD_ALFA_CATEGORIES_FEATURED_LBL', 'MOD_ALFA_CATEGORIES_FEATURED_DESC'], $moduleKeys('mod_alfa_categories'))),
-        array_values(array_diff(['MOD_ALFA_MANUFACTURERS_FEATURED_LBL', 'MOD_ALFA_MANUFACTURERS_FEATURED_DESC'], $moduleKeys('mod_alfa_manufacturers'))),
-    ], [[], [], []]);
 
     echo "\nthe discount filter's two switches\n";
 
