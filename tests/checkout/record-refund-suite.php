@@ -40,11 +40,13 @@
  * itself is proven by refund-reservation-suite.
  *
  * WHAT IT DRIVES. A stub gateway made by this suite (never shipped, never written to
- * disk: put into Joomla's booted-extension cache under the element 'p251bstub')
- * reports refunds on its own payment of a fixture order and reads the books the way a
- * real gateway does (a refund row of that payment under the provider's id ends the
- * report). Then the order screen's offer, the action page, the ledger's verbs, the
- * notice layout, the payment form's save and the REST settle verb are asked.
+ * disk: put into Joomla's booted-extension cache under the element 'p251bstub', and
+ * installed and enabled by a plugin row in this process's own copy of the extensions
+ * table, which the shop and every other process never see) reports refunds on its
+ * own payment of a fixture order and reads the books the way a real gateway does (a
+ * refund row of that payment under the provider's id ends the report). Then the order
+ * screen's offer, the action page, the ledger's verbs, the notice layout, the payment
+ * form's save and the REST settle verb are asked.
  *
  * Every arm that writes runs inside a transaction that is rolled back. The fixture
  * orders carry the leak census's mark (invfx-...@invalid) and are removed on every
@@ -86,7 +88,9 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/Delaye
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -99,6 +103,7 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\MVC\Controller\Exception\Save;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\ParameterType;
@@ -129,6 +134,11 @@ $app->loadIdentity(new User(0));
 
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
+
+// The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
+// (tests/harness/ProcessSeam.php).
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+ProcessSeam::engage($db, 'extensions');
 
 $pass = 0;
 $fail = 0;
@@ -460,6 +470,16 @@ $otherId = $payStandard($orderOther, 'S2');
 $stub = new P251bStubGateway(['name' => 'p251bstub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['p251bstub:alfa-payments'] = $stub;
+// The core asks a payment plugin only when it is installed and Joomla lists it as enabled for the request: the stub is
+// given its own row, enabled and public, named by its element, in this process's copy of the extensions table. The
+// list of enabled plugins this process already read is dropped and read again now, under the run's guest identity.
+ProcessSeam::insert('extensions', [
+    'package_id' => 0, 'name' => 'p251bstub', 'type' => 'plugin', 'element' => 'p251bstub', 'folder' => 'alfa-payments',
+    'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
+    'manifest_cache' => '{}', 'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+]);
+(new \ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
+PluginHelper::getPlugin('alfa-payments');
 
 $status = static fn (int $id): string => (string) $db->setQuery("SELECT transaction_status FROM `{$p}alfa_order_payments` WHERE id = {$id}")->loadResult();
 $refundRows = static fn (int $paymentId): array => $db->setQuery(
@@ -481,9 +501,10 @@ $check(
         [$status($standardId), $status($stubId), $status($creditId), $status($otherId)],
         (string) $db->setQuery("SELECT payment_method_type FROM `{$p}alfa_order_payments` WHERE id = {$stubId}")->loadResult(),
         $app->bootPlugin('p251bstub', 'alfa-payments') === $stub,
+        AlfaPluginHelper::get()->isAvailable(PluginId::from('alfa-payments', 'p251bstub')),
         PaymentLedger::refundableRemainder($stubId)->getAmount(),
     ],
-    [['completed', 'completed', 'completed', 'completed'], 'p251bstub', true, 20.0],
+    [['completed', 'completed', 'completed', 'completed'], 'p251bstub', true, true, 20.0],
 );
 
 $isolated = static function (callable $arm) use ($db) {
@@ -1474,6 +1495,7 @@ foreach ($after as $t => $count) {
 $check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[SH] no shop row was changed: the stub\'s plugin row lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrecord-refund: {$pass} passed, {$fail} failed\n";
 

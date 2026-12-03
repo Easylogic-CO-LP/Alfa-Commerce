@@ -83,6 +83,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
@@ -111,6 +112,11 @@ $app->loadIdentity(new User(0));
 
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
+
+// The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
+// (tests/harness/ProcessSeam.php).
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+ProcessSeam::engage($db, 'extensions');
 
 $pass = 0;
 $fail = 0;
@@ -409,6 +415,16 @@ if (!$ready) {
 $stub = new P262StubGateway(['name' => 'p262stub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments'] = $stub;
+// The core asks a payment plugin only when it is installed and Joomla lists it as enabled for the request: the stub is
+// given its own row, enabled and public, named by its element, in this process's copy of the extensions table. The
+// list of enabled plugins this process already read is dropped and read again now, under the run's guest identity.
+ProcessSeam::insert('extensions', [
+    'package_id' => 0, 'name' => 'p262stub', 'type' => 'plugin', 'element' => 'p262stub', 'folder' => 'alfa-payments',
+    'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
+    'manifest_cache' => '{}', 'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+]);
+(new \ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
+PluginHelper::getPlugin('alfa-payments');
 
 $money = static fn (string $amount, ?Currency $currency = null): Money => Money::of($amount, $currency ?? $shopCurrency);
 // A chargeback is booked by its dispute only. $lostDispute: the payment's own plugin tells core that the bank decided a
@@ -1455,6 +1471,7 @@ foreach ($after as $t => $count) {
 $check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
 $check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X4] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[SH] no shop row was changed: the stub\'s plugin row lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrefund-kept-word-matrix: {$pass} passed, {$fail} failed\n";
 
