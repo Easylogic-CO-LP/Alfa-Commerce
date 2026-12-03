@@ -1052,7 +1052,11 @@ $read = static function (array $w, float $deadline = 45.0): array {
 
     return ['error' => 'no answer within ' . $deadline . ' s'];
 };
-$spawn = static function () use ($workerFile, $read): ?array {
+// The database's names in a worker's words are never printed.
+$hidden = array_values(array_filter([(string) $app->get('user'), (string) $app->get('db'), (string) $app->get('host')], static fn (string $name): bool => $name !== ''));
+// A worker that does not start is closed at once and answers why: its own words when it could say them (its ready line
+// carries the error), else what the wait saw, with the binary and how the process ended.
+$spawn = static function () use ($workerFile, $read, $hidden): array|string {
     $log = (string) ini_get('error_log');
     $proc = proc_open(
         [PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=' . ($log !== '' ? $log : '/dev/null'), $workerFile],
@@ -1062,12 +1066,28 @@ $spawn = static function () use ($workerFile, $read): ?array {
     );
 
     if (!\is_resource($proc)) {
-        return null;
+        return 'proc_open did not start ' . PHP_BINARY;
     }
 
     $w = ['proc' => $proc, 'pipes' => $pipes];
+    $said = $read($w);
 
-    return ($read($w)['ready'] ?? false) === true ? $w : null;
+    if (($said['ready'] ?? false) === true) {
+        return $w;
+    }
+
+    $status = proc_get_status($proc);
+    @fclose($pipes[0]);
+    @fclose($pipes[1]);
+
+    if ($status['running']) {
+        proc_terminate($proc);
+    }
+
+    proc_close($proc);
+    $why = str_replace($hidden, '[hidden]', (string) ($said['error'] ?? 'no ready line'));
+
+    return $why . ' (' . PHP_BINARY . ', ' . ($status['running'] ? 'still running, stopped' : 'ended with ' . $status['exitcode']) . ')';
 };
 $send = static function (array $w, array $command): void {
     fwrite($w['pipes'][0], json_encode($command) . "\n");
@@ -1083,12 +1103,14 @@ $stop = static function (?array $w): void {
     @fclose($w['pipes'][1]);
     proc_close($w['proc']);
 };
-$workers = [$spawn(), $spawn(), $spawn()];
-$check('[RW0] the lock holder and the two delivering workers start (three processes, three connections)', \in_array(null, $workers, true), false);
+$started = [$spawn(), $spawn(), $spawn()];
+$notStarted = array_values(array_filter($started, '\is_string'));
+$check('[RW0] the lock holder and the two delivering workers start (three processes, three connections): why any did not', $notStarted, []);
 
-if (\in_array(null, $workers, true)) {
-    array_map($stop, $workers);
-    $workers = null;
+if ($notStarted === []) {
+    $workers = $started;
+} else {
+    array_map($stop, array_filter($started, '\is_array'));
 }
 
 // One round: the state built (committed), a third connection holds the order's lock, the two words queue behind it in
