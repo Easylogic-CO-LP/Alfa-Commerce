@@ -27,6 +27,8 @@ use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
@@ -612,9 +614,11 @@ class EmailService
      * @param string $destinationEmail Single recipient address.
      *
      *
-     * @throws RuntimeException When the order/status can't be loaded
-     *                          or the destination is missing; caller
-     *                          surfaces the message to the admin.
+     * @throws RefusedException When the destination is not an address, the order or the status cannot be read, or
+     *                          the recipient's e-mail has no parts: the screen shows its sentence, the REST API its
+     *                          status at its pointer.
+     * @throws \Joomla\CMS\Mail\Exception\MailDisabledException When the site's mail is off: the message was
+     *                          composed and the mailer refused it.
      *
      * @since  1.0.0
      */
@@ -628,25 +632,19 @@ class EmailService
         $recipient = $recipient === 'admin' ? 'admin' : 'customer';
 
         if ($destinationEmail === '' || !filter_var($destinationEmail, FILTER_VALIDATE_EMAIL)) {
-            throw new RuntimeException(
-                Text::_('COM_ALFA_ORDEREMAIL_TEST_INVALID_EMAIL'),
-            );
+            throw RefusedException::invalid(code: 'invalid_email', sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_INVALID_EMAIL'), pointer: '/destination');
         }
 
         $order = self::loadOrder(orderId: $orderId);
 
         if ($order === null) {
-            throw new RuntimeException(
-                Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_ORDER_NOT_FOUND', $orderId),
-            );
+            throw RefusedException::invalid(code: 'order_not_found', sentence: Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_ORDER_NOT_FOUND', $orderId), pointer: '/order_id');
         }
 
         $status = self::loadStatusForLanguage(statusId: $statusId, langTag: $langTag);
 
         if ($status === null) {
-            throw new RuntimeException(
-                Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND', $statusId),
-            );
+            throw new RefusedException(new Refusal(code: 'status_not_found', sentence: Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND', $statusId), status: Refusal::NOT_FOUND));
         }
 
         $positions = self::decodePositions(
@@ -656,9 +654,7 @@ class EmailService
         );
 
         if (empty($positions)) {
-            throw new RuntimeException(
-                Text::_('COM_ALFA_ORDEREMAIL_TEST_NO_CONTENT'),
-            );
+            throw RefusedException::conflict(code: 'no_content', sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_NO_CONTENT'), pointer: '/recipient');
         }
 
         $tokens = self::buildTokens(order: $order, status: $status, langTag: $langTag);

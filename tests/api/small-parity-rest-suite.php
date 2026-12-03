@@ -22,6 +22,13 @@
  *   [SP3]  ★ gap 17, an order status's Documents and Emails tabs: written by PATCH (the rules, the switches, the
  *          layouts, a language's e-mail parts) and read back; a PATCH of one part keeps the others; parts of a
  *          language the shop does not have refused (422), nothing saved
+ *   [SP4]  ★ gap 18, the order status form's e-mail tools: Preview draws the run's status's customer e-mail with its
+ *          parts (200, html); a recipient that is not one refused (400). Send test, mail off in the request's process
+ *          (MailOff, carried to it by the harness): the message for the newest order is composed and the mailer
+ *          refuses it, 409 mail_off with Joomla's sentence; an address that is not one and an order id that is not
+ *          one refused at their pointers (422); the staff's e-mail, which has no parts, refused (409 at /recipient).
+ *          Nothing is sent: the destination is test@easylogic.gr all the same
+ *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
  *
@@ -55,6 +62,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.p
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
@@ -291,6 +299,50 @@ try {
     check('[SP3] ★ a PATCH of one part keeps the others; a language the shop does not have, or parts without a language, refused (422)', [
         $onePart['status'], $attributes($ask('GET', $statusRoute))['email_positions_customer'][$defaultTag] ?? 'absent', $foreign['status'], $flat['status'],
     ], [200, ['subject' => $run . ' changed', 'intro' => '<p>' . $run . ' intro</p>'], 422, 422]);
+
+    // [SP4] The run's status's e-mail tools.
+    $previewTag = str_replace('_', '-', $defaultTag);
+    $preview = $ask('GET', $statusRoute . '/email-preview?recipient=customer&lang=' . rawurlencode($previewTag));
+    $badPreview = $ask('GET', $statusRoute . '/email-preview?recipient=nobody');
+    check('[SP4] ★ Preview draws the customer\'s e-mail with the run\'s parts; a recipient that is not one refused (400)', [
+        $preview['status'], str_contains((string) ($attributes($preview)['html'] ?? ''), $run . ' intro'), $attributes($preview)['recipient'] ?? '', $badPreview['status'],
+    ], [200, true, 'customer', 400]);
+
+    $newest = (int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_orders`")->loadResult();
+
+    if ($newest > 0) {
+        $testRoute = $statusRoute . '/test-email';
+        $offline = $ask('POST', $testRoute, ['order_id' => $newest, 'destination' => 'test@easylogic.gr', 'recipient' => 'customer', 'lang' => $previewTag]);
+        $badAddress = $ask('POST', $testRoute, ['order_id' => $newest, 'destination' => 'not an address']);
+        $badOrder = $ask('POST', $testRoute, ['order_id' => 'x', 'destination' => 'test@easylogic.gr']);
+        $noParts = $ask('POST', $testRoute, ['order_id' => $newest, 'destination' => 'test@easylogic.gr', 'recipient' => 'admin']);
+        check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
+            $errors($offline), ApiCall::errorTitle($offline) !== '', $errors($badAddress), $errors($badOrder), $errors($noParts),
+        ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['409 /recipient']]);
+    } else {
+        echo "  note [SP4] the shop has no order; Send test is not run\n";
+    }
+
+    // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
+    $want = [
+        'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
+        'POST v1/alfa/orderstatuses/:id/test-email' => ['orderstatuses.testEmail', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
+    ];
+    $routed = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        foreach ($entry['route']->getMethods() as $method) {
+            $key = $method . ' ' . $entry['route']->getPattern();
+
+            if (\array_key_exists($key, $want)) {
+                $routed[$key] = [(string) $entry['route']->getController(), $entry['access']?->permissions];
+            }
+        }
+    }
+
+    ksort($routed);
+    ksort($want);
+    check('[SP0] every route the suite drives is routed to its task, asking what its screen asks', $routed, $want);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 } finally {
