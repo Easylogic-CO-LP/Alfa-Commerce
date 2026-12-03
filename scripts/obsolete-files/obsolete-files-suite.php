@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Obsolete files suite: every file the last release installed is installed by this release too, or listed for the
- * update to remove.
+ * Obsolete files suite: every file the last release installed is installed by this release too, listed for the
+ * update to remove, or a file of a module that left the package.
  *
  * Joomla copies a release's folders over the old ones and never deletes a file a newer release dropped. script.php
  * removes the files OBSOLETE_FILES and OBSOLETE_LANGUAGE_FILES name, while their content is one a release installed;
@@ -12,11 +12,19 @@
  * PackageHelper::enumerateFromPackage(), the mapping the integrity check uses: the component's administrator, site and
  * API folders, its media, and the plugins and modules its manifest bundles.
  *
- *   OF0  the judge itself: a file the base installs and the head does not is reported unless a list names it
+ * A module the base's manifest bundles and the head's does not has left the package. The update installs and updates the
+ * modules the package carries and touches no other: a site that has such a module keeps it as it is, its files are
+ * its own, never obsolete, and no list may name them.
+ *
+ *   OF0  the judge itself: a file the base installs and the head does not is reported unless a list names it or it is
+ *        a file of a module that left the package
  *   OF1  both trees were read, each with files of the component, its media, its plugins and its modules
- *   OF2  every file the base installs is installed by the head, or listed in OBSOLETE_FILES or OBSOLETE_LANGUAGE_FILES
+ *   OF2  every file the base installs is installed by the head, listed in OBSOLETE_FILES or OBSOLETE_LANGUAGE_FILES, or
+ *        a file of a module that left the package
  *   OF3  a listed file the base installs lists the base's copy (PackageHelper::contentHash()), so the update removes it
  *   OF4  no listed file is one the head installs
+ *   OF5  no list (OBSOLETE_FILES, OBSOLETE_FOLDERS, OBSOLETE_LANGUAGE_FILES) names a file or a folder of a module that
+ *        left the package, so the update deletes none of it
  *
  * Reads files and git only: no Joomla, no database; the base is unpacked in the system temp folder and removed.
  *
@@ -81,15 +89,37 @@ $constant = static function (string $source, string $name): array {
 };
 
 /**
- * The files the base installs that the head does not install and no list names.
+ * The files the base installs that the head does not install, no list names and no module that left the package owns.
  *
  * @param array<string, string|false> $baseFiles Installed path => content hash, of the base.
  * @param array<string, string|false> $headFiles Installed path => content hash, of the head.
  * @param array<string, true> $listed The paths the lists name.
+ * @param array<string, true> $left The paths of the files of the modules that left the package.
  *
  * @return string[]
  */
-$dropped = static fn (array $baseFiles, array $headFiles, array $listed): array => array_keys(array_diff_key($baseFiles, $headFiles, $listed));
+$dropped = static fn (array $baseFiles, array $headFiles, array $listed, array $left = []): array => array_keys(array_diff_key($baseFiles, $headFiles, $listed, $left));
+
+/**
+ * The modules a package tree's manifest bundles, by element.
+ *
+ * @return string[]
+ */
+$bundledModules = static function (string $tree): array {
+    $manifest = simplexml_load_file($tree . '/alfa.xml');
+
+    if ($manifest === false) {
+        throw new RuntimeException('The manifest of ' . $tree . ' could not be read.');
+    }
+
+    $modules = [];
+
+    foreach ($manifest->modules->module ?? [] as $module) {
+        $modules[] = (string) $module['module'];
+    }
+
+    return $modules;
+};
 
 /**
  * The files a package tree installs, by installed path, with each one's content hash.
@@ -108,6 +138,23 @@ $installed = static function (string $tree): array {
     return $files;
 };
 
+/**
+ * The files a package tree installs for one module, by installed path: its code, its media and its language files.
+ *
+ * @return array<string, true>
+ */
+$moduleFiles = static function (string $tree, string $module): array {
+    $files = [];
+
+    foreach (PackageHelper::enumerateFromPackage(packageRoot: $tree) as $path => $entry) {
+        if (str_starts_with($entry['repo'], 'modules/' . $module . '/')) {
+            $files[$path] = true;
+        }
+    }
+
+    return $files;
+};
+
 echo "Obsolete files: the base {$base} against this checkout\n";
 
 $work = sys_get_temp_dir() . '/alfa-obsolete-' . bin2hex(random_bytes(4));
@@ -121,6 +168,11 @@ try {
     }
 
     $baseFiles = $installed($work);
+    $leftByModule = [];
+
+    foreach (array_diff($bundledModules($work), $bundledModules($root)) as $module) {
+        $leftByModule[$module] = $moduleFiles($work, $module);
+    }
 } finally {
     exec('rm -rf ' . escapeshellarg($work));
 }
@@ -136,16 +188,26 @@ foreach ($constant($script, 'OBSOLETE_FILES') as $release) {
 }
 
 $languageFiles = $constant($script, 'OBSOLETE_LANGUAGE_FILES');
-$listed = array_fill_keys(array_merge(array_keys($obsolete), array_map('strval', array_keys($languageFiles))), true);
+$languagePaths = [];
+
+foreach ($languageFiles as $release) {
+    foreach (array_keys((array) $release) as $path) {
+        $languagePaths[] = (string) $path;
+    }
+}
+
+$listed = array_fill_keys(array_merge(array_keys($obsolete), $languagePaths), true);
+$left = $leftByModule === [] ? [] : array_merge(...array_values($leftByModule));
 
 // OF0: the judge, on files of its own.
 $check(
-    'OF0 the judge reports a file the base installs and the head does not, unless a list names it',
+    'OF0 the judge reports a file the base installs and the head does not, unless a list names it or a module that left owns it',
     [
         $dropped(['a/kept.php' => 'h1', 'a/gone.php' => 'h2'], ['a/kept.php' => 'h1'], []),
         $dropped(['a/kept.php' => 'h1', 'a/gone.php' => 'h2'], ['a/kept.php' => 'h1'], ['a/gone.php' => true]),
+        $dropped(['a/kept.php' => 'h1', 'a/gone.php' => 'h2'], ['a/kept.php' => 'h1'], [], ['a/gone.php' => true]),
     ],
-    [['a/gone.php'], []],
+    [['a/gone.php'], [], []],
 );
 
 // OF1: both trees were read whole.
@@ -161,8 +223,8 @@ $check('OF1 the base and the head were read: the component, its media, its plugi
     [$areas($baseFiles), $areas($headFiles)], [array_fill(0, 6, true), array_fill(0, 6, true)]);
 
 // OF2: nothing the base installs is left behind unlisted.
-$check('OF2 every file the base installs is installed by the head or listed for the update to remove',
-    $dropped($baseFiles, $headFiles, $listed), []);
+$check('OF2 every file the base installs is installed by the head, listed for the update to remove, or a module\'s that left',
+    $dropped($baseFiles, $headFiles, $listed, $left), []);
 
 // OF3: the update removes what the base installed.
 $unremovable = [];
@@ -177,6 +239,31 @@ $check('OF3 every listed file the base installs lists the base\'s copy among its
 
 // OF4: a listed file is one the head no longer installs.
 $check('OF4 no listed file is one the head installs', array_keys(array_intersect_key($listed, $headFiles)), []);
+
+// OF5: nothing of a module that left the package is listed, so the update deletes none of it.
+$folders = [];
+
+foreach ($constant($script, 'OBSOLETE_FOLDERS') as $release) {
+    foreach ((array) $release as $folder) {
+        $folders[] = (string) $folder;
+    }
+}
+
+$owned = static fn (string $path, string $module): bool => isset($leftByModule[$module][$path])
+    || str_starts_with($path . '/', 'modules/' . $module . '/')
+    || str_starts_with($path . '/', 'media/' . $module . '/')
+    || preg_match('#^(?:administrator/)?language/[^/]+/(?:[^/.]+\\.)?' . preg_quote($module, '#') . '(?:\\.sys)?\\.ini$#', $path) === 1;
+$named = [];
+
+foreach (array_keys($leftByModule) as $module) {
+    foreach ([...array_keys($listed), ...$folders] as $path) {
+        if ($owned($path, $module)) {
+            $named[] = $path;
+        }
+    }
+}
+
+$check('OF5 no list names a file or a folder of a module that left the package (' . implode(', ', array_keys($leftByModule)) . ')', $named, []);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

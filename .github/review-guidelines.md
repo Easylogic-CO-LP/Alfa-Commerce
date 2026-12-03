@@ -73,7 +73,7 @@ Alfa-Commerce/
 │   ├── mod_alfa_cart/           # Shopping cart widget module
 │   ├── mod_alfa_search/         # Product search module
 │   ├── mod_alfa_filters/        # Catalogue filters module
-│   ├── mod_alfa_items/          # Product lists module (latest, on sale, best sellers, recently viewed)
+│   ├── mod_alfa_catalog/        # Products, categories or manufacturers, as a grid, a slider or a list, in tabs
 │   └── mod_easy_articles/       # Article lists module
 │
 ├── media/com_alfa/              # Static assets

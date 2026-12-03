@@ -16,7 +16,7 @@ defined('_JEXEC') or die;
 
 /**
  * The visitor's recently viewed products: a session-held list of item ids, most
- * recent first, written by the product page and read by the items module.
+ * recent first, written by the product page and read by the catalogue module.
  *
  * Session-scoped like the pricing context: it follows the browsing session and
  * holds nothing but ids. Visibility is never decided here: whoever displays the

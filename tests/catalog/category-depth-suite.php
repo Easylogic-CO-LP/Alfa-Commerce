@@ -9,8 +9,8 @@
  *   CD2  ★ the tree under it holds every level;
  *   CD3  ★ a display depth (a module's levels) trims what is returned and nothing else: three levels asked, three
  *        returned, the full tree still every level;
- *   CD4  the listing (a category's products with its subcategories), the router and the items module read every
- *        level: none of them names a depth.
+ *   CD4  the listing (a category's products with its subcategories) and the router read every level: neither names
+ *        a depth.
  *
  * Disposable categories of this run's own inside one transaction that is rolled back; the category cache is cleaned
  * after, so no tree of this run is served later.
@@ -129,7 +129,6 @@ echo "CD4 the readers\n";
 $sources = [
     'the listing' => JPATH_ROOT . '/components/com_alfa/src/Model/ItemsModel.php',
     'the router' => JPATH_ROOT . '/components/com_alfa/src/Service/Router.php',
-    'the items module' => JPATH_ROOT . '/modules/mod_alfa_items/src/Helper/AlfaItemsHelper.php',
 ];
 
 foreach ($sources as $what => $file) {

@@ -1307,8 +1307,8 @@ class ItemsModel extends UrlListModel
      * Declare the listing context of a programmatic listing (`ignore_request`):
      * the category whose layouts and links every row inherits, and the category
      * axis of the query. The request path derives it from the route; a caller
-     * that scopes a listing to one category (the items module's per-category
-     * tabs) declares it here. Descendants follow the include_subcategories
+     * that scopes a listing to one category (a catalogue module's tab of one
+     * category) declares it here. Descendants follow the include_subcategories
      * setting, exactly as on a category page.
      *
      * @param int $categoryId The category id (0 = no context: a mixed listing).
