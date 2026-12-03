@@ -53,6 +53,9 @@
  *          read back with the check
  *   [CP14] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it held,
  *          read on a second connection
+ *   [CP15] ★ Location names each record a write created at its address as before (http://localhost/api/index.php/ and
+ *          its route): a category and a product made by the create, Save as Copy, a download, a field value made over
+ *          REST, a combination made over REST of that value
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/catalog-parity-rest-suite.php
  *
@@ -690,6 +693,29 @@ try {
         [$checked['status'], isset($attributes($checked)['check']['computed_at'])],
         [$readBack['status'], isset($attributes($readBack)['check']['computed_at'])],
     ], [[200, null, true], [200, true], [200, true]]);
+
+    // [CP15] Location names each record a write created at its address, in the form the request was made in. ApiCall's
+    // worker calls http://localhost/api/index.php/, the address the hand-built copies gave (Uri::root() under its
+    // live_site, then api/index.php/), so each is as it was.
+    $valueMade = $ask('POST', 'v1/alfa/itemfields/' . $fid . '/values', $named('L'));
+    $valueId = (int) ($valueMade['json']['data']['id'] ?? 0);
+
+    if ($valueId > 0) {
+        $owned['values'][] = $valueId;
+    }
+
+    $variantMade = $ask('POST', $route . '/combinations', ['values' => [(string) $fid => $valueId]]);
+    $variantId = (int) ($variantMade['json']['data']['id'] ?? 0);
+    $located = static fn (array $answer): string => (string) ($answer['headers']['location'] ?? '');
+    $apiRoot = 'http://localhost/api/index.php/';
+    check('[CP15] ★ each record a write created is named at its address, as before: a category and a product (the create), Save as Copy, a download, a field value, a combination', [
+        $located($first), $located($made), $located($copy), $located($upload),
+        [$valueMade['status'], $located($valueMade)], [$variantMade['status'], $located($variantMade)],
+    ], [
+        $apiRoot . 'v1/alfa/categories/' . $cat, $apiRoot . 'v1/alfa/items/' . $item, $apiRoot . 'v1/alfa/items/' . $copyId,
+        $apiRoot . 'v1/alfa/items/' . $item . '/downloads/' . $downloadId,
+        [201, $apiRoot . 'v1/alfa/itemfields/' . $fid . '/values/' . $valueId], [201, $apiRoot . 'v1/alfa/items/' . $item . '/combinations/' . $variantId],
+    ]);
 } catch (\Throwable $e) {
     check('[CP0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 } finally {

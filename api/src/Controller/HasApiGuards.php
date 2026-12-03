@@ -30,7 +30,6 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\MVC\Model\AdminModel;
 use Joomla\CMS\MVC\Model\FormModel;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Uri\Uri;
 use Joomla\String\StringHelper;
 use RuntimeException;
 
@@ -417,7 +416,7 @@ trait HasApiGuards
         $this->displayItem($recordId);
 
         $this->app->setHeader('status', '201', true);
-        $this->app->setHeader('Location', rtrim(Uri::current(), '/') . '/' . $recordId, true);
+        $this->createdAt(route: $this->requestRoute() . '/' . $recordId);
     }
 
     /**

@@ -16,8 +16,11 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Joomla\CMS\Document\JsonapiDocument;
+use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Controller\Exception\Save;
+use Joomla\CMS\Router\ApiRouter;
 use Joomla\CMS\Serializer\JoomlaSerializer;
+use Joomla\CMS\Uri\Uri;
 use Joomla\Input\Input;
 use Tobscure\JsonApi\Collection;
 use Tobscure\JsonApi\Resource;
@@ -206,6 +209,34 @@ trait AnswersFromServices
         }
 
         $this->app->setHeader('status', (string) $status, true);
+    }
+
+    /**
+     * Name the record the request created in Location, at its address in the form the request was made in: the
+     * request's own address with its route put in place of the request's (a client that called api/index.php/v1/... is
+     * answered api/index.php/v1/..., one behind a rewrite that leaves index.php out is answered without it). The one way
+     * an answer names a record it created.
+     *
+     * @param string $route The record's route: v1/alfa/items/12, v1/alfa/items/12/options/40.
+     *
+     * @since  2.3.0
+     */
+    protected function createdAt(string $route): void
+    {
+        $address = rtrim(Uri::current(), '/');
+        $root = substr($address, 0, \strlen($address) - \strlen($this->requestRoute()));
+
+        $this->app->setHeader('Location', $root . ltrim($route, '/'), true);
+    }
+
+    /**
+     * The route the request was made to, as the API's router read it: v1/alfa/items/12/copy.
+     *
+     * @since  2.3.0
+     */
+    protected function requestRoute(): string
+    {
+        return trim(Factory::getContainer()->get(ApiRouter::class)->getRoutePath(), '/');
     }
 
     /**

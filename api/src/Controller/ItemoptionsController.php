@@ -21,7 +21,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 
 /**
@@ -193,7 +192,7 @@ class ItemoptionsController extends ApiController
         $this->answer(data: $this->requireOption(itemId: $itemId, valueId: $valueId), status: $creating ? 201 : 200, warnings: $warnings);
 
         if ($creating) {
-            $this->app->setHeader('Location', Uri::root() . 'api/index.php/v1/alfa/items/' . $itemId . '/options/' . $valueId, true);
+            $this->createdAt(route: 'v1/alfa/items/' . $itemId . '/options/' . $valueId);
         }
 
         return $this;

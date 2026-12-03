@@ -325,7 +325,7 @@ class CombinationsController extends ApiController
         $this->answer(data: (array) CombinationReader::one(itemId: $itemId, combinationId: $result->id), status: $creating ? 201 : 200, warnings: $warnings);
 
         if ($creating) {
-            $this->app->setHeader('Location', Uri::root() . 'api/index.php/v1/alfa/items/' . $itemId . '/combinations/' . $result->id, true);
+            $this->createdAt(route: 'v1/alfa/items/' . $itemId . '/combinations/' . $result->id);
         }
 
         return $this;
