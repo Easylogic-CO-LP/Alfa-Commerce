@@ -502,7 +502,9 @@ try {
     ], [2, $imagesOf($item, false), [], $originalImages]);
 
     // The form's Save as Copy, run by the item screen's controller as the form posts it: the original as its form loads
-    // it, its images as the form's tiles by the original's row ids, the task save2copy with the original's id.
+    // it, its images as the form's tiles by the original's row ids, the task save2copy with the original's id. The
+    // request carries the task as Joomla's dispatcher leaves it (item.save2copy split, task save2copy): the models read
+    // a copy off it, as Joomla's own do.
     $reader = $factory->createModel('Item', 'Administrator', ['ignore_request' => true]);
     $loaded = $reader->getItem($item);
     $tiles = [];
@@ -521,6 +523,7 @@ try {
         $input->post->set($token, '1');
         $input->post->set('jform', $post);
         $input->set('id', $id);
+        $input->set('task', $task);
         $controller = $factory->createController('Item', 'Administrator', [], $app, $input);
 
         try {
@@ -532,6 +535,7 @@ try {
             $input->post->set($token, null);
             $input->post->set('jform', null);
             $input->set('id', null);
+            $input->set('task', null);
             $app->loadIdentity(new User(0));
         }
 
