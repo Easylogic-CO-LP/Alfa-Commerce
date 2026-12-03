@@ -30,6 +30,10 @@
  *         view=manufacturer&id=3, with no filter, its words, title and new tab as every link's. ★ The link under a
  *         manufacturer's products, as the shop writes it (TextTokens::manufacturerFilters() and address()), is the
  *         window's address of all the products filtered by that manufacturer, with the same filters and sort.
+ *   [EW10] ★ a product's or a combination's Card: every part ticked and linked is the shop's card, {aitem 12} or
+ *         {aitem 12 variant=17}; fewer ticks put the parts with show=, link=0 when Links to the product is unticked,
+ *         nothing with none; the shop's reader reads each as written. A combination's Link: the product's address
+ *         with each field's value, sel[5]=12, escaped in the text, read by PHP as the product page reads its choice.
  *
  *   node tests/content/editor-window-output.test.mjs        (from the repository, or from the site's com_alfa folder
  *                                                             with the path to the media script as the argument)
@@ -260,5 +264,34 @@ check('[EW9] ★ the link under a manufacturer\'s products, as the shop writes i
     makerShop, makerAsked.map(([id, chosen, order]) => w.categoryAddress('all', [{ name: 'manufacturer', param: 'filter[manufacturer][]', value: String(id) }, ...chosen], order ? sorts[order] : '')));
 check('[EW9] the link in the text, its words, title and new tab as every link\'s', w.link(w.manufacturerAddress(3), 'Brembo & co', 'Our "brakes"', true),
     '<a href="index.php?option=com_alfa&amp;view=manufacturer&amp;id=3" title="Our &quot;brakes&quot;" target="_blank" rel="noopener">Brembo &amp; co</a>');
+// [EW10] A product's or a combination's Card, and a combination's Link.
+const every = ['image', 'name', 'sku', 'price', 'button'];
+check('[EW10] ★ Card with every part ticked and linked is the shop\'s card: {aitem 12}, a combination\'s {aitem 12 variant=17}', [
+    w.productCard(12, every, 0, true),
+    w.productCard(12, [...every].reverse(), 17, true),
+], ['{aitem 12}', '{aitem 12 variant=17}']);
+check('[EW10] ★ Card with fewer ticks puts the parts ticked with show=, in the card\'s order, a combination\'s with variant=', [
+    w.productCard(12, ['name', 'image'], 0, true),
+    w.productCard(12, ['price', 'name', 'sku', 'image'], 17, true),
+], ['{aitem 12 show=image,name}', '{aitem 12 show=image,name,sku,price variant=17}']);
+check('[EW10] ★ Links to the product unticked is link=0, even with every part ticked; nothing ticked puts nothing', [
+    w.productCard(12, every, 0, false),
+    w.productCard(12, ['name'], 17, false),
+    w.productCard(12, [], 0, true),
+], ['{aitem 12 show=image,name,sku,price,button link=0}', '{aitem 12 show=name variant=17 link=0}', '']);
+const cardsRead = catalog === undefined ? null : shopReads([w.productCard(12, every, 0, true), w.productCard(12, every, 17, true), w.productCard(12, every, 17, false)]);
+check('[EW10] ★ the shop reads every Card the window writes: the whole card (no parts), on the combination, the parts without the link',
+    cardsRead, [[12, 0, [], '1'], [12, 17, [], '1'], [12, 17, every, '0']]);
+const productHref = 'index.php?option=com_alfa&view=item&id=12&category_id=3';
+const comboHref = w.variantAddress(productHref, { 7: 33, 5: '12', 9: 0 });
+check('[EW10] ★ a combination\'s Link opens the product\'s page on it: each field\'s value, sel[5]=12, by field number, a value of 0 left out',
+    [comboHref, w.variantAddress(productHref, {}), w.variantAddress(productHref)],
+    [productHref + '&sel[5]=12&sel[7]=33', productHref, productHref]);
+check('[EW10] ★ and the link in the text, every & escaped', w.link(comboHref, 'Grey pads', '', false),
+    '<a href="index.php?option=com_alfa&amp;view=item&amp;id=12&amp;category_id=3&amp;sel[5]=12&amp;sel[7]=33">Grey pads</a>');
+const selRead = JSON.parse(execFileSync(process.env.PHP || 'php', ['-r', 'parse_str((string) parse_url(stream_get_contents(STDIN), PHP_URL_QUERY), $q); echo json_encode([$q["id"] ?? null, $q["sel"] ?? null]);'],
+    { input: comboHref, encoding: 'utf8' }));
+check('[EW10] ★ PHP reads that address\'s choice as the product page reads its request (sel by field number)', selRead, ['12', { 5: '12', 7: '33' }]);
+
 console.log("\neditor window output: " + pass + ' passed, ' + fail + ' failed');
 process.exit(fail === 0 ? 0 : 1);

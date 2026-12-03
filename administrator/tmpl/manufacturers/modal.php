@@ -8,22 +8,22 @@
  *
  * The Manufacturers tab of the editor's Alfa Commerce window. On its list, the manufacturers with the list's own
  * search, ordering and pages, kept apart from the manufacturers screen's (modal=1); published and unpublished ones are
- * listed, as on that screen, each with its logo. A manufacturer is ticked, or several, and Show says what the text
- * holds:
+ * listed, as on that screen, each with its logo. A manufacturer is ticked, or several, and its settings open in the
+ * window's bar at the bottom (editorwindow.choices, as the Categories tab's), the list keeping its place: the ticked
+ * ones as chips, and Show, what the text holds:
  *
- *   Manufacturer card  {amanufacturer 3}, several ticked {amanufacturer 3,5} in the order ticked; Logo unticked logo=0,
- *                      Name unticked name=0;
- *   Its products       {amanufacturer 3 show=products}, How many count=4, the sort order=price, no link to the list of
- *                      its products after them link=0;
- *   Link               a plain link to the manufacturer's page, index.php?option=com_alfa&view=manufacturer&id=3, with
- *                      the words, title and tab of the Link panel. The manufacturer's page reads no filter from its
- *                      address, so the link takes none.
+ *   Card      {amanufacturer 3}, several ticked {amanufacturer 3,5} in the order ticked; Logo unticked logo=0, Name
+ *             unticked name=0;
+ *   Products  {amanufacturer 3 show=products}, How many count=4, the sort order=price, Link after them No link=0;
+ *   Link      a plain link to the manufacturer's page, index.php?option=com_alfa&view=manufacturer&id=3, with the
+ *             words, title and tab of the Link panel. The manufacturer's page reads no filter from its address, so the
+ *             link takes none.
  *
- * Its products and Link take one manufacturer: while one of them is chosen a tick replaces the one before. With one
- * manufacturer ticked for Its products, Filters opens the Filters page (filters=3): the choices a shopper has on the
- * list of its products (the layout editorwindow.filters), written into the variable (on_sale=1 price_max=50). The ticks
+ * Products and Link take one manufacturer: while one of them is chosen a tick replaces the one before. With one
+ * manufacturer ticked for Products, Filters opens the Filters page (filters=3): the choices a shopper has on the list
+ * of its products (the layout editorwindow.filters), written into the variable (on_sale=1 price_max=50). The ticks
  * and choices are kept by the window's script (editor-window.js) across the list's pages and the Filters page, and
- * every choice is written into "Will put in the text:".
+ * every choice is written into "Will put in the text:". Each option's worked example sits behind its "?".
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Manufacturers\HtmlView $this
  */
@@ -37,14 +37,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 
-$this->getDocument()->getWebAssetManager()
-    ->useScript('core')
-    ->useScript('com_alfa.editor-window');
-
-foreach (['TICK_MANUFACTURER', 'MANUFACTURER_PARTS_NONE'] as $key) {
-    Text::script('COM_ALFA_EDITOR_WINDOW_' . $key);
-}
-
 $layouts = ['component' => 'com_alfa', 'client' => 1];
 $onFilters = $this->filtersFor > 0;
 
@@ -52,86 +44,44 @@ $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn = $this->escape($this->state->get('list.direction'));
 $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2 => 'icon-archive'];
 $shows = $onFilters
-    ? ['products' => 'SHOW_MANUFACTURER_PRODUCTS']
-    : ['card' => 'SHOW_MANUFACTURER_CARD', 'products' => 'SHOW_MANUFACTURER_PRODUCTS', 'link' => 'SHOW_LINK'];
+    ? ['products' => 'SHOW_PRODUCTS']
+    : ['card' => 'SHOW_CARD', 'products' => 'SHOW_PRODUCTS', 'link' => 'SHOW_LINK'];
 $root = ' data-ew data-ew-editor="' . $this->escape($this->window->editor) . '"'
     . ($onFilters ? ' data-ew-manufacturer-filters-for="' . $this->filtersFor . '" data-ew-manufacturer-filters-name="' . $this->escape($this->filtersName) . '"' : '');
+$help = static fn (string $line, string $more, string $about): string => LayoutHelper::render('editorwindow.help', ['line' => $line, 'more' => $more, 'about' => $about], null, $layouts);
+$settings = LayoutHelper::render('editorwindow.choices', [
+    'filters' => $onFilters,
+    'shows' => array_map(static fn (string $key): string => Text::_('COM_ALFA_EDITOR_WINDOW_' . $key), $shows),
+    'ticks' => $onFilters ? [] : [
+        ['option' => 'logo', 'text' => Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_LOGO'), 'checked' => true],
+        ['option' => 'name', 'text' => Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_NAME'), 'checked' => true],
+    ],
+    'ticksFor' => 'card',
+    'ticksHelp' => Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_CARD_DESC'),
+    'countDefault' => ProductCards::CATEGORY_COUNT,
+    'countMax' => ProductCards::CATEGORY_COUNT_MAX,
+    'sorts' => array_map(static fn (array $sort): array => ['label' => $sort['label'], 'ordering' => ''], $this->sorts()),
+    'sortOwn' => Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_SORT_OWN'),
+    'sortHelp' => Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_SORT_DESC'),
+    'sortFor' => 'products',
+    'linkAfterHelp' => Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_LINK_AFTER_DESC'),
+    'filtersGo' => !$onFilters,
+    'filtersGoFor' => 'products',
+    'filtersGoHelp' => Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_FILTERS_GO_DESC'),
+], null, $layouts) . ($onFilters ? '' : LayoutHelper::render('editorwindow.link', [], null, $layouts));
 ?>
 <div class="container-popup"<?php echo $root; ?>>
     <?php echo LayoutHelper::render('editorwindow.tabs', ['tabs' => $this->windowTabs, 'active' => EditorWindow::TAB_MANUFACTURERS], null, $layouts); ?>
 
     <?php if ($onFilters) : ?>
-        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
             <h2 class="h5 mb-0"><?php echo Text::sprintf('COM_ALFA_EDITOR_WINDOW_FILTERS_OF', $this->escape($this->filtersName)); ?></h2>
-            <a class="btn btn-secondary btn-sm" href="<?php echo Route::_($this->window->manufacturers()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_MANUFACTURERS'); ?></a>
+            <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_($this->window->manufacturers()); ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_BACK_TO_MANUFACTURERS'); ?></a>
         </div>
-        <p class="small"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_FILTERS_DESC'); ?></p>
+        <div class="mb-2"><?php echo $help(Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_FILTERS_LINE'), Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_FILTERS_DESC'), Text::_('COM_ALFA_EDITOR_WINDOW_FILTERS_GO')); ?></div>
     <?php else : ?>
-        <p class="small"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURERS_HELP'); ?></p>
+        <div class="mb-2"><?php echo $help(Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURERS_LINE'), Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURERS_HELP'), Text::_('COM_ALFA_EDITOR_WINDOW_TAB_MANUFACTURERS')); ?></div>
     <?php endif; ?>
-
-    <div class="border rounded p-2 mb-3">
-        <?php if (!$onFilters) : ?>
-            <p class="d-flex flex-wrap align-items-center gap-2 mb-2" data-ew-ticked-line hidden>
-                <span class="fw-semibold"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURERS_TICKED'); ?></span>
-                <span data-ew-ticked></span>
-                <button type="button" class="btn btn-link btn-sm p-0" data-ew-untick><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_UNTICK_ALL'); ?></button>
-            </p>
-        <?php endif; ?>
-        <fieldset class="mb-2">
-            <legend class="fw-semibold fs-6 float-start w-auto me-2 mb-0"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_SHOW'); ?></legend>
-            <?php foreach ($shows as $show => $key) : ?>
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="radio" name="ew-show" id="ew-show-<?php echo $show; ?>" value="<?php echo $show; ?>" data-ew-show>
-                    <label class="form-check-label" for="ew-show-<?php echo $show; ?>"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_' . $key); ?></label>
-                </div>
-            <?php endforeach; ?>
-        </fieldset>
-        <?php if (!$onFilters) : ?>
-            <div class="mb-2" data-ew-for-show="card">
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="checkbox" id="ew-option-logo" data-ew-option="logo" checked>
-                    <label class="form-check-label" for="ew-option-logo"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_LOGO'); ?></label>
-                </div>
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="checkbox" id="ew-option-name" data-ew-option="name" checked>
-                    <label class="form-check-label" for="ew-option-name"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_NAME'); ?></label>
-                </div>
-                <div class="form-text"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_CARD_DESC'); ?></div>
-            </div>
-        <?php endif; ?>
-        <div class="row g-2 mb-2">
-            <div class="col-6 col-md-3" data-ew-for-show="products">
-                <label class="form-label" for="ew-number"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_HOW_MANY'); ?></label>
-                <input type="number" class="form-control form-control-sm" id="ew-number" min="1" max="<?php echo ProductCards::CATEGORY_COUNT_MAX; ?>"
-                       placeholder="<?php echo ProductCards::CATEGORY_COUNT; ?>" data-ew-number aria-describedby="ew-number-desc">
-                <div class="form-text" id="ew-number-desc"><?php echo Text::sprintf('COM_ALFA_EDITOR_WINDOW_HOW_MANY_DESC', ProductCards::CATEGORY_COUNT, ProductCards::CATEGORY_COUNT_MAX); ?></div>
-            </div>
-            <div class="col-6 col-md-4 align-self-center" data-ew-for-show="products">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="ew-option-link" data-ew-option="link" checked aria-describedby="ew-option-link-desc">
-                    <label class="form-check-label" for="ew-option-link"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_AFTER'); ?></label>
-                </div>
-                <div class="form-text" id="ew-option-link-desc"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_LINK_AFTER_DESC'); ?></div>
-            </div>
-            <div class="col-12 col-md-5" data-ew-for-show="products">
-                <label class="form-label" for="ew-order"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_SORT'); ?></label>
-                <select class="form-select form-select-sm" id="ew-order" data-ew-order aria-describedby="ew-order-desc">
-                    <option value=""><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_SORT_OWN'); ?></option>
-                    <?php foreach ($this->sorts() as $word => $sort) : ?>
-                        <option value="<?php echo $this->escape($word); ?>"><?php echo $this->escape($sort['label']); ?></option>
-                    <?php endforeach; ?>
-                </select>
-                <div class="form-text" id="ew-order-desc"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_SORT_DESC'); ?></div>
-            </div>
-            <?php if (!$onFilters) : ?>
-                <div class="col-12 col-md-4 align-self-center" data-ew-for-show="products">
-                    <a class="btn btn-outline-primary btn-sm" href="#" data-ew-filters-go hidden><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_FILTERS_GO'); ?></a>
-                    <div class="form-text"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_MANUFACTURER_FILTERS_GO_DESC'); ?></div>
-                </div>
-            <?php endif; ?>
-        </div>
-    </div>
 
     <?php if ($onFilters) : ?>
         <?php echo LayoutHelper::render('editorwindow.filters', ['choices' => $this->filterChoices], null, $layouts); ?>
@@ -206,8 +156,5 @@ $root = ' data-ew data-ew-editor="' . $this->escape($this->window->editor) . '"'
         </form>
     <?php endif; ?>
 
-    <div class="position-sticky bottom-0 bg-body pt-2 pb-1">
-        <?php echo LayoutHelper::render('editorwindow.link', [], null, $layouts); ?>
-        <?php echo LayoutHelper::render('editorwindow.insert', [], null, $layouts); ?>
-    </div>
+    <?php echo LayoutHelper::render('editorwindow.bar', ['settings' => $settings], null, $layouts); ?>
 </div>

@@ -42,12 +42,17 @@
  *   [AF11] ★ {aproduct DETAIL}: the product's SKU, weight with its unit and the page language's decimal mark, and its
  *         dimensions; a weight of 0 and sizes of 0 print nothing, their name included.
  *   [AF12] ★ a line or a paragraph a variable leaves empty goes; the shop's own words beside a variable stay.
+ *   [AF13] ★ a product whose field values come only from its variants (Black / S, White / M, Navy / S, an unpublished
+ *         Red / M), its colour marked as a specification: the variables print Black, White, Navy and S, M, as its page
+ *         offers them, and the editor's window (ItemfieldsModel::productValues()) lists exactly those values; the
+ *         window knows a published product prints and an unpublished one does not (VisibleProducts::out()).
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: one published category, four products of this run's own (two published, one priced for its page, one
  * unpublished, one published and restricted to the Super Users group), a fifth with two variants (one unpublished),
- * and five choice fields scoped to the category, three of them informational, with the values the products carry; all
+ * and five choice fields scoped to the category, three of them informational, with the values the products carry, and
+ * for [AF13] a product of four variants made of two more fields, one of them informational; all
  * written inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved.
  * The visitor is a guest. [AF7] reads in a second content language when the site has one, else in the default.
  *
@@ -72,7 +77,9 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Model\ItemfieldsModel;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchHit;
 use Alfa\Component\Alfa\Administrator\Service\Search\PlainText;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchDocumentBuilder;
@@ -83,6 +90,7 @@ use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
+use Alfa\Component\Alfa\Site\Service\Catalog\VisibleProducts;
 use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
@@ -604,6 +612,47 @@ try {
         '[AF12] ★ a paragraph a variable leaves empty goes; one that shows stays, and so do the shop\'s own words beside an empty one',
         $prepare("<p>{afield " . $colourId . " show=value}</p>\n<p>{afield " . $fabricId . "}</p>\n<p>Fit: {afield " . $fabricId . " show=value}</p>", 'com_alfa.item'),
         '<p>' . $span($colour, 'Red, Blue') . "</p>\n<p>Fit: </p>",
+    );
+
+    // [AF13] A product whose fields carry values only through its variants, the colour marked as a specification (as a
+    // shop may mark it) but used to build them: Black / S, White / M, Navy / S, and an unpublished Red / M.
+    $shade = $fx->choiceField(values: ['Black', 'White', 'Navy', 'Red'], categoryId: $category);
+    $fit = $fx->choiceField(values: ['S', 'M'], categoryId: $category);
+    $shadeId = (int) $shade['field_id'];
+    $fitId = (int) $fit['field_id'];
+    $db->setQuery(
+        'UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 1'
+        . ' WHERE ' . $db->quoteName('id') . ' = ' . $shadeId,
+    )->execute();
+    $built = $fx->item(columns: ['state' => 1, 'manage_stock' => 0, 'id_category_default' => $category]);
+
+    foreach ([['Black', 'S', 1, 1], ['White', 'M', 1, 2], ['Navy', 'S', 1, 3], ['Red', 'M', 0, 4]] as [$shadeName, $fitName, $state, $ordering]) {
+        $fx->linkValues(
+            combinationId: $fx->combination(itemId: $built, columns: ['state' => $state, 'ordering' => $ordering]),
+            valueIds: [$shade['values'][$shadeName], $fit['values'][$fitName]],
+        );
+    }
+
+    ItemFieldsHelper::clearCache();
+    $onPage('com_content', 'article', 1);
+    $printed = $prepare('{afield ' . $shadeId . ' item=' . $built . '}|{afield ' . $fitId . ' item=' . $built . ' show=value}', 'com_content.article');
+    $shadeLabel = htmlspecialchars(FieldValues::labels(fieldIds: [$shadeId])[$shadeId] ?? '', ENT_QUOTES, 'UTF-8');
+    check(
+        '[AF13] ★ a field the variants are made of prints its published variants\' values, each once, in their order, a field marked as a specification included',
+        $printed,
+        $both($shade, $shadeLabel, 'Black, White, Navy') . '|' . $span($fit, 'S, M'),
+    );
+    FieldValues::forget();
+    $window = Models::create(ItemfieldsModel::class)->productValues(itemId: $built, fieldIds: [$shadeId, $fitId, $colourId]);
+    check(
+        '[AF13] ★ the editor\'s window lists exactly those values beside each field, and none for a field the product does not carry',
+        $window,
+        [$shadeId => ['Black', 'White', 'Navy'], $fitId => ['S', 'M']],
+    );
+    check(
+        '[AF13] the window knows which products print at all: a published one does, an unpublished one does not',
+        VisibleProducts::out(itemIds: [$built, $hidden]),
+        [$built => true, $hidden => false],
     );
 } finally {
     $fx->rollback();

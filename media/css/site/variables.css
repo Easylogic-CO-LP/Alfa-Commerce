@@ -160,11 +160,17 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 0.75rem;
-    color: inherit;
 }
 
 :where(a.product-parts-link) {
     text-decoration: none;
+}
+
+/* Inside the link only the name takes the link's colour, as a card's name reads as its link: the SKU and every line of
+   the price keep the text's colour, the storefront's text on a panel where the colour scheme sets one, else the
+   page's (Bootstrap's body colour, as Joomla's templates name it). */
+:where(.product-parts-link .product-parts-sku, .product-parts-link .product-parts-price) {
+    color: var(--alfa-surface-color, var(--body-color, var(--bs-body-color, CanvasText)));
 }
 
 :where(a.product-parts-link:hover .product-parts-name, a.product-parts-link:focus-visible .product-parts-name) {

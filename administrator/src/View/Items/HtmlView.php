@@ -97,9 +97,10 @@ class HtmlView extends BaseHtmlView
 
     /**
      * The published variants of the products of the modal's page, by product id, for the Products tab: each
-     * variant's number, name and SKU ({@see \Alfa\Component\Alfa\Administrator\Model\ItemsModel::pickerVariants()}).
+     * variant's number, name, SKU and values by field
+     * ({@see \Alfa\Component\Alfa\Administrator\Model\ItemsModel::pickerVariants()}).
      *
-     * @var array<int, list<array{id: int, label: string, sku: string}>>
+     * @var array<int, list<array{id: int, label: string, sku: string, selection: array<int, int>}>>
      * @since  2.3.0
      */
     public array $pickVariants = [];

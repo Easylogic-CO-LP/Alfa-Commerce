@@ -8,11 +8,12 @@
  */
 
 /**
- * The Link panel of the Alfa Commerce editor window, for a link to a product or to a category: the words of the link
- * (required; they start as the words selected in the editor, else the name), its title (optional, the title
- * attribute) and whether it opens in a new tab (target="_blank" rel="noopener"). The window's script
- * (editor-window.js) shows it while a Link is chosen and writes the link from it into "Will put in the text:".
- * Overridable as html/layouts/com_alfa/editorwindow/link.php.
+ * The Link panel of the Alfa Commerce editor window, in its bar's settings, for a link to a product, a combination, a
+ * category or a manufacturer: the words of the link (required; they start as the words selected in the editor, else
+ * the name), its title (optional, the title attribute) and New tab (Joomla's switcher: Yes gives target="_blank"
+ * rel="noopener"), each with its worked example behind a "?". The window's script (editor-window.js) shows it while a
+ * Link is chosen and writes the link from it into "Will put in the text:". Overridable as
+ * html/layouts/com_alfa/editorwindow/link.php.
  *
  * @var array{} $displayData
  */
@@ -20,26 +21,27 @@
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
+
+$layouts = ['component' => 'com_alfa', 'client' => 1];
+$help = static fn (string $more, string $about): string => LayoutHelper::render('editorwindow.help', ['more' => $more, 'about' => $about], null, $layouts);
 ?>
-<fieldset class="border rounded p-2 mb-2" data-ew-panel="link" hidden>
-    <legend class="h6 float-none w-auto px-1 mb-1" data-ew-panel-title></legend>
-    <div class="row g-2">
-        <div class="col-12 col-md-6">
-            <label class="form-label" for="ew-link-words"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_WORDS'); ?></label>
-            <input type="text" class="form-control form-control-sm" id="ew-link-words" required data-ew-link="words" aria-describedby="ew-link-words-desc">
-            <div class="form-text" id="ew-link-words-desc"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_WORDS_DESC'); ?></div>
+<fieldset class="mb-2" data-ew-panel="link" hidden>
+    <legend class="fs-6 fw-semibold mb-1" data-ew-panel-title></legend>
+    <div class="d-flex flex-wrap align-items-start gap-3">
+        <div>
+            <label class="form-label small fw-semibold mb-0" for="ew-link-words"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_WORDS'); ?></label>
+            <input type="text" class="form-control form-control-sm" id="ew-link-words" required data-ew-link="words">
+            <?php echo $help(Text::_('COM_ALFA_EDITOR_WINDOW_LINK_WORDS_DESC'), Text::_('COM_ALFA_EDITOR_WINDOW_LINK_WORDS')); ?>
         </div>
-        <div class="col-12 col-md-6">
-            <label class="form-label" for="ew-link-title"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_TITLE'); ?></label>
-            <input type="text" class="form-control form-control-sm" id="ew-link-title" data-ew-link="title" aria-describedby="ew-link-title-desc">
-            <div class="form-text" id="ew-link-title-desc"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_TITLE_DESC'); ?></div>
+        <div>
+            <label class="form-label small fw-semibold mb-0" for="ew-link-title"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_TITLE'); ?></label>
+            <input type="text" class="form-control form-control-sm" id="ew-link-title" data-ew-link="title" placeholder="<?php echo htmlspecialchars(Text::_('COM_ALFA_EDITOR_WINDOW_OPTIONAL'), ENT_QUOTES, 'UTF-8'); ?>">
+            <?php echo $help(Text::_('COM_ALFA_EDITOR_WINDOW_LINK_TITLE_DESC'), Text::_('COM_ALFA_EDITOR_WINDOW_LINK_TITLE')); ?>
         </div>
-        <div class="col-12">
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="ew-link-blank" data-ew-link="blank">
-                <label class="form-check-label" for="ew-link-blank"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_NEW_TAB'); ?></label>
-            </div>
-            <div class="form-text"><?php echo Text::_('COM_ALFA_EDITOR_WINDOW_LINK_DESC'); ?></div>
+        <div class="align-self-center">
+            <?php echo LayoutHelper::render('editorwindow.switcher', ['id' => 'ew-link-blank', 'label' => Text::_('COM_ALFA_EDITOR_WINDOW_LINK_NEW_TAB'), 'name' => 'blank'], null, $layouts); ?>
         </div>
     </div>
+    <?php echo $help(Text::_('COM_ALFA_EDITOR_WINDOW_LINK_DESC'), Text::_('COM_ALFA_EDITOR_WINDOW_LINK')); ?>
 </fieldset>
