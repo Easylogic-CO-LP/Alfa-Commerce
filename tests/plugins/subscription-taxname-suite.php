@@ -10,10 +10,11 @@
  * label: it is error 1406 raised inside a status transition, so widening the
  * order line alone would have moved the failure from checkout to activation.
  *
- * This suite proves the plugin's column is the order line's width, that a real
- * activation carries a full-width label across untouched, and that the copy
- * goes through the same clamp the core writers use, so a line written before
- * the widening can never abort an activation either.
+ * This suite proves the plugin's column is as wide as the catalogue names a
+ * tax and as the component's clamp cuts to, that a real activation carries a
+ * full-width label across untouched, and that the copy goes through that clamp,
+ * so a line whose name is wider than the column (the order line keeps a
+ * combined rules' name whole) can never abort an activation either.
  *
  * A real activation is driven twice: once at the width both columns always
  * held, so the fixture wiring and the teardown of the four plugin tables — none
@@ -117,10 +118,13 @@ if (!is_dir($pluginRoot) || !PluginHelper::isEnabled('alfa', 'subscriptions')) {
     exit(0);
 }
 
-// ── 1. the two declared widths ──────────────────────────────────────────────
-// The plugin's column is a COPY of the order line's, so the width it must hold
-// is the order line's — which in turn is the width the catalogue names a tax
-// in. Both are read from the source that owns them, never from memory.
+// ── 1. the declared widths ──────────────────────────────────────────────────
+// The plugin's column is a copy of the order line's name, and the catalogue
+// names a tax at a set width. The order line keeps the applied name whole, as
+// text, because a combined rules' name joined with ' + ' can pass that width;
+// the plugin's copy is a column of its own, as wide as the catalogue and as
+// wide as the component's clamp cuts to. Each is read from the source that owns
+// it, never from memory.
 $declared = static function (string $sql, string $table, string $column): int {
     $start = strpos($sql, 'CREATE TABLE IF NOT EXISTS `' . $table . '` (');
 
@@ -138,11 +142,27 @@ $declared = static function (string $sql, string $table, string $column): int {
     return (int) $m[1];
 };
 
+/** The type an installer declares for a column, in lower case: text, varchar(255). */
+$declaredType = static function (string $sql, string $table, string $column): string {
+    $start = strpos($sql, 'CREATE TABLE IF NOT EXISTS `' . $table . '` (');
+
+    if ($start === false) {
+        throw new \RuntimeException('the installer declares no ' . $table);
+    }
+
+    $end = strpos($sql, "\n) ENGINE=", $start);
+    $block = substr($sql, $start, $end === false ? null : $end - $start);
+
+    return preg_match('/^\s*`' . preg_quote($column, '/') . '`\s+(\w+(?:\(\d+\))?)/mi', $block, $m) ? strtolower($m[1]) : '';
+};
+
+// A language table's name column is a VARCHAR of the helper's one length constant.
 $multilingual = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Helper/MultilingualHelper.php');
 $columnRule = substr($multilingual, (int) strpos($multilingual, 'function columnTypeForField'));
-$catalogueWidth = preg_match('/VARCHAR\((\d+)\) NOT NULL DEFAULT/i', $columnRule, $rule) ? (int) $rule[1] : 0;
+$catalogueWidth = (str_contains($columnRule, '\'VARCHAR(\' . self::VARCHAR_LENGTH . ") NOT NULL DEFAULT')
+    && preg_match('/\bconst VARCHAR_LENGTH = (\d+);/', $multilingual, $rule)) ? (int) $rule[1] : 0;
 
-$lineWidth = $declared(
+$lineType = $declaredType(
     SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/install.mysql.utf8.sql'),
     '#__alfa_order_items',
     'tax_name',
@@ -154,7 +174,8 @@ $pluginWidth = $declared(
 );
 
 check('1. a catalogue tax name is 255 characters wide', $catalogueWidth, 255);
-check('   and both installers declare their copy just as wide', [$lineWidth, $pluginWidth], [$catalogueWidth, $catalogueWidth]);
+check('   the order line keeps the name whole, and the plugin declares its copy as wide as the catalogue and the clamp',
+    [$lineType, $pluginWidth, OrderCreator::TAX_NAME_MAX], ['text', $catalogueWidth, $catalogueWidth]);
 
 // The live table, on a connection of its own.
 $observer = (new DatabaseFactory())->getDriver($app->get('dbtype'), [
@@ -166,12 +187,12 @@ $liveType = strtolower((string) ($observer->setQuery(
 )->loadAssoc()['Type'] ?? ''));
 
 check('1b. and the live plugin column is exactly what its installer declares', $liveType, 'varchar(' . $pluginWidth . ')');
-check('    which is the width the order line hands it', $liveType, 'varchar(' . $catalogueWidth . ')');
+check('    which is the width the catalogue names a tax in', $liveType, 'varchar(' . $catalogueWidth . ')');
 
 // ── 2. the copy goes through the shared clamp ───────────────────────────────
-// Belt and braces: a line written before the widening — or by a future, wider
-// column — must never abort an activation. The clamp is the component's, so
-// the plugin cannot drift to a different number.
+// Belt and braces: a line written before the widening, or one whose whole name
+// is wider than the plugin's column, must never abort an activation. The clamp
+// is the component's, so the plugin cannot drift to a different number.
 $engineSource = SourceFile::code($pluginRoot . '/src/Engine/SubscriptionEngine.php');
 
 check('2. activation copies the label through the component clamp',
@@ -200,6 +221,7 @@ $createdFields = [];
 $createdFieldValues = [];
 $createdOptionRows = [];
 $createdAddresses = [];
+$createdUsers = [];
 $torn = false;
 
 // The per-language item tables are written too (one name row per installed
@@ -212,7 +234,7 @@ $censusTables = array_values(array_unique(array_merge(
         'alfa_order_activity_log', 'alfa_items', 'alfa_items_prices', 'alfa_items_categories',
         'alfa_item_fields', 'alfa_item_field_values', 'alfa_item_option_values',
         'alfa_item_combination_field_params', 'alfa_user_info', 'alfa_inventory_operations',
-        'alfa_notifications', 'alfa_documents'],
+        'alfa_notifications', 'alfa_documents', 'alfa_outbound_deliveries'],
     array_values(array_filter(array_map(
         static function (string $table) use ($db, $p): string {
             if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
@@ -261,7 +283,8 @@ $teardown = static function () use (
     &$createdFields,
     &$createdFieldValues,
     &$createdOptionRows,
-    &$createdAddresses
+    &$createdAddresses,
+    &$createdUsers
 ): void {
     if ($torn) {
         return;
@@ -313,6 +336,9 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$orderList})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$orderList})")->execute());
 
+        // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$orderList})")->execute());
+
         $ours = array_map(static fn ($id) => $db->quote('order:' . (int) $id), $owned);
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $ours) . ')')->execute());
     }
@@ -345,6 +371,11 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = " . $id)->execute());
     }
 
+    // The subscriber last: every row above that names the account is gone by now.
+    foreach (array_unique(array_map('intval', $createdUsers)) as $id) {
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . $id)->execute());
+    }
+
     // The census will not do this for the plugin's own tables, so the suite
     // says it itself.
     if ($owned !== []) {
@@ -355,6 +386,13 @@ $teardown = static function () use (
             (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}plg_alfa_subscriptions_orders` WHERE id_order IN ({$orderList})")->loadResult(), 0);
         check('nor an order of its own',
             (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id IN ({$orderList})")->loadResult(), 0);
+    }
+
+    $users = array_values(array_unique(array_filter(array_map('intval', $createdUsers))));
+
+    if ($users !== []) {
+        check('nor the account it subscribed with',
+            (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . 'users` WHERE id IN (' . implode(',', $users) . ')')->loadResult(), 0);
     }
 
     check('and every table it wrote is back where it found it', $censusOf(), $census);
@@ -386,7 +424,15 @@ $clampWarnings = static function () use (&$logged): array {
 try {
     $stamp = gmdate('Y-m-d H:i:s');
 
-    $subscriber = (int) $db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id ASC", 0, 1)->loadResult();
+    // The subscriber is an account of this run's own, never a customer of the shop: the subscription and its orders
+    // are written for it.
+    $accountTag = bin2hex(random_bytes(4));
+    $account = (object) ['name' => 'Subscription Tax Label', 'username' => 'alfa.subtax.' . $accountTag,
+        'email' => 'subscription-tax-label-' . $accountTag . '@example.test', 'password' => '', 'block' => 0, 'sendEmail' => 0,
+        'registerDate' => gmdate('Y-m-d H:i:s'), 'activation' => '', 'params' => '{}', 'authProvider' => ''];
+    $db->insertObject('#__users', $account, 'id');
+    $subscriber = (int) $account->id;
+    $createdUsers[] = $subscriber;
     $quiet = (int) $db->setQuery(
         "SELECT id FROM `{$p}alfa_orders_statuses`
           WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
@@ -398,7 +444,7 @@ try {
     )->loadResult();
     $category = (int) $db->setQuery("SELECT category_id FROM `{$p}alfa_items_categories` WHERE category_id > 0 ORDER BY category_id ASC", 0, 1)->loadResult();
 
-    check('3. the shop has an account to subscribe, a quiet status and a category', [$subscriber > 0, $quiet > 0, $category > 0], [true, true, true]);
+    check('3. the run has an account of its own to subscribe, and the shop a quiet status and a category', [$subscriber > 0, $quiet > 0, $category > 0], [true, true, true]);
 
     if ($subscriber <= 0 || $quiet <= 0 || $category <= 0) {
         throw new \RuntimeException('the fixture preconditions are not met on this database');

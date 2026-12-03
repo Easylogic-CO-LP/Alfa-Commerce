@@ -115,7 +115,7 @@
  * set is narrowed to this run's subscriptions, so no subscription of the shop
  * is ever charged, dunned or swept by a run.
  *
- *   cd <docroot> && php plugins/alfa/subscriptions/tests/renewal-chain-suite.php
+ *   cd <docroot> && php administrator/components/com_alfa/tests/subscriptions/renewal-chain-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -216,6 +216,16 @@ function arm(string $label, callable $body): void
         $fail++;
         echo "  FAIL {$label} raised " . $e::class . ': ' . $e->getMessage() . "\n       at " . $e->getFile() . ':' . $e->getLine() . "\n";
     }
+}
+
+// The subscriptions plugin is not shipped with the component. Where it is not installed there is no engine to run,
+// and the class below could not even be declared: the run says so and ends, on the record, before it.
+if (!class_exists(SubscriptionEngine::class)) {
+    echo "Subscriptions: the renewal chain\n", str_repeat('=', 70), "\n\n";
+    skip('the subscriptions plugin is not installed on this install');
+    echo "\nrenewal chain: {$pass} passed, {$fail} failed, {$skip} skipped\n";
+
+    exit(0);
 }
 
 /**
@@ -453,7 +463,7 @@ $orderTables = array_values(array_filter(
 ));
 
 $made = ['orders' => [], 'methods' => [], 'items' => [], 'nameTables' => [], 'fields' => [], 'values' => [],
-    'options' => [], 'addresses' => [], 'subscriptions' => [], 'references' => [], 'currencies' => []];
+    'options' => [], 'addresses' => [], 'subscriptions' => [], 'references' => [], 'currencies' => [], 'users' => []];
 $tornDown = false;
 
 $ids = static fn (array $list): array => array_values(array_unique(array_filter(array_map('intval', $list))));
@@ -480,7 +490,7 @@ $owned = static function () use ($db, $p, $ids, &$made): array {
 
     return ['orders' => $orders, 'subscriptions' => $subscriptions, 'methods' => $methods, 'items' => $ids($made['items']),
         'fields' => $ids($made['fields']), 'values' => $ids($made['values']), 'options' => $ids($made['options']),
-        'addresses' => $ids($made['addresses']), 'currencies' => $ids($made['currencies']),
+        'addresses' => $ids($made['addresses']), 'currencies' => $ids($made['currencies']), 'users' => $ids($made['users']),
         'nameTables' => array_values(array_unique($made['nameTables']))];
 };
 
@@ -518,6 +528,9 @@ $censusOf = static function (array $own) use ($db, $p, $orderTables, $alertKeys)
         // (not id_order), so the id_order sweep below does not reach it.
         'alfa_inventory_effect_outbox' => $count("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$orders})"),
         'alfa_notifications' => $count("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$alertKeys($own)})"),
+        // An order created or moved is told to the shop's webhook receivers: a row of the outgoing queue, keyed by
+        // subject_id (not id_order), so the id_order sweep below does not reach it.
+        'alfa_outbound_deliveries' => $count("SELECT COUNT(*) FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$orders})"),
         'alfa_items' => $count("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE id IN ({$items})"),
         'alfa_items_prices' => $count("SELECT COUNT(*) FROM `{$p}alfa_items_prices` WHERE item_id IN ({$items})"),
         'alfa_items_categories' => $count("SELECT COUNT(*) FROM `{$p}alfa_items_categories` WHERE item_id IN ({$items})"),
@@ -527,6 +540,7 @@ $censusOf = static function (array $own) use ($db, $p, $orderTables, $alertKeys)
         'alfa_item_combination_field_params' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_combination_field_params` WHERE field_id IN ({$fields}) OR item_id IN ({$items})"),
         'alfa_user_info' => $count("SELECT COUNT(*) FROM `{$p}alfa_user_info` WHERE id IN ({$in($own['addresses'])})"),
         'alfa_currencies' => $count("SELECT COUNT(*) FROM `{$p}alfa_currencies` WHERE id IN ({$in($own['currencies'])})"),
+        'users' => $count("SELECT COUNT(*) FROM `{$p}users` WHERE id IN ({$in($own['users'])})"),
     ];
 
     foreach ($orderTables as $table) {
@@ -580,6 +594,8 @@ $teardown = static function () use ($db, $p, $owned, $alertKeys, $censusOf, $ord
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute();
         // Exactly the stock-effect obligations of this run's own orders.
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})")->execute();
+        // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
+        $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})")->execute();
     }
 
     foreach ($methods as $id) {
@@ -616,6 +632,11 @@ $teardown = static function () use ($db, $p, $owned, $alertKeys, $censusOf, $ord
 
     foreach ($own['currencies'] as $id) {
         $db->setQuery("DELETE FROM `{$p}alfa_currencies` WHERE id = " . $id)->execute();
+    }
+
+    // The subscriber last: every row above that names the account is gone by now.
+    foreach ($own['users'] as $id) {
+        $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . $id)->execute();
     }
 
     // The census sees this run's rows before the sweep, so an empty one after it means something.
@@ -663,7 +684,13 @@ $insert = static function (string $table, array $values) use ($db): int {
 
 try {
     // ── fixtures ────────────────────────────────────────────────────────────
-    $subscriber = (int) $db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id ASC", 0, 1)->loadResult();
+    // The subscriber is an account of this run's own, never a customer of the shop: a renewal order takes its name and
+    // address from the account, and the run stores a card reference and writes orders for it.
+    $account = (object) ['name' => 'Renewal Chain', 'username' => 'alfa.renewalchain.' . $tag, 'email' => 'renewal-chain-' . $tag . '@example.test',
+        'password' => '', 'block' => 0, 'sendEmail' => 0, 'registerDate' => gmdate('Y-m-d H:i:s'), 'activation' => '', 'params' => '{}', 'authProvider' => ''];
+    $db->insertObject('#__users', $account, 'id');
+    $subscriber = (int) $account->id;
+    $made['users'][] = $subscriber;
     $quiet = (int) $db->setQuery(
         "SELECT id FROM `{$p}alfa_orders_statuses`
           WHERE state = 1 AND is_cancelled = 0 AND is_completed = 0 AND notify_customer = 0
@@ -675,7 +702,7 @@ try {
     )->loadResult();
     $category = (int) $db->setQuery("SELECT category_id FROM `{$p}alfa_items_categories` WHERE category_id > 0 ORDER BY category_id ASC", 0, 1)->loadResult();
 
-    check('0. the shop has an account, a quiet open status and a category to build on', [$subscriber > 0, $quiet > 0, $category > 0], [true, true, true]);
+    check('0. the run has an account of its own, and the shop a quiet open status and a category to build on', [$subscriber > 0, $quiet > 0, $category > 0], [true, true, true]);
 
     if ($subscriber <= 0 || $quiet <= 0 || $category <= 0) {
         throw new \RuntimeException('the fixture preconditions are not met on this database');
@@ -716,9 +743,11 @@ try {
         $made['nameTables'][] = $table;
     }
 
-    $field = (object) ['field_name' => 'renew-plan-' . $itemId, 'type' => 'subscription', 'informational' => 0, 'required' => 0,
+    // An item field is named by its id; a database the update has not reached yet still holds the old key column.
+    $fieldKey = array_key_exists('field_name', $db->getTableColumns('#__alfa_item_fields'));
+    $field = (object) (($fieldKey ? ['field_name' => 'renew-plan-' . $itemId] : []) + ['type' => 'subscription', 'informational' => 0, 'required' => 0,
         'filterable' => 0, 'searchable' => 0, 'show_on_listing' => 0, 'params' => '{}', 'state' => 0, 'ordering' => 0,
-        'created_by' => 0, 'modified_by' => 0];
+        'created_by' => 0, 'modified_by' => 0]);
     $db->insertObject('#__alfa_item_fields', $field, 'id');
     $fieldId = (int) $field->id;
     $made['fields'][] = $fieldId;
@@ -2149,15 +2178,19 @@ try {
             'order' => null, 'amount' => $expected, 'currencyCode' => $expected->getCurrency()->getCode(), 'reference' => [],
         ]);
         $read = static fn (ChargeReferenceEvent $event): array => [$event->getOutcome(), $event->isSuccess(), $event->isPending(), $event->getTransactionId(),
-            $event->getPendingReference(), $event->getPendingReason(), $event->getError()];
+            $event->getPendingReference(), $event->getPendingReason(), $event->getError(), $event->getPaymentId()];
+
+        // A success or a pending answer names the payment row the gateway booked for the attempt before it called the
+        // provider. The event only carries the row's id, so these are ids, not rows.
+        [$pendingRow, $paidRow, $otherRow] = [41, 42, 43];
 
         $event = $answer();
         $fresh = $read($event);
-        $event->setPending('REF-1', 'processing');
+        $event->setPending('REF-1', 'processing', $pendingRow);
         $pending = $read($event);
         $event->setFailure('declined');
         $pendingThenFailure = $read($event);
-        $event->setSuccess('TX-1');
+        $event->setSuccess('TX-1', $paidRow);
         $paid = $read($event);
         $event->setFailure('declined');
         $paidThenFailure = $read($event);
@@ -2165,18 +2198,18 @@ try {
         $other = $answer();
         $other->setFailure('declined');
         $failed = $read($other);
-        $other->setPending('REF-2', 'processing');
+        $other->setPending('REF-2', 'processing', $otherRow);
         $failedThenPending = $read($other);
 
-        $success = [ChargeReferenceEvent::OUTCOME_SUCCESS, true, false, 'TX-1', '', '', ''];
+        $success = [ChargeReferenceEvent::OUTCOME_SUCCESS, true, false, 'TX-1', '', '', '', $paidRow];
 
-        check('E10a. unanswered, the event claims nothing', $fresh, ['', false, false, '', '', '', '']);
-        check('E10b. pending carries its reference and reason, and is neither a success nor a failure', $pending,
-            [ChargeReferenceEvent::OUTCOME_PENDING, false, true, '', 'REF-1', 'processing', '']);
+        check('E10a. unanswered, the event claims nothing and names no row', $fresh, ['', false, false, '', '', '', '', 0]);
+        check('E10b. pending carries its reference, its reason and the row it booked, and is neither a success nor a failure', $pending,
+            [ChargeReferenceEvent::OUTCOME_PENDING, false, true, '', 'REF-1', 'processing', '', $pendingRow]);
         check('E10c. a failure never takes back an answer that says money may have moved', [$pendingThenFailure, $paidThenFailure], [$pending, $success]);
-        check('E10d. any other answer replaces the last whole', [$failed, $paid, $failedThenPending],
-            [[ChargeReferenceEvent::OUTCOME_FAILURE, false, false, '', '', '', 'declined'], $success,
-                [ChargeReferenceEvent::OUTCOME_PENDING, false, true, '', 'REF-2', 'processing', '']]);
+        check('E10d. any other answer replaces the last whole, and a failure names no row', [$failed, $paid, $failedThenPending],
+            [[ChargeReferenceEvent::OUTCOME_FAILURE, false, false, '', '', '', 'declined', 0], $success,
+                [ChargeReferenceEvent::OUTCOME_PENDING, false, true, '', 'REF-2', 'processing', '', $otherRow]]);
     });
 
     // ── D. the gateway seam and the reader reads ────────────────────────────
