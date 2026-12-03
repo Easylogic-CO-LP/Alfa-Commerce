@@ -21,7 +21,11 @@
  *   [T1]  the modules table and its pages table hold exactly the rows they held: this run's six are gone.
  *
  * The position: --position=<name>, else the position of the site's published cart module, else the position most
- * modules shown on every page use. The product: the first card of the products list a visitor sees.
+ * modules shown on every page use. The product: the one a visitor reaches from the site's menu. The menu's link to the
+ * shop's products list (published, public, in the site's default language or in all) is opened; when that list shows
+ * categories only, the first category is opened, as a visitor clicks into it, up to three levels; the first product
+ * card's link is the product page. With no such menu link, the component's products list is opened instead. Every
+ * redirect is followed as a browser follows it, up to five: the language's prefix, the address the router writes.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/modules/alfa-app-page-live-suite.php [--position=<name>]
  *
@@ -178,7 +182,31 @@ function check(string $what, mixed $got, mixed $want): void
 }
 
 /**
- * One storefront page, read in a process of its own (the page process above), one redirect followed.
+ * An address on the site (a full address, or a path from the domain's root as a link or a redirect gives it) as the
+ * address below the site's root the page process takes.
+ *
+ * @param string $site The site's root address.
+ * @param string $address The address.
+ *
+ * @return string The address below the site's root, its query kept.
+ */
+function target_of(string $site, string $address): string
+{
+    $path = (string) parse_url($address, PHP_URL_PATH);
+    $query = (string) parse_url($address, PHP_URL_QUERY);
+    $basePath = rtrim((string) parse_url($site, PHP_URL_PATH), '/');
+
+    if ($basePath !== '' && str_starts_with($path, $basePath)) {
+        $path = substr($path, \strlen($basePath));
+    }
+
+    return ltrim($path, '/') . ($query !== '' ? '?' . $query : '');
+}
+
+/**
+ * One storefront page, read in a process of its own (the page process above), its redirects followed as a browser
+ * follows them, up to five (on a site with a language filter the component's address takes three: the language's
+ * prefix, the slash after it, the address the router writes).
  *
  * @param string $site The site's root address.
  * @param string $target The address below the root.
@@ -188,7 +216,9 @@ function check(string $what, mixed $got, mixed $want): void
  */
 function page(string $site, string $target): ?array
 {
-    for ($hop = 0; $hop < 2; $hop++) {
+    $answer = null;
+
+    for ($hop = 0; $hop <= 5; $hop++) {
         $process = proc_open([PHP_BINARY, __FILE__, '--page', $site, $target], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, JPATH_BASE);
 
         if (!\is_resource($process)) {
@@ -216,11 +246,14 @@ function page(string $site, string $target): ?array
             return $answer;
         }
 
-        // The redirect's address, below the site's root.
-        $path = (string) parse_url($location, PHP_URL_PATH);
-        $query = (string) parse_url($location, PHP_URL_QUERY);
-        $basePath = rtrim((string) parse_url($site, PHP_URL_PATH), '/');
-        $target = ltrim(substr($path, \strlen($basePath)), '/') . ($query !== '' ? '?' . $query : '');
+        // The redirect's address, below the site's root; one that leads back to the same address ends the walk.
+        $next = target_of($site, $location);
+
+        if ($next === $target) {
+            return $answer;
+        }
+
+        $target = $next;
     }
 
     return $answer;
@@ -281,16 +314,61 @@ if ($position === '') {
     exit(2);
 }
 
-// The product: the first card of the products list a visitor sees.
-$list = page($site, 'index.php?option=com_alfa&view=items&alfaapp=' . $run);
-$product = 0;
+// The product: the one a visitor reaches from the site's menu. The menu's link to the shop's products list, public, in
+// the site's default language or in all, the home page's first.
+$languages = json_decode((string) $db->setQuery(
+    $db->getQuery(true)
+        ->select($db->quoteName('params'))
+        ->from($db->quoteName('#__extensions'))
+        ->where([$db->quoteName('type') . ' = ' . $db->quote('component'), $db->quoteName('element') . ' = ' . $db->quote('com_languages')]),
+)->loadResult(), true);
+$menu = (int) $db->setQuery(
+    $db->getQuery(true)
+        ->select($db->quoteName('id'))
+        ->from($db->quoteName('#__menu'))
+        ->where([
+            $db->quoteName('client_id') . ' = 0',
+            $db->quoteName('published') . ' = 1',
+            $db->quoteName('access') . ' = 1',
+            $db->quoteName('type') . ' = ' . $db->quote('component'),
+            '(' . $db->quoteName('link') . ' = ' . $db->quote('index.php?option=com_alfa&view=items') . ' OR ' . $db->quoteName('link') . ' LIKE ' . $db->quote('index.php?option=com_alfa&view=items&%') . ')',
+        ])
+        ->whereIn($db->quoteName('language'), [(string) ($languages['site'] ?? 'en-GB'), '*'], ParameterType::STRING)
+        ->order([$db->quoteName('home') . ' DESC', $db->quoteName('lft')]),
+    0,
+    1,
+)->loadResult();
 
-if ($list !== null && preg_match('/<article class="list-item" data-item-id="(\d+)"/', $list['body'], $found)) {
-    $product = (int) $found[1];
+// The list, then into its first category while it shows categories only, as a visitor clicks; the first card's link.
+$address = $menu > 0 ? 'index.php?Itemid=' . $menu : 'index.php?option=com_alfa&view=items';
+$product = '';
+$read = [];
+
+for ($depth = 0; $depth <= 3 && $address !== ''; $depth++) {
+    $list = page($site, $address);
+    $read[] = $address . ' (' . ($list === null ? 'no answer' : $list['status']) . ')';
+    $address = '';
+
+    if ($list === null) {
+        break;
+    }
+
+    $x = document_of($list['body']);
+    $card = $x->query('//article[' . $class('list-item') . '][@data-item-id]')->item(0);
+
+    if ($card instanceof DOMNode) {
+        $link = $x->query('.//*[' . $class('item-title') . ']//a[@href]', $card)->item(0) ?? $x->query('.//a[@href]', $card)->item(0);
+        $product = $link instanceof DOMElement ? target_of($site, $link->getAttribute('href')) : '';
+
+        break;
+    }
+
+    $category = $x->query('//a[' . $class('category-item') . '][@href]')->item(0);
+    $address = $category instanceof DOMElement ? target_of($site, $category->getAttribute('href')) : '';
 }
 
-if ($product === 0) {
-    fwrite(STDERR, "The products list shows a visitor no product: the suite has no product page to read.\n");
+if ($product === '') {
+    fwrite(STDERR, 'The products list shows a visitor no product: the suite has no product page to read. Read: ' . implode(', then ', $read) . ".\n");
     exit(2);
 }
 
@@ -348,7 +426,9 @@ try {
         )->execute();
     }
 
-    $answer = page($site, 'index.php?option=com_alfa&view=item&id=' . $product . '&alfaapp=' . $run);
+    // The product's page at the card's address, with this run's mark in its query, so a page cache serves no copy
+    // drawn before the six modules were there.
+    $answer = page($site, $product . (str_contains($product, '?') ? '&' : '?') . 'alfaapp=' . $run);
 } finally {
     $shown = $ids;
     $remove();
