@@ -7,8 +7,8 @@
  */
 
 /* Every rule is scoped under the component's root and under the root of the products a text shows
-   (.alfa-products, the cards of the {aitem} and {acategory} variables), so a card looks the same in a text as in the
-   shop's lists. */
+   (.alfa-products, the cards an extension draws in a text), so a card looks the same in a text as in the shop's
+   lists. */
 
 /* LIST CONTAINER */
 

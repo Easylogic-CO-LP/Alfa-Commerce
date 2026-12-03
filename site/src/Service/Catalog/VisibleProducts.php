@@ -71,8 +71,8 @@ final class VisibleProducts
     /**
      * Which of these products are out for every visitor: published and inside its publish window by the shared clock,
      * whoever the visitor is. A product that is not prints nothing in any text (a draft the back office previews
-     * included); one that is prints for the visitors its access allows ({@see self::of()}). The editor's window says so
-     * for the product a variable names.
+     * included); one that is prints for the visitors its access allows ({@see self::of()}). An extension that names a product
+     * tells its user so with this answer.
      *
      * @param list<int> $itemIds The products.
      *

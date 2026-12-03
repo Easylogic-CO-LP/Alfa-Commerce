@@ -47,9 +47,8 @@ use RuntimeException;
  * ({@see ProductMethods::of()}); one that is not is not published, its plugin is off, it is not set to show on the
  * product page, or the one judge of the method lists refuses it ({@see AlfaHelper::methodRefusals()}), each reason named.
  *
- * The administrator draws the shop's variables only: the cards of products, categories and manufacturers ({aitem},
- * {acategory}, {amanufacturer}) and Joomla's plugin tags ({loadmodule} and the like) are drawn on the site, and the
- * answer says so when the text holds them.
+ * The administrator draws the shop's own codes only: Joomla's plugin tags ({loadmodule} and the like) and an
+ * extension's codes are drawn on the site, and the answer says so when the text holds them.
  *
  * @since  2.3.0
  */
@@ -298,11 +297,9 @@ final class SectionTrial
         $answer['body'] = $body;
         $answer['methods'] = self::methods(db: $db, text: $standing['raw'], item: $item, visitor: $visitor, groups: $groups);
 
-        if (TextTokens::of(text: $standing['raw'], names: [TextTokens::ITEM, TextTokens::CATEGORY, TextTokens::MANUFACTURER]) !== []) {
-            $answer['notes'][] = Text::_('COM_ALFA_PAGESECTION_TRIAL_CARDS');
-        }
-
-        $plain = TextTokens::strip(text: $standing['raw']);
+        // The codes of the product taken out, a code no reader of Alfa Commerce draws here stays (an extension's own,
+        // or a field of another product), so the note below names it with Joomla's plugin tags.
+        $plain = TextVariables::strip(text: $standing['raw']);
 
         if (AlfaHelper::withoutPluginTokens($plain) !== $plain) {
             $answer['notes'][] = Text::_('COM_ALFA_PAGESECTION_TRIAL_PLUGIN_TAGS');

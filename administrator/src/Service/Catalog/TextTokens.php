@@ -545,7 +545,7 @@ final class TextTokens
     }
 
     /**
-     * Whether a word in braces is meant as one of our variables: an old name (alfafield, alfaitem ...), or a name near
+     * Whether a word in braces is meant as one of our variables: an old name (alfafield, alfapayment ...), or a name near
      * one of ours, and not one of Joomla's own tokens.
      *
      * @param string $name The word, lower case.

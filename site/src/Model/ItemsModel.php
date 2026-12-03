@@ -1328,9 +1328,9 @@ class ItemsModel extends UrlListModel
      * Draw this read's cards as cards that show no field: no selector, no specification, the buy area the model decides
      * for a card that offers no choice. A product with choices to make (a variant with two values or more, a required
      * option) gets Choose options, a link to its page; a product bought as it is gets the card's add to cart; each is
-     * priced, and opens on the variant a related link names ('card.selections'), as any card. The parts of a product a
-     * text shows ({aitem 12 show=price,button}) are read so, in a read of their own, never mixed with the rows of the
-     * whole cards, which draw their fields. Only this model's reads change.
+     * priced, and opens on the variant a related link names ('card.selections'), as any card. The parts of a product an
+     * extension shows in a text (its price and its button) are read so, in a read of their own, never mixed with the
+     * rows of the whole cards, which draw their fields. Only this model's reads change.
      *
      * @return $this
      *

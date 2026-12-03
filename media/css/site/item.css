@@ -6,8 +6,8 @@
  */
 
 /* Every rule is scoped under the component's root, the modules that draw products, the products a text shows
-   (.alfa-products) and a product's parts in a text (.product-parts, {aitem 12 show=price,button}), so a price and a
-   button look the same wherever they are drawn. */
+   (.alfa-products) and a product's parts in a text (.product-parts, a price and a button an extension draws), so a
+   price and a button look the same wherever they are drawn. */
 
 :where(#alfa-app, .mod-alfa-items, .mod-alfa-cart, .mod-alfa-catalog, .alfa-products, .product-parts) .item-container {
     display: grid;
