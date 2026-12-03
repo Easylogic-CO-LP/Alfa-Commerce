@@ -649,7 +649,7 @@ $downloadItem = $makeItem($tag . '-DOWNLOAD', 1);
 /** An order line as frozen: its whole amounts, its rate and its rule's name. */
 $line = static fn (int $itemId, string $excl, string $incl, float $rate, string $taxName, string $discountExcl = '0', string $discountIncl = '0'): array => [
     'id_item' => $itemId, 'quantity' => 1, 'name' => json_encode(['en_gb' => 'Shipping tax split line'], JSON_UNESCAPED_UNICODE),
-    'sku' => 'STS-' . $itemId, 'unit_price_tax_excl' => $excl, 'unit_price_tax_incl' => $incl,
+    'sku' => 'STS-' . $itemId,
     'total_price_tax_excl' => $excl, 'total_price_tax_incl' => $incl, 'tax_rate' => $rate, 'tax_name' => $taxName,
     'discount_amount_tax_excl' => $discountExcl, 'discount_amount_tax_incl' => $discountIncl,
 ];

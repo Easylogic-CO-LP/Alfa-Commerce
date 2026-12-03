@@ -508,7 +508,7 @@ $creditSeries = $makeSeries(DocumentHelper::TYPE_CREDIT_INVOICE, $seriesCodes[1]
 $names = ['VAT 6% ' . $tag, 'VAT 24% ' . $tag];
 $line = static fn (int $itemId, string $excl, string $incl, float $rate, string $taxName, string $discountExcl = '0', string $discountIncl = '0'): array => [
     'id_item' => $itemId, 'quantity' => 1, 'name' => json_encode(['en_gb' => 'Shipping tax documents line'], JSON_UNESCAPED_UNICODE),
-    'sku' => 'STD-' . $itemId, 'unit_price_tax_excl' => $excl, 'unit_price_tax_incl' => $incl,
+    'sku' => 'STD-' . $itemId,
     'total_price_tax_excl' => $excl, 'total_price_tax_incl' => $incl, 'tax_rate' => $rate, 'tax_name' => $taxName,
     'discount_amount_tax_excl' => $discountExcl, 'discount_amount_tax_incl' => $discountIncl,
 ];

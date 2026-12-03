@@ -543,10 +543,9 @@ try {
             'created_by' => 0,
             'actor_name' => 'small parity ' . $run,
             'deduct_stock' => false,
-            // The line as a priced line is placed: its whole-line authority and the unit a piece is paid, which a
-            // change of its quantity is judged by, as the order screen's lines carry them.
-            'lines' => [['id_item' => $product, 'quantity' => 1, 'unit_price_tax_excl' => 25.0, 'unit_price_tax_incl' => 25.0, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0,
-                'base_total_tax_excl' => 25.0, 'base_total_tax_incl' => 25.0, 'reference_total_tax_excl' => 25.0, 'reference_total_tax_incl' => 25.0, 'payable_unit' => 25.0]],
+            // The line states what it charges; OrderCreator gives it the whole-line authority and the unit a piece is
+            // paid, which a change of its quantity is judged by, as the order screen's lines carry them.
+            'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
         ]);
         $owned['orders'][] = $orderId = (int) $made->orderId;
         $orderRoute = 'v1/alfa/orders/' . $orderId;

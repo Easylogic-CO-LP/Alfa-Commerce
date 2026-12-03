@@ -489,15 +489,15 @@ foreach ($ruleNameTables as $table) {
     $db->insertObject($table, $named);
 }
 
-$line = static fn (int $itemId, int $quantity, string $unitExcl, string $unitIncl, string $totalExcl, string $totalIncl, float $rate): array => [
+$line = static fn (int $itemId, int $quantity, string $totalExcl, string $totalIncl, float $rate): array => [
     'id_item' => $itemId, 'quantity' => $quantity, 'name' => json_encode(['en_gb' => 'Late coupon claims line'], JSON_UNESCAPED_UNICODE),
-    'sku' => 'LCC-' . $itemId, 'unit_price_tax_excl' => $unitExcl, 'unit_price_tax_incl' => $unitIncl,
+    'sku' => 'LCC-' . $itemId,
     'total_price_tax_excl' => $totalExcl, 'total_price_tax_incl' => $totalIncl, 'tax_rate' => $rate, 'tax_name' => 'VAT ' . $rate . '% ' . 'LCC',
     'discount_amount_tax_excl' => '0', 'discount_amount_tax_incl' => '0',
 ];
-$bookLine = $line($bookItem, 1, '10.00', '10.60', '10.00', '10.60', 6.0);
-$lampLine = $line($lampItem, 1, '50.00', '62.00', '50.00', '62.00', 24.0);
-$twoBooks = $line($bookItem, 2, '10.00', '10.60', '20.00', '21.20', 6.0);
+$bookLine = $line($bookItem, 1, '10.00', '10.60', 6.0);
+$lampLine = $line($lampItem, 1, '50.00', '62.00', 24.0);
+$twoBooks = $line($bookItem, 2, '20.00', '21.20', 6.0);
 
 $makeOrder = static function (string $who, array $lines) use ($db, $quietStatus, $tag, &$state): int {
     $address = (object) ['id_user' => 0, 'name' => 'Late Coupon Claims ' . $who . ' ' . $tag, 'email' => 'late.coupon.claims.' . strtolower($who) . '@example.test'];

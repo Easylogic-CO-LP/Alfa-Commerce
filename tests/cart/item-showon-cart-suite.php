@@ -360,7 +360,7 @@ try {
     )->loadColumn() ?: []);
     check(
         '[SC6] ★ the order holds the line at that cost and with Gift wrap and Packaging, no Ribbon',
-        [sprintf('%.4f', (float) ($frozen['total_price_tax_incl'] ?? 0)), $orderFields],
+        [sprintf('%.4f', $frozen['money']->totalTaxIncl->getAmount()), $orderFields],
         [$plainCost, $expectedListed],
     );
 
