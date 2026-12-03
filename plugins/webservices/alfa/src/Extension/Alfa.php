@@ -312,6 +312,12 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/media/untracked/delete', 'media.deleteFiles', [], $defaults),
             new Route(['POST'], 'v1/alfa/media/clean', 'media.clean', [], $defaults),
 
+            // The Dashboard, as it reads for its viewer: its figures, checks and tiles, Update all, and Check again on a
+            // tile (owner:id).
+            new Route(['GET'], 'v1/alfa/dashboard', 'dashboard.displayItem', [], $defaults),
+            new Route(['POST'], 'v1/alfa/dashboard/update', 'dashboard.update', [], $defaults),
+            new Route(['POST'], 'v1/alfa/dashboard/tiles/:tile/recheck', 'dashboard.recheck', ['tile' => '[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+'], $defaults),
+
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
             // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.

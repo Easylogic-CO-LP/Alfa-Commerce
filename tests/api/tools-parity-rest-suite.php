@@ -50,6 +50,10 @@
  *          one row 204, again 404; the untracked file deleted by its path (no paths 422 at /paths); Delete all of the
  *          orphans and of the rows whose file is missing, each run only when the shop holds none of its own (said
  *          when it holds some), a kind it does not have 422 at /kind; every route asks Use Maintenance Tools
+ *   [TP8]  ★ the Dashboard as it reads for the run's user: its figures, its checks (the figures first, the price check
+ *          among them), its tiles; Check again on the price check's tile 202, joining the run TP6 asked for (Location
+ *          its task), a tile the user does not see 404; Update all 202, every check asked for, none failed, the runs it
+ *          queued deleted before any tick and its record put back; every route asks nothing beyond the API's sign-in
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -85,6 +89,7 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
@@ -92,6 +97,7 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ThumbnailsRecreateJob;
@@ -197,7 +203,7 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 };
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => [], 'once' => [], 'thumbnails' => null, 'media' => [], 'files' => []];
+$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => [], 'once' => [], 'meta' => [], 'media' => [], 'files' => []];
 $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api): void {
     $logged = [];
 
@@ -224,16 +230,17 @@ $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api):
         $owned['once'] = [];
     }
 
-    // The thumbnails' mode as it was: none, or the one asked before the run.
-    if ($owned['thumbnails'] !== null) {
-        $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(ThumbnailRecreation::META))->execute();
+    // The rows of #__alfa_meta the run's requests wrote (the thumbnails' mode, the Dashboard's last Update all), as
+    // they were: none, or the value they held.
+    foreach ($owned['meta'] as $name => $before) {
+        $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote((string) $name))->execute();
 
-        if (\is_string($owned['thumbnails']['before'])) {
-            $db->setQuery("INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote(ThumbnailRecreation::META) . ', ' . $db->quote($owned['thumbnails']['before']) . ')')->execute();
+        if (\is_string($before)) {
+            $db->setQuery("INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote((string) $name) . ', ' . $db->quote($before) . ')')->execute();
         }
-
-        $owned['thumbnails'] = null;
     }
+
+    $owned['meta'] = [];
 
     // The run's consumer: its changes, its row, its notices in the bell and the job that sends its changes.
     foreach (array_map('intval', $owned['consumers']) as $consumer) {
@@ -291,6 +298,13 @@ $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api):
 register_shutdown_function($teardown);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
+
+/** A row of #__alfa_meta a request of the run writes, kept as it was before the first, put back by the teardown. */
+$remember = static function (string $name) use (&$owned, $db, $p): void {
+    if (!\array_key_exists($name, $owned['meta'])) {
+        $owned['meta'][$name] = $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($name))->loadResult();
+    }
+};
 $errors = static fn (array $answer): array => array_map(
     static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''),
     (array) ($answer['json']['errors'] ?? []),
@@ -588,7 +602,7 @@ try {
 
     // The gallery's missing thumbnails: the job it queues waits (every tick is paused) and is deleted with the run's
     // tasks; one already waiting or running is joined, and kept.
-    $owned['thumbnails'] = ['before' => $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote(ThumbnailRecreation::META))->loadResult()];
+    $remember(ThumbnailRecreation::META);
     $activeThumbnails = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE scope_key = " . $db->quote(ThumbnailsRecreateJob::NAME)
         . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
     $queued = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'media.thumbnails.missing', 'once' => $key('thumbnails')]);
@@ -744,6 +758,52 @@ try {
         'GET v1/alfa/media/untracked' => $tools,
         'POST v1/alfa/media/clean' => $tools,
         'POST v1/alfa/media/untracked/delete' => $tools,
+    ]);
+
+    // [TP8] The Dashboard, as it reads for the run's user; the runs its buttons ask for wait (every tick is paused).
+    $board = $ask('GET', 'v1/alfa/dashboard');
+    $checkKeys = array_map(static fn (array $one): string => (string) ($one['key'] ?? ''), (array) ($attributes($board)['checks'] ?? []));
+    check('[TP8] ★ the Dashboard as it reads: its figures, its checks (the figures first, the price check among them), its tiles', [
+        (int) $board['status'], \array_key_exists('figures', $attributes($board)), $checkKeys[0] ?? '', \in_array(PriceAuditStore::key(), $checkKeys, true),
+        \is_array($attributes($board)['tiles'] ?? null),
+    ], [200, true, DashboardFiguresStore::key(), true, true]);
+
+    $tileRoute = 'v1/alfa/dashboard/tiles/' . CoreCardProvider::ID . ':';
+    $tileChecked = $ask('POST', $tileRoute . 'prices/recheck');
+    check('[TP8] ★ Check again on the price check\'s tile: 202 joining the run TP6 asked for, Location its task, the Dashboard\'s sentence; a tile not seen 404', [
+        (int) $tileChecked['status'], ApiCall::errorTitle($tileChecked), (string) ($attributes($tileChecked)['key'] ?? ''), (int) ($attributes($tileChecked)['job']['id'] ?? 0) === $checkJob,
+        str_ends_with((string) ($tileChecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $checkJob), (string) ($tileChecked['json']['meta']['message'] ?? '') !== '',
+        (int) $ask('POST', $tileRoute . 'nosuch/recheck')['status'],
+    ], [202, '', PriceAuditStore::key(), true, true, true, 404]);
+
+    $remember(DashboardFiguresStore::key() . '.update');
+    $taskCeiling = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks`");
+    $updated = $ask('POST', 'v1/alfa/dashboard/update');
+
+    foreach ((array) ($updated['json']['meta']['update']['jobs'] ?? []) as $job) {
+        if ((int) $job > $taskCeiling) {
+            $owned['tasks'][] = (int) $job;
+        }
+    }
+
+    check('[TP8] ★ Update all: 202, every check the Dashboard reads asked for, none failed, the Dashboard\'s sentence', [
+        (int) $updated['status'], ApiCall::errorTitle($updated), (int) ($updated['json']['meta']['update']['queued'] ?? -1), (int) ($updated['json']['meta']['update']['failed'] ?? -1),
+        (string) ($updated['json']['meta']['message'] ?? '') !== '',
+    ], [202, '', \count($checkKeys), 0, true]);
+
+    $listedBoard = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/dashboard')) {
+            $listedBoard[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedBoard);
+    check('[TP8] ★ the API routes page lists every Dashboard route, asking nothing beyond the API\'s sign-in', $listedBoard, [
+        'GET v1/alfa/dashboard' => [],
+        'POST v1/alfa/dashboard/tiles/:tile/recheck' => [],
+        'POST v1/alfa/dashboard/update' => [],
     ]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
