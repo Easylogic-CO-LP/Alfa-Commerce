@@ -1041,12 +1041,15 @@ class com_alfaInstallerScript extends InstallerScript
             $table = $db->replacePrefix($name);
 
             try {
-                $lengths = $db->setQuery(
-                    'SELECT ' . $db->quoteName('COLUMN_NAME') . ', ' . $db->quoteName('CHARACTER_MAXIMUM_LENGTH')
-                    . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
-                    . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
-                    . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table),
-                )->loadAssocList('COLUMN_NAME', 'CHARACTER_MAXIMUM_LENGTH') ?: [];
+                $lengths = \Alfa\Component\Alfa\Administrator\Helper\KeyedColumn::read(
+                    db: $db,
+                    query: 'SELECT ' . $db->quoteName('COLUMN_NAME') . ', ' . $db->quoteName('CHARACTER_MAXIMUM_LENGTH')
+                        . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                        . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                        . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table),
+                    key: 'COLUMN_NAME',
+                    column: 'CHARACTER_MAXIMUM_LENGTH',
+                );
                 $clauses = [];
 
                 foreach ($columns as $column => $definition) {

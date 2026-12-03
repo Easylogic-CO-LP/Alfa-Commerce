@@ -32,20 +32,28 @@ final class FreeName
      *   a 300-character name (limit 255)              -> its first 255 characters; taken, its first 253, then -2
      *   200 Greek letters, 400 bytes (limit 255 bytes) -> its first 127 letters (254 bytes)
      *
+     * A tail the name must end in (a thumbnail's -thumb) is never cut: the name before it is cut to make room for it,
+     * and the counter goes after it (photo-thumb, then photo-thumb-2). Cut with the rest, a long image's thumbnail
+     * would lose its -thumb and be named as the image's next file.
+     *
+     *   a 250-character name, tail -thumb (limit 250) -> its first 244 characters, then -thumb
+     *
      * @param string $name The name wanted, not empty, in the form the place stores it.
      * @param callable(string): bool $taken Whether a name is taken where it is used.
-     * @param int $limit The longest name the place takes.
+     * @param int $limit The longest name the place takes, its tail and counter included.
      * @param bool $inBytes Whether the limit counts bytes (a file name) rather than characters (a column).
+     * @param string $tail What the name ends in, kept whole; '' for none.
      *
      * @since  2.3.0
      */
-    public static function after(string $name, callable $taken, int $limit, bool $inBytes = false): string
+    public static function after(string $name, callable $taken, int $limit, bool $inBytes = false, string $tail = ''): string
     {
-        $candidate = self::cut(name: $name, limit: $limit, inBytes: $inBytes);
+        $room = $limit - ($inBytes ? \strlen($tail) : mb_strlen($tail, 'UTF-8'));
+        $candidate = self::cut(name: $name, limit: $room, inBytes: $inBytes) . $tail;
 
         for ($n = 2; $taken($candidate); $n++) {
             $counter = '-' . $n;
-            $candidate = self::cut(name: $name, limit: $limit - \strlen($counter), inBytes: $inBytes) . $counter;
+            $candidate = self::cut(name: $name, limit: $room - \strlen($counter), inBytes: $inBytes) . $tail . $counter;
         }
 
         return $candidate;
