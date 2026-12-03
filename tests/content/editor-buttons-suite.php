@@ -989,15 +989,26 @@ try {
                 $sef['shown'][$kind] = [$shown[$i][1] ?? null, $shown[$i][2] ?? null, $shown[$i][3] ?? null];
                 $sef['built'][$kind] = Route::_($stored[$kind]);
 
+                // The address as the site's router reads a visitor's request for it. This process builds the site's
+                // addresses under Uri::root(true), the folder above the administrator's (/administrator here), while
+                // the router's first parse rule (SiteRouter::parseInit()) takes Uri::base(true) off the front, which in
+                // a command line process is the request's own path (/administrator/index.php): read as built, every
+                // address lost its first letters to that cut and was not found. On the site both are the site's
+                // folder. So the address's root is swapped for the base the router takes off, and the router reads
+                // the rest exactly as on the site. It is asked over https, as a site that forces HTTPS for the entire
+                // site is asked: an http address there is answered with a redirect to https, which ends this process
+                // (SiteRouter::parseCheckSSL()).
+                $path = html_entity_decode((string) ($shown[$i][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                $root = Uri::root(true);
+                $asked = Uri::base(true) . ($root !== '' && str_starts_with($path, $root . '/') ? substr($path, \strlen($root)) : $path);
+                $uri = null;
+
                 try {
-                    // Read as a visitor's browser asks for it: over https, as a site that forces HTTPS for the entire
-                    // site is asked. An http address there is answered by Joomla's router with a redirect to https,
-                    // which ends this process (SiteRouter::parseCheckSSL()), the checks after it never run.
-                    $uri = new Uri('https://localhost' . html_entity_decode((string) ($shown[$i][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                    $uri = new Uri('https://localhost' . $asked);
                     $vars = $siteApp->getRouter()->parse($uri, false);
                     $sef['parsed'][$kind] = [$vars['option'] ?? '', $vars['view'] ?? '', (int) ($vars['id'] ?? 0), (int) ($vars['category_id'] ?? 0), $vars['filter'] ?? [], $vars['sel'] ?? []];
                 } catch (\Throwable $e) {
-                    $sef['parsed'][$kind] = \get_class($e) . ': ' . $e->getMessage();
+                    $sef['parsed'][$kind] = \get_class($e) . ': ' . $e->getMessage() . ' (asked ' . $asked . ', the router left ' . ($uri ?? null)?->getPath() . ')';
                 }
             }
         } finally {
@@ -1048,9 +1059,10 @@ try {
             $sef['parsed'] ?? null,
             $wanted,
         );
+        $comboParsed = $sef['parsed']['combination'] ?? [];
         check(
             '[EB10] ★ the combination\'s choice read back is the one its product page opens on (VariantHelper::selectionOf, as requestSelection reads sel[])',
-            VariantHelper::selectionOf(selected: (array) (($sef['parsed']['combination'] ?? [])[5] ?? []), options: [], payloads: [])['selection'],
+            \is_array($comboParsed) ? VariantHelper::selectionOf(selected: (array) ($comboParsed[5] ?? []), options: [], payloads: [])['selection'] : $comboParsed,
             [$toneId => (int) $tone['values']['Grey']],
         );
     }
