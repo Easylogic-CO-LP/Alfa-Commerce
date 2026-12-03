@@ -152,7 +152,7 @@ final class PageSections
             self::put($sections, $key, $title, $body, $isField ? 'field' : 'plugin');
         }
 
-        return array_values(array_filter($sections, self::showsSection(...)));
+        return array_values(array_filter($sections, static fn (array $section): bool => self::shows($section['title'], $section['body'])));
     }
 
     /**
@@ -208,7 +208,7 @@ final class PageSections
 
             $section = self::shown($item, $general, $replacing);
 
-            if ($section !== null && self::showsSection($section)) {
+            if ($section !== null && self::shows($section['title'], $section['body'])) {
                 $placed[$surface->value][] = $section;
             }
         }
@@ -249,6 +249,44 @@ final class PageSections
         }
 
         $item->surfaces = new SurfaceMap($slots);
+    }
+
+    /**
+     * One page section as the product's page stands it, saved or not (a section's Try on a product gives its form's
+     * data), before its body is drawn: its title as the page names it and the body it is drawn from, the product's own
+     * section in its place ({@see self::chosen()}). Null for a section the product hides. Whether its categories, its
+     * dates and its access level admit the product and the visitor is the caller's to ask
+     * ({@see PageSectionRecords::shownOf()}), and whether the page shows it once drawn is {@see self::shows()}.
+     *
+     * @param object $item The product (sections, fields, surfaces).
+     * @param array $general The section, as {@see PageSectionRecords::published()} reads one; id 0 for one not saved.
+     *
+     * @return array{id: int, title: string, raw: string, source: string}|null
+     *
+     * @since  2.3.0
+     */
+    public static function section(object $item, array $general): ?array
+    {
+        [$replacing] = self::productRows($item);
+        $chosen = self::chosen(general: $general, replacing: $replacing);
+
+        return $chosen === null ? null : ['title' => self::titleOf(item: $item, chosen: $chosen)] + $chosen;
+    }
+
+    /**
+     * Whether the page shows a section: it has a title, and its body, once drawn, holds more than an emptied editor
+     * leaves (empty paragraphs, line breaks, spaces). A body its variables left with nothing is not shown; one a plugin
+     * filled with markup that shows without words, a module's box, is.
+     *
+     * @param string $title The section's title.
+     * @param string $body Its body, drawn.
+     *
+     * @since  2.3.0
+     */
+    public static function shows(string $title, string $body): bool
+    {
+        return $title !== ''
+            && trim((string) preg_replace('#</?p\b[^>]*>|<br\s*/?>|&nbsp;|\x{00A0}#iu', '', $body)) !== '';
     }
 
     /**
@@ -299,7 +337,8 @@ final class PageSections
      * empty paragraphs do not); one in the default language only where the Options show the default language for a
      * missing translation. Null for a section the product hides.
      *
-     * @param array $general The page section ({@see PageSectionRecords::published()}).
+     * @param array $general The page section ({@see PageSectionRecords::published()}); id 0 for one not saved, which
+     *                       no product's section replaces.
      * @param array<int, object> $replacing The product's sections that replace a page section, by its id.
      *
      * @return array{id: int, title: string, raw: string, source: string}|null
@@ -309,11 +348,6 @@ final class PageSections
     private static function chosen(array $general, array $replacing): ?array
     {
         $id = (int) ($general['id'] ?? 0);
-
-        if ($id <= 0) {
-            return null;
-        }
-
         $row = $replacing[$id] ?? null;
 
         // The product hides this page section on its page.
@@ -440,21 +474,6 @@ final class PageSections
         }
 
         return [$replacing, $own];
-    }
-
-    /**
-     * Whether a section is shown: it has a title, and its body, once drawn, holds more than an emptied editor leaves
-     * (empty paragraphs, line breaks, spaces). A body its variables left with nothing is not shown; one a plugin filled
-     * with markup that shows without words, a module's box, is.
-     *
-     * @param array{key: string, title: string, body: string, source: string} $section The section.
-     *
-     * @since  2.3.0
-     */
-    private static function showsSection(array $section): bool
-    {
-        return $section['title'] !== ''
-            && trim((string) preg_replace('#</?p\b[^>]*>|<br\s*/?>|&nbsp;|\x{00A0}#iu', '', $section['body'])) !== '';
     }
 
     /**

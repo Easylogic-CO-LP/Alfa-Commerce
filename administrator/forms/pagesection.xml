@@ -33,6 +33,12 @@
         <field name="placement" type="pagesectionplacement" default="sections" validate="options"
                label="COM_ALFA_FORM_LBL_PAGESECTION_PLACEMENT" description="COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT"/>
 
+        <!-- Under the placement: the methods the body names that no product page shows, and the site template's own
+             product pages that do not print the placement (SectionchecksField), drawn again when the placement or the
+             categories change. -->
+        <field name="checks" type="sectionchecks" editor_field="body" filter="unset"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_CHECKS"/>
+
         <field name="categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_CATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES"/>
 
@@ -49,6 +55,19 @@
         <!-- How many published products the categories above reach, counted again as they change, with a link to them in
              the products list once saved (SectionreachField). -->
         <field name="reach" type="sectionreach" filter="unset" label="COM_ALFA_FORM_LBL_PAGESECTION_REACH"/>
+
+        <!-- Try on a product: a product and a visitor, and the button that asks whether the product's page shows them the
+             section as the form holds it (SectiontrialField, the task pagesection.trial). None of the three is saved. -->
+        <field name="trial_item" type="Modal_Item" filter="unset"
+               select="true" new="false" edit="false" clear="true"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_ITEM" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_ITEM"/>
+
+        <field name="trial_visitor" type="usergrouplist" filter="unset" default="0"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_VISITOR" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_VISITOR">
+            <option value="0">COM_ALFA_PAGESECTION_TRIAL_GUEST</option>
+        </field>
+
+        <field name="trial" type="sectiontrial" editor_field="body" filter="unset" label="COM_ALFA_PAGESECTION_TRIAL"/>
 
         <field
                 name="state"

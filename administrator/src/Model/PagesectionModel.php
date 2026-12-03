@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTemplateCheck;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
@@ -381,7 +382,9 @@ class PagesectionModel extends AlfaAdminModel
      * the pages Joomla's page cache stored, dropped once the write has committed. A section is shown on many product
      * pages, and a stored page is served to the next visitors as it was drawn: a page stored before the write would go
      * on showing a section its new dates have ended or its new access level withholds, or hiding one they now allow,
-     * until it expires.
+     * until it expires. The notice of the places the site template's product pages leave out follows the write too
+     * ({@see SectionTemplateCheck::notify()}): a section published at such a place, or taken from it, changes what it
+     * says.
      *
      * @param string|null $group The cache group.
      *
@@ -393,8 +396,15 @@ class PagesectionModel extends AlfaAdminModel
     {
         parent::cleanCache($group);
 
-        PostCommit::defer(db: $this->alfaDriver(), label: PageSectionRecords::STORED_PAGES_DROPPED, work: static function (): void {
+        $db = $this->alfaDriver();
+
+        PostCommit::defer(db: $db, label: PageSectionRecords::STORED_PAGES_DROPPED, work: static function (): void {
             PageCache::forget();
+        });
+
+        PostCommit::defer(db: $db, label: SectionTemplateCheck::NOTICE_FOLLOWED, work: static function () use ($db): void {
+            PageSectionRecords::forget();
+            SectionTemplateCheck::notify(db: $db);
         });
     }
 

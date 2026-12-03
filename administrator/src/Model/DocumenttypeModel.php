@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\PairingRefusedException;
 use Joomla\CMS\Factory;
@@ -240,13 +241,13 @@ class DocumenttypeModel extends AlfaAdminModel
     protected function canDelete($record)
     {
         if ((int) ($record->is_core ?? 0) === 1) {
-            $this->setError(Text::_('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_CORE'));
+            $this->setError(new DeleteRefusedException(Text::_('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_CORE')));
 
             return false;
         }
 
         if ($this->isReferenced(alias: (string) $record->alias)) {
-            $this->setError(Text::_('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_REFERENCED'));
+            $this->setError(new DeleteRefusedException(Text::_('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_REFERENCED')));
 
             return false;
         }
@@ -257,12 +258,12 @@ class DocumenttypeModel extends AlfaAdminModel
         $pairedBy = $this->pairedBy(alias: (string) $record->alias);
 
         if ($pairedBy !== []) {
-            $this->setError(Text::sprintf(
-                'COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_PAIRED',
-                implode(', ', array_map(
-                    static fn (string $alias): string => htmlspecialchars(DocumentHelper::typeLabel($alias), ENT_QUOTES, 'UTF-8'),
-                    $pairedBy,
-                )),
+            // A refusal of the delete, as the other models' (the screen prints its message, the REST delete answers 409
+            // with its plain sentence): the types' names escaped for the screen, as they are for the REST answer.
+            $labels = array_map(static fn (string $alias): string => DocumentHelper::typeLabel($alias), $pairedBy);
+            $this->setError(new DeleteRefusedException(
+                Text::sprintf('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_PAIRED', implode(', ', array_map(static fn (string $label): string => htmlspecialchars($label, ENT_QUOTES, 'UTF-8'), $labels))),
+                Text::sprintf('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_PAIRED', implode(', ', $labels)),
             ));
 
             return false;

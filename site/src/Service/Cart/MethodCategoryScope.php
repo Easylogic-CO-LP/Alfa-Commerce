@@ -144,6 +144,29 @@ final class MethodCategoryScope
     }
 
     /**
+     * Why the method's lists refuse a product of these categories: the categories of its excluded list that hold one of
+     * them (the exclusion wins), else, when it serves only some categories and none holds one of them, those it serves.
+     * Both empty when it does not refuse the product.
+     *
+     * @param int[] $categories The product's category ids.
+     *
+     * @return array{excluded: int[], served: int[]}
+     *
+     * @since  2.3.0
+     */
+    public function refusalOf(array $categories): array
+    {
+        if ($this->refused([['categories' => $categories]]) === []) {
+            return ['excluded' => [], 'served' => []];
+        }
+
+        $within = self::withAncestors(array_map('intval', $categories));
+        $excluded = array_values(array_intersect($this->excluded, $within));
+
+        return ['excluded' => $excluded, 'served' => $excluded === [] ? (array) $this->served : []];
+    }
+
+    /**
      * The lines of an order as the reader judges them: the product's categories and the name the order froze, by
      * order line id. A line of another order is not one of them, and neither is a product to download: it is not
      * shipped, so a parcel carrying it is not judged by it, as the checkout does not judge the cart's downloads.

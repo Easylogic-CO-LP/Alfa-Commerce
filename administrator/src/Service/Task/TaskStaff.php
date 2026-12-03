@@ -647,11 +647,13 @@ final class TaskStaff
 
     /**
      * Delete finished entries: the rows named that are done, resolved or cancelled. A row in any other state is kept
-     * and counted.
+     * and counted. A delete that stops with an error is written to the tasks log, and the error goes on to the caller.
      *
      * @param list<int> $ids The rows.
      *
      * @return array{deleted: int, kept: int}
+     *
+     * @throws Throwable The error, logged.
      *
      * @since  2.3.0
      */
@@ -664,12 +666,20 @@ final class TaskStaff
         }
 
         $db = self::db();
-        $db->setQuery(
-            $db->getQuery(true)
-                ->delete($db->quoteName(Tasks::TABLE))
-                ->whereIn($db->quoteName('id'), $ids)
-                ->whereIn($db->quoteName('state'), self::WORK_TASK_STATES[self::WORK_FINISHED], ParameterType::STRING),
-        )->execute();
+
+        try {
+            $db->setQuery(
+                $db->getQuery(true)
+                    ->delete($db->quoteName(Tasks::TABLE))
+                    ->whereIn($db->quoteName('id'), $ids)
+                    ->whereIn($db->quoteName('state'), self::WORK_TASK_STATES[self::WORK_FINISHED], ParameterType::STRING),
+            )->execute();
+        } catch (Throwable $e) {
+            Tasks::log(entry: 'Background (delete) stopped with ' . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR);
+
+            throw $e;
+        }
+
         $deleted = $db->getAffectedRows();
 
         return ['deleted' => $deleted, 'kept' => \count($ids) - $deleted];
@@ -964,6 +974,78 @@ final class TaskStaff
 
         Tasks::log(entry: 'Job #' . $id . ' (' . $row['handler'] . ') was put back in the queue by user ' . $userId . '.', priority: Log::INFO);
         TaskAttention::sync();
+    }
+
+    /**
+     * One of the Background screen's actions on a task, as the screen's buttons and the REST API ask it: resend,
+     * runAgain, resolve (with the reason), retry or cancel (with the reason). Answers what the screen says and the task
+     * to look at after it: the new task of a resend or a run again, the same task otherwise. An action that stops with
+     * an unexpected error is written to the tasks log with its place, the tasks needing attention are counted again,
+     * and the error goes on to the caller.
+     *
+     * @param string $action resend | runAgain | resolve | retry | cancel
+     * @param int $id The task.
+     * @param int $userId Who asks.
+     * @param string $reason Why, for resolve and cancel.
+     *
+     * @return array{text: string, task: int}
+     *
+     * @throws DomainException A refusal ({@see self::isRefusal()}: its code one of the REFUSED_ constants, its message
+     *                         the language key).
+     * @throws Throwable The unexpected error, logged.
+     *
+     * @since  2.3.0
+     */
+    public static function act(string $action, int $id, int $userId, string $reason = ''): array
+    {
+        try {
+            switch ($action) {
+                case 'resend':
+                    $task = self::resend(id: $id, userId: $userId);
+
+                    return ['text' => Text::sprintf('COM_ALFA_TASKS_RESENT', $id, $task), 'task' => $task];
+                case 'runAgain':
+                    $task = self::runAgain(id: $id, userId: $userId);
+
+                    return ['text' => Text::sprintf('COM_ALFA_TASKS_RUN_AGAIN', $id, $task), 'task' => $task];
+                case 'resolve':
+                    self::resolve(id: $id, userId: $userId, reason: $reason);
+
+                    return ['text' => Text::sprintf('COM_ALFA_TASKS_RESOLVED', $id), 'task' => $id];
+                case 'retry':
+                    self::retry(id: $id, userId: $userId);
+
+                    return ['text' => Text::sprintf('COM_ALFA_TASKS_RETRIED', $id), 'task' => $id];
+                case 'cancel':
+                    self::cancel(id: $id, userId: $userId, reason: $reason);
+
+                    return ['text' => Text::sprintf('COM_ALFA_TASKS_CANCELLED', $id), 'task' => $id];
+            }
+
+            throw new \LogicException('The Background screen has no action ' . $action . '.');
+        } catch (Throwable $e) {
+            if (!self::isRefusal(e: $e)) {
+                Tasks::log(entry: 'Background (' . $action . ') on task #' . $id . ' stopped with ' . $e::class . ': ' . ErrorText::of($e)
+                    . ' (' . $e->getFile() . ':' . $e->getLine() . ')', priority: Log::ERROR);
+                TaskAttention::sync();
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Whether an action's error is one of its refusals: a DomainException with a REFUSED_ code, its message the
+     * language key of what to say. Any other error is unexpected.
+     *
+     * @param Throwable $e The error.
+     *
+     * @since  2.3.0
+     */
+    public static function isRefusal(Throwable $e): bool
+    {
+        return $e instanceof DomainException
+            && \in_array($e->getCode(), [self::REFUSED_GONE, self::REFUSED_NOT_OFFERED, self::REFUSED_NO_REASON, self::REFUSED_ACTIVE], true);
     }
 
     /**

@@ -35,6 +35,7 @@ use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder;
 use Alfa\Component\Alfa\Site\Service\Pricing;
 use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
@@ -112,8 +113,10 @@ class ItemModel extends BaseItemModel
                 ->bind(':pk', $pk, ParameterType::INTEGER);
 
             // A restricted product must be PRIVATE, not merely unlisted: without this
-            // its own URL still served it to anyone who had the link.
-            (new CatalogAccessPolicy())->applyToItems($query, 'a');
+            // its own URL still served it to anyone who had the link. Judged for the
+            // model's visitor: the identity on a page, the visitor a section's Try on a
+            // product sets.
+            $this->accessPolicy()->applyToItems($query, 'a');
 
             // Published state + active publish window: a draft, scheduled or expired
             // product must 404 by direct URL, exactly as the listing hides it. Empty
@@ -301,33 +304,21 @@ class ItemModel extends BaseItemModel
             // one that stays conditional.
             $this->buildBuyUrls($data);
 
-            // Get payment and shipment methods, for the groups the visitor is
-            // priced with: the product page lists what the cart will offer.
-            $categoryIDs = empty($data->categories) ? [] : array_keys($data->categories);
-            $manufacturerIDs = empty($data->manufacturers) ? [] : array_keys($data->manufacturers);
+            // Get payment and shipment methods, for the groups the visitor is priced with: the product page lists what
+            // the cart will offer, the product being the one line of the methods' scope (its page shows the shipping
+            // methods it ships with).
             $customerGroups = Pricing\PriceContext::customerGroups(customer: $user);
 
-            $data->payment_methods = AlfaHelper::getFilteredMethods(
-                categories:    $categoryIDs,
-                manufacturers: $manufacturerIDs,
-                usergroups:    $customerGroups,
-                userId:        $user->id,
-                baseTable:     'payment',
-            );
-
-            // The one line of the product's own scope: its page shows the methods the product ships with.
-            $data->shipment_methods = AlfaHelper::getFilteredMethods(
-                categories:    [],
-                manufacturers: [],
-                usergroups:    $customerGroups,
-                userId:        $user->id,
-                baseTable:     'shipment',
-                lines:         [[
-                    'categories'    => $categoryIDs,
-                    'manufacturers' => $manufacturerIDs,
-                    'shipments'     => ItemShipments::allowed($data->shipment_scope, null),
-                ]],
-            );
+            foreach (['payment', 'shipment'] as $kind) {
+                $data->{$kind . '_methods'} = AlfaHelper::getFilteredMethods(
+                    categories:    [],
+                    manufacturers: [],
+                    usergroups:    $customerGroups,
+                    userId:        $user->id,
+                    baseTable:     $kind,
+                    lines:         [ProductMethods::line($data)],
+                );
+            }
 
             // The labels the product page shows (Labels): the New label, the shop's labels ticked for it, its own
             // label between its dates. Read whether or not the page draws them: the REST resource lists them.
@@ -550,6 +541,19 @@ class ItemModel extends BaseItemModel
     }
 
     /**
+     * The catalogue's access lists as they admit the model's visitor ({@see self::getCurrentUser()}): the identity of the
+     * request on a page, or the visitor a page section's Try on a product reads the page for.
+     *
+     * @since  2.3.0
+     */
+    private function accessPolicy(): CatalogAccessPolicy
+    {
+        $user = $this->getCurrentUser();
+
+        return new CatalogAccessPolicy(userId: (int) $user->id, groups: array_map('intval', $user->getAuthorisedGroups()));
+    }
+
+    /**
      * Get item categories
      *
      * @param int $pk Item ID
@@ -577,7 +581,7 @@ class ItemModel extends BaseItemModel
         // deliberately does not hide the products inside it, so a public product can
         // legitimately sit under one, and this strip would then publish its name,
         // link and image to everyone who can see that product.
-        (new CatalogAccessPolicy())->applyToCategories($query, 'c');
+        $this->accessPolicy()->applyToCategories($query, 'c');
 
         // Resolve the category name in the active language from the per-language tables.
         MultilingualHelper::addMultilingualJoinToQuery(

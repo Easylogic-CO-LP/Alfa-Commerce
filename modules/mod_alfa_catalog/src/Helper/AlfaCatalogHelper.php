@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaCatalog\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Module\AlfaCatalog\Site\Provider\ProductsProvider;
@@ -212,10 +213,11 @@ final class AlfaCatalogHelper
     }
 
     /**
-     * A plain tab's title: its own label in the page's language (a language key is translated; a label written
-     * before the labels were kept per language stands for every language), else what it shows: the names of its
-     * categories, its parent category, or the name of its source or kind; the featured products of the whole catalogue
-     * are Featured.
+     * A plain tab's title: its own label, read as Alfa Commerce reads every text kept per language
+     * (MultilingualHelper::resolveLangMap()): in the page's language, else in the default language, else in another
+     * language that has one (a language key is translated; a label written before the labels were kept per language
+     * stands for every language). With no label in any language, what it shows: the names of its categories, its
+     * parent category, or the name of its source or kind; the featured products of the whole catalogue are Featured.
      *
      * @param array $row The stored tab row.
      * @param string $kind The tab's kind.
@@ -225,7 +227,7 @@ final class AlfaCatalogHelper
      */
     private static function label(array $row, string $kind, array $query): string
     {
-        $label = self::inLanguage($row['label'] ?? '');
+        $label = trim(MultilingualHelper::resolveLangMap(map: $row['label'] ?? ''));
 
         if ($label !== '') {
             return Text::_($label);
@@ -253,25 +255,6 @@ final class AlfaCatalogHelper
         }
 
         return Text::_('MOD_ALFA_CATALOG_KIND_' . strtoupper($kind));
-    }
-
-    /**
-     * A text kept per language (a {language: text} map) in the page's language, trimmed; '' when it has none there. A
-     * text written as one, before it was kept per language, stands for every language.
-     *
-     * @param mixed $value The stored value: the map (an object from the params, or an array), or one text.
-     *
-     * @since  2.3.0
-     */
-    private static function inLanguage(mixed $value): string
-    {
-        if (\is_string($value)) {
-            return trim($value);
-        }
-
-        $text = ((array) $value)[strtolower(str_replace('-', '_', Factory::getApplication()->getLanguage()->getTag()))] ?? '';
-
-        return \is_string($text) ? trim($text) : '';
     }
 
     /**

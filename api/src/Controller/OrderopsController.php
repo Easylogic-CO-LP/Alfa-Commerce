@@ -2165,13 +2165,16 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * The singular order model: the API's, the administrator's order model with the API's reads.
+     * The administrator's order model, the one the order screen runs: every operation here runs the screen's code,
+     * which reads the order as that model loads it (its payments and shipments as rows, for the plugins' actions; the
+     * buyer a document opens on). The API's order model is the REST representation of an order, for the answers alone:
+     * its getItem() reshapes the order for the wire, which the screen's code cannot read.
      *
      * @since  2.0.0
      */
     private function orderModel(): AdminOrderModel
     {
-        $model = $this->getModel('order');
+        $model = $this->getModel('order', 'Administrator');
 
         if (!$model instanceof AdminOrderModel) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_MODEL_CREATE'));

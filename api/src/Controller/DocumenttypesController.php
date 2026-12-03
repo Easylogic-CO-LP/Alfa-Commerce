@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 
 /**
@@ -23,6 +25,7 @@ class DocumenttypesController extends ApiController
 {
     use HasApiGuards {
         preprocessSaveData as private guardedPreprocessSaveData;
+        taskActions as private crudTaskActions;
     }
 
     /**
@@ -104,5 +107,42 @@ class DocumenttypesController extends ApiController
         unset($data['corrects']);
 
         return $this->guardedPreprocessSaveData(data: $data);
+    }
+
+    /**
+     * The tasks this controller answers, by the permissions each asks: the list's Sync providers asks Edit, as the
+     * button does.
+     *
+     * @return array<string, list<string>>
+     *
+     * @since  2.3.0
+     */
+    protected function taskActions(): array
+    {
+        return ['sync' => ['edit']] + $this->crudTaskActions();
+    }
+
+    /**
+     * POST v1/alfa/documenttypes/sync: the list's Sync providers, the registry's own sync (DocumentTypeRegistry::
+     * syncProviders()): the types every installed provider declares are registered, or brought to the provider's
+     * version. meta.sync names the providers registered and, by provider, each that could not be read. Takes no body.
+     *
+     * @return static
+     *
+     * @since  2.3.0
+     */
+    public function sync()
+    {
+        $summary = (new DocumentTypeRegistry())->syncProviders();
+        $title = Text::sprintf('COM_ALFA_DOCUMENTTYPES_SYNC_RESULT', \count($summary['registered']), \count($summary['errors']));
+
+        $this->app->getDocument()->addMeta('sync', [
+            'registered' => array_values($summary['registered']),
+            'errors' => (object) $summary['errors'],
+            'title' => $title,
+        ]);
+        $this->app->setHeader('status', '200', true);
+
+        return $this;
     }
 }
