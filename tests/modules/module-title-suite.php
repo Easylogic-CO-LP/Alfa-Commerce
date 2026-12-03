@@ -368,6 +368,11 @@ namespace {
             ['New', 'New', 'Νέα'],
         );
         is_same(
+            "[MT5] a box of spaces alone is empty and falls back the same way; a label of 0 is a label",
+            [$labelled('el-GR', ['en_gb' => 'New', 'el_gr' => '  ']), $labelled('en-GB', ['en_gb' => ' ', 'el_gr' => 'Νέα']), $labelled('el-GR', ['en_gb' => 'New', 'el_gr' => '0'])],
+            ['New', 'Νέα', '0'],
+        );
+        is_same(
             "[MT5] nothing where no language has a label, so the tab shows what it shows",
             [$labelled('el-GR', ['en_gb' => '', 'el_gr' => '']), $labelled('el-GR', []), $labelled('el-GR', null), $labelled('el-GR', '')],
             ['', '', '', ''],

@@ -2371,36 +2371,41 @@ class MultilingualHelper
         $map = (array) $map;
         $tag = $lang !== '' ? self::normaliseTag(tag: $lang) : self::getCurrentLanguageTag();
 
-        return !empty($map[$tag]) ? (string) $map[$tag] : '';
+        return self::hasText($map[$tag] ?? null) ? (string) $map[$tag] : '';
     }
 
     /**
      * Pick a value from a multilingual map: target language -> default language ->
-     * first non-empty -> ''.
-     *
-     *
+     * first entry with text -> ''. A box of spaces alone has no text, so it falls back as an empty one does; a text
+     * of "0" is a text.
      *
      * @since  1.0.0
      */
     private static function pickLangValue(array $map, string $lang): string
     {
-        if (!empty($map[$lang])) {
-            return (string) $map[$lang];
-        }
-
-        $default = self::getDefaultLanguageTag();
-
-        if (!empty($map[$default])) {
-            return (string) $map[$default];
+        foreach ([$lang, self::getDefaultLanguageTag()] as $tag) {
+            if (self::hasText($map[$tag] ?? null)) {
+                return (string) $map[$tag];
+            }
         }
 
         foreach ($map as $value) {
-            if (!empty($value)) {
+            if (self::hasText($value)) {
                 return (string) $value;
             }
         }
 
         return '';
+    }
+
+    /**
+     * Whether one language's entry of a map holds a text: a string or number that is not blank once trimmed.
+     *
+     * @since  2.3.0
+     */
+    private static function hasText(mixed $value): bool
+    {
+        return \is_scalar($value) && !\is_bool($value) && trim((string) $value) !== '';
     }
 
     /**
