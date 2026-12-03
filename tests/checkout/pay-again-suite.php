@@ -37,6 +37,11 @@
  *         its confirmation page shows no Pay now, its e-mail carries none, Send payment link refuses, and the link
  *         followed answers 303 to the confirmation page with the reason, the session naming no order.
  *   [PA10] ★ entry 167: the core Standard method, paid outside the shop, keeps PaymentsPlugin's supportsPayAgain().
+ *   [PA11] ★ the shop showing its catalogue only, the order otherwise open to pay again (its gateway of record the
+ *         stand-in that declares it): the order may not be paid again (catalogue_only); its confirmation page shows the
+ *         order and no Pay now; its e-mail carries none; Send payment link refuses, staff's as well, with the sentence
+ *         that names Online sales; and its link followed answers 403 (CartController refuses every storefront cart
+ *         task), the session naming no order, no gateway asked.
  *   [X2]  ★ the run left nothing: every table holds the rows it held, counted on a second connection (harness
  *         BackgroundTables for the rows the shop writes on its own), no notification about the order is left, every
  *         inventory table reads as before the run's product was made, no delayed run the run owed is left, no shop row
@@ -49,7 +54,8 @@
  * stock) with its failed payment, and the order's own columns changed for an arm (its customer account, its gateway of
  * record) and put back. The two stand-in gateways, their #__extensions rows and the run's payment and shipping methods
  * live in this process's copies of those tables alone (harness ProcessSeam and OwnMethods), which every page process
- * adopts; the shop's own rows are never written. Mail is off in every process. The order's language is a published
+ * adopts; the shop's own rows are never written. Online sales are set in the same copy: sell online for [PA1] to
+ * [PA10], catalogue only for [PA11], whatever the shop chose. Mail is off in every process. The order's language is a published
  * language other than the site's default when the language filter is on, the default otherwise. The account of
  * [PA7] is the first active user of the site, only read.
  *
@@ -339,12 +345,15 @@ use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderMailActions;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Checkout\SessionOrder;
 use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
@@ -651,6 +660,17 @@ try {
 
     (new ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
     OperatorPaymentPolicy::forget();
+
+    // Online sales, in this process's copy of the component's Options, which every page process adopts: sell online
+    // until [PA11], whatever the shop chose. This process reads the Options again from the copy.
+    $shopOptions = (string) $db->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult();
+    $sellOnline = static function (bool $online) use ($shopOptions): void {
+        $options = json_decode($shopOptions) ?: new stdClass();
+        $options->catalogue_only = $online ? 0 : 1;
+        ProcessSeam::update('extensions', ['params' => json_encode($options)], ['type' => 'component', 'element' => 'com_alfa']);
+        (new ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, []);
+    };
+    $sellOnline(true);
     pa_stubs();
     PayAgainOpenStub::$run = $run;
     $gateways = [];
@@ -691,10 +711,6 @@ try {
 
     if ($others === []) {
         echo "  note the site serves one language: the order's language is the site's default\n";
-    }
-
-    if (!ShopMode::sellsOnline()) {
-        echo "  note the shop is in catalogue-only mode, where every storefront cart task is refused, cart.pay with it\n";
     }
 
     // The line's product: a copy of the shop's first published, priced product that tracks no stock (OwnProduct).
@@ -923,6 +939,43 @@ try {
     } else {
         echo "  note [PA10] the Standard payment plugin is not installed on this site\n";
     }
+
+    // [PA11] The shop showing its catalogue only, the order otherwise open to pay again: its gateway of record the
+    // stand-in that declares it again.
+    echo "\nthe shop shows its catalogue only\n";
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET payment_method_type = " . $db->quote(PA_OPEN) . " WHERE id = {$orderId}")->execute();
+    $sellOnline(false);
+    check('[PA11] fixtures: the shop shows its catalogue only in this process and its page processes', ShopMode::sellsOnline(), false);
+
+    $catalogueMail = $composed();
+    $thrown = '';
+    $staffRefused = '';
+
+    try {
+        EmailService::sendPaymentLink(orderId: $orderId);
+    } catch (RuntimeException $e) {
+        $thrown = $e->getMessage();
+    }
+
+    try {
+        OrderMailActions::sendPaymentLink(orderId: $orderId, actor: new User(0));
+    } catch (RefusedException $e) {
+        $staffRefused = $e->getMessage();
+    }
+
+    $cataloguePage = pa_page($site, $completedAddress, 0, $run, $orderId, [], $problems);
+    $cataloguePaid = pa_page($site, $payTarget, 0, $run, $orderId, [], $problems);
+    check('[PA11] ★ the order may not be paid again while the shop shows its catalogue only; its e-mail carries no Pay now; Send payment link refuses, staff\'s with the sentence that names Online sales', [
+        PayAgain::verdict(orderId: $orderId), $catalogueMail['payUrl'], $catalogueMail['html'] !== '' && !str_contains($catalogueMail['html'], $token),
+        str_contains($thrown, '(' . PayAgain::CATALOGUE_ONLY . ')'), $staffRefused,
+    ], [PayAgain::CATALOGUE_ONLY, '', true, true, $app->getLanguage()->_('COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_CATALOGUE_ONLY')]);
+    check('[PA11] ★ its confirmation page shows the order and no Pay now', [
+        $cataloguePage['status'] ?? null, str_contains((string) ($cataloguePage['body'] ?? ''), 'order-facts'), pa_pay_now((string) ($cataloguePage['body'] ?? '')),
+    ], [200, true, null]);
+    check('[PA11] ★ its link followed answers 403, every storefront cart task refused, the session naming no order, no gateway asked', [
+        $cataloguePaid['status'] ?? null, $cataloguePaid['session']['id'] ?? null, $cataloguePaid['asked'] ?? null,
+    ], [403, 0, ['open' => [], 'plain' => []]]);
+    $sellOnline(true);
 } catch (Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . ErrorText::of($e) . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 } finally {

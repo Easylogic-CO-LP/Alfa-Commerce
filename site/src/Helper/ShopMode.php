@@ -21,7 +21,8 @@ defined('_JEXEC') or die;
  * mode the storefront shows the products with their details, images and stock, and nothing can be bought online: the
  * models assign no price and draw no buy form (each item carries the answer as `$item->sellsOnline`), the price index
  * is not read, the cart and checkout show a sentence, and every storefront cart task and placement is refused. Orders
- * staff take in the administrator or over the REST API, and orders already placed, are not affected.
+ * staff take in the administrator or over the REST API, and orders already placed, are not affected, but no order is
+ * paid online: Pay now is not offered for any (PayAgain).
  *
  * @since  2.3.0
  */
