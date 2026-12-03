@@ -619,11 +619,13 @@ try {
     $saved = $ask('PUT', $visibility, ['rule' => $rule]);
     $again = $ask('GET', $visibility);
     $cleared = $ask('PUT', $visibility, ['rule' => null]);
+    // A rule of none is a null the answer carries: a key left out reads absent (?? would read the null as absent too).
+    $ruleOf = static fn (array $answer): mixed => \array_key_exists('rule', $attributes($answer)) ? $attributes($answer)['rule'] : 'absent';
     check('[CP8] ★ a field\'s Visibility: none, saved and read back with its state, removed with null', [
-        [$none['status'], $attributes($none)['rule'] ?? 'absent', $attributes($none)['state'] ?? null],
+        [$none['status'], $ruleOf($none), $attributes($none)['state'] ?? null],
         [$saved['status'], $attributes($saved)['rule'] ?? null, ($attributes($saved)['state'] ?? 'none') !== 'none'],
         $attributes($again)['rule'] ?? null,
-        [$cleared['status'], $attributes($cleared)['rule'] ?? 'absent', $attributes($cleared)['state'] ?? null],
+        [$cleared['status'], $ruleOf($cleared), $attributes($cleared)['state'] ?? null],
     ], [[200, null, 'none'], [200, $rule, true], $rule, [200, null, 'none']]);
     check('[CP8] a rule that is not JSON is refused; a field the product does not have is 404', [$errors($ask('PUT', $visibility, ['rule' => '{not json'])),
         $ask('GET', $route . '/fields/' . ($fid + 100000) . '/visibility')['status']], [['422 /rule'], 404]);
