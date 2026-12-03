@@ -105,6 +105,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
@@ -357,12 +358,17 @@ try {
         (string) ($attributes($made)['code'] ?? ''), $attributes($made)['positions'] ?? null,
     ], [201, '', true, true, 'S' . $run, []]);
 
-    $placed = $ask('PATCH', $seriesRoute, ['positions' => [$defaultTag => ['footer' => $run . ' footer']]]);
+    // The positions are read and written by the language's code, as the site names it (en-GB).
+    $defaultCode = (string) (array_values(array_filter(
+        array_keys(LanguageHelper::getLanguages('lang_code') ?: []),
+        static fn (string $code): bool => MultilingualHelper::normaliseTag(tag: $code) === $defaultTag,
+    ))[0] ?? $defaultTag);
+    $placed = $ask('PATCH', $seriesRoute, ['positions' => [$defaultCode => ['footer' => $run . ' footer']]]);
     $retitled = $ask('PATCH', $seriesRoute, ['title' => $run . ' series renamed']);
-    check('[TP2] ★ a place\'s text written by language, kept by a PATCH that leaves positions out', [
-        (int) $placed['status'], (string) ($attributes($placed)['positions'][$defaultTag]['footer'] ?? ''),
-        (int) $retitled['status'], (string) ($attributes($retitled)['title'] ?? ''), (string) ($attributes($retitled)['positions'][$defaultTag]['footer'] ?? ''),
-    ], [200, $run . ' footer', 200, $run . ' series renamed', $run . ' footer']);
+    check('[TP2] ★ a place\'s text written by language, kept by a PATCH that leaves positions out (a refusal\'s sentence shown)', [
+        (int) $placed['status'], ApiCall::errorTitle($placed), (string) ($attributes($placed)['positions'][$defaultCode]['footer'] ?? ''),
+        (int) $retitled['status'], ApiCall::errorTitle($retitled), (string) ($attributes($retitled)['title'] ?? ''), (string) ($attributes($retitled)['positions'][$defaultCode]['footer'] ?? ''),
+    ], [200, '', $run . ' footer', 200, '', $run . ' series renamed', $run . ' footer']);
 
     $byType = $ask('GET', 'v1/alfa/documentseries?filter[doc_type]=' . rawurlencode(DocumentHelper::TYPE_RETAIL_RECEIPT) . '&filter[search]=S' . $run);
     $listedRow = ((array) ($byType['json']['data'] ?? []))[0]['attributes'] ?? [];
@@ -372,9 +378,9 @@ try {
 
     $unpublished = $ask('PATCH', $seriesRoute, ['state' => 0]);
     $gone = $ask('DELETE', $seriesRoute);
-    check('[TP2] ★ unpublished by PATCH; deleted: 204, gone', [
-        (int) $unpublished['status'], (int) ($attributes($unpublished)['state'] ?? -9), (int) $gone['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_document_series` WHERE id = {$seriesId}"),
-    ], [200, 0, 204, 0]);
+    check('[TP2] ★ unpublished by PATCH; deleted: 204, gone (a refusal\'s sentence shown)', [
+        (int) $unpublished['status'], ApiCall::errorTitle($unpublished), (int) ($attributes($unpublished)['state'] ?? -9), (int) $gone['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_document_series` WHERE id = {$seriesId}"),
+    ], [200, '', 0, 204, 0]);
 
     // [TP3] The Background screen's actions. A task of the run's own, as the work writes one; its run_after far ahead
     // unless it is staff's to wait.

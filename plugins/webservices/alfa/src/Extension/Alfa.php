@@ -313,7 +313,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/media/clean', 'media.clean', [], $defaults),
 
             // The Dashboard, as it reads for its viewer: its figures, checks and tiles, Update all, and Check again on a
-            // tile (owner:id).
+            // tile, named by its key, its extension and its name, as core.com_alfa:prices.
             new Route(['GET'], 'v1/alfa/dashboard', 'dashboard.displayItem', [], $defaults),
             new Route(['POST'], 'v1/alfa/dashboard/update', 'dashboard.update', [], $defaults),
             new Route(['POST'], 'v1/alfa/dashboard/tiles/:tile/recheck', 'dashboard.recheck', ['tile' => '[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+'], $defaults),
