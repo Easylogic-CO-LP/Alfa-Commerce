@@ -1221,7 +1221,12 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * Return the current navigation category, or null when browsing all.
+     * The category whose page this is, or null when browsing all. Its page opens by the category model's rule
+     * ({@see CategoryModel::getItem()}): a category that is not published, is under one that is not, is not allowed to
+     * the visitor, or does not exist, is refused with a 404 (\Exception, code 404); whoever may edit categories still
+     * opens an unpublished one. A listing of a category drawn elsewhere (a module's tab) does not ask this: its cards
+     * read the category's layouts alone ({@see self::contextCategoryLayouts()}).
+     *
      * @since  1.0.0
      */
     public function getItemsCategory(): ?object
@@ -1232,11 +1237,43 @@ class ItemsModel extends UrlListModel
 
         $category = Models::create(CategoryModel::class, ['ignore_request' => true])->getItem($this->categoryId);
 
-        if ($category && isset($category->link)) {
+        if (!\is_object($category)) {
+            return null;
+        }
+
+        if (isset($category->link)) {
             $category->link = $this->buildUrlWithListParams($category->link);
         }
 
         return $category;
+    }
+
+    /**
+     * The card layouts the listing's category sets (its layouts), for its rows' cards: decoded, empty with no
+     * category, or for a category the visitor may not see or that does not exist. Read whatever the category's state,
+     * so a module's tab of a category keeps its look; whether the category's own page opens is
+     * {@see self::getItemsCategory()}'s question, not this one. One column by its key, read once per listing.
+     *
+     * @return array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    private function contextCategoryLayouts(): array
+    {
+        if ($this->categoryId <= 0) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('a.layouts'))
+            ->from($db->quoteName('#__alfa_categories', 'a'))
+            ->where($db->quoteName('a.id') . ' = :id')
+            ->bind(':id', $this->categoryId, ParameterType::INTEGER);
+
+        (new CatalogAccessPolicy())->applyToCategories($query, 'a');
+
+        return (array) (json_decode((string) $db->setQuery($query)->loadResult(), true) ?: []);
     }
 
     // Pricing dependency injection
@@ -2222,7 +2259,7 @@ class ItemsModel extends UrlListModel
         //   category page  -> the VIEWED category decides for every row;
         //   mixed listing  -> each row's own DEFAULT category decides;
         //   an item's own value always wins; '' falls to menu/global in the view.
-        $viewedCategoryLayouts = $this->categoryId ? ($this->getItemsCategory()->layouts ?? []) : [];
+        $viewedCategoryLayouts = $this->contextCategoryLayouts();
 
         // Batch live-price calculation
         $settings = ComponentHelper::getParams('com_alfa');

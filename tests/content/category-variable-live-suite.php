@@ -58,18 +58,25 @@
  *   [CV18] ★ the variables' stylesheet (com_alfa.variables, media/css/site/variables.css): a page whose variables draw
  *          nothing does not get it; a page that draws a category's cards gets it, registered from the component's
  *          assets, once.
+ *   [CV19] ★ the category's own page (the items view's category, read from the request): to the guest it opens for a
+ *          published category under published ones, and an unpublished one, one under it, one restricted to another
+ *          group, a trashed one and one that does not exist are refused with a 404, as their cards are left out;
+ *          whoever may edit categories (a Super User) opens the unpublished one, the one under it and the restricted
+ *          one, never the trashed one or one that does not exist; a listing of such a category drawn elsewhere (a
+ *          module's tab) still lists.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the
  *          shop writes on its own meanwhile (harness BackgroundTables).
  *
  * Fixtures: categories of this run's own, A > B > {C, D} with C after D in the tree's order, an unpublished U inside B
- * and E inside U, a restricted R inside B (Super Users only), F with G inside it; a picture of C; a product in C and
- * one in B; their names set in every content language. For the filters: a category K with four products of two
+ * and E inside U, a restricted R inside B (Super Users only), F with G inside it, a trashed T inside B (made for
+ * [CV19]); a picture of C; a product in C and one in B; their names set in every content language. For the filters: a category K with four products of two
  * manufacturers of the run's own (a third one linked, then deleted with its links), priced 10, 1000, 100 and 300, the
  * first featured, the third new (each other one never new), the 1000 one on sale through a discount on a category S it
  * is filed under too, the first and the fourth carrying a value of a field of the run's own; the field index and, while
  * the visitor's prices can be read, the price index written for them. All written inside the fixture transaction and rolled back.
- * Nothing survives the run and no shop stock is read or moved. The visitor is a guest. The categories' cache is not
- * used while the run's categories are read (they are rolled back).
+ * Nothing survives the run and no shop stock is read or moved. The visitor is a guest, but for [CV19]'s editor, the
+ * site's first Super User who is not blocked. The categories' cache is not used while the run's categories are read
+ * (they are rolled back).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/category-variable-live-suite.php
  *
@@ -114,6 +121,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
@@ -539,6 +547,80 @@ try {
         '[CV9] ★ and are left out of a list',
         $cardIds($prepare('{acategory ' . $u . ',' . $c . ',' . $r . ',' . $e . ',' . $missing . ',' . $a . '}')),
         [$c, $a],
+    );
+
+    // [CV19] The category's own page, as its view reads it from the request: the category, or the error it is refused with.
+    $trashed = $fx->category(state: -2);
+    $setColumn($trashed, 'parent_id', $b);
+    $pageOf = static function (int $categoryId) use ($app): array {
+        CategoryCards::forget();
+        $input = $app->getInput();
+        $before = [];
+
+        foreach (['option' => 'com_alfa', 'view' => 'items', 'id' => null, 'category_id' => $categoryId] as $key => $value) {
+            $before[$key] = $input->get($key, null, 'raw');
+            $input->set($key, $value);
+        }
+
+        try {
+            $category = Models::create(ItemsModel::class, [])->getItemsCategory();
+
+            return [\is_object($category) ? (int) $category->id : $category, null];
+        } catch (\Throwable $e) {
+            return [null, $e->getCode()];
+        } finally {
+            foreach ($before as $key => $value) {
+                $input->set($key, $value);
+            }
+        }
+    };
+    /** A listing of the category drawn elsewhere, a module's tab: it lists, whatever the category's own page answers. */
+    $tabOf = static function (int $categoryId): string {
+        $model = Models::create(ItemsModel::class, ['ignore_request' => true])->setCategoryContext(categoryId: $categoryId);
+
+        foreach (['list.limit' => 0, 'list.start' => 0, 'list.ordering' => 'a.id', 'list.direction' => 'ASC', 'list.fullordering' => 'a.id ASC'] as $key => $value) {
+            $model->setState($key, $value);
+        }
+
+        try {
+            return \is_array($model->getItems()) ? 'listed' : 'not listed';
+        } catch (\Throwable $e) {
+            return \get_class($e) . ' ' . $e->getCode();
+        }
+    };
+    $guestPages = [$pageOf($c), $pageOf($b), $pageOf($u), $pageOf($e), $pageOf($r), $pageOf($trashed), $pageOf($missing)];
+    $guestTabs = [$tabOf($u), $tabOf($e), $tabOf($r), $tabOf($missing)];
+    $visitor = $app->getIdentity();
+    $editorId = (int) $db->setQuery(
+        'SELECT m.user_id FROM ' . $db->quoteName('#__user_usergroup_map', 'm')
+        . ' INNER JOIN ' . $db->quoteName('#__users', 'u') . ' ON u.id = m.user_id AND u.block = 0'
+        . ' WHERE m.group_id = ' . $fx->superUserGroupId() . ' ORDER BY m.user_id',
+        0,
+        1,
+    )->loadResult();
+    $app->loadIdentity(new User($editorId));
+
+    try {
+        $editorPages = [$editorId > 0, $pageOf($u), $pageOf($e), $pageOf($r), $pageOf($trashed), $pageOf($missing)];
+    } finally {
+        $app->loadIdentity($visitor);
+        CategoryCards::forget();
+    }
+
+    check(
+        '[CV19] ★ to the guest, the category\'s page opens for a published category under published ones; an unpublished one, one under it, one restricted to another group, a trashed one and one that does not exist are refused with a 404, as their cards are left out',
+        $guestPages,
+        [[$c, null], [$b, null], [null, 404], [null, 404], [null, 404], [null, 404], [null, 404]],
+    );
+    check(
+        '[CV19] ★ whoever may edit categories (a Super User) opens the unpublished one, the one under it and the one their group may see; a trashed one and one that does not exist stay refused',
+        $editorPages,
+        [true, [$u, null], [$e, null], [$r, null], [null, 404], [null, 404]],
+    );
+    check(
+        '[CV19] a listing of such a category drawn elsewhere (a module\'s tab) still lists, to the guest',
+        $guestTabs,
+        ['listed', 'listed', 'listed', 'listed'],
     );
 
     // [CV11] The display limits.

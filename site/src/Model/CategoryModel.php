@@ -11,12 +11,14 @@ namespace Alfa\Component\Alfa\Site\Model;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper as AdminAlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Exception;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Model\ItemModel as BaseItemModel;
 use Joomla\CMS\Router\Route;
 use Joomla\Database\ParameterType;
@@ -51,11 +53,17 @@ class CategoryModel extends BaseItemModel
     }
 
     /**
-     * Get category item
+     * Get category item: the category of its page, the page of its products. The page opens when the category and every
+     * category above it are published and allowed to the visitor (CatalogAccessPolicy), the one rule its cards are
+     * shown by ({@see CategoryAncestry::pageOpens()}), as Joomla's own category page opens. Whoever may edit categories
+     * also opens one that is unpublished, or under one that is, as a product's page shows them a product that is not
+     * published. Any other, or one that does not exist, is refused with a 404.
      *
      * @param int|null $pk Category ID
      *
-     * @return object|false Category object or false on error
+     * @return object|false Category object, or false on an error other than not found
+     *
+     * @throws Exception 404 when the category's page does not open to the visitor, or the category does not exist.
      * @since  1.0.0
      */
     public function getItem($pk = null)
@@ -65,6 +73,10 @@ class CategoryModel extends BaseItemModel
         // Return cached
         if (isset($this->_item[$pk])) {
             return $this->_item[$pk];
+        }
+
+        if (!CategoryAncestry::pageOpens(categoryId: (int) $pk, unpublished: AdminAlfaHelper::can(section: 'categories', action: 'edit'))) {
+            throw new Exception(Text::_('JGLOBAL_CATEGORY_NOT_FOUND'), 404);
         }
 
         try {
@@ -87,16 +99,11 @@ class CategoryModel extends BaseItemModel
             $query->where($db->quoteName('a.id') . ' = :pk')
                 ->bind(':pk', $pk, ParameterType::INTEGER);
 
-            // Direct access by id must obey the same allowlist as the listing;
-            // otherwise a restricted category is merely unlisted, not private.
-            (new CatalogAccessPolicy())->applyToCategories($query, 'a');
-
             $db->setQuery($query);
             $data = $db->loadObject();
 
             if (!$data) {
-                $this->_item[$pk] = false;
-                return false;
+                throw new Exception(Text::_('JGLOBAL_CATEGORY_NOT_FOUND'), 404);
             }
 
             // Layout overrides and listing defaults decoded here once; consumers
