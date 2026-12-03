@@ -20,7 +20,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMailActions;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -138,17 +137,17 @@ class OrderscreenController extends OrdersController
             WorkState::Failed, WorkState::Held => Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_NOT_SENT', $sent['status'], $sent['failure'], $sent['task']),
             default => Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_PENDING', $sent['status'], $sent['task']),
         });
-        // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx.
-        $this->app->setHeader('Location', TaskDocument::path(id: $sent['task']), true);
-
-        return $this->answer(data: [
+        $this->answer(data: [
             'id' => $orderId,
             'task_id' => $sent['task'],
             'state' => ($state ?? WorkState::Waiting)->value,
             'failure' => $sent['failure'] !== '' ? $sent['failure'] : null,
             'status' => $sent['status'],
             'recipient' => $sent['recipient'],
-        ], status: 201, warnings: $warnings);
+        ], warnings: $warnings);
+        $this->acceptedFor(job: $sent['task'], status: 201);
+
+        return $this;
     }
 
     /**

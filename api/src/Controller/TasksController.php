@@ -174,11 +174,7 @@ class TasksController extends ApiController
         }
 
         if (self::waiting(state: (string) $row['state'])) {
-            // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx, and
-            // the status sent after it puts 202 back (the headers go out in the order they were set).
-            $this->app->setHeader('Location', TaskDocument::path(id: $id), true);
-            $this->app->setHeader('Retry-After', (string) self::RETRY_AFTER_SECONDS, true);
-            $this->app->setHeader('status', '202', true);
+            $this->acceptedFor(job: $id, retryAfter: self::RETRY_AFTER_SECONDS);
         }
 
         return $this->displayItem($id);
@@ -372,9 +368,7 @@ class TasksController extends ApiController
         }
 
         if ($acted['task'] !== $id) {
-            // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx.
-            $this->app->setHeader('Location', TaskDocument::path(id: $acted['task']), true);
-            $this->app->setHeader('status', '201', true);
+            $this->acceptedFor(job: $acted['task'], status: 201);
         }
 
         return $this->displayItem($acted['task']);

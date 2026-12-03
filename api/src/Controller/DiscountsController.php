@@ -14,7 +14,6 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -133,10 +132,7 @@ class DiscountsController extends ApiController
         }
 
         ApiDocument::of($this->app->getDocument())->addMeta('reach', ['state' => 'working', 'job_id' => $answer['job_id'], 'percent' => $answer['percent']]);
-        // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx.
-        $this->app->setHeader('Location', TaskDocument::path(id: (int) $answer['job_id']), true);
-        $this->app->setHeader('Retry-After', (string) max(1, (int) $answer['retry_after']), true);
-        $this->app->setHeader('status', '202', true);
+        $this->acceptedFor(job: (int) $answer['job_id'], retryAfter: max(1, (int) $answer['retry_after']));
 
         return $this;
     }
