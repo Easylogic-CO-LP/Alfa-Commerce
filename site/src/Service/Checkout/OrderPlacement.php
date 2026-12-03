@@ -88,6 +88,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Exception;
 use InvalidArgumentException;
+use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -103,7 +104,7 @@ use Throwable;
 class OrderPlacement
 {
     protected DatabaseDriver $db;
-    protected $app;
+    protected CMSApplicationInterface $app;
 
     /**
      * @var \Joomla\CMS\User\User THE CUSTOMER: whose order this is. Everything
@@ -307,14 +308,16 @@ class OrderPlacement
         // IS an HTTP POST, so reading the three chosen values here is right;
         // reading them anywhere below is what stopped an order being placed by
         // an administrator, an importer, a scheduled reorder or a test.
+        $input = $this->app->getInput();
+
         return $this->place(new PlacementCommand(
             delivery:         $data,
             billing:          $billing,
-            paymentMethodId:  RequestScalar::int($this->app->input, 'payment_method', 0),
-            shipmentMethodId: RequestScalar::int($this->app->input, 'shipment_method', 0),
-            useCredit:        RequestScalar::int($this->app->input, 'use_credit', 0) === 1,
+            paymentMethodId:  RequestScalar::int($input, 'payment_method', 0),
+            shipmentMethodId: RequestScalar::int($input, 'shipment_method', 0),
+            useCredit:        RequestScalar::int($input, 'use_credit', 0) === 1,
             // The total the cart page showed, when the page sent one (the cart page always does).
-            shownTotal:       RequestScalar::read($this->app->input, 'shown_total', null, 'string'),
+            shownTotal:       RequestScalar::read($input, 'shown_total', null, 'string'),
         ));
     }
 
