@@ -188,8 +188,9 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
 
         if ($this->pick === HtmlView::PICK_TOKEN) {
             $settings = LayoutHelper::render('editorwindow.link', [], null, $layouts)
-                . '<fieldset class="mb-2" data-ew-panel="card" hidden>'
-                . '<legend class="fs-6 fw-semibold mb-1" data-ew-panel-title></legend>'
+                . '<fieldset class="mb-2" data-ew-panel="card" aria-labelledby="ew-panel-card-title" hidden>'
+                . '<div class="mb-1"><span class="ew-title" id="ew-panel-card-title" data-ew-panel-title></span>'
+                . $help('', Text::_('COM_ALFA_EDITOR_WINDOW_CARD_HELP'), Text::_('COM_ALFA_EDITOR_WINDOW_CARD')) . '</div>'
                 . LayoutHelper::render('editorwindow.ticks', [
                     'label' => Text::_('COM_ALFA_EDITOR_WINDOW_CARD'),
                     'ticks' => array_merge(
@@ -201,7 +202,7 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                         [['id' => 'ew-part-link', 'text' => Text::_('COM_ALFA_EDITOR_WINDOW_PART_LINK'), 'attribute' => 'data-ew-part-link', 'checked' => true]],
                     ),
                 ], null, $layouts)
-                . $help(Text::_('COM_ALFA_EDITOR_WINDOW_CARD_LINE'), Text::_('COM_ALFA_EDITOR_WINDOW_CARD_HELP'), Text::_('COM_ALFA_EDITOR_WINDOW_CARD'))
+                . '<div class="form-text mt-1">' . Text::_('COM_ALFA_EDITOR_WINDOW_CARD_LINE') . '</div>'
                 . '</fieldset>';
         }
 

@@ -8,6 +8,88 @@
  * colour is one of Atum's variables, so the light and the dark scheme both hold.
  */
 
+/* The tabs: each a page of its own, so links, drawn as Joomla's own tabs (Atum's joomla-tab.css, as on an article's
+   edit screen): the others in the text colour, the current one in the tab colour, bold, on Atum's light strip, with
+   the bar under it; a tab under the pointer or the keyboard takes the bar too. */
+.ew-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    white-space: nowrap;
+    border-block-end: var(--joomla-tablist-border-bottom, var(--border-width, 1px) solid var(--border-color));
+}
+
+a.ew-tab {
+    position: relative;
+    display: block;
+    padding: 0.6rem 1rem;
+    color: var(--body-color);
+    text-decoration: none;
+    background-color: var(--body-bg);
+}
+
+a.ew-tab:first-child {
+    border-start-start-radius: 0.25rem;
+}
+
+a.ew-tab[aria-current="page"],
+a.ew-tab:hover,
+a.ew-tab:focus {
+    color: var(--joomla-tab-btn-hvr, var(--link-color));
+    text-decoration: none;
+}
+
+a.ew-tab[aria-current="page"] {
+    font-weight: 700;
+    background: var(--joomla-tab-btn-aria-exp-bg, var(--body-bg));
+}
+
+a.ew-tab[aria-current="page"]::after,
+a.ew-tab:hover::after,
+a.ew-tab:focus::after {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    block-size: 3px;
+    content: "";
+    background-color: var(--btn-primary-bg);
+    opacity: 0.8;
+}
+
+/* Text is the backend lists' normal text: only a link that opens something (a sortable heading, a product's name that
+   opens its fields) keeps the link colour, as on the Products list. */
+[data-ew] label:not(.btn),
+[data-ew] legend,
+[data-ew] strong,
+[data-ew] .ew-label,
+[data-ew] .ew-title,
+[data-ew] .ew-help,
+[data-ew] .ew-help > summary,
+[data-ew] .ew-help .form-text {
+    color: var(--body-color);
+}
+
+/* An option's label, and a panel's title, each followed by its "?". */
+.ew-label {
+    margin-inline-end: 0.25rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.ew-title {
+    margin-inline-end: 0.25rem;
+    font-weight: 600;
+}
+
+/* A choice of one or a yes or no beside its label on one line, wrapping when narrow. */
+.ew-option > .btn-group,
+.ew-option > .switcher {
+    vertical-align: middle;
+}
+
+.ew-option > .switcher {
+    display: inline-block;
+}
+
 /* The bar at the foot of every page: the settings of what was picked, then "Will put in the text:" and Insert. It
    stays at the bottom of the window while the list above it scrolls, and the list keeps its place. */
 .ew-bar {
@@ -26,9 +108,11 @@
     margin-bottom: 0.5rem;
 }
 
-/* An option's "?": the short line and a small badge, the browser's own details opening the worked example in place.
-   Atum draws every details element as a boxed panel with a wide margin; here it is a line of help text. */
+/* An option's "?": inline, right after the option's label, the browser's own details opening the worked example in
+   place, on its own line under the label. Atum draws every details element as a boxed panel with a wide margin; here
+   it is a line of help text. */
 .ew-help {
+    display: inline;
     margin: 0;
     padding: 0;
     background: none;
@@ -36,7 +120,14 @@
 }
 
 .ew-help > summary ~ * {
+    display: block;
     padding-block-start: 0.25rem;
+}
+
+/* Closed, the browser keeps the hidden example as an empty block, which would end the line after the "?" and push the
+   option's buttons under it (Show ? then Card | Path below). Closed, it takes no room at all. */
+.ew-help:not([open])::details-content {
+    display: none;
 }
 
 .ew-help > summary {

@@ -36,8 +36,9 @@
  *
  * Every pick opens its settings in the one bar at the foot of the page (editorwindow.bar), above the line and Insert:
  * the panels the pick takes are shown there, the others hidden, and the list above keeps its place. The categories or
- * the manufacturers ticked show as chips whose x unticks them; a yes or no option is Joomla's switcher, two radios
- * marked data-ew-switch.
+ * the manufacturers ticked show as chips whose x unticks them, and a show of one of them, or a tick under it, that
+ * unticks others says which under the chips; a yes or no option is Joomla's switcher, two radios marked
+ * data-ew-switch.
  *
  * What a page cannot keep itself is kept in the browser's session storage, under "alfa-editor-window:" and the
  * editor's id, while the window is open: the words selected in the editor (written by editor-button.js as the window
@@ -428,12 +429,29 @@
         }));
     };
 
+    /**
+     * The line under the chips when a show of one category or manufacturer, or a new tick under it, unticked others:
+     * which ones, so nothing goes silently. Empty: no line.
+     */
+    const dropped = (holder, before, after, key) => {
+        if (!holder) {
+            return;
+        }
+
+        const kept = after.map((entry) => String(entry.id));
+        const gone = before.filter((entry) => !kept.includes(String(entry.id))).map((entry) => entry.name);
+
+        holder.textContent = gone.length > 0 ? text(key, gone.join(', ')) : '';
+        holder.hidden = gone.length === 0;
+    };
+
     /** The shared choices of the Categories and the Manufacturers tabs: what a show takes, kept in one place. */
     const choiceParts = () => ({
         option: (name) => root.querySelector('[data-ew-option="' + name + '"]'),
         number: root.querySelector('[data-ew-number]'),
         order: root.querySelector('[data-ew-order]'),
         ticked: root.querySelector('[data-ew-ticked]'),
+        dropped: root.querySelector('[data-ew-dropped]'),
         filtersGo: root.querySelector('[data-ew-filters-go]'),
         filtersBox: root.querySelector('[data-ew-filters]'),
         shows: root.querySelectorAll('[data-ew-show]'),
@@ -506,20 +524,25 @@
             state.categories = [{ id: filtersFor, name: root.getAttribute('data-ew-filters-name') || '', filters: '' }];
         }
 
-        // A show the ticks cannot take falls back to the one they can, and a show of one category keeps the first tick.
+        // A show the ticks cannot take falls back to the one they can, and a show of one category keeps the first tick,
+        // saying which were unticked.
         const settle = () => {
             if (!allowed(state.show)) {
                 state.show = 'products';
             }
 
             if (ONE_CATEGORY.includes(state.show) && state.categories.length > 1) {
+                const before = state.categories;
+
                 state.categories = state.categories.slice(0, 1);
+                dropped(parts.dropped, before, state.categories, 'ONE_CATEGORY_ONLY');
             }
 
             save();
         };
 
         const untick = (id) => {
+            dropped(parts.dropped, [], [], '');
             state.categories = state.categories.filter((each) => String(each.id) !== id);
             sync();
         };
@@ -586,6 +609,7 @@
         boxes.forEach((box) => box.addEventListener('change', () => {
             const entry = { id: box.value, name: box.getAttribute('data-ew-name') || '', filters: box.getAttribute('data-ew-filters-address') || '' };
             const others = state.categories.filter((each) => String(each.id) !== box.value);
+            const before = state.categories;
 
             if (!box.checked) {
                 state.categories = others;
@@ -595,9 +619,12 @@
                 state.categories = others.filter((each) => each.id !== 'all').concat([entry]);
             }
 
+            // A tick that replaced others says so: All products goes alone, a show of one category takes one.
+            dropped(parts.dropped, box.checked ? before : [], state.categories, entry.id === 'all' || before.some((each) => each.id === 'all') ? 'ALL_ALONE' : 'ONE_CATEGORY_ONLY');
             sync();
         }));
         parts.shows.forEach((radio) => radio.addEventListener('change', () => {
+            dropped(parts.dropped, [], [], '');
             state.show = radio.value;
             sync();
         }));
@@ -636,13 +663,17 @@
         }
 
         const untick = (id) => {
+            dropped(parts.dropped, [], [], '');
             kept.ticked = kept.ticked.filter((each) => String(each.id) !== id);
             sync();
         };
 
         const sync = () => {
             if (ONE_MANUFACTURER.includes(kept.show) && kept.ticked.length > 1) {
+                const before = kept.ticked;
+
                 kept.ticked = kept.ticked.slice(0, 1);
+                dropped(parts.dropped, before, kept.ticked, 'ONE_MANUFACTURER_ONLY');
             }
 
             save();
@@ -706,6 +737,7 @@
         makerBoxes.forEach((box) => box.addEventListener('change', () => {
             const entry = { id: box.value, name: box.getAttribute('data-ew-name') || '', filters: box.getAttribute('data-ew-filters-address') || '' };
             const others = kept.ticked.filter((each) => String(each.id) !== box.value);
+            const before = kept.ticked;
 
             if (!box.checked) {
                 kept.ticked = others;
@@ -715,9 +747,11 @@
                 kept.ticked = others.concat([entry]);
             }
 
+            dropped(parts.dropped, box.checked ? before : [], kept.ticked, 'ONE_MANUFACTURER_ONLY');
             sync();
         }));
         parts.shows.forEach((radio) => radio.addEventListener('change', () => {
+            dropped(parts.dropped, [], [], '');
             kept.show = radio.value;
             sync();
         }));

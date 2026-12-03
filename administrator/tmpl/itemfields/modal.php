@@ -49,13 +49,13 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
 
 // The column of values: one product's, or in a page section each page's own product.
 $showValues = $this->modalItem > 0 || $this->modalMode === HtmlView::MODAL_SECTION;
-$settings = '<fieldset class="mb-2" data-ew-panel="field" hidden>'
-    . '<legend class="fs-6 fw-semibold mb-1" data-ew-panel-title></legend>'
+$settings = '<fieldset class="mb-2" data-ew-panel="field" aria-labelledby="ew-panel-field-title" hidden>'
+    . '<div class="mb-1"><span class="ew-title" id="ew-panel-field-title" data-ew-panel-title></span></div>'
     . LayoutHelper::render('editorwindow.segments', [
         'id' => 'ew-field-show', 'label' => Text::_('COM_ALFA_EDITOR_WINDOW_SHOW'), 'attribute' => 'data-ew-field-show', 'checked' => 'both',
         'options' => ['both' => Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_BOTH'), 'value' => Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_VALUES'), 'label' => Text::_('COM_ALFA_EDITOR_WINDOW_FIELD_NAME')],
+        'help' => $help('', Text::_('COM_ALFA_EDITOR_WINDOW_FIELDS_HELP'), Text::_('COM_ALFA_EDITOR_WINDOW_SHOW')),
     ], null, $layouts)
-    . $help('', Text::_('COM_ALFA_EDITOR_WINDOW_FIELDS_HELP'), Text::_('COM_ALFA_EDITOR_WINDOW_SHOW'))
     . '</fieldset>';
 ?>
 <div class="container-popup" data-ew data-ew-editor="<?php echo $this->escape($this->window->editor); ?>">
