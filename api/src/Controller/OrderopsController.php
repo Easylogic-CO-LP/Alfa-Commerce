@@ -1460,13 +1460,13 @@ class OrderopsController extends OrdersController
      *  ...a credit's: id_corrects, credit_destination? ("credit_account", or "" to refund by hand), charges.amounts?,
      *  ...where the type shows the movement block: movement_purpose?, carrier_name?, vehicle_number?}
      *
-     * lines are the order's lines on a sales document and the corrected document's on a credit, each with its
-     * quantity. A buyer name or e-mail not sent is the one the form opens on (OrderModel::documentBuyer()). A field
-     * the type does not take is refused at its pointer (422), as the form does not show it. The issuer's refusals answer
-     * 409 in the operator's words, nothing issued; an external issuer (documents_issuer) answers 409 too. Answers the
-     * order, with meta.document (the issued document's id, number, type and total) and, for a credit note sent to the
-     * customer's account, meta.credit_pay_in: paid_in with the balance after it, already_paid_in, waits (the note's
-     * row offers the pay-in again) or refused, with the reason.
+     * lines are the order's lines by their id, each with its quantity: on a credit, lines the corrected document
+     * charged (the credit form's picks; a line it did not charge is refused). A buyer name or e-mail not sent is the one
+     * the form opens on (OrderModel::documentBuyer()). A field the type does not take is refused at its pointer (422), as
+     * the form does not show it. The issuer's refusals answer 409 in the operator's words, nothing issued; an external
+     * issuer (documents_issuer) answers 409 too. Answers the order, with meta.document (the issued document's id,
+     * number, type and total) and, for a credit note sent to the customer's account, meta.credit_pay_in: paid_in with
+     * the balance after it, already_paid_in, waits (the note's row offers the pay-in again) or refused, with the reason.
      *
      * @return static
      *

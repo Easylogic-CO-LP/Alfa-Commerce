@@ -10,9 +10,10 @@
  * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id); the rest is the run's own and
  * removed by id on every exit path: a customer (a Joomla account and its profile, and a profile without an account), an
  * unpublished category and an unpublished product that tracks no stock made over REST, a variant field (two sizes) and a
- * required option field (two colours) of the run's category, two document series of the run's (a retail receipt's and a
- * credit receipt's), the documents, the credit ledger rows and the addresses the run makes. The receipt series is the
- * type's default for the run alone (the correction draws from the default), the shop's defaults put back after.
+ * required option field (two colours, both made options of the product over REST) of the run's category, two document
+ * series of the run's (a retail receipt's and a credit receipt's), the documents, the credit ledger rows and the
+ * addresses the run makes. The receipt series is the type's default for the run alone (the correction draws from the
+ * default), the shop's defaults put back after.
  *
  *   [OP1]  ★ the routes: each new route is routed to its task and asks what its button asks (Orders edit; Issue
  *          Document, the correction: Orders edit and Sales Documents create; Void & Replace: Replace; the customer's
@@ -218,7 +219,7 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
             $ask('DELETE', 'v1/alfa/items/' . $item);
         }
 
-        foreach (['alfa_items_shipments', 'alfa_skus', 'alfa_item_field_overrides', 'alfa_item_combination_field_params', 'alfa_items_price_index'] as $table) {
+        foreach (['alfa_items_shipments', 'alfa_skus', 'alfa_item_field_overrides', 'alfa_item_combination_field_params', 'alfa_items_price_index', 'alfa_item_option_values'] as $table) {
             $exec("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})");
         }
 
@@ -344,6 +345,16 @@ try {
     [$size, [$small, $medium]] = $field($run . ' size', 0, ['S', 'M']);
     [$colour, [$red, $blue]] = $field($run . ' colour', 1, ['Red', 'Blue']);
     $generated = $ask('POST', 'v1/alfa/items/' . $product . '/combinations/generate', ['values' => [(string) $size => [$small, $medium]]]);
+
+    // The colours made options of the product, as its Options tab adds them: a field of the category is the product's
+    // option only once a value of it is added.
+    foreach ([$red, $blue] as $colourValue) {
+        $optioned = $ask('POST', 'v1/alfa/items/' . $product . '/options', ['value_id' => $colourValue]);
+
+        if ((int) $optioned['status'] >= 300) {
+            throw new RuntimeException('A colour was not made an option of the product: ' . ApiCall::errorTitle($optioned));
+        }
+    }
     $comboOf = static fn (int $value): int => (int) $db->setQuery(
         "SELECT c.id FROM `{$p}alfa_item_combinations` c JOIN `{$p}alfa_item_combination_values` v ON v.combination_id = c.id WHERE c.item_id = {$product} AND v.value_id = {$value}",
     )->loadResult();
@@ -556,16 +567,19 @@ try {
     $refused = [$errors($ask('POST', $addressesRoute, ['fields' => ['a', 'b']])), $errors($ask('POST', $addressesRoute, []))];
     $saved = $ask('POST', $addressesRoute, ['fields' => $fields]);
     $owned['addresses'][] = $address = (int) ($saved['json']['data']['id'] ?? 0);
+    // A text as the tab's form keeps it: a field stores what its own filter makes of what is sent (a shop's postcode
+    // field with Letters and numbers only keeps no space).
+    $asStored = static fn (string $text): string => (string) ($form->filter([FieldsHelper::FIELDS_KEY => [$textField => $text]])[FieldsHelper::FIELDS_KEY][$textField] ?? '');
     $k->check('[OP6] ★ listed (none), refused at /fields, added: 201 with its fields', [
         (int) $listed['status'], (array) ($listed['json']['data'] ?? []), $refused, (int) $saved['status'], $address > 0,
         (string) ($attributes($saved)['fields'][$textField] ?? ''),
-    ], [200, [], [['422 /fields'], ['422 /fields']], 201, true, $run . ' ' . $textField]);
+    ], [200, [], [['422 /fields'], ['422 /fields']], 201, true, $asStored($run . ' ' . $textField)]);
     $changed = $ask('PATCH', $addressesRoute . '/' . $address, ['fields' => [$textField => $run . ' changed']]);
     $others = static fn (array $answer): array => array_diff_key((array) ($attributes($answer)['fields'] ?? []), [$textField => true]);
     $k->check('[OP6] ★ changed in place: 200, the same address, the field changed, the others kept', [
         (int) $changed['status'], (int) ($changed['json']['data']['id'] ?? 0) === $address, (string) ($attributes($changed)['fields'][$textField] ?? ''),
         $others($changed) === $others($saved),
-    ], [200, true, $run . ' changed', true]);
+    ], [200, true, $asStored($run . ' changed'), true]);
     $deliveryBefore = $count("SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id = {$o2}");
     $db->setQuery("UPDATE `{$p}alfa_orders` SET id_address_delivery = {$address} WHERE id = {$o2}")->execute();
     $asNew = $ask('PATCH', $addressesRoute . '/' . $address, ['fields' => [$textField => $run . ' moved']]);
@@ -610,9 +624,9 @@ try {
     $o4Line = $lines($o4)[0] ?? 0;
     $o4Receipt = $ask('POST', "v1/alfa/orders/{$o4}/documents", ['doc_type' => $receiptType, 'id_series' => $receipts, 'lines' => [(string) $o4Line => 1]]);
     $o4Document = (int) ($meta($o4Receipt, 'document')['id'] ?? 0);
-    $o4DocumentLine = $count("SELECT id FROM `{$p}alfa_document_items` WHERE id_document = {$o4Document} AND line_type = 'item' ORDER BY id");
+    // A credit names the order's lines too, those the corrected document charged.
     $credited = $ask('POST', "v1/alfa/orders/{$o4}/documents", [
-        'doc_type' => $creditType, 'id_series' => $credits, 'id_corrects' => $o4Document, 'lines' => [(string) $o4DocumentLine => 1], 'credit_destination' => 'credit_account',
+        'doc_type' => $creditType, 'id_series' => $credits, 'id_corrects' => $o4Document, 'lines' => [(string) $o4Line => 1], 'credit_destination' => 'credit_account',
     ]);
     $note = (int) ($meta($credited, 'document')['id'] ?? 0);
     $k->check('[OP7] ★ a credit receipt of it to the customer\'s account: issued, paid in, the balance up by the note', [
