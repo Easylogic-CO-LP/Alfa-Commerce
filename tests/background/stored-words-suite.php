@@ -257,7 +257,8 @@ try {
     $discount = (object) ['value' => 10, 'is_amount' => 0, 'behavior' => 0, 'apply_before_tax' => 1, 'state' => 0, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0];
     $db->insertObject('#__alfa_discounts', $discount, 'id');
     $discount->name = 'Stored words discount ' . bin2hex(random_bytes(4));
-    $db->insertObject('#__alfa_discounts_' . $suffix, (object) ['id_discount' => (int) $discount->id, 'name' => $discount->name]);
+    $discountName = (object) ['id_discount' => (int) $discount->id, 'name' => $discount->name];
+    $db->insertObject('#__alfa_discounts_' . $suffix, $discountName);
     $rows = PriceAudit::named(db: $db, rows: [
         ['item' => null, 'rule' => ['kind' => RuleReach::DISCOUNT, 'id' => (int) $discount->id], 'row_id' => null, 'detail' => []],
         ['item' => null, 'rule' => null, 'row_id' => null, 'detail' => ['rule_ids' => [(int) $discount->id, 999999999], 'rule_count' => 2, 'discount_percent' => '60.00']],
@@ -286,7 +287,8 @@ try {
         if (preg_match('/^alfa_items_([a-z]{2,3}_[a-z]{2,3})$/', substr((string) $table, \strlen($p)), $parts) === 1) {
             // Keyed as a kept name keys its languages (MultilingualHelper::normaliseTag()).
             $names[$parts[1]] = $name = 'Stored words ' . $tag . ' ' . $parts[1];
-            $db->insertObject('#__' . substr((string) $table, \strlen($p)), (object) ['id_item' => (int) $product->id, 'name' => $name, 'alias' => strtolower($tag . '-' . str_replace('_', '-', $parts[1]))]);
+            $productName = (object) ['id_item' => (int) $product->id, 'name' => $name, 'alias' => strtolower($tag . '-' . str_replace('_', '-', $parts[1]))];
+            $db->insertObject('#__' . substr((string) $table, \strlen($p)), $productName);
         }
     }
 
