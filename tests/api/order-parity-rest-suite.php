@@ -171,6 +171,10 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
         }
     }
 
+    // The kit's orders and their lines next: a product sold on an order line is never deleted, so the run's product goes
+    // after them.
+    $k->teardown();
+
     // The customer: its ledger, its account, its addresses, its profiles, its Joomla account.
     $user = (int) $owned['user'];
 
