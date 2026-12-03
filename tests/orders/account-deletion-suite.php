@@ -257,11 +257,14 @@ try {
 
     // [AD3]
     $orderRow = $oracle->setQuery("SELECT id_user, customer_name, customer_email FROM `{$p}alfa_orders` WHERE id = " . (int) $order->id)->loadAssoc();
+    // The kept address's id_user as the column defines it, a number: one driver answers it as a string, another
+    // (mysqli with native types) as an int. A missing row stays null, so it still fails.
+    $deliveredOwner = $oracle->setQuery("SELECT id_user FROM `{$p}alfa_user_info` WHERE id = " . (int) $delivered->id)->loadResult();
     check('[AD3] ★ the address no order names is deleted, the one the order names stays no longer the customer\'s, the order keeps its customer and its link is cleared', [
         $count('alfa_user_info', 'id = ' . (int) $home->id),
-        $oracle->setQuery("SELECT id_user FROM `{$p}alfa_user_info` WHERE id = " . (int) $delivered->id)->loadResult(),
+        $deliveredOwner === null ? null : (int) $deliveredOwner,
         $orderRow,
-    ], [0, '0', ['id_user' => null, 'customer_name' => $name, 'customer_email' => $email]]);
+    ], [0, 0, ['id_user' => null, 'customer_name' => $name, 'customer_email' => $email]]);
 
     // [AD4]
     check('[AD4] ★ the profile, the cart, its line and the one-time key are deleted', [
