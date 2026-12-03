@@ -9,6 +9,7 @@
 
 namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
@@ -342,12 +343,15 @@ final class ItemShipments
             return [];
         }
 
-        $states = array_map('intval', $db->setQuery(
-            $db->getQuery(true)
+        $states = array_map('intval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['id', 'state']))
                 ->from($db->quoteName('#__alfa_shipments'))
                 ->whereIn($db->quoteName('id'), $ids),
-        )->loadAssocList('id', 'state') ?: []);
+            key: 'id',
+            column: 'state',
+        ));
         $held = self::methodIds($held);
 
         return array_values(array_filter(

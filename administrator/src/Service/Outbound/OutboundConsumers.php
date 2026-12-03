@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Outbound;
 
 use Alfa\Component\Alfa\Administrator\Event\Outbound\OutboundTopicsEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -206,8 +207,9 @@ final class OutboundConsumers
     public static function owed(int $id): array
     {
         $db = self::db();
-        $counts = $db->setQuery(
-            $db->getQuery(true)
+        $counts = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName('state'))
                 ->select('COUNT(*) AS ' . $db->quoteName('n'))
                 ->from($db->quoteName(OutboundFeed::DELIVERIES))
@@ -215,7 +217,9 @@ final class OutboundConsumers
                 ->whereIn($db->quoteName('state'), [OutboundDelivery::STATE_PENDING, OutboundDelivery::STATE_DEAD], ParameterType::STRING)
                 ->group($db->quoteName('state'))
                 ->bind(':id', $id, ParameterType::INTEGER),
-        )->loadAssocList('state', 'n') ?: [];
+            key: 'state',
+            column: 'n',
+        );
 
         return [
             'waiting' => (int) ($counts[OutboundDelivery::STATE_PENDING] ?? 0),
