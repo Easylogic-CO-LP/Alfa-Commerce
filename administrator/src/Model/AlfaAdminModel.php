@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminAware;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
@@ -253,14 +254,17 @@ abstract class AlfaAdminModel extends AdminModel
         $table = $this->getTable();
         $db = $this->getDatabase();
         $key = $table->getKeyName();
-        $rows = $db->setQuery(
-            $db->getQuery(true)
+        $values = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select([$db->quoteName($key, 'id'), $db->quoteName($column, 'value')])
                 ->from($db->quoteName($table->getTableName()))
                 ->whereIn($db->quoteName($key), $ids),
-        )->loadAssocList('id', 'value');
+            key: 'id',
+            column: 'value',
+        );
 
-        return array_map('intval', $rows ?: []);
+        return array_map('intval', $values);
     }
 
     /**
