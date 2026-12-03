@@ -76,6 +76,7 @@ final class OrderMailActions
 
         if ($verdict !== PayAgain::OPEN) {
             throw RefusedException::conflict(code: 'not_payable', sentence: Text::_(match ($verdict) {
+                PayAgain::CATALOGUE_ONLY => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_CATALOGUE_ONLY',
                 PayAgain::NOTHING_DUE => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_NOTHING_DUE',
                 PayAgain::CLOSED => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_CLOSED',
                 PayAgain::HELD => 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_HELD',

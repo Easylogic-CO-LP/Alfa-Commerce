@@ -103,8 +103,8 @@ class MediaHelper
     public const PATH_LENGTH = 2048;
 
     /**
-     * The thumbnail box a site uses when it stores none (500 x 500; Options' default and the installer's,
-     * ComponentOptions::DEFAULTS).
+     * The thumbnail box a site uses when it stores none (500 x 500; the Options form's default, which an
+     * installation stores, ComponentOptions::defaults()).
      *
      * @var int
      * @since  2.2.0

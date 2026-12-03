@@ -36,7 +36,7 @@ use Joomla\CMS\Language\Text;
  * mapping, the download store, the users, groups and language tables) are the
  * component's own (Service\Setup\InstallSteps), shared with Clear everything,
  * which recreates a fresh installation with them. The installed Options are
- * listed once, in Service\Setup\ComponentOptions::DEFAULTS:
+ * the Options form's defaults (config.xml), read by Service\Setup\ComponentOptions::defaults():
  *  - Fresh install  -> all of them are written.
  *  - Update         -> only keys absent from the current stored params are added;
  *                     existing admin choices are never touched.
@@ -2438,7 +2438,7 @@ class com_alfaInstallerScript extends InstallerScript
         // The shop's search index: begun for the shop's settings and its job queued.
         $this->beginWordIndex(type: $type);
 
-        // 1. The installed Options (ComponentOptions::DEFAULTS), missing keys only.
+        // 1. The installed Options (ComponentOptions::defaults()), missing keys only.
         $this->applyDefaultParams(type: $type);
 
         // 1b. Point the shop's delivery destination at the country field the
@@ -2473,7 +2473,7 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         // 3. Bulk-sync usergroups: each new group's price display is built from the
-        //    installed Options (ComponentOptions::DEFAULTS).
+        //    installed Options (ComponentOptions::defaults()).
         try
         {
             $count = $steps->syncUsergroups();
@@ -4407,7 +4407,7 @@ class com_alfaInstallerScript extends InstallerScript
 
     /**
      * Add every installed Option the stored Options lack
-     * ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions::DEFAULTS}):
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions::defaults()}):
      * existing values win and nothing is ever overwritten, on an install and on an update alike.
      *
      * @param   string  $type  The installer's operation.

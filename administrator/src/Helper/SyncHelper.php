@@ -43,7 +43,8 @@ use Throwable;
  * within MySQL's default max_allowed_packet (typically 64 MB - 1 GB).
  *
  * Adding a new price field
- * 1. Add the key + default to Service\Setup\ComponentOptions::DEFAULTS.
+ * 1. Add its field, with its default, to the Options form (config.xml): an installation stores it
+ *    (Service\Setup\ComponentOptions::defaults()).
  * 2. Add the key to PRICES_DISPLAY_KEYS below.
  * Done. Every consumer picks it up automatically.
  *
@@ -67,7 +68,7 @@ final class SyncHelper
      * Keys that are copied from com_alfa component params into the
      * prices_display JSON column of every new #__alfa_usergroups row.
      *
-     * Each has its installed default in Service\Setup\ComponentOptions::DEFAULTS.
+     * Each has its installed default on the Options form (Service\Setup\ComponentOptions::defaults()).
      *
      * @var string[]
      */
@@ -95,7 +96,7 @@ final class SyncHelper
      * Two modes depending on the caller:
      *
      *  A) The installation steps and Reset to default
-     *     Pass $sourceParams = ComponentOptions::DEFAULTS directly: the price
+     *     Pass $sourceParams = ComponentOptions::defaults() directly: the price
      *     display an installation gives a group, whatever the Options hold.
      *
      *  B) Plugin / frontend

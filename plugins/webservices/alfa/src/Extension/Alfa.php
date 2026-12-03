@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Joomla\CMS\Access\Exception\AuthenticationFailed;
 use Joomla\CMS\Application\ApiApplication;
+use Joomla\CMS\Event\Application\AfterApiRouteEvent;
 use Joomla\CMS\Event\Application\BeforeApiRouteEvent;
 use Joomla\CMS\Event\ErrorEvent;
 use Joomla\CMS\Factory;
@@ -49,6 +50,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
     {
         return [
             'onBeforeApiRoute' => 'onBeforeApiRoute',
+            'onAfterApiRoute' => 'onAfterApiRoute',
             'onError' => 'onError',
         ];
     }
@@ -403,6 +405,24 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
         // address names declares them on a router of its own (onAlfaBeforeApiRoute) and core puts the ones that keep
         // its rules here. No core route is ever registered under v1/alfa/ext/.
         ApiRouteRegistrar::registerFor($router);
+    }
+
+    /**
+     * An extension's route answers in its own format whichever of the formats it takes the request asked for, the
+     * API's JSON:API header among them ({@see ApiRouteRegistrar::answerInOwnFormat()}); every other address is left
+     * as Joomla routed it.
+     *
+     * @param AfterApiRouteEvent $event The routed request.
+     *
+     * @since  2.3.0
+     */
+    public function onAfterApiRoute(AfterApiRouteEvent $event): void
+    {
+        $app = $event->getApplication();
+
+        if ($app instanceof ApiApplication) {
+            ApiRouteRegistrar::answerInOwnFormat($app);
+        }
     }
 
     /**

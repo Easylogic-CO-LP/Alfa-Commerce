@@ -266,9 +266,12 @@
                     validate="listLimit"
             />
 
+            <!-- Empty by default: the storefront keeps its standard page sizes, and "All"
+                 stays unavailable until a merchant adds a 0 entry. -->
             <field
                     name="items_limits"
                     type="listLimits"
+                    default=""
                     label="COM_ALFA_CONFIG_ITEMS_LIMITS"
                     description="COM_ALFA_CONFIG_ITEMS_LIMITS_DESC"
                     validate="listLimits"
@@ -318,6 +321,7 @@
             <field
                     name="stock_low"
                     type="number"
+                    default="5"
                     label="COM_ALFA_FORM_LBL_ITEM_LOW_STOCK_VALUE"
                     description="COM_ALFA_CONFIG_STOCK_LOW_DESC"
                     min="1"

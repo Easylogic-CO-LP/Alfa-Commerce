@@ -37,7 +37,7 @@
  *   [UC12] a category published, unpublished or moved tells the search engines of every product filed under it or
  *          under a category below it (CatalogAccessPolicy::itemsAffectedBy()).
  *   [UC13] the Options: config.xml declares the setting in General > Catalog with Hidden and Shown, Hidden by default;
- *          no installation writes it (not in ComponentOptions::DEFAULTS); absent, it reads Hidden.
+ *          no installation writes it (not in ComponentOptions::defaults()); absent, it reads Hidden.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *          writes on its own meanwhile (harness BackgroundTables).
  *
@@ -534,7 +534,7 @@ try {
         '[UC13] config.xml declares the setting in General > Catalog, Hidden or Shown, Hidden by default; no installation writes it; absent, it reads Hidden',
         [
             $field === null ? null : [(string) $field['default'], array_map(static fn ($o): string => (string) $o['value'], iterator_to_array($field->option, false))],
-            \array_key_exists($option, (array) (new \ReflectionClassConstant(ComponentOptions::class, 'DEFAULTS'))->getValue()),
+            \array_key_exists($option, ComponentOptions::defaults()),
             $absent,
         ],
         [['hidden', ['hidden', 'shown']], false, true],

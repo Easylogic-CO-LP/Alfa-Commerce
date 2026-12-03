@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLanguage;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -40,6 +41,9 @@ use Throwable;
  * The order may be paid again only while all of this holds, read on every use of the address and again before the
  * gateway is asked:
  * - the order is there and not in the trash;
+ * - the shop sells online (ShopMode::sellsOnline()): in catalogue-only mode every storefront cart task is refused,
+ *   cart.pay among them (CartController::execute()), so no order is offered Pay now anywhere, on its page, in its
+ *   e-mail or in a payment link staff send;
  * - money is still owed (PaymentLedger::amountToCollect());
  * - its status is neither in the cancelled family nor in the completed one;
  * - no payment of it is held (authorized) at a provider;
@@ -59,6 +63,9 @@ final class PayAgain
 
     /** No such order for this address: not there, in the trash, or the token does not match. */
     public const NOT_AVAILABLE = 'not_available';
+
+    /** The shop shows its catalogue only: nothing is paid online. */
+    public const CATALOGUE_ONLY = 'catalogue_only';
 
     /** Nothing is owed. */
     public const NOTHING_DUE = 'nothing_due';
@@ -122,6 +129,10 @@ final class PayAgain
 
         if ($orderId <= 0 || (int) ($order->state ?? 1) === -2) {
             return self::NOT_AVAILABLE;
+        }
+
+        if (!ShopMode::sellsOnline()) {
+            return self::CATALOGUE_ONLY;
         }
 
         $status = (int) ($order->id_order_status ?? 0);
@@ -193,6 +204,7 @@ final class PayAgain
     public static function sentence(string $verdict): string
     {
         return Text::_(match ($verdict) {
+            self::CATALOGUE_ONLY => 'COM_ALFA_CATALOGUE_ONLY_NOTICE',
             self::NOTHING_DUE => 'COM_ALFA_PAY_AGAIN_NOTHING_DUE',
             self::CLOSED => 'COM_ALFA_PAY_AGAIN_CLOSED',
             self::HELD => 'COM_ALFA_PAY_AGAIN_HELD',

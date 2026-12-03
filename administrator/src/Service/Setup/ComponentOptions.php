@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
@@ -20,183 +21,124 @@ use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Registry\Registry;
 use RuntimeException;
+use SimpleXMLElement;
 use Throwable;
 
 /**
- * The component Options of Alfa Commerce as an installation writes them: the one list of their
- * defaults, and the one writer the installation steps use.
+ * The component Options of Alfa Commerce as an installation writes them: their defaults, and the one writer the
+ * installation steps use.
  *
- * The installer seeds these on every install and update (missing keys only), Clear everything
- * writes them as they are, and Reset to default saves them through Joomla's own Options save. A
- * default is changed here and nowhere else.
+ * The defaults are the Options form's own (config.xml), read from it: every field that has a default is installed with
+ * that default, so a shop that never saved its Options stores what the Options form shows, and a default is changed
+ * on the form and nowhere else. A few Options have no field and are listed here (NOT_ON_FORM): the setup's own state
+ * (setup_completed, setup_version) and what Joomla's versioning reads (save_history, history_limit). An Option whose
+ * field has no default is not installed: the code that reads it falls back to its own default (the layout choices
+ * and the stock messages among them). One field is stored differently from its form default on purpose: media_mime's form default is
+ * empty, which means the default image types (MediaHelper::resolveAllowedMimes()), and the installation stores those
+ * types as its list. One field with a default is not installed on purpose: Products of an unpublished category
+ * (CatalogAccessPolicy::CATEGORY_RULE_OPTION), whose absence means its default, Hidden, so no installation or update
+ * writes it.
  *
- * Keys follow the `name` of the fields in config.xml, and every field that has a default is listed
- * with that default, so a shop that never saved its Options stores what the Options form shows. A
- * few keys have no field and are engine state (setup_completed, setup_version) or are read by
- * Joomla's versioning (save_history, history_limit). An Option that is not listed here is a field
- * with no default (the layout choices, the stock messages): the code that reads it falls back to
- * its own default. One field is stored differently from its form default on purpose: media_mime's
- * form default is empty, which means the default image types (MediaHelper::resolveAllowedMimes()),
- * and the installation stores those types as its list. One field with a default is not listed on
- * purpose: Products of an unpublished category (CatalogAccessPolicy::CATEGORY_RULE_OPTION), whose
- * absence means its default, Hidden, so no installation or update writes it.
- *
- * The subset in SyncHelper::PRICES_DISPLAY_KEYS also builds the price display of each customer
- * group (SyncHelper::buildDefaultPricesDisplay()).
+ * The installer seeds the defaults on every install and update (missing keys only), Clear everything writes them as
+ * they are, and Reset to default saves them through Joomla's own Options save. The subset in
+ * SyncHelper::PRICES_DISPLAY_KEYS also builds the price display of each customer group
+ * (SyncHelper::buildDefaultPricesDisplay()).
  *
  * @since  2.1.0
  */
 final class ComponentOptions
 {
     /**
-     * The Options an installation writes.
+     * The Options with no field on the Options form, with what an installation stores: the setup's own state, and
+     * Joomla's versioning (VersionableModelTrait), which reads save_history and history_limit.
      *
-     * Multi-select values are plain PHP arrays: they are stored as real JSON arrays, the shape the
-     * Options form saves, never as a string-encoded copy.
+     * @var array<string, scalar>
      *
-     * @var array<string, scalar|array<string>>
-     *
-     * @since  2.1.0
+     * @since  2.3.0
      */
-    public const DEFAULTS = [
-        // General / catalog
-        'include_subcategories' => 1,
-        'category_filter_subtree' => 0,
-        'show_items_filters' => 0,
-        'show_items_field_facets' => 1,
-        'show_manufacturers_filters' => 0,
-
-        // Listings (floor of the category -> menu -> global chain). items_limits
-        // deliberately EMPTY: the storefront keeps its standard page sizes, and
-        // "All" stays unavailable until a merchant adds a 0 entry themselves.
-        'items_limit' => 25,
-        'items_limits' => '',
-        'items_ordering' => 'a.id DESC',
-        // The category's title and description above its listing (shown unless a level says No).
-        'show_category_title' => 1,
-        'show_category_description' => 1,
-        // A filtered listing: the subcategory strip left out, the filters folded.
-        'hide_categories_when_filtered' => 1,
-        'collapse_items_filters_when_filtered' => 1,
-
-        // The product page: how many related products it shows (0 = none), where the product, its category and the
-        // menu item set no count of their own.
-        'item_related_count' => -1,
-
-        // Languages: a text not translated into the page's language shows the default language's text.
-        'missing_text_translation' => 'default',
-
-        // Pricing
-        'combination_adjust_target' => 'final',
-
-        // Stock
-        'stock_action' => 0,
-        'stock_low' => 5,
-        'backorder' => 'deny',
-        'negative_physical' => 0,
-        'over_shipment' => 'strict',
-        'min_qty' => 0,
-
-        // Notifications
-        'notifications_history_days' => 7,
-
-        // Cart: guest checkout and the "added to cart" message.
-        'checkout_guest' => 1,
-        'cart_added' => 1,
-        'cart_added_pos' => 'top-right',
-        'cart_added_offset_vertical' => 16,
-        'cart_added_offset_vertical_unit' => 'px',
-        'cart_added_offset_horizontal' => 16,
-        'cart_added_offset_horizontal_unit' => 'px',
-        'cart_added_effect' => 'slide',
-        'cart_added_timeout' => 6,
-
-        // Setup checklist / first-run wizard. Only store_name / store_email have
-        // config.xml fields; the rest is engine state (deliberately no field,
-        // like save_history). Guided tours are seeded from tours/*.json in
-        // postflight (TourSeeder: data rows in core tables, no sql/updates).
-        'store_name' => '',
-        'store_email' => '',
+    public const NOT_ON_FORM = [
         'setup_completed' => 0,
         'setup_version' => '',
-
-        // Search: the engine ('' = the built-in one) and its indexing.
-        'search_engine' => '',
-        'search_index_aliases' => 1,
-        'search_index_manufacturers' => 1,
-        'search_index_categories' => 0,
-        'search_index_short_desc' => 0,
-        'search_index_full_desc' => 0,
-        'search_index_meta_text' => 0,
-
-        // Documents
-        'documents_issuer' => 'com_alfa',
-
-        // Downloads: the store's folder ('' = downloads inside the site, which the installation
-        // provisions and records) and its direct-download protection check, on.
-        'downloads_storage_path' => '',
-        'downloads_protection_check' => 1,
-
-        // Price display. SyncHelper::PRICES_DISPLAY_KEYS builds the price display
-        // of each customer group from these keys.
-        'base_price_show' => 0,
-        'base_price_show_label' => 0,
-        'discount_amount_show' => 0,
-        'discount_amount_show_label' => 0,
-        'base_price_with_discounts_show' => 0,
-        'base_price_with_discounts_show_label' => 0,
-        'tax_amount_show' => 0,
-        'tax_amount_show_label' => 0,
-        'base_price_with_tax_show' => 0,
-        'base_price_with_tax_show_label' => 0,
-        'final_price_show' => 1,
-        'final_price_show_label' => 1,
-        'price_breakdown_show' => 0,
-
-        // Online sales: sell online. Catalogue only is a shop's own choice; an install, Clear
-        // everything and Reset to default write Sell online.
-        'catalogue_only' => 0,
-
-        // Quantities of measured units: as many decimals as the value needs.
-        'unit_display_precision' => 'auto',
-
-        // Currency: the ISO-4217 NUMBER (the `number` column, the Options field's
-        // key_field, and what Pricing\Currency / OrderCreator read). NEVER the row id.
-        'default_currency' => 978,  // EUR
-
-        // Media (main-image format/quality/dimensions live in the optimizer plugin)
-        // The thumbnail box: 500 x 500; a site that stores its own keeps it, but the update raises a side
-        // stored below 500 to 500 (ThumbnailBoxUpdate) and MediaHelper::thumbnailBox() reads a side as 100 to 5000.
-        'media_thumbnail_width' => 500,
-        'media_thumbnail_height' => 500,
-        'media_save_location' => '/images/commerce',
-        'media_placeholder' => 'media/com_alfa/images/placeholders/no-image.webp',
-        'media_placeholder_items' => 1,
-        'media_placeholder_categories' => 1,
-        'media_placeholder_manufacturers' => 1,
-        'media_url_thumbnail' => 'media/com_alfa/images/placeholders/url.webp',
-        'media_full_deletion' => 1,
-        // The images a listing card shows (0 = all) and the product page gallery's columns.
-        'items_card_images_count' => 0,
-        'item_images_grid_columns' => 2,
-        'media_mime' => [
-            'image/jpeg',
-            'image/png',
-            'image/gif',
-            'image/bmp',
-            'image/webp',
-            'image/avif',
-        ],
-
-        // History: read by Joomla CORE versioning (VersionableModelTrait /
-        // Versioning), not by com_alfa code; deliberately no config.xml field.
         'save_history' => 0,
         'history_limit' => 5,
-
-        // Cache
-        'enable_cache' => 1,
-        'cache_categories' => 1,
     ];
+
+    /**
+     * The installed Options, read from the Options form once a request.
+     *
+     * @var array<string, mixed>|null
+     *
+     * @since  2.3.0
+     */
+    private static ?array $defaults = null;
+
+    /**
+     * The Options an installation writes: each field of the Options form (config.xml) that has a default, with that
+     * default as the form saves it, and the Options with no field ({@see self::NOT_ON_FORM}).
+     *
+     * A whole number is stored as a number, a subform's JSON as its object (as the Options save stores it) and a
+     * multiple choice as a list. media_mime's empty default is stored as the default image types it means; Products
+     * of an unpublished category is left out, its absence being its default.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws RuntimeException When the Options form cannot be read.
+     *
+     * @since  2.3.0
+     */
+    public static function defaults(): array
+    {
+        if (self::$defaults !== null) {
+            return self::$defaults;
+        }
+
+        $path = \dirname(__DIR__, 3) . '/config.xml';
+        $form = is_file($path) ? simplexml_load_file($path) : false;
+
+        if ($form === false) {
+            throw new RuntimeException('The Options form of Alfa Commerce could not be read: ' . $path);
+        }
+
+        $defaults = [];
+
+        foreach ($form->xpath('//field[@name and @default]') ?: [] as $field) {
+            $name = (string) $field['name'];
+
+            if ($name !== CatalogAccessPolicy::CATEGORY_RULE_OPTION) {
+                $defaults[$name] = self::asSaved(field: $field);
+            }
+        }
+
+        if (($defaults['media_mime'] ?? null) === []) {
+            $defaults['media_mime'] = MediaHelper::DEFAULT_IMAGE_MIMES;
+        }
+
+        return self::$defaults = $defaults + self::NOT_ON_FORM;
+    }
+
+    /**
+     * A field's default in the shape it is stored in (see defaults()).
+     *
+     * @param SimpleXMLElement $field The field of the Options form.
+     *
+     * @since  2.3.0
+     */
+    private static function asSaved(SimpleXMLElement $field): mixed
+    {
+        $default = (string) $field['default'];
+
+        if ((string) $field['type'] === 'subform') {
+            $decoded = json_decode($default, true);
+
+            return \is_array($decoded) ? $decoded : $default;
+        }
+
+        if (\in_array((string) $field['multiple'], ['true', '1'], true)) {
+            return $default === '' ? [] : array_map('trim', explode(',', $default));
+        }
+
+        return (string) (int) $default === $default ? (int) $default : $default;
+    }
 
     /**
      * Keys kept in the Options that are records, not settings: Reset to default and Clear
@@ -263,7 +205,7 @@ final class ComponentOptions
      */
     public static function withDefaults(array $stored): array
     {
-        return array_merge(self::DEFAULTS, $stored);
+        return array_merge(self::defaults(), $stored);
     }
 
     /**

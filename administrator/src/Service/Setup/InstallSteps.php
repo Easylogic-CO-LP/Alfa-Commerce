@@ -112,7 +112,7 @@ final class InstallSteps
     }
 
     /**
-     * Write the installed Options ({@see ComponentOptions::DEFAULTS}).
+     * Write the installed Options ({@see ComponentOptions::defaults()}).
      *
      * An install or update adds only the keys the stored Options lack: existing values win and
      * nothing is ever overwritten. Clear everything replaces them: the Options are then exactly
@@ -129,7 +129,7 @@ final class InstallSteps
 
         ComponentOptions::write(
             params: $replace
-                ? ComponentOptions::DEFAULTS + ComponentOptions::carried(stored: $stored)
+                ? ComponentOptions::defaults() + ComponentOptions::carried(stored: $stored)
                 : ComponentOptions::withDefaults(stored: $stored),
             db: $this->db,
         );
@@ -291,7 +291,7 @@ final class InstallSteps
 
     /**
      * Give every Joomla user group missing from the Alfa groups table its row, with the price
-     * display an installation gives a group: built from {@see ComponentOptions::DEFAULTS}.
+     * display an installation gives a group: built from {@see ComponentOptions::defaults()}.
      *
      * @return int The rows added.
      *
@@ -299,7 +299,7 @@ final class InstallSteps
      */
     public function syncUsergroups(): int
     {
-        return SyncHelper::bulkSyncUsergroups(db: $this->db, sourceParams: ComponentOptions::DEFAULTS);
+        return SyncHelper::bulkSyncUsergroups(db: $this->db, sourceParams: ComponentOptions::defaults());
     }
 
     /**
