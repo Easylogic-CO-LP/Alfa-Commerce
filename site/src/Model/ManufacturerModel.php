@@ -11,11 +11,13 @@ namespace Alfa\Component\Alfa\Site\Model;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper as AdminAlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Exception;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Model\ItemModel as BaseItemModel;
 use Joomla\CMS\Router\Route;
 use Joomla\Database\ParameterType;
@@ -50,11 +52,16 @@ class ManufacturerModel extends BaseItemModel
     }
 
     /**
-     * Get manufacturer item
+     * Get manufacturer item. A manufacturer is shown when it is published: it carries no access level, so a published
+     * one is one every visitor may see. Whoever may edit manufacturers also sees an unpublished one, as the list of
+     * manufacturers shows it to them. One that is not shown, or does not exist, is refused with a 404, as a product
+     * that is not published is by its own page.
      *
      * @param int|null $pk Manufacturer ID
      *
-     * @return object|false Manufacturer object or false on error
+     * @return object|false Manufacturer object, or false on an error other than not found
+     *
+     * @throws Exception 404 when the manufacturer is not published or does not exist.
      * @since  1.0.0
      */
     public function getItem($pk = null)
@@ -84,14 +91,14 @@ class ManufacturerModel extends BaseItemModel
             );
 
             $query->where($db->quoteName('a.id') . ' = :pk')
-                ->bind(':pk', $pk, ParameterType::INTEGER);
+                ->bind(':pk', $pk, ParameterType::INTEGER)
+                ->where($db->quoteName('a.state') . ' IN ' . (AdminAlfaHelper::can(section: 'manufacturers', action: 'edit') ? '(0, 1)' : '(1)'));
 
             $db->setQuery($query);
             $data = $db->loadObject();
 
             if (!$data) {
-                $this->_item[$pk] = false;
-                return false;
+                throw new Exception(Text::_('JGLOBAL_RESOURCE_NOT_FOUND'), 404);
             }
 
             // Add links

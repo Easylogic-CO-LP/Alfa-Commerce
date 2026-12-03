@@ -149,6 +149,7 @@
             <item>Tools &gt; Media: Delete said it deleted every row checked, a row already deleted meanwhile included; it now counts the rows it deleted.</item>
             <item>The stock check page: a reason longer than 255 characters for Write off, Resolve an order line or Serve an order first is refused in plain words (the reason is longer than 255 characters: shorten it); before, the page showed the inventory service's own words.</item>
             <item>REST API: a PATCH of a checkout field that leaves out its settings (v1/alfa/formfields/{id} with its state, its order or its names alone) keeps them: its layout, its visibility rule and its type's settings (a choice's options, a text's length) were emptied by any such PATCH before. A change of its type still starts its type's settings afresh, as its form does.</item>
+            <item>A manufacturer's page opened for a manufacturer that is not published, by its address or a link kept from before; it now answers 404 (page not found), as a product's page does for a product that is not published. Whoever may edit manufacturers still opens it, as the list of manufacturers shows them the unpublished ones.</item>
         </fix>
 
         <addition>

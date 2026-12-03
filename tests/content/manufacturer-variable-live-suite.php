@@ -38,6 +38,8 @@
  *          list with show=products, show=children, logo=2, a filter on the cards) prints nothing.
  *   [MV11] ★ the variables' stylesheet (com_alfa.variables, media/css/site/variables.css): manufacturer variables that
  *          draw nothing do not bring it; manufacturer cards do, from the component's assets, once.
+ *   [MV12] ★ the manufacturer's own page (the site's ManufacturerModel), to the guest: a published manufacturer is read;
+ *          an unpublished one, and one that does not exist, are refused with a 404, as its cards leave it out.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the
  *          shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -81,6 +83,7 @@ use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
+use Alfa\Component\Alfa\Site\Model\ManufacturerModel;
 use Alfa\Component\Alfa\Site\Service\Catalog\CategoryCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\ManufacturerCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
@@ -582,6 +585,22 @@ try {
         '[MV10] a list with show=products, show=children, logo=2 and a filter on the cards print nothing',
         $prepare('[{amanufacturer ' . $m1 . ',' . $m2 . ' show=products}|{amanufacturer ' . $m1 . ' show=children}|{amanufacturer ' . $m1 . ' logo=2}|{amanufacturer ' . $m1 . ' on_sale=1}]'),
         '[|||]',
+    );
+
+    // [MV12] The manufacturer's own page.
+    $pageRead = static function (int $manufacturerId): array {
+        try {
+            $item = Models::create(ManufacturerModel::class, ['ignore_request' => true])->getItem($manufacturerId);
+
+            return [\is_object($item) ? (int) $item->id : $item, null];
+        } catch (\Throwable $e) {
+            return [null, $e->getCode()];
+        }
+    };
+    check(
+        '[MV12] ★ to the guest, the manufacturer\'s page reads a published manufacturer, and refuses an unpublished one and one that does not exist with a 404',
+        [$pageRead($m1), $pageRead($m2), $pageRead($mu), $pageRead($missing)],
+        [[$m1, null], [$m2, null], [null, 404], [null, 404]],
     );
 } finally {
     $fx->rollback();
