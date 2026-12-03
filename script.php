@@ -1327,7 +1327,11 @@ class com_alfaInstallerScript extends InstallerScript
                 // A key that is a number names no field by key: such an operand is read as the number it is.
                 $ids = [];
 
-                foreach ($db->setQuery('SELECT ' . $db->quoteName(['id', 'field_name']) . ' FROM ' . $db->quoteName($fieldsTable))->loadObjectList() ?: [] as $field) {
+                $fieldsQuery = $db->getQuery(true)
+                    ->select($db->quoteName(['id', 'field_name']))
+                    ->from($db->quoteName($fieldsTable));
+
+                foreach ($db->setQuery($fieldsQuery)->loadObjectList() ?: [] as $field) {
                     $key = (string) $field->field_name;
 
                     if ($key !== '' && !ctype_digit($key)) {
@@ -1348,10 +1352,11 @@ class com_alfaInstallerScript extends InstallerScript
                         continue;
                     }
 
-                    $rows = $db->setQuery(
-                        'SELECT ' . $db->quoteName([...$primary, 'params']) . ' FROM ' . $db->quoteName($table)
-                        . ' WHERE ' . $db->quoteName('params') . ' LIKE ' . $db->quote('%showon%'),
-                    )->loadAssocList() ?: [];
+                    $rulesQuery = $db->getQuery(true)
+                        ->select($db->quoteName([...$primary, 'params']))
+                        ->from($db->quoteName($table))
+                        ->where($db->quoteName('params') . ' LIKE ' . $db->quote('%showon%'));
+                    $rows = $db->setQuery($rulesQuery)->loadAssocList() ?: [];
 
                     foreach ($rows as $row) {
                         $params = json_decode((string) $row['params'], true);
