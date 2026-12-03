@@ -15,7 +15,6 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
-use Joomla\String\StringHelper;
 
 /**
  * The page sections of the shop (the Page sections screen): rows of `#__alfa_page_sections`, each with a key (a label
@@ -147,7 +146,8 @@ final class PageSectionRecords
 
     /**
      * The key a section may take: the one asked when no other section holds it and the page does not give it, else the
-     * first of it with -2, -3 ... after it that is free. Never another section's key.
+     * first of it with -2, -3 ... after it that is free. Never another section's key. The counter always goes after the
+     * key: a number the key ends in (a year, a code: offers-2026) is the key's own and is never counted on.
      *
      * @param DatabaseInterface $db The database.
      * @param string $key The key asked, normalised ({@see self::key()}), not empty.
@@ -157,19 +157,12 @@ final class PageSectionRecords
      */
     public static function freeKey(DatabaseInterface $db, string $key, int $id): string
     {
-        // The counter is put after the key; own-<id> would only count on, so it gets a word of its own first.
-        $candidate = preg_match('/^own-\d+$/', $key) === 1 ? $key . '-section' : $key;
+        $candidate = $key;
 
-        while (self::reserved($candidate) || self::heldByAnother(db: $db, key: $candidate, id: $id)) {
-            $next = StringHelper::increment($candidate, 'dash');
-
+        for ($n = 2; self::reserved($candidate) || self::heldByAnother(db: $db, key: $candidate, id: $id); $n++) {
+            $counter = '-' . $n;
             // A key at its full length makes room for its counter.
-            if (\strlen($next) > self::KEY_LENGTH) {
-                $base = rtrim(substr($candidate, 0, self::KEY_LENGTH - 4), '-');
-                $next = StringHelper::increment($base, 'dash');
-            }
-
-            $candidate = $next;
+            $candidate = rtrim(substr($key, 0, self::KEY_LENGTH - \strlen($counter)), '-') . $counter;
         }
 
         return $candidate;
