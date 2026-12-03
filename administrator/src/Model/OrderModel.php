@@ -1987,8 +1987,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from('#__alfa_order_payments')
-            ->where('id_order = ' . $db->quote($orderId));
+            ->from($db->quoteName('#__alfa_order_payments'))
+            ->where($db->quoteName('id_order') . ' = ' . (int) $orderId);
 
         $db->setQuery($query);
         return $db->loadObjectList();
@@ -2166,8 +2166,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from($db->qn('#__alfa_order_payments'))
-            ->where($db->qn('id') . '=' . $id);
+            ->from($db->quoteName('#__alfa_order_payments'))
+            ->where($db->quoteName('id') . ' = ' . (int) $id);
 
         $db->setQuery($query);
         return $db->loadObject();
@@ -2221,8 +2221,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from('#__alfa_order_shipments')
-            ->where('id_order = ' . $db->quote($orderId));
+            ->from($db->quoteName('#__alfa_order_shipments'))
+            ->where($db->quoteName('id_order') . ' = ' . (int) $orderId);
 
         $db->setQuery($query);
         return $db->loadObjectList();
@@ -2361,8 +2361,8 @@ class OrderModel extends AlfaAdminModel
         $db = $this->getDatabase();
         $query = $db->getQuery(true)
             ->select('*')
-            ->from($db->qn('#__alfa_order_shipments'))
-            ->where($db->qn('id') . ' = ' . intval($id));
+            ->from($db->quoteName('#__alfa_order_shipments'))
+            ->where($db->quoteName('id') . ' = ' . intval($id));
         $db->setQuery($query);
         return $db->loadObject();
     }
@@ -6490,19 +6490,19 @@ class OrderModel extends AlfaAdminModel
         $ids = implode(',', array_map([$db, 'quote'], $pks));
 
         $subQuery1 = $db->getQuery(true)
-            ->select($db->qn('id_address_delivery'))
-            ->from($db->qn('#__alfa_orders'))
-            ->where($db->qn('id') . ' IN (' . $ids . ')');
+            ->select($db->quoteName('id_address_delivery'))
+            ->from($db->quoteName('#__alfa_orders'))
+            ->where($db->quoteName('id') . ' IN (' . $ids . ')');
 
         $subQuery2 = $db->getQuery(true)
-            ->select($db->qn('id_address_invoice'))
-            ->from($db->qn('#__alfa_orders'))
-            ->where($db->qn('id') . ' IN (' . $ids . ')');
+            ->select($db->quoteName('id_address_invoice'))
+            ->from($db->quoteName('#__alfa_orders'))
+            ->where($db->quoteName('id') . ' IN (' . $ids . ')');
 
         $query = $db->getQuery(true)
-            ->delete($db->qn('#__alfa_user_info'))
-            ->where('(' . $db->qn('id') . ' IN (' . $subQuery1 . ') OR ' . $db->qn('id') . ' IN (' . $subQuery2 . '))')
-            ->where($db->qn('id_user') . ' = 0');
+            ->delete($db->quoteName('#__alfa_user_info'))
+            ->where('(' . $db->quoteName('id') . ' IN (' . $subQuery1 . ') OR ' . $db->quoteName('id') . ' IN (' . $subQuery2 . '))')
+            ->where($db->quoteName('id_user') . ' = 0');
 
         $db->setQuery($query);
         $db->execute();
@@ -6857,8 +6857,8 @@ class OrderModel extends AlfaAdminModel
     {
         $db = $this->getDatabase();
         $query = $db->getQuery(true)
-            ->delete($db->qn($tableName))
-            ->where($db->qn($pkColumn) . ' = ' . intval($id));
+            ->delete($db->quoteName($tableName))
+            ->where($db->quoteName($pkColumn) . ' = ' . intval($id));
 
         try {
             $db->setQuery($query);
