@@ -55,7 +55,8 @@
  *          answered, and every other attribute as before the change but the address rows the details are kept in (a
  *          row an order's history names is never written over: the change lands on a new one)
  *   [OP11] no PHP warning or error in any request; nothing of the run is left: the tables the run reaches hold the rows
- *          they held, and the shop's default series are its own again
+ *          they held, the one-time keys by their rows (none the run claimed left, none the shop still keeps gone), and
+ *          the shop's default series are its own again
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/order-parity-rest-suite.php
  *
@@ -111,7 +112,7 @@ $tables = array_values(array_filter([
     'alfa_documents', 'alfa_document_items', 'alfa_document_taxes', 'alfa_document_series', 'alfa_customer_credit_accounts',
     'alfa_customer_credit_transactions', 'alfa_order_item_fields', 'alfa_order_shipments', 'alfa_items', 'alfa_categories',
     'alfa_item_fields', 'alfa_item_field_values', 'alfa_item_combinations', 'alfa_users', 'users', 'user_usergroup_map',
-    'alfa_action_once', 'alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations',
+    'alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations',
 ], static fn (string $table): bool => (string) $db->setQuery("SHOW TABLES LIKE '{$p}{$table}'")->loadResult() !== ''));
 $census = static function () use ($db, $p, $tables): array {
     $counts = [];
@@ -122,7 +123,16 @@ $census = static function () use ($db, $p, $tables): array {
 
     return $counts;
 };
+/**
+ * The one-time keys claimed, each user's key with when it was claimed (UTC). Claiming a key also removes claims older
+ * than the shop keeps them (ActionRegistry::ONCE_KEEP_DAYS), so the run's own keys may take others' expired claims with
+ * them: the table is judged by its rows, not by its count.
+ */
+$claims = static fn (): array => array_column($db->setQuery(
+    'SELECT CONCAT(id_user, ' . $db->quote(':') . ', key_hash) AS claim, claimed FROM ' . $db->quoteName('#__alfa_action_once'),
+)->loadAssocList() ?: [], 'claimed', 'claim');
 $before = $census();
+$claimsBefore = $claims();
 $receiptType = DocumentHelper::TYPE_RETAIL_RECEIPT;
 $creditType = DocumentHelper::TYPE_CREDIT_RECEIPT;
 $defaults = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $db->quote($receiptType))->loadColumn() ?: []);
@@ -761,5 +771,13 @@ try {
 $k->check('[OP11] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_map(static fn ($log): array => (array) $log, $logs ?: [[]])))), []);
 $teardown();
 $k->check('[OP11] the tables the run reaches hold the rows they held', $census(), $before);
+// The one-time keys: a claim the run left, or one gone that the shop still keeps, is the run's; a claim older than the
+// shop keeps them went with the clean-up the run's own claims ran.
+$claimsAfter = $claims();
+$expiredBefore = gmdate('Y-m-d H:i:s', time() - (int) (new ReflectionClassConstant(ActionRegistry::class, 'ONCE_KEEP_DAYS'))->getValue() * 86400);
+$claimsGone = array_diff_key($claimsBefore, $claimsAfter);
+$k->check('[OP11] the one-time keys: none the run claimed is left, and none the shop still keeps is gone', [
+    array_keys(array_diff_key($claimsAfter, $claimsBefore)), array_keys(array_filter($claimsGone, static fn (string $claimed): bool => $claimed >= $expiredBefore)),
+], [[], []]);
 $k->check('[OP11] the shop\'s default receipt series are its own again', array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $db->quote($receiptType))->loadColumn() ?: []), $defaults);
 $k->finish();

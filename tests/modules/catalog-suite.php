@@ -755,6 +755,12 @@ namespace Joomla\CMS\Router {
         {
             return $url;
         }
+
+        /** An address of the application named, as the administrator's screens build theirs: the address as given. */
+        public static function link(string $client, string $url, bool $xhtml = true, int $tls = 0, bool $absolute = false): string
+        {
+            return $url;
+        }
     }
 }
 

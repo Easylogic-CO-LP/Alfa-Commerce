@@ -122,7 +122,7 @@ class DashboardController extends ApiController
     public function recheck()
     {
         try {
-            $recheck = DashboardChecks::recheck(tile: trim((string) $this->input->getString('tile', '')));
+            $recheck = DashboardChecks::recheck(tile: $this->routeText(name: 'tile'));
         } catch (RuntimeException $e) {
             throw new Save($e->getMessage(), 500, $e);
         }

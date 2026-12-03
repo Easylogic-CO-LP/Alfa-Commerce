@@ -760,8 +760,9 @@ final class SyncHelper
                 'group' => NotificationHelper::GROUP_SECURITY,
                 'severity' => $severity,
                 'message' => NotificationText::of($messageKey),
-                // Raw URL (no &amp;): output encoding adds the entities once, not twice.
-                'url' => Route::_('index.php?option=com_alfa&view=tools', false),
+                // Raw URL (no &amp;): output encoding adds the entities once, not twice. The Tools page of the
+                // administrator, whichever application records the verdict (the REST API's Recheck, the daily sync).
+                'url' => Route::link('administrator', 'index.php?option=com_alfa&view=tools', false),
                 'dismissible' => false,
                 // Constant: while the install isn't clean, re-alert each 24h sync even if read.
                 'constant' => true,
