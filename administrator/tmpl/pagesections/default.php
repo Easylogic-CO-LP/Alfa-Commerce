@@ -119,7 +119,7 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                             </td>
                             <td>
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'pagesections.', $canEdit); ?>
+                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'pagesections.', AlfaHelper::canCheckin(section: 'pagesections', holder: (int) $item->checked_out, user: $user)); ?>
                                 <?php endif; ?>
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=pagesection.edit&id=' . (int) $item->id); ?>"

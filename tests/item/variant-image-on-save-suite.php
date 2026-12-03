@@ -24,9 +24,10 @@
  *         photo-2026, the second as photo-2026-2, the counter after the name and before the extension, never
  *         photo-2027.
  *   [VI9] ★ an image of a Greek name of 200 letters (ψάρι fifty times), with Unicode aliases switched on for the run:
- *         the file name is spelled in Latin letters whatever the setting, and the stem, which runs past a file name's
- *         255 bytes, is cut to leave room for any image extension: the first file name and the second's (-2 after the
- *         cut) are each within 255 bytes.
+ *         the file name is spelled in Latin letters whatever the setting, and the stem, which runs past the room, is
+ *         cut so the file name stays within a file name's 255 bytes and the folder and file name within the 250
+ *         characters the media table keeps as its path, with room for any image extension: both saves are made, the
+ *         first file and the second (-2 after the cut) are stored, on disk and in the variant's gallery.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, and no file of the run is left in
  *         the media folder.
  *
@@ -291,7 +292,10 @@ try {
         $firstPhoto['saved'], $secondPhoto['saved'], $photos, \count(array_filter($runFiles(), static fn (string $file): bool => str_starts_with($file, $stem . '-photo-2027'))),
     ], [true, true, [$stem . '-photo-2026', $stem . '-photo-2026-2'], 0]);
 
-    // [VI9] With Unicode aliases on for the run's saves, put back after; the stem leaves room for webp or avif (4).
+    // [VI9] With Unicode aliases on for the run's saves, put back after. The stem's room: a file name's 255 bytes, and
+    // the 250 characters of the stored path less the folder and its slash, each less a dot and webp or avif (4).
+    $relativeFolder = ltrim(substr($folder, \strlen(JPATH_ROOT)), '/');
+    $stemRoom = min(255, 250 - mb_strlen($relativeFolder, 'UTF-8') - 1) - 1 - 4;
     $unicodeBefore = $app->get('unicodeslugs');
     $app->set('unicodeslugs', 1);
 
@@ -305,13 +309,15 @@ try {
     }
 
     $greekFiles = array_map(static fn (array $row): string => basename($row[1]), \array_slice($gallery($bare), 3));
-    check('fixture: the name spelled in Latin letters runs past the 250 bytes a stem may have', [mb_strlen(str_repeat('ψάρι', 50), 'UTF-8'), \strlen($spelled) > 250, preg_match('/^[a-z0-9-]+$/', $spelled)], [200, true, 1]);
-    check('[VI9] ★ a Greek name of 200 letters, Unicode aliases on: stored in Latin letters, cut to 250 bytes, the second -2 after a cut of 248', [
-        $firstGreek['saved'], $secondGreek['saved'], array_map(static fn (string $file): string => pathinfo($file, PATHINFO_FILENAME), $greekFiles),
-    ], [true, true, [rtrim(substr($spelled, 0, 250), '-'), rtrim(substr($spelled, 0, 248), '-') . '-2']]);
-    check('[VI9] ★ each file name is within 255 bytes and on disk', [
-        array_map(static fn (string $file): bool => \strlen($file) <= 255, $greekFiles), array_map(static fn (array $row): bool => $onDisk($row[1]), \array_slice($gallery($bare), 3)),
-    ], [[true, true], [true, true]]);
+    check('fixture: the name spelled in Latin letters runs past the room a stem has in ' . $relativeFolder . ' (' . $stemRoom . ')', [mb_strlen(str_repeat('ψάρι', 50), 'UTF-8'), \strlen($spelled) > $stemRoom, preg_match('/^[a-z0-9-]+$/', $spelled), $stemRoom > 2], [200, true, 1, true]);
+    check('[VI9] ★ a Greek name of 200 letters, Unicode aliases on: both saves made, stored in Latin letters, cut to the stem\'s room, the second -2 after a cut two shorter', [
+        $firstGreek['saved'], $secondGreek['saved'], $firstGreek['refusals'], $secondGreek['refusals'], array_map(static fn (string $file): string => pathinfo($file, PATHINFO_FILENAME), $greekFiles),
+    ], [true, true, [], [], [rtrim(substr($spelled, 0, $stemRoom), '-'), rtrim(substr($spelled, 0, $stemRoom - 2), '-') . '-2']]);
+    check('[VI9] ★ each file name is within 255 bytes, each stored path within 250 characters, each file on disk', [
+        array_map(static fn (string $file): bool => \strlen($file) <= 255, $greekFiles),
+        array_map(static fn (array $row): bool => mb_strlen($row[1], 'UTF-8') <= 250, \array_slice($gallery($bare), 3)),
+        array_map(static fn (array $row): bool => $onDisk($row[1]), \array_slice($gallery($bare), 3)),
+    ], [[true, true], [true, true], [true, true]]);
 } finally {
     $fx->rollback();
 }

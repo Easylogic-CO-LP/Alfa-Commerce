@@ -94,7 +94,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name'
 					<?php foreach ($this->items as $i => $item) :
 						$ordering   = ($listOrder == 'a.ordering');
 						$canEdit    = AlfaHelper::can(section: 'currencies', action: 'edit', user: $user);
-						$canCheckin = $canEdit; // check-in is part of editing
 						$canChange  = AlfaHelper::can(section: 'currencies', action: 'edit.state', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -128,7 +127,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name'
 							
 							<td>
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'currencies.', $canCheckin); ?>
+									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'currencies.', AlfaHelper::canCheckin(section: 'currencies', holder: (int) $item->checked_out, user: $user)); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=currency.edit&id='.(int) $item->id); ?>">

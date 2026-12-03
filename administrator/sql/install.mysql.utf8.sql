@@ -582,6 +582,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_field_groups` (
   `created_by` int(11) NOT NULL DEFAULT 0,
   `modified_by` int(11) DEFAULT NULL,
   `checked_out` int(11) DEFAULT NULL,
+  `checked_out_time` datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -624,6 +625,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_fields` (
   `created_by` int(11) NOT NULL,
   `modified_by` int(11) DEFAULT NULL,
   `checked_out` int(11) DEFAULT NULL,
+  `checked_out_time` datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it',
   `state` tinyint(4) DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `field_name` (`field_name`),

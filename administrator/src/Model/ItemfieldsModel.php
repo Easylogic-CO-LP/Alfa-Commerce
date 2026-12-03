@@ -164,6 +164,10 @@ class ItemfieldsModel extends AlfaListModel
 
         $query->from($db->quoteName('#__alfa_item_fields', 'a'));
 
+        // The name of the user holding the record's edit lock, for the list's padlock.
+        $query->select($db->quoteName('uc.name', 'uEditor'))
+            ->join('LEFT', $db->quoteName('#__users', 'uc'), $db->quoteName('uc.id') . ' = ' . $db->quoteName('a.checked_out'));
+
         // MULTILINGUAL: resolve the field name in the active language from the
         // per-language tables (LEFT JOIN + COALESCE keeps untranslated rows).
         MultilingualHelper::addMultilingualJoinToQuery(

@@ -760,3 +760,14 @@ CREATE TABLE IF NOT EXISTS `#__alfa_places_tree` (
   KEY `idx_language_path` (`language`, `path`),
   KEY `idx_place` (`id_place`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The edit lock of a checkout field and of a checkout field group
+--
+-- Their forms lock a record while it is open, as an article's: Joomla keeps the lock in checked_out and
+-- checked_out_time together and locks nothing without both, and System > Global Check-in lists and releases every
+-- table that has both. Additions only; each statement carries the CAN FAIL marker, so an update run again finds the
+-- column and goes on. A site that ran an earlier copy of this file gets them from script.php. The install SQL
+-- creates the same columns.
+
+ALTER TABLE `#__alfa_form_field_groups` ADD COLUMN `checked_out_time` datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it' AFTER `checked_out` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_form_fields` ADD COLUMN `checked_out_time` datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it' AFTER `checked_out` /** CAN FAIL **/;

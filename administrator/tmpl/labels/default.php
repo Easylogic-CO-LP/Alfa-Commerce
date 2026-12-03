@@ -125,7 +125,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                             </td>
                             <td>
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'labels.', $canEdit); ?>
+                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'labels.', AlfaHelper::canCheckin(section: 'labels', holder: (int) $item->checked_out, user: $user)); ?>
                                 <?php endif; ?>
                                 <span class="badge rounded-0<?php echo $swatch === '' ? ' text-bg-dark' : ''; ?>"<?php echo $swatch !== '' ? ' style="' . $this->escape($swatch) . '"' : ''; ?>><?php echo $this->escape((string) $item->name); ?></span>
                                 <?php if ($canEdit) : ?>

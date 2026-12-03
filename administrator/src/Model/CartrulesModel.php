@@ -86,6 +86,10 @@ class CartrulesModel extends AlfaListModel
             ->select($usedCount)
             ->from($db->quoteName('#__alfa_cart_rules', 'a'));
 
+        // The name of the user holding the record's edit lock, for the list's padlock.
+        $query->select($db->quoteName('uc.name', 'uEditor'))
+            ->join('LEFT', $db->quoteName('#__users', 'uc'), $db->quoteName('uc.id') . ' = ' . $db->quoteName('a.checked_out'));
+
         // MULTILINGUAL: the name lives only in the per-language tables, so it
         // arrives as a COALESCE alias, not a column of `a`.
         MultilingualHelper::addMultilingualJoinToQuery(

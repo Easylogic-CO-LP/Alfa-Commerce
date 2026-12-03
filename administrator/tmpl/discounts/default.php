@@ -158,7 +158,6 @@ $periodClass = static fn (object $item): string => match (RulePeriod::status(pub
 					<?php foreach ($this->items as $i => $item) :
 						$ordering   = ($listOrder == 'a.ordering');
 						$canEdit    = AlfaHelper::can(section: 'discounts', action: 'edit', user: $user);
-						$canCheckin = $canEdit; // check-in is part of editing
 						$canChange  = AlfaHelper::can(section: 'discounts', action: 'edit.state', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -193,7 +192,7 @@ $periodClass = static fn (object $item): string => match (RulePeriod::status(pub
 							
 							<td>
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'discounts.', $canCheckin); ?>
+									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'discounts.', AlfaHelper::canCheckin(section: 'discounts', holder: (int) $item->checked_out, user: $user)); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=discount.edit&id='.(int) $item->id); ?>">
