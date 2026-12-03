@@ -643,7 +643,8 @@ try {
     $correctionRoute = "v1/alfa/orders/{$o3}/correction";
     $quiet = $attributes($ask('GET', $correctionRoute));
     $k->check('[OP9] ★ nothing changed: not available, with its reason and sentence, no fingerprint', [
-        $quiet['available'] ?? null, (string) ($quiet['reason'] ?? '') !== '', (string) ($quiet['sentence'] ?? '') !== '', $quiet['fingerprint'] ?? 'set',
+        $quiet['available'] ?? null, (string) ($quiet['reason'] ?? '') !== '', (string) ($quiet['sentence'] ?? '') !== '',
+        \array_key_exists('fingerprint', $quiet) ? $quiet['fingerprint'] : 'absent',
     ], [false, true, true, null]);
     $grown = $ask('POST', "v1/alfa/orders/{$o3}/lines", $base + ['selection' => [(string) $size => $small], 'options' => [(string) $colour => $red]]);
     $proposal = $attributes($ask('GET', $correctionRoute));
