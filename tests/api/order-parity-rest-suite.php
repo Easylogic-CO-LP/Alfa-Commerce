@@ -45,7 +45,9 @@
  *   [OP9]  ★ gap 29, the correction: with nothing changed, not available, with its reason and sentence; a line added,
  *          available (positive) with a fingerprint; a fingerprint that is not the preview's is 409 with meta.code and
  *          nothing issued; the preview's fingerprint issues it, meta.document
- *   [OP10] ★ gap 31, the plugins' actions: the order's actions read by payment and shipment; refused: no once
+ *   [OP10] ★ gap 31, the plugins' actions: the actions of an order holding a payment and a parcel (booked over REST)
+ *          read by payment and by shipment, the order screen's own (the administrator's model's order handed to
+ *          ActionRegistry), with no PHP problem; refused: no once
  *          (422 /once), fields a list (422 /fields), an action the plugin does not offer (422), a payment of another
  *          order (404)
  *   [OP11] no PHP warning or error in any request; nothing of the run is left: the tables the run reaches hold the rows
@@ -62,6 +64,7 @@
 require __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -681,11 +684,26 @@ try {
         (int) $corrected['status'], (int) ($meta($corrected, 'document')['id'] ?? 0) > 0, $documentsOf($o3) === $documents + 1,
     ], [200, true, true]);
 
-    // [OP10] The plugins' actions of o1.
+    // [OP10] The plugins' actions of o1, which holds a payment and, booked over REST, a parcel of the shop's first
+    // published shipping method.
+    $method = $count("SELECT id FROM `{$p}alfa_shipments` WHERE state = 1 ORDER BY id LIMIT 1");
+    $parcel = $ask('POST', "v1/alfa/orders/{$o1}/shipments", ['id_shipment_method' => $method]);
+
+    if ((int) $parcel['status'] !== 201) {
+        throw new RuntimeException('The parcel of o1 was not booked: ' . ApiCall::errorTitle($parcel));
+    }
+
     $read = $ask('GET', "v1/alfa/orders/{$o1}/actions");
+    // What the order screen's panels read of the same order, loaded by the administrator's model as the screen loads it.
+    $screenOrder = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true])->getItem($o1);
+    $screen = ActionRegistry::orderActions(order: $screenOrder);
+    $byRow = static fn (array $rows): array => array_map(static fn (array $actions): array => array_column($actions, 'id'), $rows);
     $actionRoute = "v1/alfa/orders/{$o1}/payments/{$pay1}/actions/";
-    $k->check('[OP10] ★ the order\'s actions read by payment and shipment', [(int) $read['status'], \array_key_exists('payments', $attributes($read)), \array_key_exists('shipments', $attributes($read))],
-        [200, true, true]);
+    $k->check('[OP10] ★ the actions of an order with a payment and a parcel: 200, the order screen\'s own by payment and by shipment, no PHP problem', [
+        (int) $read['status'], \count((array) ($screenOrder->payments ?? [])), \count((array) ($screenOrder->shipments ?? [])),
+        $byRow((array) ($attributes($read)['payments'] ?? [])), $byRow((array) ($attributes($read)['shipments'] ?? [])),
+        array_values(array_filter((array) $read['log'])),
+    ], [200, 1, 1, $byRow($screen['payments']), $byRow($screen['shipments']), []]);
     $refused = [
         'no once' => $errors($ask('POST', $actionRoute . 'capture', [])),
         'fields a list' => $errors($ask('POST', $actionRoute . 'capture', ['once' => $run . '-a', 'fields' => ['x']])),
