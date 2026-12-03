@@ -372,6 +372,9 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
 
             // The Countries/Regions screen's Load regions, one country at a time (Places: Create).
             new Route(['POST'], 'v1/alfa/places/:id/regions', 'places.loadRegions', ['id' => '\d+'], $defaults),
+
+            // The Reservations screen's list (Inventory Movements: View).
+            new Route(['GET'], 'v1/alfa/inventory/reservations', 'reservations.displayList', [], $defaults),
         ]);
     }
 

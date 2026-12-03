@@ -54,6 +54,8 @@
  *   [SP13] ★ gap 19, Load regions: a place of the run's own that is not a country of the list refused (409, the
  *          screen's sentence naming it), nothing added; a place that does not exist 404. A real country's regions are
  *          downloaded and added to the shop, so that is not asked
+ *   [SP14] ★ gap 37, the reservations: listed newest first with what each holds and for what, as the Reservations
+ *          screen lists them; filter[state] keeps that state only
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's column is gone from the customers' table
@@ -605,6 +607,20 @@ try {
         $errors($notCountry), str_contains(ApiCall::errorTitle($notCountry), $run . ' place'), $count("SELECT COUNT(*) FROM `{$p}alfa_places`"), $noPlace['status'],
     ], [['409 '], true, $placesBefore, 404]);
 
+    // [SP14] gap 37, the reservations as the Reservations screen lists them, read as they stand.
+    $reservations = $ask('GET', 'v1/alfa/inventory/reservations');
+    $activeOnes = $ask('GET', 'v1/alfa/inventory/reservations?filter[state]=active');
+    $rows = (array) ($reservations['json']['data'] ?? []);
+    $activeRows = (array) ($activeOnes['json']['data'] ?? []);
+    $ids = array_map(static fn (array $row): int => (int) ($row['id'] ?? 0), $rows);
+    $newestFirst = $ids;
+    rsort($newestFirst);
+    check('[SP14] ★ gap 37: the reservations, newest first, with what each holds and for what; filter[state] keeps that state only', [
+        $reservations['status'], $activeOnes['status'], $ids === $newestFirst,
+        $rows === [] ? [] : array_values(array_intersect(['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], array_keys((array) ($rows[0]['attributes'] ?? [])))),
+        array_values(array_unique(array_map(static fn (array $row): string => (string) ($row['attributes']['state'] ?? ''), $activeRows))),
+    ], [200, 200, true, $rows === [] ? [] : ['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], $activeRows === [] ? [] : ['active']]);
+
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
         'GET v1/alfa/orderstatuses/:id/email-preview' => ['orderstatuses.emailPreview', ['alfa.orderstatuses.edit', 'alfa.orders.view']],
@@ -619,6 +635,7 @@ try {
         'POST v1/alfa/priceaudit/check' => ['checks.priceAudit', ['core.admin']],
         'GET v1/alfa/priceaudit' => ['checks.priceAuditReport', ['core.admin']],
         'POST v1/alfa/places/:id/regions' => ['places.loadRegions', ['alfa.places.create']],
+        'GET v1/alfa/inventory/reservations' => ['reservations.displayList', ['alfa.inventorymovements.view']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],
     ];
     $routed = [];
