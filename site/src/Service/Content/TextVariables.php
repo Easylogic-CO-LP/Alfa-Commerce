@@ -288,14 +288,16 @@ final class TextVariables
 
     /**
      * One detail of a product as a text shows it, '' when the product has none: a weight, a size or the dimensions with
-     * their unit and the page language's decimal mark (0 is none), the manufacturers joined.
+     * their unit and the page language's decimal mark (0 is none), the manufacturers joined. Public, read-only: an
+     * extension that shows a product's detail shows it with the same words. For example a weight of 0.6 on a Greek page
+     * reads "0,6 kg", and dimensions of 40, 30 and 5 read "40 x 30 x 5 cm".
      *
      * @param string $detail The detail ({@see TextTokens::DETAILS}).
      * @param array<string, mixed> $details The product's details ({@see ProductDetails}).
      *
      * @since  2.3.0
      */
-    private static function detail(string $detail, array $details): string
+    public static function detail(string $detail, array $details): string
     {
         return match ($detail) {
             'weight' => $details['weight'] > 0 ? Text::sprintf('COM_ALFA_VARIABLE_UNIT_KG', self::number(value: $details['weight'])) : '',
