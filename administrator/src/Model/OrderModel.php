@@ -86,6 +86,7 @@ use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
 use DomainException;
 use Exception;
 use InvalidArgumentException;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -848,7 +849,14 @@ class OrderModel extends AlfaAdminModel
      */
     private function keptPostFor(int $orderId): array
     {
-        $post = Factory::getApplication()->getUserState('com_alfa.edit.order.data', []);
+        $app = Factory::getApplication();
+
+        // A post is kept in the user state of a web request; the form built anywhere else has none to refill.
+        if (!$app instanceof CMSWebApplicationInterface) {
+            return [];
+        }
+
+        $post = $app->getUserState('com_alfa.edit.order.data', []);
         $post = \is_array($post) ? $post : (array) $post;
 
         return $post !== [] && (int) ($post['id'] ?? 0) === $orderId ? $post : [];

@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Dispatcher;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Joomla\CMS\Dispatcher\ComponentDispatcher;
 use Joomla\CMS\Document\JsonapiDocument;
@@ -75,8 +76,9 @@ final class Dispatcher extends ComponentDispatcher
         // Alfa table. Said in the response itself: the API's error renderer answers an exception it
         // does not know as a 500 without its words.
         if (MaintenanceState::active()) {
-            $this->app->setHeader('status', 503, true);
-            $document = $this->app->getDocument();
+            $app = WebApp::of($this->app);
+            $app->setHeader('status', '503', true);
+            $document = $app->getDocument();
 
             if ($document instanceof JsonapiDocument) {
                 $document->setErrors([['code' => 503, 'title' => Text::_('COM_ALFA_MAINTENANCE_API')]]);
@@ -141,7 +143,7 @@ final class Dispatcher extends ComponentDispatcher
         // when an unknown tag silently fell back to the default. Only a shop
         // that publishes no content language at all reads in the interface
         // language.
-        $this->app->setHeader(
+        WebApp::of($this->app)->setHeader(
             'Content-Language',
             $resolved ?? $this->app->getLanguage()->getTag(),
             true,
