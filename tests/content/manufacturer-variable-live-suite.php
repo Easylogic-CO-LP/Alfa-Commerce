@@ -36,6 +36,8 @@
  *   [MV10] the search index's context takes the variables out, and so do the texts shown without the content plugins
  *          (AlfaHelper::withoutPluginTokens(), a meta description made from a text); a variable the parser refuses (a
  *          list with show=products, show=children, logo=2, a filter on the cards) prints nothing.
+ *   [MV11] ★ the variables' stylesheet (com_alfa.variables, media/css/site/variables.css): manufacturer variables that
+ *          draw nothing do not bring it; manufacturer cards do, from the component's assets, once.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the
  *          shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -262,6 +264,12 @@ $more = static function (string $html): ?array {
     return [html_entity_decode($found[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'), trim($found[2])];
 };
 
+$assetActive = static function (string $type, string $name) use ($app): bool {
+    $assets = $app->getDocument()->getWebAssetManager();
+
+    return $assets->assetExists($type, $name) && $assets->isAssetActive($type, $name);
+};
+
 $pageOf = static fn (int $manufacturerId): string => Route::_('index.php?option=com_alfa&view=manufacturer&id=' . $manufacturerId, false);
 
 $before = $census();
@@ -355,6 +363,10 @@ try {
     /** What a price filter lists of the run's products: these while prices are read, every one in catalogue mode, else none. */
     $byPrice = static fn (array $ids, array $all): array => $priced ? $ids : ($sells ? [] : $all);
 
+    // [MV11] first, on a page that has drawn no variable yet: variables that draw nothing.
+    $prepare('[{amanufacturer ' . $mu . '}|{amanufacturer ' . $missing . '}|{amanufacturer ' . $mu . ' show=products}]');
+    $unstyled = $assetActive('style', 'com_alfa.variables');
+
     // [MV1] One read per kind, before any logo of these manufacturers is remembered.
     $noLogos = $reads(static fn (): string => $prepare('{amanufacturer ' . $m1 . ' logo=0}{amanufacturer ' . $m2 . ',' . $m1 . ' logo=0}'));
     $few = $reads(static fn (): string => $prepare('{amanufacturer ' . $m2 . '}'));
@@ -363,6 +375,15 @@ try {
     check('[MV1] ★ cards that all leave the logo out read the manufacturers once and no logo', $noLogos, ['manufacturers' => 1, 'logos' => 0]);
     check('[MV1] ★ a text of one card reads the manufacturers once and their logos once', $few, ['manufacturers' => 1, 'logos' => 1]);
     check('[MV1] ★ and a text of many, each written twice, the same', $manyReads, ['manufacturers' => 1, 'logos' => 1]);
+    $styles = array_filter(
+        $app->getDocument()->getWebAssetManager()->getAssets('style', true),
+        static fn (object $asset): bool => $asset->getName() === 'com_alfa.variables',
+    );
+    check(
+        '[MV11] ★ manufacturer variables that draw nothing add no stylesheet; manufacturer cards bring the variables\' stylesheet from the component\'s assets, once',
+        [$unstyled, $assetActive('style', 'com_alfa.variables'), \count($styles), str_contains((string) (reset($styles) ?: null)?->getUri(false), 'com_alfa/site/variables')],
+        [false, true, 1, true],
+    );
 
     $card = static fn (int $id, string $name, ?string $alt, array $inside = ['manufacturer-logo', 'manufacturer-name']): array => [
         'id' => $id, 'href' => $pageOf($id), 'inside' => $inside, 'logo' => $alt === null ? null : [true, $alt], 'name' => \in_array('manufacturer-name', $inside, true) ? $name : null,
