@@ -146,8 +146,8 @@ class HtmlView extends BaseHtmlView
     {
         $model = $this->getModel();
 
-        // The modal an editor's Product field button opens: the informational fields, to put one in a text, as the
-        // text's screen and the product it names decide (tmpl/itemfields/modal.php).
+        // The modal an editor's Product field button opens: the item fields, informational or chosen by the customer, to
+        // put one in a text, as the text's screen and the product it names decide (tmpl/itemfields/modal.php).
         $isSelector = $this->getLayout() === 'modal';
 
         $this->items = $model->getItems();
@@ -161,10 +161,6 @@ class HtmlView extends BaseHtmlView
         $this->activeFilters = $model->getActiveFilters();
 
         if ($isSelector) {
-            // The model keeps the modal to the informational fields: not a filter the user sets or clears, so it is
-            // neither offered nor counted as one (an active filter would open the filter panel).
-            $this->filterForm->removeField('informational', 'filter');
-            unset($this->activeFilters['informational']);
             $this->prepareModal();
         } else {
             $this->addToolbar();
