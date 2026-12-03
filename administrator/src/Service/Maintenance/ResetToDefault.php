@@ -29,7 +29,7 @@ use RuntimeException;
  *
  * WHAT IT CHANGES, and nothing else:
  *   - the component Options, to what an installation of this version writes
- *     ({@see ComponentOptions::DEFAULTS}); an Option with no installed value is removed, so it
+ *     ({@see ComponentOptions::defaults()}); an Option with no installed value is removed, so it
  *     reads its built-in default, as on a fresh install. Kept as they are: the download store's
  *     path (the store, and every file in it, stays where it is), the shop's structural choices
  *     ({@see self::STRUCTURAL}: the delivery destination the merchant mapped and the default
@@ -110,7 +110,7 @@ final class ResetToDefault
     public function target(): array
     {
         $stored = ComponentOptions::stored(db: $this->db);
-        $target = ComponentOptions::DEFAULTS + ComponentOptions::carried(stored: $stored);
+        $target = ComponentOptions::defaults() + ComponentOptions::carried(stored: $stored);
         $store = Storage::currentRoot();
 
         if ($store !== null) {
@@ -156,7 +156,7 @@ final class ResetToDefault
 
         usort($options, static fn (array $a, array $b): int => strcmp($a['key'], $b['key']));
 
-        $display = SyncHelper::buildDefaultPricesDisplay(sourceParams: ComponentOptions::DEFAULTS);
+        $display = SyncHelper::buildDefaultPricesDisplay(sourceParams: ComponentOptions::defaults());
         $groups = [];
         $db = $this->db;
         $rows = $db->setQuery(
@@ -234,7 +234,7 @@ final class ResetToDefault
         // write of the Options.
         ComponentOptions::followStoredPages(before: $storedBefore, after: $target);
 
-        $groups = $before['groups'] === [] ? 0 : SyncHelper::applyDefaultPricesDisplay(db: $this->db, sourceParams: ComponentOptions::DEFAULTS);
+        $groups = $before['groups'] === [] ? 0 : SyncHelper::applyDefaultPricesDisplay(db: $this->db, sourceParams: ComponentOptions::defaults());
         $run = gmdate('Ymd\THis\Z') . '-' . bin2hex(random_bytes(4));
         $audit = null;
 

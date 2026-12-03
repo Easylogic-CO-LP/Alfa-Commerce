@@ -24,7 +24,7 @@
  *   [MT3] ★ not the storefront: under the administrator application, and under the REST API's when it can be built
  *         here, a missing translation still reads the default language's text with "Leave it empty".
  *   [MT4] the Option: config.xml declares it with its two values and the default, and an installation writes the
- *         default (ComponentOptions::DEFAULTS).
+ *         default (ComponentOptions::defaults(), read from the form).
  *   [MT6] ★ the administrator's boxes: a box left empty in the other language shows faintly (its placeholder) what a
  *         visitor of that language reads, the default language's text: the product's name always; its meta
  *         description, a content text, with "Show the default language's text" and not with "Leave it empty"; a
@@ -460,7 +460,7 @@ check('[MT4] config.xml declares the Option with its two values, the default lan
     (string) $field['default'],
     array_map(static fn ($option): string => (string) $option['value'], iterator_to_array($field->option, false)),
 ], [MultilingualHelper::MISSING_TEXT_DEFAULT, [MultilingualHelper::MISSING_TEXT_DEFAULT, MultilingualHelper::MISSING_TEXT_EMPTY]]);
-check('[MT4] an installation writes the default', ComponentOptions::DEFAULTS[MultilingualHelper::MISSING_TEXT_OPTION] ?? null, MultilingualHelper::MISSING_TEXT_DEFAULT);
+check('[MT4] an installation writes the default', ComponentOptions::defaults()[MultilingualHelper::MISSING_TEXT_OPTION] ?? null, MultilingualHelper::MISSING_TEXT_DEFAULT);
 
 // [MT5] The stored guest pages: a page of this run's own in the page cache's group, where System - Page Cache stores
 // the site's.

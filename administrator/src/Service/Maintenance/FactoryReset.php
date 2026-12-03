@@ -1029,7 +1029,7 @@ final class FactoryReset
      */
     public function images(): array
     {
-        $folder = trim((string) (ComponentOptions::stored(db: $this->db)['media_save_location'] ?? ComponentOptions::DEFAULTS['media_save_location']));
+        $folder = trim((string) (ComponentOptions::stored(db: $this->db)['media_save_location'] ?? ComponentOptions::defaults()['media_save_location']));
         $root = rtrim(str_replace('\\', '/', JPATH_ROOT), '/');
         $images = ['folder' => $folder, 'path' => $root . '/' . trim($folder, '/'), 'referenced' => 0, 'present' => 0];
         $db = $this->db;

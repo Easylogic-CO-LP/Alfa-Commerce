@@ -7,9 +7,10 @@
  * the install and update gate. Each arm names the changelog entry it proves.
  *
  *   [U1] ★ entry 65: every Options setting the Options form gives a default (config.xml) is stored in the Options, but
- *        Products of an unpublished category, whose absence is its default (Hidden) by design; and the installer's one
- *        list of defaults (ComponentOptions::DEFAULTS) holds each such setting with the form's default, media_mime as
- *        the list of image types its empty form default means.
+ *        Products of an unpublished category, whose absence is its default (Hidden) by design; and the installer's
+ *        defaults, read from the form (ComponentOptions::defaults()), hold each such setting with the form's default,
+ *        media_mime as the list of image types its empty form default means, and the Options with no field
+ *        (ComponentOptions::NOT_ON_FORM) beside them.
  *   [U2] ★ entry 5: Address, City and Postcode are each one checkout field (the field of that role, or a field of the
  *        shop's own with that name), each with its #__alfa_user_info column.
  *   [U3] ★ entry 155: every product, category and manufacturer with a name in a language has a web address there; and
@@ -148,25 +149,29 @@ try {
     // The one setting with a form default that no installation writes, on purpose: its absence is its default.
     $byDesign = [CatalogAccessPolicy::CATEGORY_RULE_OPTION];
     $stored = ComponentOptions::stored(db: $db);
+    $installed = ComponentOptions::defaults();
     $settings = array_values(array_diff(array_keys($formDefaults), $byDesign));
     $notStored = array_values(array_filter($settings, static fn (string $name): bool => !\array_key_exists($name, $stored)));
-    $notListed = array_values(array_filter($settings, static fn (string $name): bool => !\array_key_exists($name, ComponentOptions::DEFAULTS)));
+    $notListed = array_values(array_filter($settings, static fn (string $name): bool => !\array_key_exists($name, $installed)));
     $otherDefault = [];
 
     foreach ($settings as $name) {
-        if (\array_key_exists($name, ComponentOptions::DEFAULTS) && !\is_array(ComponentOptions::DEFAULTS[$name])
-            && (string) ComponentOptions::DEFAULTS[$name] !== $formDefaults[$name]) {
-            $otherDefault[$name] = ['form' => $formDefaults[$name], 'installer' => ComponentOptions::DEFAULTS[$name]];
+        if (\array_key_exists($name, $installed) && !\is_array($installed[$name]) && (string) $installed[$name] !== $formDefaults[$name]) {
+            $otherDefault[$name] = ['form' => $formDefaults[$name], 'installer' => $installed[$name]];
         }
     }
 
     $check('[U1] the Options form gives defaults to read', \count($settings) > 0, true);
     $check('[U1] ★ every Options setting with a default on the form is stored in the Options', $notStored, []);
-    $check('[U1] ★ the installer\'s list of defaults holds every setting with a default on the form', $notListed, []);
+    $check('[U1] ★ the installer\'s defaults hold every setting with a default on the form', $notListed, []);
     $check('[U1] ★ and holds each with the default the form shows', $otherDefault, []);
     $check('[U1] ★ media_mime is stored as the image types its empty form default means',
-        [$formDefaults['media_mime'] ?? null, ComponentOptions::DEFAULTS['media_mime'] ?? null],
+        [$formDefaults['media_mime'] ?? null, $installed['media_mime'] ?? null],
         ['', MediaHelper::DEFAULT_IMAGE_MIMES]);
+    $check('[U1] ★ the Options with no field are installed beside them, and stored',
+        [array_intersect_key($installed, ComponentOptions::NOT_ON_FORM) === ComponentOptions::NOT_ON_FORM, array_values(array_diff(array_keys(ComponentOptions::NOT_ON_FORM), array_keys($stored)))],
+        [true, []]);
+    $check('[U1] ★ the installer leaves out Products of an unpublished category, its absence being its default', \array_key_exists(CatalogAccessPolicy::CATEGORY_RULE_OPTION, $installed), false);
 } catch (Throwable $e) {
     $check('[U1] the Options were read', $failed($e), 'no Throwable');
 }
