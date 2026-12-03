@@ -26,7 +26,8 @@
  *         braces and a non-breaking space are read as plain words.
  *   [TT7] ★ empty lines: a variable that prints nothing takes its paragraph, its list item or its line between line
  *         breaks with it when nothing else of it shows; the shop's own words around it stay; a table cell stays; a
- *         plain text's line goes; a line with a picture stays.
+ *         plain text's line goes; a line with a picture stays. ★ What a variable drew is one thing that shows: beside
+ *         a variable that printed nothing, a drawing whose first line is only tags stays whole.
  *   [TT8] ★ a block variable alone in its paragraph takes the paragraph's place; one in a sentence does not.
  *   [TT9] ★ the save's warning: an old name ({alfafield 3}), a misspelt one ({afeild 3}) and a variable that cannot be
  *         read are named, each once, with the reason; Joomla's own tokens ({field 3}, {loadmodule x}) and the shop's
@@ -182,6 +183,7 @@ echo "\nlines a variable leaves empty\n";
 $draw = static fn (TextToken $token): string => match ($token->id) {
     3 => 'Wool',
     2 => '<div class="block">B</div>',
+    5 => "<nav class=\"trail\">\n<a href=\"#\">Parts</a>\n</nav>",
     default => '',
 };
 $replace = static fn (string $text): string => TextTokens::replace(
@@ -205,6 +207,9 @@ $check('[TT7] a list item and a heading left empty go; a table cell stays',
 $check('[TT7] a plain text\'s line goes; a line with a picture stays; Greek letters are kept whole',
     [$replace("Line one\n{afield 9}\nΤρίτη γραμμή…"), $replace('<p><img src="a.png" alt="">{afield 9}</p>')],
     ["Line one\nΤρίτη γραμμή…", '<p><img src="a.png" alt=""></p>']);
+$check('[TT7] ★ a drawing beside a variable that printed nothing stays whole, its first line of tags included',
+    [$replace('<p>{afield 9}{afield 5}</p>'), $replace("{afield 9}{afield 5}\n{afield 8}\nEnd")],
+    ["<p><nav class=\"trail\">\n<a href=\"#\">Parts</a>\n</nav></p>", "<nav class=\"trail\">\n<a href=\"#\">Parts</a>\n</nav>\nEnd"]);
 $check('[TT7] a variable that is not recognised prints nothing and takes its line',
     $replace('<p>{afield 3 show=both}</p><p>{acategory 5 order=cheap}</p><p>Stays</p>'),
     '<p>Stays</p>');

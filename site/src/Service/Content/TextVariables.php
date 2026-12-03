@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Site\Helper\Layout;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
+use Alfa\Component\Alfa\Site\Service\Catalog\CategoryCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
@@ -43,8 +44,16 @@ use Throwable;
  *                             description
  *   {aitem 2531}              the product's card, as the shop's lists draw it; variant=17 opening on variant 17;
  *                             {aitem sku=AB-12} the product or the variant whose SKU is AB-12
- *   {acategory 5}             the category's first products as cards, with a link to it; count=, order=, featured=1,
+ *   {acategory 31}            the category's card: a link to its page with the categories above it and its name;
+ *                             {acategory 31,32,33} the cards of several, in the order written; image=1 adds each one's
+ *                             picture, count=1 its number of products
+ *   {acategory 30 show=children}
+ *                             the cards of the categories inside it, in the tree's order; {acategory 30,40
+ *                             show=children} those inside 30, then those inside 40, in one list
+ *   {acategory 31 show=products}
+ *                             the category's first products as cards, with a link to it; count=, order=, featured=1,
  *                             link=0
+ *   {acategory 31 show=path}  the categories from the top down to it, each a link to its page
  *
  * In a product's own texts and in the sections of its page (the context com_alfa.item) a field, a detail or the methods
  * name the page's product when they name no other ({@see PageProduct}). In any other text a field or a detail needs
@@ -53,10 +62,11 @@ use Throwable;
  *
  * A variable with nothing to show prints nothing, its name included, and a line it leaves empty is taken out
  * ({@see TextTokens::replace()}). Each variable is drawn by its layout of the component, layouts/tokens/<name>.php
- * ({@see self::draw()}), which a template overrides as html/layouts/com_alfa/tokens/<name>.php; a card itself is the
- * listing's card, overridden as the listing's is. The data of a text is read once per kind, never once per token: the
- * page's product from what its page already read, the other products, the cards and the categories of the text
- * together, each within its display limit.
+ * ({@see self::draw()}), which a template overrides as html/layouts/com_alfa/tokens/<name>.php; a category's products and its
+ * path have layouts of their own, acategory_products.php and acategory_path.php. A product card is the listing's card,
+ * overridden as the listing's is. The data of a text is read once per kind, never once per token: the page's product
+ * from what its page already read, the other products, the cards, the categories' products and the categories shown as
+ * cards or paths of the text together, each within its display limit.
  *
  * @since  2.3.0
  */
@@ -80,11 +90,22 @@ final class TextVariables
     public const CARDS_PER_TEXT = 24;
 
     /**
-     * The most categories one text draws ({acategory}): a display limit, counted in the order the text first names them.
+     * The most categories one text shows the products of ({acategory 31 show=products}): a display limit, counted in the
+     * order the text first names them.
      *
      * @since  2.3.0
      */
     public const CATEGORIES_PER_TEXT = 4;
+
+    /**
+     * The most categories one text shows as cards or as paths ({acategory 31}, {acategory 31,32,33},
+     * {acategory 30 show=children}, {acategory 31 show=path}): a display limit, counted in the order the text names
+     * them, each category once, the categories inside a show=children counted where it stands. A category beyond them
+     * prints nothing; the categories above a card or a path are not counted.
+     *
+     * @since  2.3.0
+     */
+    public const CATEGORY_CARDS_PER_TEXT = 50;
 
     /**
      * The context Alfa Commerce prepares a product page's texts in.
@@ -173,7 +194,8 @@ final class TextVariables
      * One variable drawn by its layout of the component (layouts/tokens/<name>.php), or a template's override of it
      * (html/layouts/com_alfa/tokens/<name>.php): the one place a variable's markup comes from.
      *
-     * @param string $name The variable's name: afield, aproduct, apayment, ashipping, aitem or acategory.
+     * @param string $name The layout's name: afield, aproduct, apayment, ashipping, aitem, acategory (a category's
+     *                     cards), acategory_products or acategory_path.
      * @param array<string, mixed> $displayData What the layout draws.
      *
      * @since  2.3.0
@@ -218,6 +240,7 @@ final class TextVariables
         $units = [];
         $skus = [];
         $categories = [];
+        $shownCategories = [];
 
         preg_match_all(TextTokens::pattern(TextTokens::NAMES), $text, $matches, PREG_SET_ORDER);
 
@@ -247,10 +270,19 @@ final class TextVariables
                     break;
 
                 case TextTokens::CATEGORY:
+                    if (!$cards) {
+                        break;
+                    }
+
+                    if ($token->show() !== TextTokens::SHOW_PRODUCTS) {
+                        $shownCategories[] = $token;
+                        break;
+                    }
+
                     $category = self::category(token: $token);
                     $key = ProductCards::categoryKey(category: $category);
 
-                    if ($cards && !isset($categories[$key]) && \count($categories) < self::CATEGORIES_PER_TEXT) {
+                    if (!isset($categories[$key]) && \count($categories) < self::CATEGORIES_PER_TEXT) {
                         $categories[$key] = $category;
                     }
                     break;
@@ -295,7 +327,82 @@ final class TextVariables
             'payment' => isset($methods[TextTokens::PAYMENT]) ? ProductMethods::of(kind: ProductMethods::PAYMENT, item: $page) : [],
             'shipment' => isset($methods[TextTokens::SHIPPING]) ? ProductMethods::of(kind: ProductMethods::SHIPMENT, item: $page) : [],
             'cards' => $numbered === [] && $skus === [] && $categories === [] ? ['units' => [], 'skus' => [], 'categories' => []] : ProductCards::of(units: $numbered, skus: $skus, categories: array_values($categories)),
+            'categoryCards' => self::readCategoryCards(tokens: $shownCategories),
         ];
+    }
+
+    /**
+     * The categories a text shows as cards or as paths, read together: the categories inside those a show=children
+     * names, then every category the text draws, within CATEGORY_CARDS_PER_TEXT, with the pictures and the numbers of
+     * products when any of its variables asks for them.
+     *
+     * @param list<TextToken> $tokens The text's category variables shown as cards or paths, in the order they stand.
+     *
+     * @return array{cards: array<int, array{name: string, link: string, path: list<array{id: int, name: string}>, image: string, count: int|null}>, children: array<int, list<int>>}
+     *
+     * @since  2.3.0
+     */
+    private static function readCategoryCards(array $tokens): array
+    {
+        if ($tokens === []) {
+            return ['cards' => [], 'children' => []];
+        }
+
+        $parents = [];
+        $pictures = false;
+        $counts = false;
+
+        foreach ($tokens as $token) {
+            if ($token->show() === TextTokens::SHOW_CHILDREN) {
+                $parents += array_fill_keys($token->ids, true);
+            }
+
+            $pictures = $pictures || (string) $token->option('image', '0') === '1';
+            $counts = $counts || (int) $token->option('count', 0) === 1;
+        }
+
+        $children = CategoryCards::children(parentIds: array_keys($parents));
+        $drawn = [];
+
+        foreach ($tokens as $token) {
+            foreach (self::categoriesOf(token: $token, children: $children) as $categoryId) {
+                if (\count($drawn) >= self::CATEGORY_CARDS_PER_TEXT) {
+                    break 2;
+                }
+
+                $drawn[$categoryId] = true;
+            }
+        }
+
+        return ['cards' => CategoryCards::of(categoryIds: array_keys($drawn), pictures: $pictures, counts: $counts), 'children' => $children];
+    }
+
+    /**
+     * The categories a category variable draws, in order, each once: those it names, or for show=children the ones
+     * inside each category it names, parent after parent, each parent's in the tree's order.
+     *
+     * @param TextToken $token The variable.
+     * @param array<int, list<int>> $children The categories inside each parent the text names.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    private static function categoriesOf(TextToken $token, array $children): array
+    {
+        if ($token->show() !== TextTokens::SHOW_CHILDREN) {
+            return $token->ids;
+        }
+
+        $ids = [];
+
+        foreach ($token->ids as $parentId) {
+            foreach ($children[$parentId] ?? [] as $childId) {
+                $ids[$childId] = $childId;
+            }
+        }
+
+        return array_values($ids);
     }
 
     /**
@@ -312,7 +419,11 @@ final class TextVariables
         return match ($token->name) {
             TextTokens::PAYMENT, TextTokens::SHIPPING => self::methods(token: $token, methods: $token->name === TextTokens::PAYMENT ? $read['payment'] : $read['shipment'], page: $page),
             TextTokens::ITEM => self::card(token: $token, read: $read),
-            TextTokens::CATEGORY => self::grid(token: $token, read: $read),
+            TextTokens::CATEGORY => match ($token->show()) {
+                TextTokens::SHOW_PRODUCTS => self::grid(token: $token, read: $read),
+                TextTokens::SHOW_PATH => self::path(token: $token, read: $read),
+                default => self::categoryCards(token: $token, read: $read),
+            },
             default => self::productData(token: $token, read: $read),
         };
     }
@@ -426,7 +537,68 @@ final class TextVariables
     }
 
     /**
-     * A category's grid of cards, '' when it is not shown or shows no product.
+     * A category variable's cards, '' when none of its categories is shown: the categories it names, or those inside
+     * them for show=children, each a card of the categories above it and its name, with its picture and its number of
+     * products when the variable asks.
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function categoryCards(TextToken $token, array $read): string
+    {
+        $cards = [];
+
+        foreach (self::categoriesOf(token: $token, children: $read['categoryCards']['children']) as $categoryId) {
+            $card = $read['categoryCards']['cards'][$categoryId] ?? null;
+
+            if ($card !== null) {
+                $cards[] = ['id' => $categoryId] + $card;
+            }
+        }
+
+        if ($cards === []) {
+            return '';
+        }
+
+        return self::draw(name: TextTokens::CATEGORY, displayData: [
+            'show' => $token->show(),
+            'categoryIds' => $token->ids,
+            'cards' => $cards,
+            'image' => (string) $token->option('image', '0') === '1',
+            'count' => (int) $token->option('count', 0) === 1,
+        ]);
+    }
+
+    /**
+     * A category's path: the categories from the top down to it, it last, each a link to its page; '' when it is not
+     * shown.
+     *
+     * @param TextToken $token The variable.
+     * @param array<string, mixed> $read What the text's variables name.
+     *
+     * @since  2.3.0
+     */
+    private static function path(TextToken $token, array $read): string
+    {
+        $category = $read['categoryCards']['cards'][$token->id] ?? null;
+
+        if ($category === null) {
+            return '';
+        }
+
+        $parts = [];
+
+        foreach ([...$category['path'], ['id' => $token->id, 'name' => $category['name']]] as $part) {
+            $parts[] = ['id' => $part['id'], 'name' => $part['name'], 'link' => CategoryCards::link(categoryId: $part['id'])];
+        }
+
+        return self::draw(name: TextTokens::CATEGORY . '_path', displayData: ['categoryId' => $token->id, 'parts' => $parts]);
+    }
+
+    /**
+     * A category's grid of product cards ({acategory 31 show=products}), '' when it is not shown or shows no product.
      *
      * @param TextToken $token The variable.
      * @param array<string, mixed> $read What the text's variables name.
@@ -441,7 +613,7 @@ final class TextVariables
             return '';
         }
 
-        return self::draw(name: TextTokens::CATEGORY, displayData: [
+        return self::draw(name: TextTokens::CATEGORY . '_products', displayData: [
             'categoryId' => $token->id,
             'name' => $grid['name'],
             'link' => $grid['link'],

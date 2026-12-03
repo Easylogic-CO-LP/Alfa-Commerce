@@ -32,10 +32,10 @@ use Joomla\Database\ParameterType;
 
 /**
  * The shop's cards of the products and the categories a text names ({aitem 2531}, {aitem 2531 variant=17},
- * {aitem sku=AB-12}, {acategory 5 count=4 order=price}): each product's card as the shop's lists draw it, the listing's
- * own card (html/com_alfa/items/default_item.php when the template overrides it) with its price, its stock line and its
- * add to cart, opening on the variant named; and each category's first products in the order asked, with its name and
- * its link.
+ * {aitem sku=AB-12}, {acategory 5 show=products count=4 order=price}): each product's card as the shop's lists draw
+ * it, the listing's own card (html/com_alfa/items/default_item.php when the template overrides it) with its price, its
+ * stock line and its add to cart, opening on the variant named; and each category's first products in the order
+ * asked, with its name and its link.
  *
  * A product or a variant is named by its number or by its SKU: the shop's SKU registry (#__alfa_skus) holds every SKU
  * once, a product's own or a variant's, so a SKU names one product, and its card opens on the variant when the SKU is a

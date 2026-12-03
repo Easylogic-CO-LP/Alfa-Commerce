@@ -158,6 +158,14 @@ final class TextTokens
     private const DROPPED = "\u{E001}";
 
     /**
+     * What stands around the number of a variable's drawn markup while the lines are judged: the markup is put back
+     * after, so no line of it is judged as a line of the text.
+     *
+     * @since  2.3.0
+     */
+    private const DRAWN = "\u{E002}";
+
+    /**
      * The options each variable takes, with what each accepts: a whole number over 0 (id), a whole number (number),
      * one of a list of words, or any text (a SKU). A category's options are checked again by the way it is shown
      * ({@see self::CATEGORY_SHOWS}).
@@ -369,7 +377,9 @@ final class TextTokens
      * card, a block of methods: isBlock() says which) standing alone in its paragraph takes the paragraph's place, since
      * a paragraph cannot hold a block. Then every line a variable left empty is taken out: a paragraph, a list item or a
      * heading, or one line of a paragraph between line breaks, when nothing of it shows any more. The words the shop
-     * wrote around a variable stay with them: "Colour: {afield 7 show=value}" keeps "Colour:".
+     * wrote around a variable stay with them: "Colour: {afield 7 show=value}" keeps "Colour:". What a variable drew is
+     * judged as one thing that shows, never line by line: {aitem 9}{acategory 31 show=path} with product 9 not shown
+     * keeps the whole path, its first line of tags included.
      *
      * @param string $text The text, HTML or plain.
      * @param list<string> $names The variables to replace; any other is left as it is.
@@ -400,9 +410,10 @@ final class TextTokens
         }
 
         $emptied = false;
+        $drawn = [];
         $text = (string) preg_replace_callback(
             $pattern,
-            static function (array $match) use ($draw, &$emptied): string {
+            static function (array $match) use ($draw, &$emptied, &$drawn): string {
                 $token = self::parse(name: $match[1], said: $match[2], typed: $match[0]);
                 $html = $token instanceof TextToken ? (string) $draw($token) : '';
 
@@ -412,12 +423,15 @@ final class TextTokens
                     return self::EMPTIED;
                 }
 
-                return $html;
+                $mark = self::DRAWN . \count($drawn) . self::DRAWN;
+                $drawn[$mark] = $html;
+
+                return $mark;
             },
             $text,
         );
 
-        return $emptied ? self::dropEmptiedLines(text: $text) : $text;
+        return strtr($emptied ? self::dropEmptiedLines(text: $text) : $text, $drawn);
     }
 
     /**
