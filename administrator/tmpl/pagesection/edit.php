@@ -97,6 +97,14 @@ document.addEventListener('DOMContentLoaded', () => {
             <?php echo $this->form->renderField('with_subcategories'); ?>
             <?php echo $this->form->renderField('excluded_categories'); ?>
             <?php echo $this->form->renderField('reach'); ?>
+            <?php // Try on a product: whether a product's page shows the section, as it stands here, to a visitor. ?>
+            <fieldset class="options-form">
+                <legend><?php echo Text::_('COM_ALFA_PAGESECTION_TRIAL'); ?></legend>
+                <p class="small text-muted"><?php echo Text::_('COM_ALFA_PAGESECTION_TRIAL_HELP'); ?></p>
+                <?php echo $this->form->renderField('trial_item'); ?>
+                <?php echo $this->form->renderField('trial_visitor'); ?>
+                <?php echo $this->form->getInput('trial'); ?>
+            </fieldset>
         </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>

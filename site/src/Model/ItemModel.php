@@ -113,8 +113,10 @@ class ItemModel extends BaseItemModel
                 ->bind(':pk', $pk, ParameterType::INTEGER);
 
             // A restricted product must be PRIVATE, not merely unlisted: without this
-            // its own URL still served it to anyone who had the link.
-            (new CatalogAccessPolicy())->applyToItems($query, 'a');
+            // its own URL still served it to anyone who had the link. Judged for the
+            // model's visitor: the identity on a page, the visitor a section's Try on a
+            // product sets.
+            $this->accessPolicy()->applyToItems($query, 'a');
 
             // Published state + active publish window: a draft, scheduled or expired
             // product must 404 by direct URL, exactly as the listing hides it. Empty
@@ -539,6 +541,19 @@ class ItemModel extends BaseItemModel
     }
 
     /**
+     * The catalogue's access lists as they admit the model's visitor ({@see self::getCurrentUser()}): the identity of the
+     * request on a page, or the visitor a page section's Try on a product reads the page for.
+     *
+     * @since  2.3.0
+     */
+    private function accessPolicy(): CatalogAccessPolicy
+    {
+        $user = $this->getCurrentUser();
+
+        return new CatalogAccessPolicy(userId: (int) $user->id, groups: array_map('intval', $user->getAuthorisedGroups()));
+    }
+
+    /**
      * Get item categories
      *
      * @param int $pk Item ID
@@ -566,7 +581,7 @@ class ItemModel extends BaseItemModel
         // deliberately does not hide the products inside it, so a public product can
         // legitimately sit under one, and this strip would then publish its name,
         // link and image to everyone who can see that product.
-        (new CatalogAccessPolicy())->applyToCategories($query, 'c');
+        $this->accessPolicy()->applyToCategories($query, 'c');
 
         // Resolve the category name in the active language from the per-language tables.
         MultilingualHelper::addMultilingualJoinToQuery(

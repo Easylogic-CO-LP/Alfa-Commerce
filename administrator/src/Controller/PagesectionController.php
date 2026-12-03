@@ -18,13 +18,21 @@ use Alfa\Component\Alfa\Administrator\Field\SectionreachField;
 use Alfa\Component\Alfa\Administrator\Field\SectionvariablesField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\PagesectionModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrial;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrialVisitor;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Session\Session;
+use Joomla\Database\DatabaseInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -86,6 +94,79 @@ class PagesectionController extends FormController
         } catch (Throwable $e) {
             Log::add('Page section: the variables, the reach and the checks could not be drawn again: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
             echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED'), true);
+        }
+
+        $this->app->close();
+    }
+
+    /**
+     * Try on a product: whether a product's page shows the section as its form holds it, before anything is saved, to
+     * a visitor who is not logged in or to a customer of one user group, and why not; and which of the methods its text
+     * names the page shows ({@see SectionTrial}). The posted section is filtered as a save filters it (its dates come
+     * out in UTC); the product (jform[trial_item]) and the visitor (jform[trial_visitor], a user group, 0 for one not
+     * logged in) are the trial's own and never saved. Answers JSON {trial}, the answer as markup (the layout
+     * pagesection.trial).
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    public function trial(): void
+    {
+        $this->app->setHeader('Content-Type', 'application/json', true);
+
+        if (strtoupper($this->input->getMethod()) !== 'POST' || !Session::checkToken('post')) {
+            echo new JsonResponse(null, Text::_('JINVALID_TOKEN_NOTICE'), true);
+            $this->app->close();
+        }
+
+        if (!AlfaHelper::can(section: 'pagesections', action: 'edit') && !AlfaHelper::can(section: 'pagesections', action: 'create')) {
+            echo new JsonResponse(null, Text::_('JERROR_ALERTNOAUTHOR'), true);
+            $this->app->close();
+        }
+
+        $posted = (array) $this->input->post->get('jform', [], 'array');
+        $itemId = (int) ($posted['trial_item'] ?? 0);
+        $groupId = (int) ($posted['trial_visitor'] ?? 0);
+
+        if ($itemId <= 0) {
+            echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_TRIAL_PICK_PRODUCT'), true);
+            $this->app->close();
+        }
+
+        try {
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $visitor = SectionTrialVisitor::of(db: $db, groupId: $groupId);
+
+            if ($visitor === null) {
+                echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_TRIAL_NO_GROUP'), true);
+                $this->app->close();
+            }
+
+            // The section as a save would read it: the form's filter, then the texts per language it does not declare.
+            $model = $this->getModel();
+            $form = $model instanceof PagesectionModel ? $model->getForm([], false) : false;
+
+            if (!$form instanceof Form) {
+                throw new RuntimeException('The section form could not be loaded.');
+            }
+
+            $data = MultilingualHelper::mergeValidatedFormData((array) $form->filter($posted), $posted, $form);
+            $visitorName = $groupId > 0
+                ? (string) $db->setQuery($db->getQuery(true)->select($db->quoteName('title'))->from($db->quoteName('#__usergroups'))->where($db->quoteName('id') . ' = ' . $groupId))->loadResult()
+                : Text::_('COM_ALFA_PAGESECTION_TRIAL_GUEST');
+
+            echo new JsonResponse([
+                'trial' => LayoutHelper::render(
+                    'pagesection.trial',
+                    SectionTrial::run(db: $db, section: SectionTrial::sectionOf(data: $data), itemId: $itemId, visitor: $visitor, visitorName: $visitorName),
+                    null,
+                    ['component' => 'com_alfa', 'client' => 1],
+                ),
+            ]);
+        } catch (Throwable $e) {
+            Log::add('Page section: Try on a product could not answer: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+            echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_TRIAL_FAILED'), true);
         }
 
         $this->app->close();
