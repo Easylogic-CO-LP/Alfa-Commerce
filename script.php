@@ -186,7 +186,10 @@ class com_alfaInstallerScript extends InstallerScript
      * into their positions first ({@see self::discountTagPlaces()}). The page sections' type and field_id: a section is
      * a text with variables, {ashipping} or {afield 3}, and no longer of a type. The item fields' field_name: a field is
      * named by its id everywhere, and the visibility rules that named one by it are given its number first
-     * ({@see self::showonRulesByNumber()}).
+     * ({@see self::showonRulesByNumber()}). The sets of pricing groups' requested_at, prepared_through and left_out (and
+     * idx_requested, a key of requested_at alone): a set's preparation before 2.3.0 wrote them, and nothing reads them
+     * since a context is prepared instead; the set's prepared_at stays until the build of the price index has switched
+     * ({@see self::migratePriceIndex()}).
      *
      * @var array<string, string[]>
      * @since 2.2.1
@@ -199,6 +202,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_discounts' => ['tag_list_show', 'tag_item_show'],
         '#__alfa_page_sections' => ['type', 'field_id'],
         '#__alfa_item_fields' => ['field_name'],
+        '#__alfa_price_group_sets' => ['requested_at', 'prepared_through', 'left_out'],
     ];
 
     /**
@@ -3843,8 +3847,13 @@ class com_alfaInstallerScript extends InstallerScript
      *   Tools > Rebuild catalogue projections for the progress.
      * - While the flag and the previous index are there, every run marks and enqueues again (both idempotent), so a run
      *   that stopped after the rename or before the marks resumes the build.
-     * - Once the switch is recorded, the next update drops the previous index and the columns of the sets only it read;
-     *   never on the flag's absence alone.
+     * - The previous index and the sets' prepared_at are not dropped by the update that keeps them: until the build
+     *   switches, after this installation and in the background, the storefront's product list reads them
+     *   (ItemsModel::applyPreviousPriceIndexJoin(), the previous index; PriceIndexSyncService::readableSetKey() and
+     *   slotSetJoin(), the sets it prepared). Nor at the switch: a request holds whether the build is running for its
+     *   whole length (PriceIndexSyncService::isBuilding()), so one that began before the switch still reads them after
+     *   it. Once the switch is recorded, the next update drops both; never on the flag's absence alone. The sets'
+     *   other columns of the previous index, read by nothing, go with this update ({@see self::LEFTOVER_COLUMNS}).
      * A failure is said, never a failed install: the step runs again with the next installation.
      *
      * @param   string  $type  install or update.
@@ -3938,27 +3947,17 @@ class com_alfaInstallerScript extends InstallerScript
                 return;
             }
 
-            // After the switch, the next update drops the previous index and the sets' columns only it read.
+            // After the switch, the next update drops the previous index and the sets' prepared_at its readers read.
             if ($type === 'update' && $hasPrevious && $switched && $service::buildStartedAt() === null) {
                 $db->setQuery('DROP TABLE ' . $db->quoteName($previous))->execute();
                 $sets = $db->replacePrefix('#__alfa_price_group_sets');
-                $present = array_map('strval', $db->setQuery(
-                    'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS') . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
-                    . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($sets),
-                )->loadColumn() ?: []);
-                $drop = array_values(array_intersect(['requested_at', 'prepared_at', 'prepared_through', 'left_out'], $present));
+                $hasPrepared = (bool) $db->setQuery(
+                    'SELECT 1 FROM ' . $db->quoteName('information_schema.COLUMNS') . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                    . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($sets) . ' AND ' . $db->quoteName('COLUMN_NAME') . ' = ' . $db->quote('prepared_at'),
+                )->loadResult();
 
-                if ($drop !== []) {
-                    $hasKey = (bool) $db->setQuery(
-                        'SELECT 1 FROM ' . $db->quoteName('information_schema.STATISTICS') . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
-                        . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($sets) . ' AND ' . $db->quoteName('INDEX_NAME') . ' = ' . $db->quote('idx_requested'),
-                    )->loadResult();
-
-                    if ($hasKey) {
-                        $db->setQuery('ALTER TABLE ' . $db->quoteName($sets) . ' DROP KEY ' . $db->quoteName('idx_requested'))->execute();
-                    }
-
-                    $db->setQuery('ALTER TABLE ' . $db->quoteName($sets) . ' ' . implode(', ', array_map(static fn (string $column): string => 'DROP COLUMN ' . $db->quoteName($column), $drop)))->execute();
+                if ($hasPrepared) {
+                    $db->setQuery('ALTER TABLE ' . $db->quoteName($sets) . ' DROP COLUMN ' . $db->quoteName('prepared_at'))->execute();
                 }
 
                 self::maintenanceLog(
