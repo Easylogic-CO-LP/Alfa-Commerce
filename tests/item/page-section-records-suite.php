@@ -26,6 +26,10 @@
  *         category with its subcategories reaches a product only in a subcategory, without them it does not; a
  *         product of an excluded category's subcategory is kept out whatever its other categories; the count the
  *         form shows and the products list's filter Shown with page section are the same products.
+ *   [PR8] ★ the one rule behind every free name (FreeName::after: section keys, aliases, checkout field columns,
+ *         uploaded files) answers within its limit, counted in characters, never cutting inside one: a free name of
+ *         300 Greek letters is cut to 255, a taken one to 253 with -2; a name of 255 letters of two bytes each is
+ *         kept whole; a cut that ends at a dash leaves none; a number the name ends in is never the counter.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -55,6 +59,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\FreeName;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
@@ -328,6 +333,25 @@ try {
         PageSectionRecords::reachCount(db: $db, categories: [$clothes], withSubcategories: true, excluded: [$gifts]) === \count($reached($notGifts['id'])),
         $ofRun($listed($notGifts['id'])),
     ], [true, [$products['clothes']]]);
+
+    // [PR8] the rule itself, with names only: whether a name is taken is a list here.
+    $freeAmong = static fn (array $held, string $name, int $limit): string => FreeName::after(
+        name: $name,
+        taken: static fn (string $candidate): bool => \in_array($candidate, $held, true),
+        limit: $limit,
+    );
+    $greek = str_repeat('α', 300);
+    $cut = $freeAmong([], $greek, 255);
+    $numbered = $freeAmong([$cut], $greek, 255);
+    $wide = str_repeat('ψ', 255);
+    check('[PR8] ★ a free name over the limit is cut to it by characters (300 Greek letters to 255), whole letters only', [
+        mb_strlen($cut, 'UTF-8'), mb_check_encoding($cut, 'UTF-8'), $cut === str_repeat('α', 255),
+    ], [255, true, true]);
+    check('[PR8] ★ taken at the limit, it is cut to 253 letters to make room for -2', [mb_strlen($numbered, 'UTF-8'), $numbered === str_repeat('α', 253) . '-2'], [255, true]);
+    check('[PR8] a name of 255 letters of two bytes each (510 bytes) is within a limit of 255 and kept whole', $freeAmong([], $wide, 255) === $wide, true);
+    check('[PR8] a cut that ends at a dash leaves none; a number the name ends in is never the counter', [
+        $freeAmong([], 'abc-defgh', 4), $freeAmong(['abc-2026'], 'abc-2026', 64), $freeAmong(['abc-2026', 'abc-2026-2'], 'abc-2026', 64),
+    ], ['abc', 'abc-2026-2', 'abc-2026-3']);
 } finally {
     $fx->rollback();
     PageSectionRecords::forget();
