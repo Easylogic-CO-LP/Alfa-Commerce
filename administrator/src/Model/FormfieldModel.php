@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\FreeName;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -574,14 +575,6 @@ class FormfieldModel extends AlfaAdminModel
         $this->pendingUserInfoDdl = null;
         $data['field_name'] = $this->manageUserInfoTable($data);
 
-        // A name already taken gets a number added (vat-number-2), which can carry it past the limit.
-        if (mb_strlen($data['field_name']) > self::COLUMN_NAME_MAX) {
-            $this->pendingUserInfoDdl = null;
-            $this->setError(Text::sprintf('COM_ALFA_FORMFIELD_NAME_TOO_LONG', $data['field_name'], mb_strlen($data['field_name']), self::COLUMN_NAME_MAX));
-
-            return false;
-        }
-
         if (!parent::save($data)) {
             return false;
         }
@@ -999,23 +992,26 @@ class FormfieldModel extends AlfaAdminModel
         // Load the original record by its primary key
         $origTableLoaded = $origTable->load($data[$tableKey]);
 
-        // Get info about the previous and current columns if they exist
+        // The column the field had, if it still exists
         $previousColumn = $origTableLoaded ? ($tableColumns[$origTable->field_name] ?? null) : null;
-        $currentColumn = $tableColumns[$newTableColumnName] ?? null;
         $previousTableColumnName = $previousColumn ? $previousColumn->Field : '';
 
         // Check if the field name has changed
         $columnNameChanged = !empty($previousColumn) && ((string) $previousTableColumnName != (string) $newTableColumnName);
 
+        // A column another field has: the first free of the name with -2, -3 ... after it (the name's own number, as in
+        // field-2026, is never counted on), within a column name's length.
+        $freeColumn = static fn (string $name): string => FreeName::after(
+            name: $name,
+            taken: static fn (string $candidate): bool => \array_key_exists($candidate, $tableColumns),
+            limit: self::COLUMN_NAME_MAX,
+        );
+
         if (
             !$isNew &&                  // Existing record
             $columnNameChanged 		    // Field name has changed
         ) {
-            if (!empty($currentColumn)) { //change the new column name if already exists
-                while (array_key_exists($newTableColumnName, $tableColumns)) {
-                    $newTableColumnName = StringHelper::increment($newTableColumnName, 'dash');
-                }
-            }
+            $newTableColumnName = $freeColumn($newTableColumnName);
             // DEFERRED: run the rename only after the row save succeeds (see save()).
             $fromColumn = $origTable->field_name;
             $columnType = $previousColumn->Type;
@@ -1029,11 +1025,7 @@ class FormfieldModel extends AlfaAdminModel
             $isNew ||                   // New record to insert
             empty($previousColumn)      // Previous column was deleted or missing
         ) {
-            if (!empty($currentColumn)) { //change the new column name if already exists
-                while (array_key_exists($newTableColumnName, $tableColumns)) {
-                    $newTableColumnName = StringHelper::increment($newTableColumnName, 'dash');
-                }
-            }
+            $newTableColumnName = $freeColumn($newTableColumnName);
 
             // DEFERRED: create the column only after the row save succeeds (see save()).
             // NOT a static closure: the DDL helpers are instance methods and need $this.
@@ -1142,28 +1134,6 @@ class FormfieldModel extends AlfaAdminModel
         } catch (Exception $e) {
             Factory::getApplication()->enqueueMessage(ErrorText::of($e), 'error');
         }
-    }
-
-    /**
-     * Produce a unique value for the given column by appending/incrementing a
-     * dash suffix until no existing row matches.
-     *
-     * @param string $name The starting value.
-     * @param string $columnName The column the value must be unique within.
-     *
-     * @return string A value not currently used in that column.
-     *
-     * @since  1.0.0
-     */
-    protected function generateNewName($name, $columnName)
-    {
-        $table = $this->getTable();
-
-        while ($table->load([$columnName => $name])) {
-            $name = StringHelper::increment($name, 'dash');
-        }
-
-        return $name;
     }
 
     // Gets the IDs and names of all available form fields.

@@ -25,7 +25,6 @@ use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
-use Joomla\String\StringHelper;
 use RuntimeException;
 use SimpleXMLElement;
 use Throwable;
@@ -205,6 +204,13 @@ class MultilingualHelper
      * @since  2.3.0
      */
     private static array $valueMemo = [];
+
+    /**
+     * The length of a language table's text column that is not LONGTEXT (an alias, a name), in characters.
+     *
+     * @since  2.3.0
+     */
+    private const VARCHAR_LENGTH = 255;
 
     /**
      * Substrings that map a column to LONGTEXT instead of VARCHAR(255).
@@ -3438,8 +3444,8 @@ class MultilingualHelper
     }
 
     /**
-     * Return a slug unique for the given scope, appending -2, -3, ... on collision
-     * (capped at 100 attempts, then a time() suffix).
+     * Return a slug unique for the given scope, appending -2, -3, ... after it on collision ({@see FreeName::after()}:
+     * a number the slug ends in is its own, never counted on), within the alias column's length.
      *
      * A collision is another record's own alias in $langTableName or in any of
      * $readingTables, or, with $defaultTable given, the default language alias of
@@ -3472,10 +3478,10 @@ class MultilingualHelper
         array $readingTables = [],
         string $defaultTable = '',
     ): string {
-        $candidate = $base;
-
-        for ($attempt = 0; $attempt < 100; $attempt++) {
-            $taken = false;
+        // Whether another record of the scope holds the slug, by its own alias or, with no alias of its own here, by its
+        // default language alias.
+        $taken = static function (string $candidate) use ($db, $langTableName, $primaryColumnName, $currentId, $field, $mainTableReal, $mainPrimaryColumn, $scopeValues, $readingTables, $defaultTable): bool {
+            $held = false;
 
             foreach (array_merge([$langTableName], $readingTables) as $table) {
                 $query = $db->getQuery(true)
@@ -3484,7 +3490,7 @@ class MultilingualHelper
                     ->where($db->qn('t.' . $field) . ' = ' . $db->q($candidate))
                     ->where($db->qn('t.' . $primaryColumnName) . ' <> ' . (int) $currentId);
 
-                $taken = self::slugProbeHits(
+                $held = self::slugProbeHits(
                     db:                $db,
                     query:             $query,
                     mainTableReal:     $mainTableReal,
@@ -3493,13 +3499,13 @@ class MultilingualHelper
                     scopeValues:       $scopeValues,
                 );
 
-                if ($taken) {
+                if ($held) {
                     break;
                 }
             }
 
             // Records with no alias of their own here are routed by their default language alias.
-            if (!$taken && $defaultTable !== '') {
+            if (!$held && $defaultTable !== '') {
                 $query = $db->getQuery(true)
                     ->select('1')
                     ->from($db->qn($defaultTable, 'd'))
@@ -3512,7 +3518,7 @@ class MultilingualHelper
                     ->where($db->qn('d.' . $primaryColumnName) . ' <> ' . (int) $currentId)
                     ->where('COALESCE(' . $db->qn('t.' . $field) . ", '') = ''");
 
-                $taken = self::slugProbeHits(
+                $held = self::slugProbeHits(
                     db:                $db,
                     query:             $query,
                     mainTableReal:     $mainTableReal,
@@ -3522,14 +3528,10 @@ class MultilingualHelper
                 );
             }
 
-            if (!$taken) {
-                return $candidate;
-            }
+            return $held;
+        };
 
-            $candidate = StringHelper::increment($candidate, 'dash');
-        }
-
-        return $base . '-' . time();
+        return FreeName::after(name: $base, taken: $taken, limit: self::VARCHAR_LENGTH);
     }
 
     /**
@@ -3698,7 +3700,7 @@ class MultilingualHelper
             }
         }
 
-        return "VARCHAR(255) NOT NULL DEFAULT ''";
+        return 'VARCHAR(' . self::VARCHAR_LENGTH . ") NOT NULL DEFAULT ''";
     }
 
     /**
