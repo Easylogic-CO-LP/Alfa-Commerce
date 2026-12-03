@@ -58,10 +58,16 @@ jobs:
       # Semgrep 1.185.0, its image pinned by digest, run with no network, so a run never sends
       # anything and every run reads the same rules with the same engine.
       # Three rules of the set flag every call of a function, whatever it is given, and are left
-      # out: weak-crypto (every md5() and sha1(); Alfa uses them for cache keys and fingerprints,
-      # md5-used-as-password stays on for passwords), unlink-use (every unlink() of a path held in a
-      # variable; tainted-filename stays on for a path taken from the request) and unserialize-use
-      # (every unserialize(); the one in Alfa reads its own cache entry with only stdClass allowed).
+      # out. weak-crypto flags every md5() and sha1(): Alfa keeps them only where no secret rests
+      # on them (cache keys, change fingerprints, facet group tokens, lock, form and notification
+      # names, and the md5 key Joomla's associations table requires); md5-used-as-password stays
+      # on for passwords.
+      # unlink-use flags every unlink() of a path held in a variable: each path Alfa deletes is a
+      # file it wrote, a file of its own confined to its folders, or Joomla's namespace map cache;
+      # tainted-filename stays on for a path taken from the request. unserialize-use flags every
+      # unserialize(): Alfa has two, each reading back an entry it stored through Joomla's cache
+      # controller (the category tree's counts, the filters module's facet counts), with only
+      # stdClass allowed.
       # One rule is read from .github/semgrep in place of the set's: exec-use, whose name match
       # stopped at the name's start, so it took SystemActor::around() for system() and missed
       # \system(); the copy there reads the whole name (its header says how).
