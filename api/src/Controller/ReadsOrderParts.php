@@ -63,6 +63,17 @@ trait ReadsOrderParts
 
         $this->modelState->set('filter.order_id', $orderId);
 
+        // The page as asked, served with its offset (0 when none is asked); an order's parts are not bounded to
+        // LIST_PAGE_MOST, as an order holds a few.
+        $asked = $this->input->get('page', [], 'array');
+        $page = ['offset' => is_numeric($asked['offset'] ?? null) ? max(0, (int) $asked['offset']) : 0];
+
+        if (\array_key_exists('limit', $asked)) {
+            $page = ['limit' => (int) $asked['limit']] + $page;
+        }
+
+        $this->servePage(page: $page);
+
         return parent::displayList();
     }
 }

@@ -46,7 +46,8 @@ use Throwable;
  * CombinationService), refused 409 when the unit's prices_state was sent and its prices changed since; its stock is an
  * absolute figure, as the item write takes it (stock for the shop's default location, refused when the shop keeps stock
  * at more than one location; or inventory_stock by location), set through InventoryCommands as every stock editor sets
- * it.
+ * it. The units are those the stock and prices list gives ({@see StockPriceList}): a product in the trash or the
+ * archive is refused 404.
  *
  * The products whose prices were written are marked owed a rebuild in each unit's transaction, and their catalogue (the
  * price index through PriceIndexSyncService, with the other catalogue projections) is rebuilt once for all of them
@@ -143,7 +144,8 @@ final class UnitBatch
     }
 
     /**
-     * A unit refused before anything is written: its shape, its keys, the unit it names. Null when it can be written.
+     * A unit refused before anything is written: its shape, its keys, the unit it names (a product that is not
+     * published or unpublished, or a combination that is not current, 404). Null when it can be written.
      *
      * @param mixed $unit The unit as sent.
      * @param string $pointer Its JSON pointer.
@@ -260,13 +262,16 @@ final class UnitBatch
             }
         }
 
+        // The products the stock and prices list gives (StockPriceList::STATES, published or unpublished): one in the
+        // trash or the archive is no unit a client reads there, so its prices and stock are not written.
         $product = $this->db->setQuery(
-            'SELECT ' . CombinationState::currentSql(column: $this->db->quoteName('state')) . ' FROM ' . $this->db->quoteName('#__alfa_items')
-            . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $itemId,
+            'SELECT 1 FROM ' . $this->db->quoteName('#__alfa_items')
+            . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $itemId
+            . ' AND ' . $this->db->quoteName('state') . ' IN (' . StockPriceList::STATES . ')',
         )->loadResult();
 
-        if ($product === null || (int) $product !== 1) {
-            return $answer($pointer . '/item_id', 404, 'there is no current product with this id.');
+        if ($product === null) {
+            return $answer($pointer . '/item_id', 404, 'there is no published or unpublished product with this id; a product in the trash or the archive is not written.');
         }
 
         if ($combinationId > 0) {

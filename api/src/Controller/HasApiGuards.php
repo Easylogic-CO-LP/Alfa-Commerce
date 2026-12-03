@@ -31,6 +31,7 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\MVC\Model\AdminModel;
 use Joomla\CMS\MVC\Model\FormModel;
 use Joomla\CMS\Response\JsonResponse;
+use Joomla\CMS\Uri\Uri;
 use Joomla\String\StringHelper;
 use RuntimeException;
 
@@ -206,9 +207,8 @@ trait HasApiGuards
      *
      * An absent, non-numeric or lower page[limit] is Joomla's own page ($itemsPerPage); a higher one is served at the
      * most, and the answer's meta.warnings says so, {code: page_limit, detail, parameter: page[limit]}, so a caller
-     * reads the rest with page[offset] and links.next instead of taking a short page for the whole list. Joomla's
-     * displayList() reads page[limit] and page[offset] from the input and sets them as given, so the bounded values are
-     * written there; an offset below 0 is the first page.
+     * reads the rest with page[offset] and links.next instead of taking a short page for the whole list. The bounded
+     * page is the page served ({@see self::servePage()}); an offset below 0 is the first page.
      *
      * @since  2.3.0
      */
@@ -218,7 +218,7 @@ trait HasApiGuards
         $asked = is_numeric($page['limit'] ?? null) ? (int) $page['limit'] : 0;
         $offset = is_numeric($page['offset'] ?? null) ? max(0, (int) $page['offset']) : 0;
 
-        $this->input->set('page', [
+        $this->servePage(page: [
             'limit' => $asked < 1 ? $this->itemsPerPage : min(self::LIST_PAGE_MOST, $asked),
             'offset' => $offset,
         ]);
@@ -230,6 +230,24 @@ trait HasApiGuards
                 'parameter' => 'page[limit]',
             ]]);
         }
+    }
+
+    /**
+     * Serve a list's page as given, written where Joomla reads it: the input, which ApiController::displayList() sets
+     * the list's limit and start from, and the request's address, which JsonApiView::displayList() reads page[offset]
+     * from again and builds links.first, previous, next and last on. Left as the address asked it, a page[limit]
+     * without page[offset] had no offset there: a list with a next page answered with a PHP warning (Undefined array
+     * key "offset") and links that carried a limit the list did not serve. For example ?page[limit]=1 on a list of
+     * two is served as page[limit]=1&page[offset]=0, its links.next page[offset]=1.
+     *
+     * @param array<string, int> $page The page: its offset, and its limit when the list takes one.
+     *
+     * @since  2.3.0
+     */
+    protected function servePage(array $page): void
+    {
+        $this->input->set('page', $page);
+        Uri::getInstance()->setVar('page', $page);
     }
 
     /**

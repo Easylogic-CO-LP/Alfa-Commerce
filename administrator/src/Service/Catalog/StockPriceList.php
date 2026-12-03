@@ -60,11 +60,13 @@ final class StockPriceList
 
     /**
      * The states a product of the list may have: published and unpublished; an archived or trashed product is not one.
-     * A combination is one while it is current ({@see CombinationState::currentSql()}: anything but archived).
+     * A combination is one while it is current ({@see CombinationState::currentSql()}: anything but archived). The units
+     * a client writes back (PATCH v1/alfa/items/units, {@see UnitBatch}) are the products of these states and their
+     * current combinations, the units this list gives.
      *
      * @since  2.3.0
      */
-    private const STATES = '0, 1';
+    public const STATES = '0, 1';
 
     /**
      * One page of the list.
