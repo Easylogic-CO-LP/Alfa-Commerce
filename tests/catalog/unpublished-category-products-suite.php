@@ -19,7 +19,8 @@
  *          one also in a published category and the one in no category; with Shown all of them.
  *   [UC4]  ★ the search (the listing's model searching the run's word): the same, as the list.
  *   [UC5]  ★ a module (the catalogue module's products tab of the run's manufacturer): the same, as the list.
- *   [UC6]  ★ {aitem ID} of each and {acategory all show=products manufacturer=M}: the same, as the list.
+ *   [UC6]  the Spotlight codes of a text ({aitem ID}, {acategory all show=products}) follow the list too: proved by
+ *          Alfa Commerce Spotlight's own suite, since the core draws no such code.
  *   [UC7]  ★ the REST API's catalogue reads (v1/alfa/catalog/items/:id and the list, their models): a hidden product is
  *          refused with a 404 and left out of the list, with Hidden; with Shown it is read.
  *   [UC8]  ★ a cart line: with Hidden the line of the product only in an unpublished category stays in the cart,
@@ -80,15 +81,12 @@ use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Model\ItemModel as SiteItemModel;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
-use Alfa\Component\Alfa\Site\Service\Catalog\CategoryCards;
-use Alfa\Component\Alfa\Site\Service\Catalog\ProductCards;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\View\Item\HtmlView as ItemHtmlView;
 use Alfa\Module\AlfaCatalog\Site\Provider\Providers;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
-use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Plugin\PluginHelper;
@@ -175,7 +173,7 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
-/** The request of an article's page, where the variables are drawn. */
+/** The request of an article's page: a page of the site that is no product's. */
 $input = $app->getInput();
 $input->set('option', 'com_content');
 $input->set('view', 'article');
@@ -189,8 +187,6 @@ $kept = ['cache_categories' => $params->get('cache_categories'), $option => $par
 $choose = static function (string $choice) use ($params, $option): void {
     $params->set($option, $choice);
     CategoryHelper::clearCache();
-    CategoryCards::forget();
-    ProductCards::forget();
 };
 
 $before = $census();
@@ -301,15 +297,6 @@ try {
         ksort($out);
 
         return $out;
-    };
-
-    /** The products of a text, as the content plugins draw it. */
-    $drawn = static function (string $text): array {
-        ProductCards::forget();
-        CategoryCards::forget();
-        preg_match_all('/<article class="list-item" data-item-id="(\d+)"/', (string) HTMLHelper::_('content.prepare', $text, '', 'com_content.article'), $ids);
-
-        return array_map('intval', $ids[1]);
     };
 
     /** The REST API's catalogue: one product's read (its id, or the code it is refused with), and the list's ids. */
@@ -450,24 +437,6 @@ try {
         // [UC5] A module.
         check("[UC5] ★ {$label}: the catalogue module's products tab holds the same products as the list", $ofRun(array_map(static fn (object $item): int => (int) $item->id, $catalogue())), $shown);
 
-        // [UC6] {aitem} and {acategory all show=products}.
-        $cards = [];
-
-        foreach ($all as $itemId) {
-            $cards[$itemId] = $drawn('{aitem ' . $itemId . '}') === [$itemId];
-        }
-
-        check(
-            "[UC6] ★ {$label}: {aitem ID} draws the card of each product the list holds, and nothing for the others",
-            $cards,
-            array_combine($all, array_map(static fn (int $itemId): bool => \in_array($itemId, $shown, true), $all)),
-        );
-        check(
-            "[UC6] ★ {$label}: {acategory all show=products manufacturer=M} draws the same products as the list",
-            $ofRun($drawn('{acategory all show=products count=8 manufacturer=' . $maker . '}')),
-            $shown,
-        );
-
         // [UC7] The REST API's catalogue.
         check(
             "[UC7] ★ {$label}: the REST API reads the control and " . ($hidden ? 'refuses the one only in Christmas 2025 with a 404' : 'the one only in Christmas 2025'),
@@ -567,8 +536,6 @@ try {
     }
 
     CategoryHelper::clearCache();
-    CategoryCards::forget();
-    ProductCards::forget();
 }
 
 $after = $census();

@@ -28,8 +28,9 @@ if ($this->relatedCards === []) {
     return;
 }
 
-// The cards' look is the listing's (list.css); the part's own spacing is the product page's (item.css).
-$this->getDocument()->getWebAssetManager()->useStyle('com_alfa.list');
+// The cards' files are the listing's (CardAssets); the part's own spacing is the product page's (item.css). The
+// product page loads the buy form's scripts itself, as its own buy box sells or not.
+\Alfa\Component\Alfa\Site\Helper\CardAssets::cards(document: $this->getDocument(), sells: false);
 $headingId = 'item-related-heading-' . (int) $this->item->id;
 ?>
 <section class="item-related" aria-labelledby="<?php echo $headingId; ?>">

@@ -10,11 +10,11 @@
 namespace Alfa\Module\AlfaItems\Site\Dispatcher;
 
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Site\Helper\CardAssets;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Module\AlfaItems\Site\Helper\AlfaItemsHelper;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
-use Joomla\CMS\Session\Session;
 use Joomla\Registry\Registry;
 
 // phpcs:disable PSR1.Files.SideEffects
@@ -147,22 +147,12 @@ class Dispatcher extends AbstractModuleDispatcher
         // The buying scripts only for cards that sell: in catalogue-only mode a card has no buy form, as its
         // items say ($item->sellsOnline, the first drawn item answering for the module).
         if ($this->cardsSell()) {
-            $wa->useScript('com_alfa.item.recalculate')
-                ->usePreset('com_alfa.item.addtocart')
-                ->useScript('com_alfa.item.variant')
-                ->useScript('com_alfa.showon.engine');
+            CardAssets::buy(document: $document);
         }
 
         if (AlfaItemsHelper::usesSlider($params)) {
             $wa->useStyle('mod_alfa_items.keen-slider')
                 ->useScript('mod_alfa_items.keen-slider');
-        }
-
-        // Add-to-cart and re-pricing are CSRF-protected posts; on a page where no
-        // component published the token, the card scripts still need one (none in
-        // catalogue-only mode, where nothing posts).
-        if ($this->cardsSell()) {
-            $document->addScriptOptions('csrf.token', Session::getFormToken());
         }
 
         // Every tab's gap and grid columns, on wide screens and at the module's two widths.

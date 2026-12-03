@@ -32,8 +32,8 @@ use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
  * fields in one batch ({@see ItemFieldsHelper::getDataForItems()}), never one read per product or per token. The caller
  * bounds how many products it asks for at once: the content plugin asks for the products of one text.
  *
- * The editor's Alfa Commerce window shows a product's values with the same reader ({@see self::carried()}), so the
- * values it lists beside a field are the values the variable prints.
+ * An extension that lists a product's values (an editor's window, for example) reads them with the same reader
+ * ({@see self::carried()}), so the values it lists beside a field are the values the code prints.
  *
  * @since  2.3.0
  */
@@ -73,8 +73,8 @@ final class FieldValues
 
     /**
      * The value names of the fields named that these products carry, whoever may open them: what {@see self::of()}
-     * answers for a product the visitor may open, and what the editor's window lists beside each field for the product
-     * a variable names. For example a product made of variants Black / S, White / M and Navy / S answers its colour
+     * answers for a product the visitor may open, and what an extension lists beside each field for a product it
+     * names. For example a product made of variants Black / S, White / M and Navy / S answers its colour
      * field with Black, White, Navy and its size field with S, M.
      *
      * @param int[] $itemIds The products.

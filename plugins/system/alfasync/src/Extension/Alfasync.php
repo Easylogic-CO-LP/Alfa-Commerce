@@ -37,7 +37,6 @@ namespace Alfa\Plugin\System\Alfasync\Extension;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
-use Alfa\Component\Alfa\Administrator\Helper\EditorButtons;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -81,7 +80,6 @@ use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Event\Content\ContentPrepareEvent;
-use Joomla\CMS\Event\Editor\EditorButtonsSetupEvent;
 use Joomla\CMS\Event\ErrorEvent;
 use Joomla\CMS\Event\Menu\PreprocessMenuItemsEvent;
 use Joomla\CMS\Event\Module\AfterModuleListEvent;
@@ -173,10 +171,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             // tours, before anything on an administrator request reads them.
             'onAfterInitialise' => 'onAfterInitialise',
 
-            // The shop's variables in a text that runs the content plugins ({afield 3}, {aitem 12} ...), drawn by
-            // Alfa Commerce's layouts; and the editor's buttons that put them in.
+            // The codes of a product's own texts and of the sections of its page ({afield 3}, {apayment} ...), drawn
+            // by Alfa Commerce's layouts.
             'onContentPrepare' => 'onContentPrepare',
-            'onEditorButtonsSetup' => 'onEditorButtonsSetup',
 
             // A server error of the request: recorded in Alfa Commerce's error log before any other listener changes
             // it, and the page shows its reference only.
@@ -567,7 +564,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Draw the shop's variables in a text being prepared ({@see TextVariables::prepareItem()}).
+     * Draw the codes of a product's own texts and of the sections of its page ({@see TextVariables::prepareItem()}).
      *
      * @param ContentPrepareEvent $event The text being prepared, with its context.
      *
@@ -576,18 +573,6 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     public function onContentPrepare(ContentPrepareEvent $event): void
     {
         TextVariables::prepareItem(item: $event->getItem(), context: (string) $event->getContext());
-    }
-
-    /**
-     * Add Alfa Commerce's buttons to an editor of the administrator ({@see EditorButtons::setup()}).
-     *
-     * @param EditorButtonsSetupEvent $event The editor's buttons being set up.
-     *
-     * @since  2.3.0
-     */
-    public function onEditorButtonsSetup(EditorButtonsSetupEvent $event): void
-    {
-        EditorButtons::setup(event: $event);
     }
 
     /**

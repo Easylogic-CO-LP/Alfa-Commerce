@@ -12,29 +12,31 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 /**
- * One variable a shop wrote in a text, as {@see TextTokens::parse()} read it: what it names and how it asks to be shown.
+ * One code a shop wrote in a text, as its reader read it ({@see TextTokens::parse()} for the core's codes, an
+ * extension's own reader for its codes): what it names and how it asks to be shown.
  *
  *   {afield 3 item=2542 show=value}   name afield, id 3, options item 2542 and show value
  *   {aproduct weight show=label}      name aproduct, detail weight, option show label
- *   {aitem sku=PLK-GRY-M}             name aitem, id 0, option sku PLK-GRY-M
- *   {aitem 12 show=name,price link=0} name aitem, id 12, options show name,price and link 0: the parts name and price
- *   {acategory 31,32 image=1}         name acategory, id 31, ids 31 and 32, option image 1
+ *   {apayment 2 show=content}         name apayment, id 2, option show content
  *
- * Every option a variable may carry is checked by the parser, so a token read here is always one the shop may show.
+ * An extension's code of several numbers keeps them all in ids, the first one its id: a code {xcards 31,32} read as
+ * name xcards, id 31, ids 31 and 32.
+ *
+ * Every option a code may carry is checked by its reader, so a token read here is always one the shop may show.
  *
  * @since  2.3.0
  */
 final class TextToken
 {
     /**
-     * @param string $name The variable's name, lower case: one of {@see TextTokens::NAMES}.
+     * @param string $name The code's name, lower case: one of {@see TextTokens::NAMES}, or an extension's own.
      * @param string $typed The token as it stands in the text, braces included.
      * @param int $id The number it names (a field, a method, a product or a category); 0 when it names none.
-     * @param string $detail The product detail {aproduct} names, lower case; for {acategory all show=products} all (the
-     *                       whole shop, id 0); '' otherwise.
+     * @param string $detail The product detail {aproduct} names, lower case, or a word an extension's code names in
+     *                       place of a number; '' otherwise.
      * @param array<string, int|string> $options Its options by name, lower case, each the first one written.
-     * @param list<int> $ids Every number it names, in the order written, each once: {acategory 31,32} names 31 and 32;
-     *                       a variable of one number names that one, and one of none names none. Its id is the first.
+     * @param list<int> $ids Every number it names, in the order written, each once, for an extension's code that
+     *                       names several; [] for a code of one number or none. Its id is the first.
      *
      * @since  2.3.0
      */
@@ -73,25 +75,12 @@ final class TextToken
 
     /**
      * What it asks to show (show=), '' when it does not say: label and value for a field or a product detail, the
-     * whole block for payment or shipping methods, the card for a product.
+     * whole block for payment or shipping methods.
      *
      * @since  2.3.0
      */
     public function show(): string
     {
         return (string) ($this->options['show'] ?? '');
-    }
-
-    /**
-     * The parts of a product it shows, in the order written ({@see TextTokens::PARTS}): {aitem 12 show=price,name} shows
-     * price then name. [] for a product's whole card, and for any other variable.
-     *
-     * @return list<string>
-     *
-     * @since  2.3.0
-     */
-    public function parts(): array
-    {
-        return $this->name === TextTokens::ITEM && $this->show() !== '' ? explode(',', $this->show()) : [];
     }
 }

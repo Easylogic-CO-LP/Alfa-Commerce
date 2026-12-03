@@ -68,11 +68,8 @@
     $wa->useScript('com_alfa.item');
 
     if ($sellsOnline) {
-        $wa->useScript('com_alfa.item.recalculate')
-            ->usePreset('com_alfa.item.addtocart')
-            ->useScript('com_alfa.item.variant')
-            ->useScript('com_alfa.showon.engine')
-            ->useScript('com_alfa.validate.engine')
+        \Alfa\Component\Alfa\Site\Helper\CardAssets::buy(document: $this->document);
+        $wa->useScript('com_alfa.validate.engine')
             ->useStyle('com_alfa.validate');
     }
 

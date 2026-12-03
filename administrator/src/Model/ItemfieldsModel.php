@@ -14,8 +14,6 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
-use Alfa\Component\Alfa\Site\Service\Catalog\VisibleProducts;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -56,26 +54,6 @@ class ItemfieldsModel extends AlfaListModel
         }
 
         parent::__construct($config, $factory);
-    }
-
-    /**
-     * A product's values of these fields, as the variable {afield 3 item=12} prints them: read by the variable's own
-     * reader ({@see FieldValues::carried()}), so the editor's window lists exactly what the text will show. For example
-     * a product made of variants Black / S, White / M and Navy / S answers its colour field with Black, White, Navy;
-     * a specification answers with the values the product lists for it. Named in the administrator's language, else in
-     * the shop's default language. Whether the product is out for visitors at all is {@see VisibleProducts::out()}.
-     *
-     * @param int $itemId The product.
-     * @param int[] $fieldIds The fields.
-     *
-     * @return array<int, list<string>> Field id => the names, in the product's order; a field the product has no value
-     *                                  of is absent.
-     *
-     * @since  2.3.0
-     */
-    public function productValues(int $itemId, array $fieldIds): array
-    {
-        return $itemId > 0 ? (FieldValues::carried(itemIds: [$itemId], fieldIds: $fieldIds)[$itemId] ?? []) : [];
     }
 
     /**

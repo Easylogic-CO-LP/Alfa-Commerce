@@ -29,18 +29,17 @@ defined('_JEXEC') or die;
 class AlfaHelper
 {
     /**
-     * A token in a text the shop writes: one of Alfa Commerce's variables ({afield 3}, {aproduct weight}, {apayment},
-     * {ashipping}, {aitem 12}, {acategory 5}, {amanufacturer 3}, see TextTokens) or a tag of Joomla's own content
-     * plugins ({loadmodule mod_custom,Title}, {loadmoduleid 5}, {loadposition banner}, {emailcloak=off}, {field 3},
-     * {fieldgroup 2}), alone or
-     * with what it says after a space or an equals sign, or its closing form ({/loadposition}). Any other text in
-     * braces, such as "sizes {S M}", is the shop's own words and stays. A non-breaking space, typed or written as an
-     * entity, counts as a space, as the editors leave it. The one place that knows the syntax:
-     * {@see self::withoutPluginTokens()}.
+     * A token of a content plugin in a text the shop writes, whichever plugin reads it: a name in lower case letters,
+     * digits or underscores, at least two of them, in braces, alone or with what it says after a space or an equals
+     * sign, or its closing form. For example {afield 3}, {apayment}, {loadmodule mod_custom,Title}, {loadposition banner},
+     * {/loadposition}, {emailcloak=off} and an extension's own such as {aitem 12}. Text in braces that starts with a
+     * capital or a sign, such as "sizes {S M}" or "{ 3 }", is the shop's own words and stays. A non-breaking space,
+     * typed or written as an entity, counts as a space, as the editors leave it. One search, whatever the text holds.
+     * The one place that knows the syntax: {@see self::withoutPluginTokens()}.
      *
      * @since  2.3.0
      */
-    private const PLUGIN_TOKEN = '/\{\/?(?:afield|aproduct|apayment|ashipping|aitem|acategory|amanufacturer|loadmoduleid|loadmodule|loadposition|emailcloak|fieldgroup|field)(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/i';
+    private const PLUGIN_TOKEN = '/\{\/?[a-z][a-z0-9_]+(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/';
 
     /**
      * A method's categories keep a line out: it serves only other categories, or does not deliver to one of the line's
