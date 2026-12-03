@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -184,7 +185,7 @@ class CombinationsController extends ApiController
         }
 
         $this->answer(data: CombinationReader::of(itemId: $itemId), warnings: $warnings);
-        $this->app->getDocument()->addMeta('generated', ['created' => $created, 'reordered' => $reordered]);
+        ApiDocument::of($this->app->getDocument())->addMeta('generated', ['created' => $created, 'reordered' => $reordered]);
 
         return $this;
     }
@@ -235,7 +236,7 @@ class CombinationsController extends ApiController
             $query['page'] = ['after' => (string) $result['next']] + (\is_array($query['page'] ?? null) ? $query['page'] : []);
             $next = clone $current;
             $next->setQuery($query);
-            $this->app->getDocument()->addLink('next', (string) $next);
+            ApiDocument::of($this->app->getDocument())->addLink('next', (string) $next);
         }
 
         return $this->answer(data: $result['rows']);
@@ -348,7 +349,7 @@ class CombinationsController extends ApiController
 
         if ($result->archived !== []) {
             $this->answer(data: (array) CombinationReader::one(itemId: $itemId, combinationId: $combinationId, archived: true));
-            $this->app->getDocument()->addMeta('note', 'Order history names this combination: it is archived, kept as the stock identity its orders are fulfilled against, not deleted.');
+            ApiDocument::of($this->app->getDocument())->addMeta('note', 'Order history names this combination: it is archived, kept as the stock identity its orders are fulfilled against, not deleted.');
 
             return $this;
         }

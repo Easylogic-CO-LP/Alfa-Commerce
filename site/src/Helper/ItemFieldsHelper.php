@@ -190,7 +190,7 @@ class ItemFieldsHelper
                     ->select('f.*')
                     ->from($db->qn('#__alfa_item_fields', 'f'))
                     ->whereIn($db->qn('f.id'), $missing)
-                    ->order('f.ordering ASC'),
+                    ->order('f.ordering ASC, f.id ASC'),
             );
             $rows = $db->loadObjectList('id') ?: [];
 
@@ -530,7 +530,7 @@ class ItemFieldsHelper
                 ])
                 ->from($db->qn('#__alfa_item_option_values'))
                 ->whereIn($db->qn('item_id'), $itemIds)
-                ->order($db->qn('ordering') . ' ASC'),
+                ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
         );
         $options = $db->loadObjectList('id') ?: [];
 
@@ -541,7 +541,7 @@ class ItemFieldsHelper
                 ->from($db->qn('#__alfa_item_info_values'))
                 ->whereIn($db->qn('item_id'), $itemIds)
                 // Per-item drag order (mirrors the backend Informational list).
-                ->order($db->qn('ordering') . ' ASC'),
+                ->order($db->qn('ordering') . ' ASC, ' . $db->qn('value_id') . ' ASC'),
         );
         $infoByItem = [];
 
@@ -1046,11 +1046,14 @@ class ItemFieldsHelper
 
     /**
      * The distinct fields a ShowOn rule references as operands, by number (the part
-     * before the dot in each `7.value`), walking nested groups.
+     * before the dot in each `7.value`), walking nested groups. A part that is not a
+     * field's number (a key a rule written before 2.3.0 still names, of a field
+     * deleted since) is returned as written, never as 0, so the guards read it as a
+     * field the item lacks and drop the rule, as 2.2.1 did: the field shows.
      *
      * @param string|array $rule The stored rule (JSON string or decoded array).
      *
-     * @return int[]
+     * @return array<int|string> Field numbers, and the parts that name no number as written.
      *
      * @since  2.0.0
      */
@@ -1065,10 +1068,12 @@ class ItemFieldsHelper
     }
 
     /**
-     * Collect the field numbers a rule node's leaves address into $ids (keys).
+     * Collect the fields a rule node's leaves address into $ids (keys): the part
+     * before the dot as written, a field's number becoming an int key and anything
+     * else (retired-field of retired-field.value) staying the text it is.
      *
      * @param array $node A rule group/leaf.
-     * @param array $ids Accumulator (field id => true), by reference.
+     * @param array<int|string, true> $ids Accumulator (field => true), by reference.
      *
      *
      * @since  2.0.0
@@ -1086,10 +1091,10 @@ class ItemFieldsHelper
                 continue;
             }
 
-            $id = (int) explode('.', (string) ($child['operand'] ?? ''), 2)[0];
+            $field = explode('.', (string) ($child['operand'] ?? ''), 2)[0];
 
-            if ($id > 0) {
-                $ids[$id] = true;
+            if ($field !== '') {
+                $ids[$field] = true;
             }
         }
     }

@@ -12,8 +12,8 @@ namespace Alfa\Component\Alfa\Api\View\Pagesections;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Page sections view: the shop's page sections as the Page sections screen keeps them, in the order the product
@@ -26,7 +26,7 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  *
  * @since  2.3.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
     use ListsTranslations;
 

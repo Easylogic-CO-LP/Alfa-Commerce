@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReferenceTakenException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -405,7 +406,7 @@ class OrdersController extends ApiController
 
         if ($refusal instanceof OrderExternalReferenceTakenException) {
             // The error as Joomla's renderer writes one, beside the meta it cannot carry.
-            $document = $this->app->getDocument();
+            $document = ApiDocument::of($this->app->getDocument());
             $document->setErrors([['title' => $refusal->plain, 'code' => $refusal->status]]);
             $document->addMeta('existing_id', $refusal->existingId);
             $this->app->setHeader('status', (string) $refusal->status, true);

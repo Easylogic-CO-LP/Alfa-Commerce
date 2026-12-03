@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\MoneyInputFormat;
 use InvalidArgumentException;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 
 /**
@@ -144,9 +145,12 @@ final class InstalmentTiers
         $app = Factory::getApplication();
         $cartform = $app->getInput()->post->get('cartform', [], 'array');
 
-        $chosen = \array_key_exists(self::CART_INPUT, $cartform)
-            ? (int) $cartform[self::CART_INPUT]
-            : (int) $app->getUserState(self::STATE_KEY, 1);
+        // The remembered choice lives in a web request's user state; anywhere else there is none, and the count is 1.
+        $chosen = match (true) {
+            \array_key_exists(self::CART_INPUT, $cartform) => (int) $cartform[self::CART_INPUT],
+            $app instanceof CMSWebApplicationInterface => (int) $app->getUserState(self::STATE_KEY, 1),
+            default => 1,
+        };
 
         return max(1, min($chosen, max(1, $max)));
     }
@@ -164,7 +168,12 @@ final class InstalmentTiers
      */
     public static function remember(int $count): void
     {
-        Factory::getApplication()->setUserState(self::STATE_KEY, max(1, $count));
+        $app = Factory::getApplication();
+
+        // Kept for the gateway visit, which is a web request; outside one there is no visit to keep it for.
+        if ($app instanceof CMSWebApplicationInterface) {
+            $app->setUserState(self::STATE_KEY, max(1, $count));
+        }
     }
 
     /**
@@ -179,6 +188,12 @@ final class InstalmentTiers
     public static function take(): int
     {
         $app = Factory::getApplication();
+
+        // Outside a web request nothing was remembered: 1, as when none was.
+        if (!$app instanceof CMSWebApplicationInterface) {
+            return 1;
+        }
+
         $chosen = (int) $app->getUserState(self::STATE_KEY, 1);
 
         $app->setUserState(self::STATE_KEY, null);

@@ -102,6 +102,7 @@ use Throwable;
 final class ShipmentLedger
 {
     use LedgerSupport;
+    use LedgerPluginData;
 
     //  CONSTANTS: Shipment Status
     //

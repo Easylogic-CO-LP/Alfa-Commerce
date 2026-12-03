@@ -33,12 +33,15 @@ use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
  *
  * Admin getItem() wraps every total in Money objects under edit-view names
  * (total_products_tax_incl, total_paid_tax_incl = the grand total, ...) which
- * the JSON:API serializer cannot render; this model flattens them so a single
- * order reads exactly like a list row, plus item-only detail.
+ * the JSON:API serializer cannot render; this model's REST answer,
+ * getApiItem(), flattens them so a single order reads exactly like a list row,
+ * plus item-only detail. getItem() stays the administrator's: the save, its
+ * change history and every other method of the order model read the order as
+ * the order screen loads it.
  *
  * @since  2.0.0
  */
-class OrderModel extends AdminOrderModel
+class OrderModel extends AdminOrderModel implements AnswersItem
 {
     use ProjectsMoney;
 
@@ -75,7 +78,7 @@ class OrderModel extends AdminOrderModel
     }
 
     /**
-     * Get the order with API-consumable scalar totals and status names.
+     * The order as the REST API answers it: API-consumable scalar totals and status names.
      *
      * @param int|null $pk The record id.
      *
@@ -88,9 +91,9 @@ class OrderModel extends AdminOrderModel
      *
      * @since  2.0.0
      */
-    public function getItem($pk = null)
+    public function getApiItem($pk = null)
     {
-        $item = parent::getItem($pk);
+        $item = $this->getItem($pk);
 
         if (!$item || empty($item->id)) {
             return $item;
@@ -243,7 +246,7 @@ class OrderModel extends AdminOrderModel
      *   Money objects (private properties, no JsonSerializable), so they would
      *   serialise to {} with a 200 and no error.
      *
-     *   SECRETS: OrderModel::getItem() hangs the whole payment/shipment METHOD
+     *   SECRETS: the administrator's getItem() hangs the whole payment/shipment METHOD
      *   record off each row as ->params (and on ->selected_payment /
      *   ->selected_shipment), which carries the gateway merchant id, API key
      *   and client secret. Those are dropped here and never rendered.

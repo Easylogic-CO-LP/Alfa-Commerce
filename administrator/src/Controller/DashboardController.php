@@ -16,16 +16,12 @@ use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
-use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
-use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Router\Route;
@@ -66,18 +62,7 @@ class DashboardController extends BaseController
         }
 
         $update = DashboardChecks::updateAll();
-
-        if ($update['queued'] === 0) {
-            $this->setMessage(text: Text::_('COM_ALFA_DASHBOARD_UPDATE_FAILED'), type: 'error');
-
-            return;
-        }
-
-        $this->setMessage(
-            text: Text::plural('COM_ALFA_DASHBOARD_UPDATE_STARTED', $update['queued'])
-                . ($update['failed'] > 0 ? ' ' . Text::plural('COM_ALFA_DASHBOARD_UPDATE_SOME_FAILED', $update['failed']) : ''),
-            type: $update['failed'] > 0 ? 'warning' : 'info',
-        );
+        $this->setMessage(text: $update['message'], type: $update['queued'] === 0 ? 'error' : ($update['failed'] > 0 ? 'warning' : 'info'));
     }
 
     /**
@@ -95,29 +80,15 @@ class DashboardController extends BaseController
             return;
         }
 
-        $tile = AttentionStrip::find(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD), key: RequestScalar::string($this->input, 'tile'));
-
-        if ($tile === null) {
-            $this->setMessage(text: Text::_('COM_ALFA_DASHBOARD_RECHECK_NONE'), type: 'warning');
-
-            return;
-        }
-
-        $result = $tile->result();
-
         try {
-            // A check waiting for a start ahead is started now: the ask joins its job, which becomes due now.
-            $waited = StoredResult::startsAt(status: $result->status()) !== null;
-            $queued = $result::owe();
-            TaskStaff::dueNow(id: $queued->id);
+            $recheck = DashboardChecks::recheck(tile: RequestScalar::string($this->input, 'tile'));
         } catch (Throwable $e) {
-            Log::add('Dashboard: ' . $result::key() . ' could not be queued: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
-            $this->setMessage(text: Text::_('COM_ALFA_DASHBOARD_RECHECK_FAILED'), type: 'error');
+            $this->setMessage(text: $e->getMessage(), type: 'error');
 
             return;
         }
 
-        $this->setMessage(text: Text::sprintf($queued->joined && !$waited ? 'COM_ALFA_DASHBOARD_RECHECK_JOINED' : 'COM_ALFA_DASHBOARD_RECHECK_STARTED', DashboardChecks::label(source: $result)), type: 'info');
+        $this->setMessage(text: $recheck === null ? Text::_('COM_ALFA_DASHBOARD_RECHECK_NONE') : $recheck['message'], type: $recheck === null ? 'warning' : 'info');
     }
 
     /**

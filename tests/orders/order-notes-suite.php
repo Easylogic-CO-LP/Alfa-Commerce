@@ -459,7 +459,7 @@ try {
 
     // I2: the API's history
     $apiModel = $factory->createModel('Order', 'Api', ['ignore_request' => true]);
-    $apiItem = $apiModel->getItem($orderId);
+    $apiItem = $apiModel->getApiItem($orderId);
     $history = \is_array($apiItem->history ?? null) ? $apiItem->history : [];
     $kinds = array_count_values(array_column($history, 'kind'));
     $check('[I2] two status changes are published', $kinds['status_change'] ?? 0, 2);

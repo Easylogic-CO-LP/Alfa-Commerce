@@ -47,10 +47,9 @@
  *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
  *          order's line 404, an add without its product 400)
  *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
- *          task), meta.message saying which
- *   [SP12] ★ gap 39, the price check: Check again as SP11; its result read (where it stands, each section's first page
- *          once a run completed); a section that is not one refused (400). The carts list's Purge (gap 34) deletes the
- *          shop's expired carts, so it is not asked: SP0 checks its route and its permission
+ *          task), meta.message saying which. The carts list's Purge (gap 34) deletes the shop's expired carts, so it
+ *          is not asked: SP0 checks its route and its permission. The price check (gap 39) is tools-parity-rest-suite
+ *          TP6's
  *   [SP13] ★ gap 19, Load regions: a place of the run's own that is not a country of the list refused (409, the
  *          screen's sentence naming it), nothing added; a place that does not exist 404. A real country's regions are
  *          downloaded and added to the shop, so that is not asked
@@ -92,8 +91,6 @@ CliSessionRow::watch();
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
-use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
@@ -570,24 +567,15 @@ try {
         }
     }
 
-    // [SP11, SP12] The background checks asked for now: each answers 202 with the task it queued or joined. The checks
-    // read the shop and keep what they find among the shop's derived facts, which their schedules write anyway; the
-    // carts purge deletes the shop's expired carts, so it is not asked here (its route and permission are SP0's).
+    // [SP11] The background checks asked for now: each answers 202 with the task it queued or joined. The check reads
+    // the shop and keeps what it finds among the shop's derived facts, which its schedule writes anyway; the carts
+    // purge deletes the shop's expired carts, so it is not asked here (its route and permission are SP0's).
     $queuedAnswer = static fn (array $answer, string $handler): array => [
         $answer['status'], $attributes($answer)['handler'] ?? 'absent', \is_bool($attributes($answer)['joined'] ?? null),
         str_ends_with((string) ($answer['headers']['location'] ?? ''), '/tasks/' . (int) ($answer['json']['data']['id'] ?? 0)),
         (string) ($answer['json']['meta']['message'] ?? '') !== '',
     ];
     check('[SP11] ★ gap 32: Recheck reconciliation answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/orders/reconciliation'), ReconciliationJob::NAME), [202, ReconciliationJob::NAME, true, true, true]);
-    check('[SP12] ★ gap 39: the price check\'s Check again answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/priceaudit/check'), PriceAuditJob::NAME), [202, PriceAuditJob::NAME, true, true, true]);
-
-    $report = $ask('GET', 'v1/alfa/priceaudit');
-    $reported = $attributes($report);
-    $badSection = $ask('GET', 'v1/alfa/priceaudit?section=nothing');
-    check('[SP12] ★ gap 39: the price check\'s result: where it stands, and each section\'s first page once a run completed; a section that is not one refused (400)', [
-        $report['status'], \in_array($reported['state'] ?? '', ['never', 'running', 'complete', 'stale', 'failed'], true),
-        ($reported['finished_at'] ?? null) === null ? [] : PriceAudit::SECTIONS, array_keys((array) ($reported['sections'] ?? [])), $badSection['status'],
-    ], [200, true, array_keys((array) ($reported['sections'] ?? [])), ($reported['finished_at'] ?? null) === null ? [] : PriceAudit::SECTIONS, 400]);
 
     // [SP13] gap 19, Load regions: a place of the run's own, unpublished and at the top, that is not a country of the
     // countries and regions list. Loading a real country's regions downloads them and adds them to the shop, so it is
@@ -632,8 +620,6 @@ try {
         'POST v1/alfa/orders/:id/lines/:lineId/preview' => ['orderops.previewLine', ['alfa.orders.edit']],
         'POST v1/alfa/orders/reconciliation' => ['checks.reconciliation', ['alfa.orders.view']],
         'POST v1/alfa/carts/purge' => ['checks.purgeCarts', ['alfa.carts.delete']],
-        'POST v1/alfa/priceaudit/check' => ['checks.priceAudit', ['core.admin']],
-        'GET v1/alfa/priceaudit' => ['checks.priceAuditReport', ['core.admin']],
         'POST v1/alfa/places/:id/regions' => ['places.loadRegions', ['alfa.places.create']],
         'GET v1/alfa/inventory/reservations' => ['reservations.displayList', ['alfa.inventorymovements.view']],
         'PATCH v1/alfa/orders/:id' => ['orders.edit', ['alfa.orders.edit']],

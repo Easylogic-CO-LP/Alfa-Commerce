@@ -405,6 +405,45 @@ namespace Alfa\Component\Alfa\Site\Model {
             return $counts;
         }
     }
+
+    /** The categories list model's stand-in, under the class the module asks Models for. */
+    class CategoriesModel extends \StandInListModel
+    {
+    }
+
+    /** The manufacturers list model's stand-in, under the class the module asks Models for. */
+    class ManufacturersModel extends \StandInListModel
+    {
+    }
+}
+
+namespace Alfa\Component\Alfa\Administrator\Helper {
+    /**
+     * The component's model lookup, as the module calls it: the class names the model (ItemsModel::class of the Site
+     * namespace is createModel('Items', 'Site')), and what comes back must be that class. The component's own Models
+     * checks Joomla's MVC factory interfaces and returns a BaseDatabaseModel, which this suite's stand-ins are not, so
+     * it is stood in with the same contract.
+     */
+    final class Models
+    {
+        public static function create(string $class, array $config = [], ?object $factory = null): object
+        {
+            if (!preg_match('/^Alfa\\\\Component\\\\Alfa\\\\(Administrator|Site|Api)\\\\Model\\\\(\w+)Model$/', $class, $parts)) {
+                throw new \InvalidArgumentException($class . ' is not a model of com_alfa.');
+            }
+
+            return self::of(($factory ?? \Joomla\CMS\Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory())->createModel($parts[2], $parts[1], $config), $class);
+        }
+
+        public static function of(mixed $model, string $class): object
+        {
+            if ($model instanceof $class) {
+                return $model;
+            }
+
+            throw new \UnexpectedValueException(\sprintf('The model %s was asked for; %s came.', $class, get_debug_type($model)));
+        }
+    }
 }
 
 namespace Alfa\Component\Alfa\Site\Helper {
@@ -618,7 +657,12 @@ namespace Joomla\CMS {
                             return new class () {
                                 public function createModel(string $name, string $prefix = '', array $config = []): object
                                 {
-                                    return $name === 'Items' ? new \Alfa\Component\Alfa\Site\Model\ItemsModel($name) : new \StandInListModel($name);
+                                    return match ($name) {
+                                        'Items' => new \Alfa\Component\Alfa\Site\Model\ItemsModel($name),
+                                        'Categories' => new \Alfa\Component\Alfa\Site\Model\CategoriesModel($name),
+                                        'Manufacturers' => new \Alfa\Component\Alfa\Site\Model\ManufacturersModel($name),
+                                        default => new \StandInListModel($name),
+                                    };
                                 }
                             };
                         }

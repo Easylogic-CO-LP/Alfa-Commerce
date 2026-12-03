@@ -13,8 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -56,7 +55,7 @@ class PriceauditController extends BaseController
         }
 
         try {
-            $queued = TaskStaff::askNow(queued: PriceAuditJob::enqueue());
+            $queued = PriceAuditStore::checkNow();
         } catch (Throwable $e) {
             Log::add('Price check: the check could not be queued: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
             $this->setMessage(text: Text::_('COM_ALFA_PRICE_AUDIT_RECHECK_FAILED'), type: 'error');

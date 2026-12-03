@@ -11,14 +11,18 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\PairingRefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use RuntimeException;
+use Throwable;
 
 /**
  * Document type admin model: the merchant-facing surface of the
@@ -196,6 +200,67 @@ class DocumenttypeModel extends AlfaAdminModel
             data:              $data,
             aliasFields:       [],
         );
+
+        return true;
+    }
+
+    /**
+     * Delete document types with their names in every language, in one transaction: a delete that ends early leaves
+     * the types and their names as they were. Without it the names of a deleted type stayed in the language tables.
+     *
+     * @param array &$pks The types to delete; narrowed to the ones deleted.
+     *
+     * @return bool True on success.
+     *
+     * @since  2.3.0
+     */
+    public function delete(&$pks)
+    {
+        // ApiController::delete() hands the model a SCALAR id; only parent::delete() normalises, and everything below
+        // runs before it.
+        $pks = array_values(array_filter(array_map('intval', (array) $pks), static fn (int $id): bool => $id > 0));
+
+        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
+            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
+            $pks = [];
+
+            return false;
+        }
+
+        if ($pks === []) {
+            return true;
+        }
+
+        // Every delete veto, Alfa's and Joomla's, before the transaction: no plugin code runs under its locks.
+        if (!$this->alfaAskBeforeDelete(pks: $pks)) {
+            return false;
+        }
+
+        $db = $this->alfaDriver();
+        $db->transactionStart(true);
+
+        try {
+            $this->alfaDeleteAsked = true;
+
+            if (!parent::delete($pks)) {
+                TransactionState::rollBackLevel(db: $db, failure: new RuntimeException('The document types were not deleted.'));
+
+                return false;
+            }
+
+            // MULTILINGUAL: the names of the deleted types, with them.
+            MultilingualHelper::deleteMultilingualData(
+                ids:               $pks,
+                primaryColumnName: 'id_document_type',
+                tableName:         '#__alfa_document_types',
+            );
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
 
         return true;
     }

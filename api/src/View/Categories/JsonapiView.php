@@ -11,18 +11,20 @@ namespace Alfa\Component\Alfa\Api\View\Categories;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\CategoriesModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Categories view
  *
  * @since  1.0.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
     use ListsRequestTasks;
     use ListsTranslations {
@@ -112,7 +114,7 @@ class JsonApiView extends BaseApiView
      */
     public function displayList(?array $items = null)
     {
-        $rows = $items ?? ($this->getModel()->getItems() ?: []);
+        $rows = $items ?? (Models::of($this->getModel(), CategoriesModel::class)->getItems() ?: []);
         $this->productCounts = CategoryAncestry::productCounts(categoryIds: array_map(static fn (object $row): int => (int) ($row->id ?? 0), $rows));
 
         return $this->translatedDisplayList($items);

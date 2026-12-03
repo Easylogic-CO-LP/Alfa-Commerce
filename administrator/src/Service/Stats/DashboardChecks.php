@@ -17,12 +17,12 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Administrator\Service\Task\WorkDeclarations;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -53,7 +53,7 @@ final class DashboardChecks
      *
      * @param array<class-string<StoredResult>, StoredResult> $sources The results (sources()).
      *
-     * @return list<array{label: string, status: array}>
+     * @return list<array{key: string, label: string, status: array}>
      *
      * @since  2.3.0
      */
@@ -63,7 +63,7 @@ final class DashboardChecks
 
         foreach ($sources as $source) {
             try {
-                $checks[] = ['label' => self::label(source: $source), 'status' => $source->status()];
+                $checks[] = ['key' => $source::key(), 'label' => self::label(source: $source), 'status' => $source->status()];
             } catch (Throwable $e) {
                 Log::add('Dashboard: the state of ' . $source::key() . ' could not be read: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
             }
@@ -93,7 +93,8 @@ final class DashboardChecks
      * them as the Dashboard's last update, which the background-work card says as one entry. A check that cannot be
      * asked for is logged and counted; the others run.
      *
-     * @return array{queued: int, joined: int, failed: int}
+     * @return array{queued: int, joined: int, failed: int, jobs: list<int>, message: string} How many checks were
+     *         asked for (joined among them) and how many could not be, the runs, and what the Dashboard says after it.
      *
      * @since  2.3.0
      */
@@ -105,8 +106,7 @@ final class DashboardChecks
 
         foreach (self::sources() as $source) {
             try {
-                $queued = $source::owe();
-                TaskStaff::dueNow(id: $queued->id);
+                $queued = $source::checkNow();
                 $jobs[] = $queued->id;
                 $joined += $queued->joined ? 1 : 0;
             } catch (Throwable $e) {
@@ -119,7 +119,53 @@ final class DashboardChecks
             (new DashboardFiguresStore())->keepUpdate(jobs: $jobs);
         }
 
-        return ['queued' => \count($jobs), 'joined' => $joined, 'failed' => $failed];
+        $message = $jobs === [] ? Text::_('COM_ALFA_DASHBOARD_UPDATE_FAILED')
+            : Text::plural('COM_ALFA_DASHBOARD_UPDATE_STARTED', \count($jobs)) . ($failed > 0 ? ' ' . Text::plural('COM_ALFA_DASHBOARD_UPDATE_SOME_FAILED', $failed) : '');
+
+        return ['queued' => \count($jobs), 'joined' => $joined, 'failed' => $failed, 'jobs' => $jobs, 'message' => $message];
+    }
+
+    /**
+     * Check again on one tile this viewer sees (owner:id): the job of the stored result it reads, due now, joining one
+     * of its kind already waiting or running (one waiting for a start ahead is so started now), as the tile's button.
+     *
+     * @param string $tile The tile, owner:id.
+     *
+     * @return array{job: int, joined: bool, result: StoredResult, message: string}|null The run, whether it was a run
+     *         already under way, the result checked and what the Dashboard says after it; null when the viewer sees no
+     *         such tile.
+     *
+     * @throws RuntimeException When the check could not be queued (logged; the sentence says so).
+     *
+     * @since  2.3.0
+     */
+    public static function recheck(string $tile): ?array
+    {
+        $found = AttentionStrip::find(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD), key: $tile);
+        $result = $found?->result();
+
+        if ($result === null) {
+            return null;
+        }
+
+        try {
+            // A check waiting for a start ahead is started now: the ask joins its job, which becomes due now.
+            $waited = StoredResult::startsAt(status: $result->status()) !== null;
+            $queued = $result::checkNow();
+        } catch (Throwable $e) {
+            Log::add('Dashboard: ' . $result::key() . ' could not be queued: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
+
+            throw new RuntimeException(Text::_('COM_ALFA_DASHBOARD_RECHECK_FAILED'), 500, $e);
+        }
+
+        $joined = $queued->joined && !$waited;
+
+        return [
+            'job' => $queued->id,
+            'joined' => $joined,
+            'result' => $result,
+            'message' => Text::sprintf($joined ? 'COM_ALFA_DASHBOARD_RECHECK_JOINED' : 'COM_ALFA_DASHBOARD_RECHECK_STARTED', self::label(source: $result)),
+        ];
     }
 
     /**

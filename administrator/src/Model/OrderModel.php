@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -87,7 +88,9 @@ use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
 use DomainException;
 use Exception;
 use InvalidArgumentException;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -222,7 +225,7 @@ class OrderModel extends AlfaAdminModel
         // options. We inject them here from ShipmentLedger constants
         // so there's a single source of truth for all valid statuses.
         $shipStatusField = $form->getField('status');
-        if ($shipStatusField) {
+        if ($shipStatusField instanceof ListField) {
             foreach (ShipmentLedger::allStatuses() as $status) {
                 $shipStatusField->addOption(
                     Text::_('COM_ALFA_STATUS_' . strtoupper($status)),
@@ -307,7 +310,7 @@ class OrderModel extends AlfaAdminModel
         // options. Injected from PaymentLedger::recordableTypes(): a reversal or
         // a chargeback is recorded from the payment's actions, never by hand.
         $paymentTypeField = $form->getField('payment_type');
-        if ($paymentTypeField) {
+        if ($paymentTypeField instanceof ListField) {
             foreach (PaymentLedger::recordableTypes() as $type) {
                 $paymentTypeField->addOption(
                     Text::_('COM_ALFA_PAYMENT_TYPE_' . strtoupper($type)),
@@ -321,7 +324,7 @@ class OrderModel extends AlfaAdminModel
         // statuses it may be written with (PaymentLedger::statusesFrom()): a settled refund is
         // never offered pending or authorized; the ledger refuses them in any case.
         $txnStatusField = $form->getField('transaction_status');
-        if ($txnStatusField) {
+        if ($txnStatusField instanceof ListField) {
             $statuses = \is_array($data) && (int) ($data['id'] ?? 0) > 0
                 ? PaymentLedger::statusesFrom(paymentType: (string) ($data['payment_type'] ?? ''), status: (string) ($data['transaction_status'] ?? ''))
                 : PaymentLedger::allStatuses();
@@ -351,7 +354,7 @@ class OrderModel extends AlfaAdminModel
         // Inject refund_type options
         // Empty first option ("-") for non-refund payments, then full/partial.
         $refundTypeField = $form->getField('refund_type');
-        if ($refundTypeField) {
+        if ($refundTypeField instanceof ListField) {
             $refundTypeField->addOption('-', ['value' => '']);
             foreach (PaymentLedger::allRefundTypes() as $type) {
                 $refundTypeField->addOption(
@@ -503,8 +506,8 @@ class OrderModel extends AlfaAdminModel
 
                 $seriesByType[$type][] = ['id' => (int) $series->id, 'label' => $label];
 
-                if ($seriesField) {
-                    $seriesField->addOption($label, ['value' => (int) $series->id]);
+                if ($seriesField instanceof ListField) {
+                    $seriesField->addOption($label, ['value' => (string) (int) $series->id]);
                 }
             }
         }
@@ -516,7 +519,7 @@ class OrderModel extends AlfaAdminModel
         //    refunded by hand.
         $destinationField = $form->getField('credit_destination');
 
-        if ($destinationField) {
+        if ($destinationField instanceof ListField) {
             $destinationField->addOption(Text::_('COM_ALFA_DOCUMENTS_CREDIT_DEST_MANUAL'), ['value' => '']);
 
             $db = $this->getDatabase();
@@ -849,7 +852,14 @@ class OrderModel extends AlfaAdminModel
      */
     private function keptPostFor(int $orderId): array
     {
-        $post = Factory::getApplication()->getUserState('com_alfa.edit.order.data', []);
+        $app = Factory::getApplication();
+
+        // A post is kept in the user state of a web request; the form built anywhere else has none to refill.
+        if (!$app instanceof CMSWebApplicationInterface) {
+            return [];
+        }
+
+        $post = $app->getUserState('com_alfa.edit.order.data', []);
         $post = \is_array($post) ? $post : (array) $post;
 
         return $post !== [] && (int) ($post['id'] ?? 0) === $orderId ? $post : [];
@@ -1468,7 +1478,8 @@ class OrderModel extends AlfaAdminModel
      * @param int $customerId The order's customer (0 = guest -> always a fresh row).
      * @param int $previousInvoiceId The invoice id before this save.
      *
-     * @return void
+     * @return bool True when the order points at its invoice record; false when billing details were submitted and no
+     *              record came back to hold them, so the caller rolls the save back.
      *
      * @since  2.0.0
      */
@@ -1980,8 +1991,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from('#__alfa_order_payments')
-            ->where('id_order = ' . $db->quote($orderId));
+            ->from($db->quoteName('#__alfa_order_payments'))
+            ->where($db->quoteName('id_order') . ' = ' . (int) $orderId);
 
         $db->setQuery($query);
         return $db->loadObjectList();
@@ -2159,8 +2170,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from($db->qn('#__alfa_order_payments'))
-            ->where($db->qn('id') . '=' . $id);
+            ->from($db->quoteName('#__alfa_order_payments'))
+            ->where($db->quoteName('id') . ' = ' . (int) $id);
 
         $db->setQuery($query);
         return $db->loadObject();
@@ -2214,8 +2225,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from('#__alfa_order_shipments')
-            ->where('id_order = ' . $db->quote($orderId));
+            ->from($db->quoteName('#__alfa_order_shipments'))
+            ->where($db->quoteName('id_order') . ' = ' . (int) $orderId);
 
         $db->setQuery($query);
         return $db->loadObjectList();
@@ -2354,8 +2365,8 @@ class OrderModel extends AlfaAdminModel
         $db = $this->getDatabase();
         $query = $db->getQuery(true)
             ->select('*')
-            ->from($db->qn('#__alfa_order_shipments'))
-            ->where($db->qn('id') . ' = ' . intval($id));
+            ->from($db->quoteName('#__alfa_order_shipments'))
+            ->where($db->quoteName('id') . ' = ' . intval($id));
         $db->setQuery($query);
         return $db->loadObject();
     }
@@ -5003,8 +5014,8 @@ class OrderModel extends AlfaAdminModel
                         'id_address_delivery' => $addressId,
                         'id_address_invoice' => $invoiceId,
                         'source' => $source,
-                        'created_by' => (int) ($identity?->id ?? 0),
-                        'actor_name' => (string) ($identity?->name ?? 'System'),
+                        'created_by' => (int) ($identity->id ?? 0),
+                        'actor_name' => (string) ($identity->name ?? 'System'),
                         // The customer's note to the shop, as a marketplace order brings it.
                         'customer_note' => (string) ($data['customer_note'] ?? ''),
                         // Staff's internal note, typed on the creation screen.
@@ -6525,19 +6536,19 @@ class OrderModel extends AlfaAdminModel
         $ids = implode(',', array_map([$db, 'quote'], $pks));
 
         $subQuery1 = $db->getQuery(true)
-            ->select($db->qn('id_address_delivery'))
-            ->from($db->qn('#__alfa_orders'))
-            ->where($db->qn('id') . ' IN (' . $ids . ')');
+            ->select($db->quoteName('id_address_delivery'))
+            ->from($db->quoteName('#__alfa_orders'))
+            ->where($db->quoteName('id') . ' IN (' . $ids . ')');
 
         $subQuery2 = $db->getQuery(true)
-            ->select($db->qn('id_address_invoice'))
-            ->from($db->qn('#__alfa_orders'))
-            ->where($db->qn('id') . ' IN (' . $ids . ')');
+            ->select($db->quoteName('id_address_invoice'))
+            ->from($db->quoteName('#__alfa_orders'))
+            ->where($db->quoteName('id') . ' IN (' . $ids . ')');
 
         $query = $db->getQuery(true)
-            ->delete($db->qn('#__alfa_user_info'))
-            ->where('(' . $db->qn('id') . ' IN (' . $subQuery1 . ') OR ' . $db->qn('id') . ' IN (' . $subQuery2 . '))')
-            ->where($db->qn('id_user') . ' = 0');
+            ->delete($db->quoteName('#__alfa_user_info'))
+            ->where('(' . $db->quoteName('id') . ' IN (' . $subQuery1 . ') OR ' . $db->quoteName('id') . ' IN (' . $subQuery2 . '))')
+            ->where($db->quoteName('id_user') . ' = 0');
 
         $db->setQuery($query);
         $db->execute();
@@ -6723,10 +6734,7 @@ class OrderModel extends AlfaAdminModel
      */
     protected function getRelatedModel(string $name): AdminModel
     {
-        return Factory::getApplication()
-            ->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel($name, 'Administrator', ['ignore_request' => true]);
+        return Models::of(Models::factory()->createModel($name, 'Administrator', ['ignore_request' => true]), AdminModel::class);
     }
 
     /**
@@ -6892,8 +6900,8 @@ class OrderModel extends AlfaAdminModel
     {
         $db = $this->getDatabase();
         $query = $db->getQuery(true)
-            ->delete($db->qn($tableName))
-            ->where($db->qn($pkColumn) . ' = ' . intval($id));
+            ->delete($db->quoteName($tableName))
+            ->where($db->quoteName($pkColumn) . ' = ' . intval($id));
 
         try {
             $db->setQuery($query);

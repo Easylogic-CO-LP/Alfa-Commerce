@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 
@@ -165,7 +166,7 @@ class ShipmentmethodsController extends ApiController
         $warnings = $this->stateWarnings();
 
         if ($warnings !== []) {
-            $this->app->getDocument()->addMeta('warnings', $warnings);
+            ApiDocument::of($this->app->getDocument())->addMeta('warnings', $warnings);
         }
 
         return $answer;

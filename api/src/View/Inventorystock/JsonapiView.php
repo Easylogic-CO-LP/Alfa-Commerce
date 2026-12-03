@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Api\View\Inventorystock;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 use Joomla\CMS\Uri\Uri;
 use Tobscure\JsonApi\Collection;
@@ -65,7 +66,7 @@ class JsonApiView extends BaseApiView
         }
 
         $current = Uri::getInstance();
-        $this->getDocument()->addLink('self', (string) $current);
+        ApiDocument::of($this->getDocument())->addLink('self', (string) $current);
 
         if ($next !== null) {
             $query = $current->getQuery(true);
@@ -75,11 +76,11 @@ class JsonApiView extends BaseApiView
             $query['page'] = $page;
             $nextPage = clone $current;
             $nextPage->setQuery($query);
-            $this->getDocument()->addLink('next', $this->queryEncode((string) $nextPage));
+            ApiDocument::of($this->getDocument())->addLink('next', $this->queryEncode((string) $nextPage));
         }
 
         $collection = (new Collection($records, $this->serializer))->fields([$this->type => $this->fieldsToRenderList]);
-        $this->getDocument()->setData($collection);
+        ApiDocument::of($this->getDocument())->setData($collection);
 
         return $this->getDocument()->render();
     }

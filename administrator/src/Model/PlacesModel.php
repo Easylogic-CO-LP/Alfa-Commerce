@@ -52,7 +52,6 @@ class PlacesModel extends AlfaListModel
                 'name',
                 'state', 'a.state',
                 'currency_id', 'a.currency_id',
-                'currency_name', 'currency.name',
                 'parent_id', 'a.parent_id',
                 'code2', 'a.code2',
                 'code3', 'a.code3',
@@ -104,8 +103,11 @@ class PlacesModel extends AlfaListModel
 
     /**
      * Build an SQL query to load the list data: the places with their name in the language of the request (the
-     * places' language tables), their currency and their editors. The text the list keeps of what the countries and
-     * regions list gave a place (source_record) is not read.
+     * places' language tables), joined to what a filter, the search or the order reads and to nothing else. The names
+     * a row shows beside its own (its currency's, its editor's) are read for the page's rows once the page is chosen
+     * ({@see self::getItems()}): joined here, a table of a few rows becomes a hash join on MySQL 8, which loses the
+     * tree index's order, so the page was chosen by reading and sorting every place of the list. The text the list
+     * keeps of what the countries and regions list gave a place (source_record) is not read.
      *
      * @return \Joomla\Database\QueryInterface
      *
@@ -126,22 +128,6 @@ class PlacesModel extends AlfaListModel
             ),
         );
         $query->from('`#__alfa_places` AS a');
-
-        // Join over the users for the checked out user
-        $query->select('uc.name AS uEditor');
-        $query->join('LEFT', '#__users AS uc ON uc.id=a.checked_out');
-
-        // Join over the user field 'created_by'
-        $query->select('`created_by`.name AS `created_by`');
-        $query->join('LEFT', '#__users AS `created_by` ON `created_by`.id = a.`created_by`');
-
-        // Join over the user field 'modified_by'
-        $query->select('`modified_by`.name AS `modified_by`');
-        $query->join('LEFT', '#__users AS `modified_by` ON `modified_by`.id = a.`modified_by`');
-
-        // Join over the currency for its display name
-        $query->select('`currency`.name AS `currency_name`');
-        $query->join('LEFT', '#__alfa_currencies AS `currency` ON `currency`.id = a.`currency_id`');
 
         // MULTILINGUAL: the name in the language of the request, else the default language's.
         MultilingualHelper::addMultilingualJoinToQuery(
@@ -247,13 +233,22 @@ class PlacesModel extends AlfaListModel
     {
         $items = parent::getItems();
 
+        if (empty($items)) {
+            return $items;
+        }
+
+        $db = $this->getDatabase();
+        $api = Factory::getApplication()->isClient('api');
+        $inherited = [];
+        $chains = [];
+        $names = [];
+
         // Depth for the grid's indent, the tree's own in its order, and the trail of the places above each row (its
         // country first) for a search or a filter, from each row's own chain, read for the page's rows only: a row's
         // parents sit on other pages as often as not. The API returns the rows as they are.
-        if (!empty($items) && !Factory::getApplication()->isClient('api')) {
+        if (!$api) {
             $ids = array_map(static fn (object $item): int => (int) $item->id, $items);
             PlaceTree::prime(placeIds: $ids);
-            $chains = [];
 
             foreach ($ids as $id) {
                 $chains[$id] = array_reverse(PlaceTree::placesFor(placeId: $id));
@@ -262,32 +257,52 @@ class PlacesModel extends AlfaListModel
             $names = PlaceTree::names(placeIds: $chains === [] ? [] : array_merge(...array_values($chains)));
 
             // A place without a currency of its own shows the one of the nearest place above it that has one.
-            $inherited = [];
-
             foreach ($items as $item) {
                 if ((int) $item->currency_id === 0 && (int) $item->parent_id > 0 && ($currency = PlaceTree::currencyOf(placeId: (int) $item->id)) > 0) {
                     $inherited[(int) $item->id] = $currency;
                 }
             }
+        }
 
-            $db = $this->getDatabase();
-            $currencyNames = $inherited === [] ? [] : KeyedColumn::read(
-                db: $db,
-                query: $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'name']))
-                    ->from($db->quoteName('#__alfa_currencies'))
-                    ->whereIn($db->quoteName('id'), array_values(array_unique($inherited))),
-                key: 'id',
-                column: 'name',
-            );
+        // The names the page shows beside its rows' own, for the page's rows only: each row's currency (its own, and
+        // on the screen the one it takes from above) and, on the screen, the name of whoever has a row open.
+        $currencyIds = array_values(array_unique(array_filter([
+            ...array_map(static fn (object $item): int => (int) $item->currency_id, $items),
+            ...array_values($inherited),
+        ])));
+        $currencyNames = $currencyIds === [] ? [] : KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
+                ->select($db->quoteName(['id', 'name']))
+                ->from($db->quoteName('#__alfa_currencies'))
+                ->whereIn($db->quoteName('id'), $currencyIds),
+            key: 'id',
+            column: 'name',
+        );
+        $editorIds = $api ? [] : array_values(array_unique(array_filter(array_map(static fn (object $item): int => (int) $item->checked_out, $items))));
+        $editors = $editorIds === [] ? [] : KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
+                ->select($db->quoteName(['id', 'name']))
+                ->from($db->quoteName('#__users'))
+                ->whereIn($db->quoteName('id'), $editorIds),
+            key: 'id',
+            column: 'name',
+        );
 
-            foreach ($items as $item) {
-                $item->currency_inherited = (string) ($currencyNames[$inherited[(int) $item->id] ?? 0] ?? '');
-                $chain = $chains[(int) $item->id] ?? [(int) $item->id];
-                $item->depth = isset($item->tree_depth) ? (int) $item->tree_depth : max(0, \count($chain) - 1);
-                $item->path = implode(' / ', array_map(static fn (int $place): string => $names[$place] ?? '', $chain));
-                $item->trail = implode(', ', array_map(static fn (int $place): string => $names[$place] ?? '', \array_slice($chain, 0, -1)));
+        foreach ($items as $item) {
+            $item->currency_name = $currencyNames[(int) $item->currency_id] ?? null;
+
+            if ($api) {
+                continue;
             }
+
+            $item->uEditor = $editors[(int) $item->checked_out] ?? null;
+            $item->currency_inherited = (string) ($currencyNames[$inherited[(int) $item->id] ?? 0] ?? '');
+            $chain = $chains[(int) $item->id] ?? [(int) $item->id];
+            $item->depth = isset($item->tree_depth) ? (int) $item->tree_depth : max(0, \count($chain) - 1);
+            $item->path = implode(' / ', array_map(static fn (int $place): string => $names[$place] ?? '', $chain));
+            $item->trail = implode(', ', array_map(static fn (int $place): string => $names[$place] ?? '', \array_slice($chain, 0, -1)));
         }
 
         return $items;

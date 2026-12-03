@@ -660,7 +660,7 @@ class ItemFieldsAdminHelper
                 . ' ON ovr.field_id = f.id AND ovr.item_id = ' . (int) $itemId,
             )
             ->where('f.state = 1')
-            ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC');
+            ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC');
 
         $scope = 'NOT EXISTS (SELECT 1 FROM ' . $db->qn('#__alfa_item_field_categories', 'sc')
             . ' WHERE sc.item_field_id = f.id)';
@@ -697,7 +697,7 @@ class ItemFieldsAdminHelper
                         . ' ON ovr.field_id = f.id AND ovr.item_id = ' . (int) $itemId,
                     )
                     ->whereIn($db->qn('f.id'), array_map('intval', $retiredIds))
-                    ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC'),
+                    ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC'),
             );
 
             foreach ($db->loadObjectList('id') ?: [] as $id => $field) {
@@ -742,7 +742,7 @@ class ItemFieldsAdminHelper
                         ? '(v.state = 1 OR v.id IN (' . implode(',', $usedValueIds) . '))'
                         : 'v.state = 1',
                 )
-                ->order('v.ordering ASC'),
+                ->order('v.ordering ASC, v.id ASC'),
         );
         $values = $db->loadObjectList('id') ?: [];
 
@@ -781,7 +781,7 @@ class ItemFieldsAdminHelper
                     ->select('value_id')
                     ->from($db->qn('#__alfa_item_info_values'))
                     ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->order($db->qn('ordering') . ' ASC'),
+                    ->order($db->qn('ordering') . ' ASC, ' . $db->qn('value_id') . ' ASC'),
             );
             $selected = array_map('intval', $db->loadColumn() ?: []);
 
@@ -798,7 +798,7 @@ class ItemFieldsAdminHelper
                     ->select($db->qn(['id', 'value_id', 'operation', 'amount', 'apply_on']))
                     ->from($db->qn('#__alfa_item_option_values'))
                     ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->order($db->qn('ordering') . ' ASC'),
+                    ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
             );
 
             foreach ($db->loadObjectList() ?: [] as $optionRow) {
@@ -1920,13 +1920,14 @@ class ItemFieldsAdminHelper
 
     /**
      * The distinct fields a ShowOn rule references as operands, by number (the part
-     * before the dot in each `7.value`), walking nested groups. Mirrors the Site
-     * ItemFieldsHelper so the badge and the frontend agree on which rules are
-     * dangling.
+     * before the dot in each `7.value`), walking nested groups. A part that is not a
+     * field's number (a key of a field deleted since, in a rule written before
+     * 2.3.0) is returned as written, never as 0. Mirrors the Site ItemFieldsHelper
+     * so the badge and the frontend agree on which rules are dangling.
      *
      * @param string|array $rule The stored rule (JSON string or decoded array).
      *
-     * @return int[]
+     * @return array<int|string> Field numbers, and the parts that name no number as written.
      *
      * @since  2.0.0
      */
@@ -1941,10 +1942,12 @@ class ItemFieldsAdminHelper
     }
 
     /**
-     * Collect the field numbers a rule node's leaves address, into $ids (id => true).
+     * Collect the fields a rule node's leaves address, into $ids (field => true): the
+     * part before the dot as written, a field's number becoming an int key and
+     * anything else staying the text it is.
      *
      * @param array $node A group of the rule.
-     * @param array<int, true> $ids The numbers found so far.
+     * @param array<int|string, true> $ids The fields found so far.
      *
      * @since  2.0.0
      */
@@ -1961,10 +1964,10 @@ class ItemFieldsAdminHelper
                 continue;
             }
 
-            $operand = (string) ($child['operand'] ?? '');
+            $field = explode('.', (string) ($child['operand'] ?? ''), 2)[0];
 
-            if ($operand !== '') {
-                $ids[(int) explode('.', $operand)[0]] = true;
+            if ($field !== '') {
+                $ids[$field] = true;
             }
         }
     }
@@ -2265,7 +2268,7 @@ class ItemFieldsAdminHelper
                     . ' ON ovr.field_id = f.id AND ovr.item_id = ' . $itemId,
                 )
                 ->whereIn($db->qn('cv.combination_id'), array_map('intval', array_keys($combinations)))
-                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, v.ordering ASC'),
+                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC, v.ordering ASC, v.id ASC'),
         );
         $links = $db->loadObjectList() ?: [];
 

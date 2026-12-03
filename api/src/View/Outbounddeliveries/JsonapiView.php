@@ -7,7 +7,7 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
-namespace Alfa\Component\Alfa\Api\View\Webhookdeliveries;
+namespace Alfa\Component\Alfa\Api\View\Outbounddeliveries;
 
 \defined('_JEXEC') or die;
 
@@ -17,8 +17,10 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
- * The Webhook deliveries view: each change the shop owes or owed a webhook's address, as its Deliveries tab shows it:
- * what it is about, its state, what the address answered, its tries and the next one, and what was sent. Times are UTC.
+ * The deliveries view: each change the shop owes or owed a consumer of its changes (a webhook's address, or an
+ * extension that tells another system), as Outgoing notifications and a webhook's Deliveries tab show it: who it is
+ * owed to, what it is about, its state, what the consumer answered, its tries and the next one, and what was sent.
+ * Times are UTC.
  *
  * @since  2.3.0
  */
@@ -32,7 +34,9 @@ class JsonApiView extends BaseApiView
      */
     private const FIELDS = [
         'id',
-        'webhook_id',
+        // The consumer (a webhook's id is its consumer's) and its kind: webhook or plugin.
+        'consumer_id',
+        'consumer_kind',
         // stock, price, order.created, order.status or order.dispute.
         'topic',
         // The product (stock, price) or the order (the order topics); combination_id, the product's combination or null.
@@ -96,7 +100,8 @@ class JsonApiView extends BaseApiView
 
         return (object) [
             'id' => (int) $item->id,
-            'webhook_id' => (int) $item->consumer_id,
+            'consumer_id' => (int) $item->consumer_id,
+            'consumer_kind' => (string) $item->kind,
             'topic' => (string) $item->topic,
             'subject_id' => (int) $item->subject_id,
             'combination_id' => $merged && (int) $item->unit_id > 0 ? (int) $item->unit_id : null,

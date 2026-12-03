@@ -26,10 +26,11 @@ use Alfa\Component\Alfa\Api\Helper\ApiInclude;
  *
  * @since  2.3.0
  */
-class PagesectionModel extends AdminPagesectionModel
+class PagesectionModel extends AdminPagesectionModel implements AnswersItem
 {
     /**
-     * Get the section with its title and body resolved to the current language.
+     * The record as the REST API answers it (the administrator's getItem() stays the one every method reads):
+     * get the section with its title and body resolved to the current language.
      *
      * @param int|null $pk The record id.
      *
@@ -37,9 +38,9 @@ class PagesectionModel extends AdminPagesectionModel
      *
      * @since  2.3.0
      */
-    public function getItem($pk = null)
+    public function getApiItem($pk = null)
     {
-        $item = parent::getItem($pk);
+        $item = $this->getItem($pk);
 
         if ($item && !empty($item->id)) {
             foreach (PageSectionRecords::TEXTS as $field) {

@@ -186,7 +186,10 @@ class com_alfaInstallerScript extends InstallerScript
      * into their positions first ({@see self::discountTagPlaces()}). The page sections' type and field_id: a section is
      * a text with variables, {ashipping} or {afield 3}, and no longer of a type. The item fields' field_name: a field is
      * named by its id everywhere, and the visibility rules that named one by it are given its number first
-     * ({@see self::showonRulesByNumber()}).
+     * ({@see self::showonRulesByNumber()}). The sets of pricing groups' requested_at, prepared_through and left_out (and
+     * idx_requested, a key of requested_at alone): a set's preparation before 2.3.0 wrote them, and nothing reads them
+     * since a context is prepared instead; the set's prepared_at stays until the build of the price index has switched
+     * ({@see self::migratePriceIndex()}).
      *
      * @var array<string, string[]>
      * @since 2.2.1
@@ -199,6 +202,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_discounts' => ['tag_list_show', 'tag_item_show'],
         '#__alfa_page_sections' => ['type', 'field_id'],
         '#__alfa_item_fields' => ['field_name'],
+        '#__alfa_price_group_sets' => ['requested_at', 'prepared_through', 'left_out'],
     ];
 
     /**
@@ -1289,13 +1293,20 @@ class com_alfaInstallerScript extends InstallerScript
      * keeps working through both. The rules are those of the checkout fields
      * (#__alfa_form_fields) and of the item fields, the products' and the variants' own among them
      * (#__alfa_item_fields, #__alfa_item_field_overrides, #__alfa_item_combination_field_params), each in its params'
-     * showon. Every operand that names a field of its family by key is given that field's number
-     * ({@see self::operandsByNumber()}); a row is written back only when one changed. An operand that is a number
-     * already, or names no field of the family (a field deleted since, or a surface of the checkout such as
-     * invoice_differs), stays as it is, so a second run changes nothing. A family whose fields carry no key any more
-     * has its rules by number already. A table that refuses is named in a warning and the maintenance log, keeps its
-     * rules as they are and the shop works; the next installation carries them, so the keys of that family stay till
-     * then. It never fails the installation.
+     * showon.
+     *
+     * Each family is carried once, the rules written before 2.3.0 being the only ones by key: the operands are read
+     * against the family's keys as its fields hold them now, before field_name is dropped, and every operand whose field
+     * part is one of those keys is given that field's number, whatever its shape: a key made only of digits (2026, from
+     * a field named 2026) is a key too ({@see self::operandsByNumber()}). An operand that names no field of the family
+     * (a field deleted since, or a surface of the checkout such as invoice_differs) stays as it is; the storefront reads
+     * a rule naming a field that does not exist as 2.2.1 did. A row is written back only when one of its operands
+     * changed. The rows and the fact that the family is carried (#__alfa_meta showon.by_number.<table>) are written in
+     * one transaction, so a later installation never reads a rule by number as one by key again (a checkout field may
+     * be named 7), and one that stops part way leaves the family as it was. A fresh install has nothing to carry and
+     * records the fact at once. A table that refuses is named in a warning and the maintenance log, keeps its rules as
+     * they are and the shop works; the next installation carries them, so the keys of that family stay till then. It
+     * never fails the installation.
      *
      * @return  string[] The fields' tables whose rules still name keys: their keys stay this time.
      * @since   2.3.0
@@ -1319,74 +1330,99 @@ class com_alfaInstallerScript extends InstallerScript
         $unmoved = [];
 
         foreach ($families as $fieldsTable => $ruleTables) {
+            $carried = 'showon.by_number.' . substr($fieldsTable, \strlen('#__'));
+
             try {
-                if (!\in_array('field_name', $columnsOf($fieldsTable), true)) {
+                $done = (bool) $db->setQuery(
+                    $db->getQuery(true)
+                        ->select('1')
+                        ->from($db->quoteName('#__alfa_meta'))
+                        ->where($db->quoteName('name') . ' = :name')
+                        ->bind(':name', $carried),
+                )->loadResult();
+
+                if ($done) {
                     continue;
                 }
 
-                // A key that is a number names no field by key: such an operand is read as the number it is.
+                // The family's keys as its fields hold them: key => number. A field without a key names nothing.
                 $ids = [];
 
-                $fieldsQuery = $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'field_name']))
-                    ->from($db->quoteName($fieldsTable));
+                if (\in_array('field_name', $columnsOf($fieldsTable), true)) {
+                    $fieldsQuery = $db->getQuery(true)
+                        ->select($db->quoteName(['id', 'field_name']))
+                        ->from($db->quoteName($fieldsTable))
+                        ->order($db->quoteName('id'));
 
-                foreach ($db->setQuery($fieldsQuery)->loadObjectList() ?: [] as $field) {
-                    $key = (string) $field->field_name;
+                    foreach ($db->setQuery($fieldsQuery)->loadObjectList() ?: [] as $field) {
+                        $key = (string) $field->field_name;
 
-                    if ($key !== '' && !ctype_digit($key)) {
-                        $ids[$key] ??= (int) $field->id;
+                        if ($key !== '') {
+                            $ids[$key] ??= (int) $field->id;
+                        }
                     }
-                }
-
-                if ($ids === []) {
-                    continue;
                 }
 
                 $rewritten = 0;
+                $driver = \Alfa\Component\Alfa\Administrator\Helper\TransactionState::driver(db: $db);
+                $driver->transactionStart(true);
 
-                foreach ($ruleTables as $table => $primary) {
-                    $columns = $columnsOf($table);
+                try {
+                    foreach ($ids === [] ? [] : $ruleTables as $table => $primary) {
+                        $columns = $columnsOf($table);
 
-                    if (!\in_array('params', $columns, true) || array_diff($primary, $columns) !== []) {
-                        continue;
+                        if (!\in_array('params', $columns, true) || array_diff($primary, $columns) !== []) {
+                            continue;
+                        }
+
+                        $rulesQuery = $db->getQuery(true)
+                            ->select($db->quoteName([...$primary, 'params']))
+                            ->from($db->quoteName($table))
+                            ->where($db->quoteName('params') . ' LIKE ' . $db->quote('%showon%'));
+                        $rows = $db->setQuery($rulesQuery)->loadAssocList() ?: [];
+
+                        foreach ($rows as $row) {
+                            $params = json_decode((string) $row['params'], true);
+
+                            if (!\is_array($params) || empty($params['showon'])) {
+                                continue;
+                            }
+
+                            $stored = $params['showon'];
+                            $rule = \is_string($stored) ? json_decode($stored, true) : $stored;
+
+                            if (!\is_array($rule)) {
+                                continue;
+                            }
+
+                            $byNumber = self::operandsByNumber(node: $rule, ids: $ids);
+
+                            if ($byNumber === $rule) {
+                                continue;
+                            }
+
+                            $params['showon'] = \is_string($stored) ? json_encode($byNumber, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : $byNumber;
+                            $where = array_map(static fn (string $column): string => $db->quoteName($column) . ' = ' . $db->quote((string) $row[$column]), $primary);
+                            $db->setQuery(
+                                'UPDATE ' . $db->quoteName($table)
+                                . ' SET ' . $db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))
+                                . ' WHERE ' . implode(' AND ', $where),
+                            )->execute();
+                            $rewritten++;
+                        }
                     }
 
-                    $rulesQuery = $db->getQuery(true)
-                        ->select($db->quoteName([...$primary, 'params']))
-                        ->from($db->quoteName($table))
-                        ->where($db->quoteName('params') . ' LIKE ' . $db->quote('%showon%'));
-                    $rows = $db->setQuery($rulesQuery)->loadAssocList() ?: [];
+                    $value = gmdate('Y-m-d H:i:s');
+                    $db->setQuery(
+                        $db->getQuery(true)->setQuery(
+                            'INSERT INTO ' . $db->quoteName('#__alfa_meta') . ' (' . $db->quoteName('name') . ', ' . $db->quoteName('value') . ') VALUES (:name, :value)',
+                        )->bind(':name', $carried)->bind(':value', $value),
+                    )->execute();
+                    \Alfa\Component\Alfa\Administrator\Helper\TransactionState::commitLevel(db: $driver);
+                } catch (\Throwable $e) {
+                    \Alfa\Component\Alfa\Administrator\Helper\TransactionState::rollBackLevel(db: $driver, failure: $e);
 
-                    foreach ($rows as $row) {
-                        $params = json_decode((string) $row['params'], true);
-
-                        if (!\is_array($params) || empty($params['showon'])) {
-                            continue;
-                        }
-
-                        $stored = $params['showon'];
-                        $rule = \is_string($stored) ? json_decode($stored, true) : $stored;
-
-                        if (!\is_array($rule)) {
-                            continue;
-                        }
-
-                        $byNumber = self::operandsByNumber(node: $rule, ids: $ids);
-
-                        if ($byNumber === $rule) {
-                            continue;
-                        }
-
-                        $params['showon'] = \is_string($stored) ? json_encode($byNumber, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : $byNumber;
-                        $where = array_map(static fn (string $column): string => $db->quoteName($column) . ' = ' . $db->quote((string) $row[$column]), $primary);
-                        $db->setQuery(
-                            'UPDATE ' . $db->quoteName($table)
-                            . ' SET ' . $db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))
-                            . ' WHERE ' . implode(' AND ', $where),
-                        )->execute();
-                        $rewritten++;
-                    }
+                    throw $e;
                 }
 
                 if ($rewritten > 0) {
@@ -1412,13 +1448,14 @@ class com_alfaInstallerScript extends InstallerScript
 
     /**
      * A visibility rule whose operands name their fields by number: colour.value becomes 7.value when the field keyed
-     * colour is 7, in every group at any depth. An operand that is a number already, or whose key names no field, is
-     * left as it is. For example, {"rules": [{"operand": "colour.value"}, {"match": "any", "rules": [{"operand":
-     * "size.value"}, {"operand": "invoice_differs.value"}]}]} with colour 7 and size 9 gives 7.value, 9.value and
-     * invoice_differs.value.
+     * colour is 7, in every group at any depth. The field part of an operand is looked up among the keys as it is
+     * written, never judged by its shape: 2026.value becomes 2.value when the field keyed 2026 is 2. An operand whose
+     * field part is no key of the family is left as it is. For example, {"rules": [{"operand": "colour.value"},
+     * {"match": "any", "rules": [{"operand": "2026.value"}, {"operand": "invoice_differs.value"}]}]} with colour 7 and
+     * 2026 2 gives 7.value, 2.value and invoice_differs.value.
      *
-     * @param   array               $node  The rule, or a group of it.
-     * @param   array<string, int>  $ids   The family's fields: key => number.
+     * @param   array                  $node  The rule, or a group of it.
+     * @param   array<array-key, int>  $ids   The family's fields: key => number (a key of digits is held as an int).
      *
      * @return  array The rule with its operands by number.
      * @since   2.3.0
@@ -1442,7 +1479,7 @@ class com_alfaInstallerScript extends InstallerScript
 
             [$field, $facet] = explode('.', (string) ($child['operand'] ?? ''), 2) + [1 => 'value'];
 
-            if (!ctype_digit($field) && isset($ids[$field])) {
+            if ($field !== '' && isset($ids[$field])) {
                 $node['rules'][$index]['operand'] = $ids[$field] . '.' . $facet;
             }
         }
@@ -1869,6 +1906,11 @@ class com_alfaInstallerScript extends InstallerScript
                         continue;
                     }
 
+                    // The plugin holds no data (no table, no file outside its folder): its uninstall is this update's
+                    // own, so the shop is not told that its data stays, nor sent to Clear Data for it. The gate's method
+                    // is one every published release has, as the gate this request loaded may be the one installed.
+                    self::loadInstallerGate();
+                    \Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate::clearedBeforeRemoval(keys: ['plg_' . $group . '_' . $element]);
                     $installer = new Installer();
                     $installer->setDatabase($db);
 
@@ -3785,14 +3827,14 @@ class com_alfaInstallerScript extends InstallerScript
             if ($owed > 0) {
                 Factory::getApplication()->enqueueMessage($this->installerText(
                     key:      'COM_ALFA_INSTALL_SEARCH_WORDS_BUILD',
-                    fallback: 'Alfa Commerce %1$s builds the shop\'s search index in the background: the search words of %2$d products (Tools &gt; The shop\'s search index shows how far it is). Until it is complete, a storefront search reads the products not indexed yet directly, up to %3$d of them, and says so when more are waiting.',
+                    fallback: 'Alfa Commerce %1$s builds the shop\'s search index in the background: the search words of %2$d products (Tools > The shop\'s search index shows how far it is). Until it is complete, a storefront search reads the products not indexed yet directly, up to %3$d of them, and says so when more are waiting.',
                     values:   [$this->packageVersion, $owed, $index::LIVE_ITEMS],
                 ));
             }
         } catch (\Throwable $e) {
             Factory::getApplication()->enqueueMessage($this->installerText(
                 key:      'COM_ALFA_INSTALL_SEARCH_WORDS_FAILED',
-                fallback: 'Alfa Commerce %1$s could not begin the shop\'s search index: %2$s Its background job begins it within the hour; Tools &gt; The shop\'s search index begins it now.',
+                fallback: 'Alfa Commerce %1$s could not begin the shop\'s search index: %2$s Its background job begins it within the hour; Tools > The shop\'s search index begins it now.',
                 values:   [$this->packageVersion, $e->getMessage()],
             ), 'warning');
         }
@@ -3810,8 +3852,13 @@ class com_alfaInstallerScript extends InstallerScript
      *   Tools > Rebuild catalogue projections for the progress.
      * - While the flag and the previous index are there, every run marks and enqueues again (both idempotent), so a run
      *   that stopped after the rename or before the marks resumes the build.
-     * - Once the switch is recorded, the next update drops the previous index and the columns of the sets only it read;
-     *   never on the flag's absence alone.
+     * - The previous index and the sets' prepared_at are not dropped by the update that keeps them: until the build
+     *   switches, after this installation and in the background, the storefront's product list reads them
+     *   (ItemsModel::applyPreviousPriceIndexJoin(), the previous index; PriceIndexSyncService::readableSetKey() and
+     *   slotSetJoin(), the sets it prepared). Nor at the switch: a request holds whether the build is running for its
+     *   whole length (PriceIndexSyncService::isBuilding()), so one that began before the switch still reads them after
+     *   it. Once the switch is recorded, the next update drops both; never on the flag's absence alone. The sets'
+     *   other columns of the previous index, read by nothing, go with this update ({@see self::LEFTOVER_COLUMNS}).
      * A failure is said, never a failed install: the step runs again with the next installation.
      *
      * @param   string  $type  install or update.
@@ -3905,27 +3952,17 @@ class com_alfaInstallerScript extends InstallerScript
                 return;
             }
 
-            // After the switch, the next update drops the previous index and the sets' columns only it read.
+            // After the switch, the next update drops the previous index and the sets' prepared_at its readers read.
             if ($type === 'update' && $hasPrevious && $switched && $service::buildStartedAt() === null) {
                 $db->setQuery('DROP TABLE ' . $db->quoteName($previous))->execute();
                 $sets = $db->replacePrefix('#__alfa_price_group_sets');
-                $present = array_map('strval', $db->setQuery(
-                    'SELECT ' . $db->quoteName('COLUMN_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS') . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
-                    . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($sets),
-                )->loadColumn() ?: []);
-                $drop = array_values(array_intersect(['requested_at', 'prepared_at', 'prepared_through', 'left_out'], $present));
+                $hasPrepared = (bool) $db->setQuery(
+                    'SELECT 1 FROM ' . $db->quoteName('information_schema.COLUMNS') . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                    . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($sets) . ' AND ' . $db->quoteName('COLUMN_NAME') . ' = ' . $db->quote('prepared_at'),
+                )->loadResult();
 
-                if ($drop !== []) {
-                    $hasKey = (bool) $db->setQuery(
-                        'SELECT 1 FROM ' . $db->quoteName('information_schema.STATISTICS') . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
-                        . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($sets) . ' AND ' . $db->quoteName('INDEX_NAME') . ' = ' . $db->quote('idx_requested'),
-                    )->loadResult();
-
-                    if ($hasKey) {
-                        $db->setQuery('ALTER TABLE ' . $db->quoteName($sets) . ' DROP KEY ' . $db->quoteName('idx_requested'))->execute();
-                    }
-
-                    $db->setQuery('ALTER TABLE ' . $db->quoteName($sets) . ' ' . implode(', ', array_map(static fn (string $column): string => 'DROP COLUMN ' . $db->quoteName($column), $drop)))->execute();
+                if ($hasPrepared) {
+                    $db->setQuery('ALTER TABLE ' . $db->quoteName($sets) . ' DROP COLUMN ' . $db->quoteName('prepared_at'))->execute();
                 }
 
                 self::maintenanceLog(

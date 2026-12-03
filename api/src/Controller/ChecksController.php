@@ -14,13 +14,8 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
-use Alfa\Component\Alfa\Administrator\Helper\Models;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
-use Alfa\Component\Alfa\Administrator\Model\PriceauditModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
-use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CartRetentionJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
@@ -32,9 +27,8 @@ use Throwable;
 
 /**
  * The background checks staff ask for now, each by the code its button runs and asking what it asks: the orders list's
- * Recheck reconciliation, the carts list's Purge, and the price check's Check again with the check's stored result.
- * Each ask queues its job, or joins the one that waits or runs, due now (TaskStaff::askNow()), and answers 202 with the
- * task (Location names it, GET v1/alfa/tasks/{id} follows it).
+ * Recheck reconciliation and the carts list's Purge. Each ask queues its job, or joins the one that waits or runs, due
+ * now (TaskStaff::askNow()), and answers 202 with the task (Location names it, GET v1/alfa/tasks/{id} follows it).
  *
  * @since  2.3.0
  */
@@ -59,8 +53,7 @@ class ChecksController extends ApiController
     protected $default_view = 'tasks';
 
     /**
-     * What each task asks, as its button: the reconciliation check Orders: View, the purge Carts: Delete, the price
-     * check and its result Super User (core.admin).
+     * What each task asks, as its button: the reconciliation check Orders: View, the purge Carts: Delete.
      *
      * @param string $task The task.
      *
@@ -71,7 +64,6 @@ class ChecksController extends ApiController
         return match ($task) {
             'reconciliation' => ApiTaskAccess::asks(AlfaHelper::permissionName(section: 'orders', action: 'view')),
             'purgeCarts' => ApiTaskAccess::asks(AlfaHelper::permissionName(section: 'carts', action: 'delete')),
-            'priceAudit', 'priceAuditReport' => ApiTaskAccess::asks('core.admin'),
             default => null,
         };
     }
@@ -100,72 +92,6 @@ class ChecksController extends ApiController
     public function purgeCarts()
     {
         return $this->askNow(enqueue: static fn (): Enqueued => CartRetentionJob::enqueue(), label: 'COM_ALFA_TASKS_HANDLER_CART_RETENTION');
-    }
-
-    /**
-     * POST v1/alfa/priceaudit/check: the price check's Check again. GET v1/alfa/priceaudit reads its result once the
-     * task is done.
-     *
-     * @return static
-     *
-     * @since  2.3.0
-     */
-    public function priceAudit()
-    {
-        return $this->askNow(enqueue: static fn (): Enqueued => PriceAuditJob::enqueue(), label: 'COM_ALFA_TASKS_HANDLER_PRICE_AUDIT');
-    }
-
-    /**
-     * GET v1/alfa/priceaudit[?section=&limitstart=&limit=]: the price check page, the stored result of the check's last
-     * complete run (PriceauditModel, the page's). Where the check stands: state (never, running, complete, stale,
-     * failed), finished_at, the count of each section, stale_since, the job running (its task), the failure of the
-     * last run, next_run_at and scheduled; then each section's findings, a page of rows (each product by id, name and
-     * sku, each rule by id and name) with its total, start and limit. Every section gives its first page; the section
-     * named gives the page limitstart asks. limit is the page's rows, the site's list limit by default.
-     *
-     * @return static
-     *
-     * @throws Save 400 for a section that is not one of the check's.
-     *
-     * @since  2.3.0
-     */
-    public function priceAuditReport()
-    {
-        $section = (string) RequestScalar::read($this->input, 'section', '', 'cmd');
-
-        if ($section !== '' && !\in_array($section, PriceAudit::SECTIONS, true)) {
-            throw new Save('section: one of ' . implode(', ', PriceAudit::SECTIONS) . '.', 400);
-        }
-
-        $model = Models::of($this->getModel('Priceaudit', 'Administrator', ['ignore_request' => true]), PriceauditModel::class);
-        $status = $model->getStatus();
-        $limit = max(1, (int) RequestScalar::read($this->input, 'limit', (int) $this->app->get('list_limit', 20), 'int'));
-        $start = max(0, (int) RequestScalar::read($this->input, 'limitstart', 0, 'int'));
-        $summary = \is_array($status['summary'] ?? null) ? $status['summary'] : null;
-        $sections = [];
-
-        if ($summary !== null) {
-            foreach (PriceAudit::SECTIONS as $key) {
-                $sections[$key] = $model->getPage(section: $key, start: $key === $section ? $start : 0, limit: $limit);
-            }
-        }
-
-        $job = \is_array($status['job'] ?? null) ? $status['job'] : null;
-        // The answer is the check's, not a task's.
-        $this->contentType = 'priceaudit';
-
-        return $this->answer(data: [
-            'id' => 1,
-            'state' => (string) $status['state'],
-            'finished_at' => $summary['finished_at'] ?? null,
-            'counts' => $summary !== null ? PriceAudit::counts(summary: $summary) : null,
-            'stale_since' => $status['stale_since'] ?? null,
-            'job' => $job === null ? null : ['id' => (int) $job['id'], 'state' => (string) $job['state'], 'percent' => (int) $job['percent'], 'task' => TaskDocument::path(id: (int) $job['id'])],
-            'failure' => (string) $status['failure'] !== '' ? (string) $status['failure'] : null,
-            'next_run_at' => $status['next_run_at'] ?? null,
-            'scheduled' => (bool) $status['scheduled'],
-            'sections' => $sections,
-        ]);
     }
 
     /**

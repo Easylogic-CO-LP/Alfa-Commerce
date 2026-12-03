@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Language\Text;
@@ -48,7 +49,7 @@ class SectiontrialField extends FormField
      */
     protected function getInput()
     {
-        Factory::getApplication()->getDocument()->getWebAssetManager()->useScript('com_alfa.section-trial');
+        WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()->useScript('com_alfa.section-trial');
         Text::script('COM_ALFA_PAGESECTION_TRIAL_FAILED');
 
         return LayoutHelper::render('pagesection.try', [

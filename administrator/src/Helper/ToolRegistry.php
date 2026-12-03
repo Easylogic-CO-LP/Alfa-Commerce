@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Tools\CoreToolProvider;
 use InvalidArgumentException;
 use Joomla\CMS\Log\Log;
+use Joomla\Input\Input;
 use RuntimeException;
 
 /**
@@ -394,6 +395,126 @@ final class ToolRegistry
     public static function mutates(string $actionId, string $ownerHint = ''): bool
     {
         return self::resolve($actionId, $ownerHint)->mutates ?? true;
+    }
+
+    /**
+     * Why this request may not run the action, or null when it may: a state-changing action is held to a POST with a
+     * one-time key, as an order's plugin action is ({@see ActionRegistry::refuseUnsafeRequest()}).
+     *
+     * EVERY REQUEST OF SUCH AN ACTION IS HELD TO IT, a plan and each chunk included: the Tools script presents a fresh
+     * key each time, as a REST client does, so a replayed request runs nothing twice. A read-only action is not asked,
+     * and an action nobody declares is held to it as well.
+     *
+     * @param string $actionId The action.
+     * @param string $ownerHint The `group/name` the caller sent back, or ''.
+     * @param Input $input The request, its one-time key under `once`.
+     *
+     * @since  2.3.0
+     */
+    public static function refusalOf(string $actionId, string $ownerHint, Input $input): ?string
+    {
+        return ActionRegistry::refuseUnsafeRequest(mutating: self::mutates(actionId: $actionId, ownerHint: $ownerHint), input: $input);
+    }
+
+    /**
+     * Run an action that completes within one request.
+     *
+     * @param string $actionId The action.
+     * @param array<string, mixed> $data Untrusted client payload.
+     * @param string $ownerHint Untrusted `group/name` from the caller.
+     *
+     * @return array{message: string, refresh: bool} What it said, and whether the page showing it should reload.
+     *
+     * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
+     *
+     * @since  2.3.0
+     */
+    public static function run(string $actionId, array $data = [], string $ownerHint = ''): array
+    {
+        $event = self::answered(event: self::execute(actionId: $actionId, data: $data, ownerHint: $ownerHint));
+
+        return ['message' => $event->getMessage(), 'refresh' => $event->getRefresh()];
+    }
+
+    /**
+     * Ask a chunked action how much work it has. An action that declares no total is one unit, so a tool that does not
+     * know its size still drives a progress bar to its end instead of dividing by zero. An action that queued a job
+     * names it, with its progress page: the job does the work, followed there.
+     *
+     * @param string $actionId The action.
+     * @param array<string, mixed> $data Untrusted client payload.
+     * @param string $ownerHint Untrusted `group/name` from the caller.
+     *
+     * @return array{total: int, job: int, location: string, message: string} The units of work, the job queued or
+     *                                                                        joined (0 for none), its progress page
+     *                                                                        ('' for none) and what the action said.
+     *
+     * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
+     *
+     * @since  2.3.0
+     */
+    public static function plan(string $actionId, array $data = [], string $ownerHint = ''): array
+    {
+        $event = self::answered(event: self::execute(actionId: $actionId, planning: true, data: $data, ownerHint: $ownerHint));
+
+        return ['total' => $event->getTotal() ?? 1, 'job' => $event->getJob(), 'location' => $event->getLocation(), 'message' => $event->getMessage()];
+    }
+
+    /**
+     * Advance a chunked action by one step from where the last one stopped.
+     *
+     * No cursor back means the action considers itself finished, and ONLY that. The handler is the authority on its
+     * own completion; second-guessing it with `next >= total` ended a rebuild early whenever the catalogue grew
+     * mid-walk (the frozen total was reached while enumeration still had records), so the final reconcile-and-activate
+     * step silently never ran. The total is for the progress bar; the cursor is for control flow. Never cross them.
+     *
+     * @param string $actionId The action.
+     * @param int $offset Units already processed; 0 on the first step.
+     * @param array<string, mixed> $data Untrusted client payload.
+     * @param string $ownerHint Untrusted `group/name` from the caller.
+     *
+     * @return array{processed: int, next: int, total: int, done: bool, message: string, refresh: bool} The units this
+     *         step processed, where the next starts, the total, whether the action is finished, what it said, and
+     *         whether the page showing it should reload.
+     *
+     * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
+     *
+     * @since  2.3.0
+     */
+    public static function step(string $actionId, int $offset, array $data = [], string $ownerHint = ''): array
+    {
+        $offset = max(0, $offset);
+        $event = self::answered(event: self::execute(actionId: $actionId, offset: $offset, data: $data, ownerHint: $ownerHint));
+        $total = $event->getTotal() ?? 0;
+        $next = $event->getNextOffset();
+
+        return [
+            'processed' => max(0, ($next ?? $total) - $offset),
+            'next' => $next ?? $total,
+            'total' => $total,
+            'done' => $next === null,
+            'message' => $event->getMessage(),
+            'refresh' => $event->getRefresh(),
+        ];
+    }
+
+    /**
+     * The answered event, or its failure as a refusal: a tool reporting "could not reach the search server" is a normal
+     * outcome its caller reads, said by the tool itself.
+     *
+     * @param ExecuteToolActionEvent $event The answered event.
+     *
+     * @throws RuntimeException When the action answered a failure (409).
+     *
+     * @since  2.3.0
+     */
+    private static function answered(ExecuteToolActionEvent $event): ExecuteToolActionEvent
+    {
+        if ($event->getError() !== '') {
+            throw new RuntimeException($event->getError(), 409);
+        }
+
+        return $event;
     }
 
     /**

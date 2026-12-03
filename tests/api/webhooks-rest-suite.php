@@ -321,14 +321,15 @@ try {
             $waiting => [OutboundTopics::ORDER_STATUS, OutboundDelivery::STATE_PENDING, true], $given => [OutboundTopics::ORDER_STATUS, OutboundDelivery::STATE_DEAD, true],
         ]]);
     $attention = $ask('GET', 'v1/alfa/webhooks/' . $id . '/deliveries?filter[work]=attention');
-    check('[WH8] filter[work] narrows them; an unknown one answers 400', [
+    check('[WH8] filter[work] narrows them; an unknown one answers 400, and so does a sort the list does not offer', [
         array_map(static fn (array $one): int => (int) $one['id'], (array) ($attention['json']['data'] ?? [])), $ask('GET', 'v1/alfa/webhooks/' . $id . '/deliveries?filter[work]=lost')['status'],
-    ], [[$stock, $given], 400]);
+        $ask('GET', 'v1/alfa/webhooks/' . $id . '/deliveries?list[ordering]=topic')['status'],
+    ], [[$stock, $given], 400, 400]);
     $one = $ask('GET', 'v1/alfa/webhooks/' . $id . '/deliveries/' . $sent);
     $missing = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName(OutboundFeed::DELIVERIES))->loadResult() + 1000;
     check('[WH8] ★ one change read by its id, with what was sent; a change of no such id 404', [$one['status'], $attributes($one)['subject_id'] ?? null,
-        $attributes($one)['sent']['topic'] ?? null, $attributes($one)['webhook_id'] ?? null, $ask('GET', 'v1/alfa/webhooks/' . $id . '/deliveries/' . $missing)['status']],
-        [200, $order + 2, OutboundTopics::ORDER_CREATED, $id, 404]);
+        $attributes($one)['sent']['topic'] ?? null, $attributes($one)['consumer_id'] ?? null, $attributes($one)['consumer_kind'] ?? null, $ask('GET', 'v1/alfa/webhooks/' . $id . '/deliveries/' . $missing)['status']],
+        [200, $order + 2, OutboundTopics::ORDER_CREATED, $id, OutboundConsumers::KIND_WEBHOOK, 404]);
 
     // [WH9]
     $back = $ask('POST', 'v1/alfa/webhooks/' . $id . '/deliveries/' . $given . '/retry');
