@@ -16,7 +16,7 @@
  *        the required steps not done; the job's own result is the counts and a sentence;
  *   SU5  ★ the checklist read is the kept rows: counted, ordered by priority, dated by the run that kept them;
  *   SU6  ★ ignoring a step and showing it again change the checklist read at once and keep nothing new: the kept run
- *        is the same;
+ *        is the same (the step a recommended one of the run's own, not done, listed while SU6 runs);
  *   SU7  ★ out of date after a change marked; the card says where the kept checklist stands, and says it is checking
  *        (data-checking) while a run is owed;
  *   SU8  ★ the notification follows the kept checklist: raised with required steps missing, cleared without;
@@ -268,33 +268,52 @@ try {
 
     // ── SU6 ───────────────────────────────────────────────────────────────────
     echo "SU6 ignore and show again\n";
-    $candidate = null;
+    // A step of the run's own, listed while SU6 runs: recommended, so it can be ignored, and not done. The job keeps it
+    // with the shop's steps (a run in this process, inside the transaction); then it is ignored and shown again.
+    $ignorable = static function (CollectSetupChecksEvent $event): void {
+        $event->add('alfa.suite', 'suite.ignorable', 'COM_ALFA_SETUP_CHECK_MENU_LABEL')
+            ->tier(SetupCheck::TIER_RECOMMENDED)
+            ->reason('COM_ALFA_SETUP_CHECK_MENU_REASON')
+            ->probe(static fn (): bool => false);
+    };
+    $app->getDispatcher()->addListener(CollectSetupChecksEvent::NAME, $ignorable);
 
-    foreach ($read['checks'] as $row) {
-        if (!empty($row['ignorable']) && $row['state'] !== SetupCheck::STATE_PASS) {
-            $candidate = $row;
+    try {
+        $run = new JobRun(id: 0, handler: SetupChecklistJob::NAME, scopeKey: SetupChecklistJob::NAME, payload: [], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite');
+        $chunks = 0;
 
-            break;
+        do {
+            $chunk = $job->chunk($run, 3);
+            $chunks++;
+            $run = $run->at(checkpoint: $chunk->checkpoint, doneUnits: $run->doneUnits + $chunk->units, totalUnits: $run->totalUnits);
+        } while (!$chunk->finished && $chunks < 1000);
+
+        $summary = $store->summary();
+        $read = SetupHelper::status();
+        $candidate = null;
+
+        foreach ($read['checks'] as $row) {
+            if ($row['owner_group'] === 'alfa' && $row['owner_name'] === 'suite' && $row['id'] === 'suite.ignorable') {
+                $candidate = $row;
+            }
         }
-    }
 
-    if ($candidate === null) {
-        echo "  skip  SU6: the shop has no step to ignore (every optional and recommended step is done)\n";
-    } else {
-        $owner = $candidate['owner_group'] . '.' . $candidate['owner_name'];
-        $ignored = SetupHelper::ignore(owner: $owner, checkId: (string) $candidate['id']);
+        $check('SU6 the run\'s own step is kept, can be ignored and is not done', [$candidate !== null, !empty($candidate['ignorable']), ($candidate['state'] ?? null) !== SetupCheck::STATE_PASS, !empty($candidate['ignored'])], [true, true, true, false]);
+        $ignored = SetupHelper::ignore(owner: 'alfa.suite', checkId: 'suite.ignorable');
         $after = SetupHelper::status();
         $flag = null;
 
         foreach ($after['checks'] as $row) {
-            if ($row['id'] === $candidate['id'] && $row['owner_name'] === $candidate['owner_name']) {
+            if ($row['owner_name'] === 'suite' && $row['id'] === 'suite.ignorable') {
                 $flag = $row['ignored'];
             }
         }
 
         $check('SU6 ★ an ignored step is read ignored at once, counted apart, nothing judged again', [$ignored['ok'], $flag, $after['counts']['ignored'], (string) ($store->summary()['run'] ?? '')], [true, true, $read['counts']['ignored'] + 1, (string) $summary['run']]);
-        SetupHelper::showAgain(owner: $owner, checkId: (string) $candidate['id']);
+        SetupHelper::showAgain(owner: 'alfa.suite', checkId: 'suite.ignorable');
         $check('SU6 ★ shown again, back in its tier', SetupHelper::status()['counts'], $read['counts']);
+    } finally {
+        $app->getDispatcher()->removeListener(CollectSetupChecksEvent::NAME, $ignorable);
     }
 
     // ── SU7 ───────────────────────────────────────────────────────────────────

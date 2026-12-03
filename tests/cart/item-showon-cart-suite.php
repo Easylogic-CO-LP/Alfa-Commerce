@@ -74,6 +74,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -142,6 +143,8 @@ $before = $census();
 // names. Every write of the run is inside the fixture transaction and rolled back with what it owed; the teardown
 // withdraws those owed since then all the same, and the census proves none is left (DelayedRuns).
 $since = DelayedRuns::since(db: $db);
+// The run's orders, for the census: the fixture transaction rolls them back with the tasks they owed.
+$runOrders = [];
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'SC' . $run);
 // Registered after the fixtures' own teardown, so at shutdown it runs after it, outside any transaction.
@@ -360,6 +363,7 @@ try {
     $freezeLine = \Closure::bind(static fn (OrderPlacement $o, object $l): array => $o->freezeLineFromCartItem($l), null, OrderPlacement::class);
     $freezeFields = \Closure::bind(static fn (OrderPlacement $o, array $ids, int $orderId) => $o->freezeCartLineExtras($ids, $orderId), null, OrderPlacement::class);
     $order = $fx->order([['item_id' => $itemId, 'combination_id' => null, 'quantity' => 1]]);
+    $runOrders[] = (int) $order['order_id'];
     $frozen = $freezeLine($placement, $line);
     $freezeFields($placement, $order['line_ids'], (int) $order['order_id']);
     $orderFields = array_map('intval', $db->setQuery(
@@ -402,6 +406,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
 check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nitem showon cart: {$pass} passed, {$fail} failed\n";

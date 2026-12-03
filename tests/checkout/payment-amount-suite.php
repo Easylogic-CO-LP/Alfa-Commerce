@@ -52,6 +52,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInter
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -4308,6 +4309,7 @@ foreach ($end as $table => $count) {
 
 check('the suite destroyed nothing that was there before it', $destroyed, []);
 check('the suite left nothing behind', $leftBehind, []);
+check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders'] ?? []), []);
 check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 // Added 2026-10-01 (unit P-W3 fix pass; review F2): the census above counts

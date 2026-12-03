@@ -17,7 +17,9 @@
  *          guest group stays refused to him with Hidden (it is not refused to the guest), and opens with Shown.
  *   [UC3]  ★ the products list (the listing's model, no category, the run's manufacturer): with Hidden the control, the
  *          one also in a published category and the one in no category; with Shown all of them.
- *   [UC4]  ★ the search (the listing's model searching the run's word): the same, as the list.
+ *   [UC4]  ★ the search (the listing's model searching the run's word): the same, as the list. It answers from the
+ *          shop's own word index, chosen in the request's Options (an installed engine holds none of the run's rows),
+ *          the run's products' words written inside the fixture transaction.
  *   [UC5]  ★ a module (the catalogue module's products tab of the run's manufacturer): the same, as the list.
  *   [UC6]  the Spotlight codes of a text ({aitem ID}, {acategory all show=products}) follow the list too: proved by
  *          Alfa Commerce Spotlight's own suite, since the core draws no such code.
@@ -46,6 +48,7 @@
  * group list Public, and an unpublished one in P; each priced 10; a guest cart holding a line of the control, of the
  * one only in X and of the unpublished one. All written inside the fixture transaction and rolled back. Nothing
  * survives the run and no shop stock is read or moved. The choice is set in the request's Options only, never saved.
+ * The search words of the run's products are written by the shop's own word index inside the same transaction.
  * The visitor is a guest, with the guest group, but for [UC2]'s editor. The categories' cache is not used while the
  * run's categories are read (they are rolled back).
  *
@@ -73,7 +76,10 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchIntent;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndexProjection;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Api\Model\CatalogitemModel;
 use Alfa\Component\Alfa\Api\Model\CatalogitemsModel;
@@ -181,7 +187,7 @@ $input->set('id', 1);
 
 $params = ComponentHelper::getParams('com_alfa');
 $option = CatalogAccessPolicy::CATEGORY_RULE_OPTION;
-$kept = ['cache_categories' => $params->get('cache_categories'), $option => $params->get($option)];
+$kept = ['cache_categories' => $params->get('cache_categories'), $option => $params->get($option), 'search_engine' => $params->get('search_engine')];
 
 /** The choice, in the request's Options only; nothing remembered from the other one. */
 $choose = static function (string $choice) use ($params, $option): void {
@@ -252,6 +258,16 @@ try {
     }
 
     CategoryHelper::clearCache();
+
+    // [UC4] The search answers from the shop's own word index, chosen in the request's Options: an installed engine
+    // holds none of the run's rows. The run's products' words are written here, inside the fixture transaction.
+    $params->set('search_engine', '');
+    (new WordIndexProjection())->syncItemsOrFail([$control, $only, $both, $under, $none, $guestOnly, $draft]);
+    WordIndex::forget();
+    check('[UC4] the search answers from the shop\'s own word index, which holds the run\'s products', [
+        SearchEngineRegistry::shared()->active(),
+        (int) $db->setQuery('SELECT COUNT(DISTINCT item_id) FROM ' . $db->quoteName('#__alfa_search_words') . ' WHERE item_id IN (' . implode(',', [$control, $only, $both, $under, $none, $guestOnly, $draft]) . ')')->loadResult(),
+    ], [null, 7]);
 
     $all = [$control, $only, $both, $under, $none, $guestOnly];
     $shownByHidden = [$control, $both, $none, $guestOnly];
@@ -427,12 +443,7 @@ try {
 
         // [UC4] The search.
         $found = $ofRun(array_keys($listed(['filter.search' => $word, 'search.intent' => SearchIntent::SYSTEM->value])));
-
-        if (!\in_array($control, $found, true)) {
-            echo "  skip [UC4] {$label}: the search did not find the control by the run's word ({$word}); the shop's search index covers it later\n";
-        } else {
-            check("[UC4] ★ {$label}: the search finds the same products as the list", $found, $shown);
-        }
+        check("[UC4] ★ {$label}: the search finds the same products as the list", $found, $shown);
 
         // [UC5] A module.
         check("[UC5] ★ {$label}: the catalogue module's products tab holds the same products as the list", $ofRun(array_map(static fn (object $item): int => (int) $item->id, $catalogue())), $shown);

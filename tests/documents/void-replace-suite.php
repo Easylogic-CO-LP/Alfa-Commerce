@@ -200,6 +200,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNoti
 // (tests/harness/OwnProduct.php), never a shop product.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -8276,6 +8277,7 @@ CHILD;
     }
 
     $check('[TS] no table the sweep names holds a row keyed by an id this run recorded', [$unswept, $orderIds !== [] && $documentIds !== [] && $state['users'] !== [] && $state['profiles'] !== [] && $state['series'] !== [] && $state['groups'] !== []], [[], true]);
+    $check('[TS] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
     $check('[TS] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 } catch (\Throwable $unexpected) {
     $fail++;

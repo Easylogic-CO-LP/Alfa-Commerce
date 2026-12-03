@@ -53,6 +53,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
@@ -146,8 +147,9 @@ register_shutdown_function(static fn () => $api->close());
 // Users deletes as the Super User the requests run as.
 $app->loadIdentity(new User($api->userId));
 
-// The run's rows, removed by id on every exit path.
+// The run's rows, removed by id on every exit path; the run's order is also kept for the census after the teardown.
 $owned = ['user' => 0, 'addresses' => [], 'order' => 0, 'cart' => 0];
+$orders = [];
 $teardown = static function () use (&$owned, $db, $p, $since): void {
     $user = (int) $owned['user'];
 
@@ -178,6 +180,8 @@ $teardown = static function () use (&$owned, $db, $p, $since): void {
     }
 
     if ((int) $owned['order'] > 0) {
+        // The work the order's changes owed after their commit, in any state, goes with the order.
+        OrderTasks::remove(db: $db, orderIds: [(int) $owned['order']]);
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $owned['order'])->execute();
         $owned['order'] = 0;
     }
@@ -219,6 +223,7 @@ try {
     ];
     $db->insertObject('#__alfa_orders', $order, 'id');
     $owned['order'] = (int) $order->id;
+    $orders[] = (int) $order->id;
 
     $cart = (object) [
         'id_customer' => $user, 'id_user_info_delivery' => (int) $home->id, 'id_user_info_invoice' => (int) $home->id,
@@ -348,6 +353,7 @@ if ($busy !== '') {
 }
 
 check('[AD9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[AD9] no task of the run\'s order is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 
 echo "\naccount deletion: {$pass} passed, {$fail} failed\n";
 

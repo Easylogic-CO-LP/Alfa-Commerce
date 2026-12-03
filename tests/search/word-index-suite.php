@@ -23,7 +23,8 @@
  *        (ProjectionManager::reachBefore(), words);
  *   WI7  ★ the storefront finds published products only, the admin's list every state;
  *   WI8  ★ the bound: more products not written than one search reads live (WordIndex::LIVE_ITEMS) make the answer
- *        partial, and the storefront listing's model says so; within the bound it is not partial;
+ *        partial, and the storefront listing's model says so (the shop's own search chosen in the request's Options,
+ *        whatever engine the shop has); within the bound it is not partial;
  *   WI9    relevance: a whole code first, then the name's first word whole, a later word of the name whole, a word the
  *          name's first word only begins;
  *   WI10   a product no longer in the shop loses its words; one unpublished keeps them;
@@ -67,6 +68,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Job\WordIndexJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Joomla\CMS\Application\AdministratorApplication;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -339,9 +341,14 @@ try {
     $check('WI8 ★ the products written are still found', \in_array($greek, $partial['ids'], true), true);
     WordIndex::forget();
 
-    if (SearchEngineRegistry::shared()->active() !== null) {
-        echo "  skip  WI8 listing: an installed search engine answers the storefront here\n";
-    } else {
+    // The storefront listing answers from the shop's own search, chosen in the request's Options only: an installed
+    // engine answers from an index of its own.
+    $options = ComponentHelper::getParams('com_alfa');
+    $engineKept = $options->get('search_engine');
+    $options->set('search_engine', '');
+
+    try {
+        $check('WI8 the listing answers from the shop\'s own search', SearchEngineRegistry::shared()->active(), null);
         $listing = new ItemsModel(['ignore_request' => true]);
         $listing->setState('filter.search', $token);
         $listing->setState('search.intent', SearchIntent::SEARCH->value);
@@ -349,6 +356,8 @@ try {
         $listing->setState('list.start', 0);
         $listing->getItems();
         $check('WI8 ★ the storefront listing\'s model says so', $listing->searchPartial(), true);
+    } finally {
+        $engineKept === null ? $options->remove('search_engine') : $options->set('search_engine', $engineKept);
     }
     $db->setQuery("UPDATE `{$p}alfa_items` SET search_build = {$build} WHERE sku LIKE 'ZQB%' AND search_build = 0")->execute();
     $check('WI8 ★ within the bound again: whole', $storefront($token, $default)['partial'], false);

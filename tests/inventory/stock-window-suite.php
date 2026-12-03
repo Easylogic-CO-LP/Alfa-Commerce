@@ -38,13 +38,15 @@
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables).
  *
- * SW2 to SW6 need exactly one enabled stock location (only then does the grid edit a variant's stock as one figure);
- * with more they are skipped and said, as the combination stock suite's grid arms are. SW9 to SW13 need two: the shop's
- * own, or, beside a shop's one, a second of this run's own.
+ * SW2 to SW6 need exactly one enabled stock location (only then does the grid edit a variant's stock as one figure),
+ * SW9 to SW13 two. The run sets both up in this process's copy of the locations table (harness ProcessSeam): for SW2
+ * to SW6 every enabled location of the shop but one (its default when that is enabled) is disabled there, or one of
+ * the run's own is made on a shop with none; for SW9 to SW13 the shop's are enabled there again, or a second of the
+ * run's own is. A disabled location of the run's own holds a variant's second stock row for SW6. No shop row is
+ * written, and [T1] proves it.
  *
- * Fixtures: products, variants, a disabled location and, on a shop with one, a second enabled location of this run's
- * own (InventoryFixtures), their stock received through the inventory kernel, all written inside the fixture
- * transaction and rolled back.
+ * Fixtures: products and variants (InventoryFixtures), their stock received through the inventory kernel, all written
+ * inside the fixture transaction and rolled back; the locations above.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/inventory/stock-window-suite.php
  *
@@ -83,6 +85,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
@@ -127,7 +130,6 @@ $oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
 
 $pass = 0;
 $fail = 0;
-$skipped = 0;
 
 function check(string $what, $got, $want): void
 {
@@ -142,15 +144,6 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
-
-/** An arm this shop cannot run, said with its reason: never a pass. */
-function skip(string $reason): void
-{
-    global $skipped;
-
-    $skipped++;
-    echo "  SKIP {$reason}\n";
 }
 
 echo "The products list's stock window changes the variants' stock through the stock ledger\n", str_repeat('=', 70), "\n";
@@ -172,6 +165,28 @@ $census = static function () use ($oracle, $p): array {
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
+
+// The locations, in this process's copy of the table: exactly one enabled for SW2 to SW6, the shop's default when it
+// is enabled; the shop's other enabled ones disabled there until SW9, or, on a shop with only one, a second of the
+// run's own kept disabled until then; a disabled one of the run's own for SW6.
+ProcessSeam::engage($db, 'alfa_inventory_locations');
+$location = static fn (string $title, int $state): int => ProcessSeam::insert('alfa_inventory_locations', [
+    'title' => $title . ' ' . $run, 'location_type' => 'physical', 'capabilities' => 'storage,fulfillment', 'kind' => '',
+    'is_default' => 0, 'state' => $state, 'ordering' => 0, 'created' => gmdate('Y-m-d H:i:s'),
+]);
+$shopEnabled = array_map('intval', LocationPolicy::enabledIds(db: $db));
+$shopDefault = (int) $db->setQuery("SELECT id FROM `{$p}alfa_inventory_locations` WHERE is_default = 1 ORDER BY id", 0, 1)->loadResult();
+$single = \in_array($shopDefault, $shopEnabled, true) ? $shopDefault : ($shopEnabled[0] ?? $location('SW one', 1));
+$othersEnabled = array_values(array_diff($shopEnabled, [$single]));
+
+if ($othersEnabled !== []) {
+    ProcessSeam::update('alfa_inventory_locations', ['state' => 0], ['id' => $othersEnabled]);
+}
+
+$second = $othersEnabled === [] ? [$location('SW second', 0)] : $othersEnabled;
+$off = $location('SW off', 0);
+echo '  note enabled stock locations of the shop: ' . \count($shopEnabled) . '; SW2 to SW6 run on #' . $single . ' alone, SW9 to SW13 on it and #' . implode(', #', $second) . "\n";
+
 $fx = new InventoryFixtures(db: $db, token: 'SW' . $run);
 $fx->begin();
 
@@ -215,9 +230,7 @@ try {
     $app->loadIdentity(new User($super));
 
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
-    $enabled = LocationPolicy::enabledIds(db: $db);
-    $single = \count($enabled) === 1 ? (int) $enabled[0] : null;
-    echo '  note enabled stock locations: ' . \count($enabled) . " (SW2 to SW6 need exactly one)\n";
+    check('fixture: exactly one enabled stock location for SW2 to SW6', LocationPolicy::enabledIds(db: $db), [$single]);
 
     /** The window's Save, as its toolbar posts it: item.saveStock on the real controller, with the form's token. */
     $saveStock = static function (int $itemId, array $jform, string $state) use ($app, $factory): array {
@@ -262,94 +275,89 @@ try {
     $vU = $fx->combination(itemId: $item, columns: ['manage_stock' => 0]);
 
     // A product whose variant is held at the enabled location and at a disabled one.
-    $off = $fx->location(title: 'SW off', state: 0);
     $locked = $fx->item(columns: []);
     $vL = $fx->combination(itemId: $locked, columns: ['default_on' => 1]);
 
-    if ($single === null) {
-        skip('SW2 to SW6: this shop has ' . \count($enabled) . ' enabled stock locations, so the grid edits no variant\'s stock as one figure');
-    } else {
-        $fx->receive(itemId: $item, combinationId: $vA, quantity: 10.0, locationId: $single);
-        $fx->receive(itemId: $item, combinationId: $vB, quantity: 4.0, locationId: $single);
-        $fx->receive(itemId: $locked, combinationId: $vL, quantity: 5.0, locationId: $single);
-        $fx->rawStockRow(itemId: $locked, combinationId: $vL, locationId: $off, quantity: 2.0);
+    $fx->receive(itemId: $item, combinationId: $vA, quantity: 10.0, locationId: $single);
+    $fx->receive(itemId: $item, combinationId: $vB, quantity: 4.0, locationId: $single);
+    $fx->receive(itemId: $locked, combinationId: $vL, quantity: 5.0, locationId: $single);
+    $fx->rawStockRow(itemId: $locked, combinationId: $vL, locationId: $off, quantity: 2.0);
 
-        // [SW2] the cells.
-        $window = StockWindow::open(itemId: $item, userId: $super);
-        $variants = $byId($window);
-        $windowA = $cell($window, $variants[$vA], false);
-        $gridA = $cell($window, $variants[$vA], true);
-        $windowU = $cell($window, $variants[$vU], false);
-        $lockedWindow = StockWindow::open(itemId: $locked, userId: $super);
-        $windowL = $cell($lockedWindow, $byId($lockedWindow)[$vL], false);
+    // [SW2] the cells.
+    $window = StockWindow::open(itemId: $item, userId: $super);
+    $variants = $byId($window);
+    $windowA = $cell($window, $variants[$vA], false);
+    $gridA = $cell($window, $variants[$vA], true);
+    $windowU = $cell($window, $variants[$vU], false);
+    $lockedWindow = StockWindow::open(itemId: $locked, userId: $super);
+    $windowL = $cell($lockedWindow, $byId($lockedWindow)[$vL], false);
 
-        check('[SW2] the window of three variants draws the grid\'s cells, editable, with the stock read in its state',
-            [$window->variants, $window->variantCount, $window->editable(), preg_match('/^[0-9a-f]{32}$/', $window->stockState) === 1],
-            [StockWindow::VARIANTS_GRID, 3, true, true]);
-        check('[SW2] ★ a variant\'s cell posts its figure under jform[combination_stock_cells], with the figure it drew as its baseline',
-            [$inputValue($windowA, "jform[combination_stock_cells][{$vA}][stock]"), (bool) preg_match('~type="hidden" name="jform\[combination_stock_cells\]\[' . $vA . '\]\[stock_baseline\]"\s+value="10"~', $windowA)],
-            ['10', true]);
-        check('[SW2] ★ the same cell the product form\'s grid draws: one layout, only the name it posts under differs',
-            str_replace("jform[combinations][{$vA}]", "jform[combination_stock_cells][{$vA}]", $gridA), $windowA);
-        check('[SW2] a variant that does not track stock, and one held at another location, are drawn as in the grid and open nothing',
-            [
-                str_contains($windowU, Text::_('COM_ALFA_COMBI_STOCK_NOT_TRACKED')), str_contains($windowU, 'data-open-edit'),
-                str_contains($windowL, 'quick-adjust is-locked'), str_contains($windowL, 'data-open-edit'), str_contains($windowL, '<input'),
-                str_contains($windowL, htmlspecialchars(Text::_('COM_ALFA_STOCK_WINDOW_CELL_LOCKED_DESC'), ENT_QUOTES, 'UTF-8')),
-            ],
-            [true, false, true, false, false, true]);
+    check('[SW2] the window of three variants draws the grid\'s cells, editable, with the stock read in its state',
+        [$window->variants, $window->variantCount, $window->editable(), preg_match('/^[0-9a-f]{32}$/', $window->stockState) === 1],
+        [StockWindow::VARIANTS_GRID, 3, true, true]);
+    check('[SW2] ★ a variant\'s cell posts its figure under jform[combination_stock_cells], with the figure it drew as its baseline',
+        [$inputValue($windowA, "jform[combination_stock_cells][{$vA}][stock]"), (bool) preg_match('~type="hidden" name="jform\[combination_stock_cells\]\[' . $vA . '\]\[stock_baseline\]"\s+value="10"~', $windowA)],
+        ['10', true]);
+    check('[SW2] ★ the same cell the product form\'s grid draws: one layout, only the name it posts under differs',
+        str_replace("jform[combinations][{$vA}]", "jform[combination_stock_cells][{$vA}]", $gridA), $windowA);
+    check('[SW2] a variant that does not track stock, and one held at another location, are drawn as in the grid and open nothing',
+        [
+            str_contains($windowU, Text::_('COM_ALFA_COMBI_STOCK_NOT_TRACKED')), str_contains($windowU, 'data-open-edit'),
+            str_contains($windowL, 'quick-adjust is-locked'), str_contains($windowL, 'data-open-edit'), str_contains($windowL, '<input'),
+            str_contains($windowL, htmlspecialchars(Text::_('COM_ALFA_STOCK_WINDOW_CELL_LOCKED_DESC'), ENT_QUOTES, 'UTF-8')),
+        ],
+        [true, false, true, false, false, true]);
 
-        // [SW3] Save: A from 10 to 12, B posted back as drawn.
-        $rowsBefore = $variantRows($item);
-        $mark = $lastMove($item);
-        $saved = $saveStock($item, ['combination_stock_cells' => [
-            $vA => ['stock' => '12', 'stock_baseline' => '10'],
-            $vB => ['stock' => '4', 'stock_baseline' => '4'],
-        ]], $window->stockState);
-        check('[SW3] the save is done', [$saved['saved'], $saved['message']], [true, Text::_('COM_ALFA_STOCK_WINDOW_SAVED')]);
-        check('[SW3] ★ one adjustment of +2 on A, by the item save; B, posted back as drawn, moves nothing',
-            $movesAfter($item, $mark), [[$vA, 2.0, 'adjust', 'catalog_edit']]);
-        check('[SW3] ★ the stock records hold the figures: A 12, B 4', [$physical($item, $vA), $physical($item, $vB)], [12.0, 4.0]);
-        check('[SW3] nothing else of the variants changes (SKU, status, default, order, tracking)', $variantRows($item), $rowsBefore);
+    // [SW3] Save: A from 10 to 12, B posted back as drawn.
+    $rowsBefore = $variantRows($item);
+    $mark = $lastMove($item);
+    $saved = $saveStock($item, ['combination_stock_cells' => [
+        $vA => ['stock' => '12', 'stock_baseline' => '10'],
+        $vB => ['stock' => '4', 'stock_baseline' => '4'],
+    ]], $window->stockState);
+    check('[SW3] the save is done', [$saved['saved'], $saved['message']], [true, Text::_('COM_ALFA_STOCK_WINDOW_SAVED')]);
+    check('[SW3] ★ one adjustment of +2 on A, by the item save; B, posted back as drawn, moves nothing',
+        $movesAfter($item, $mark), [[$vA, 2.0, 'adjust', 'catalog_edit']]);
+    check('[SW3] ★ the stock records hold the figures: A 12, B 4', [$physical($item, $vA), $physical($item, $vB)], [12.0, 4.0]);
+    check('[SW3] nothing else of the variants changes (SKU, status, default, order, tracking)', $variantRows($item), $rowsBefore);
 
-        // [SW4] the guard: three units sell while the window is open.
-        $window = StockWindow::open(itemId: $item, userId: $super);
-        $fx->adjust(itemId: $item, combinationId: $vA, quantityDelta: -3.0, locationId: $single);
-        $mark = $lastMove($item);
-        $stale = $saveStock($item, ['combination_stock_cells' => [$vA => ['stock' => '20', 'stock_baseline' => '12']]], $window->stockState);
-        check('[SW4] ★ a save made on stock that moved since the window read it is refused whole, with the window\'s sentence',
-            [$stale['saved'], $stale['message']], [false, Text::_('COM_ALFA_STOCK_WINDOW_CHANGED')]);
-        check('[SW4] ★ nothing moved: the sale stands, A holds 9', [$movesAfter($item, $mark), $physical($item, $vA)], [[], 9.0]);
+    // [SW4] the guard: three units sell while the window is open.
+    $window = StockWindow::open(itemId: $item, userId: $super);
+    $fx->adjust(itemId: $item, combinationId: $vA, quantityDelta: -3.0, locationId: $single);
+    $mark = $lastMove($item);
+    $stale = $saveStock($item, ['combination_stock_cells' => [$vA => ['stock' => '20', 'stock_baseline' => '12']]], $window->stockState);
+    check('[SW4] ★ a save made on stock that moved since the window read it is refused whole, with the window\'s sentence',
+        [$stale['saved'], $stale['message']], [false, Text::_('COM_ALFA_STOCK_WINDOW_CHANGED')]);
+    check('[SW4] ★ nothing moved: the sale stands, A holds 9', [$movesAfter($item, $mark), $physical($item, $vA)], [[], 9.0]);
 
-        // [SW6] the grid's checks.
-        $window = StockWindow::open(itemId: $item, userId: $super);
-        $mark = $lastMove($item);
-        $notNumber = $saveStock($item, ['combination_stock_cells' => [$vB => ['stock' => 'abc', 'stock_baseline' => '4']]], $window->stockState);
-        check('[SW6] a figure that is not a number is refused, nothing moved',
-            [$notNumber['saved'], \in_array(Text::_('COM_ALFA_INLINE_STOCK_INVALID'), $notNumber['queue'], true), $movesAfter($item, $mark)],
-            [false, true, []]);
-        $lockedWindow = StockWindow::open(itemId: $locked, userId: $super);
-        $lockedMark = $lastMove($locked);
-        $ambiguous = $saveStock($locked, ['combination_stock_cells' => [$vL => ['stock' => '9', 'stock_baseline' => '5']]], $lockedWindow->stockState);
-        check('[SW6] a figure for a variant held at several locations is refused, nothing moved',
-            [$ambiguous['saved'], \in_array(Text::sprintf('COM_ALFA_ITEM_STOCK_PLAIN_AMBIGUOUS', 2), $ambiguous['queue'], true), $movesAfter($locked, $lockedMark)],
-            [false, true, []]);
-        $untracked = $saveStock($item, ['combination_stock_cells' => [$vU => ['stock' => '3', 'stock_baseline' => '0']]], $window->stockState);
-        check('[SW6] a figure for a variant that does not track stock is not applied, and the save says so naming it',
-            [$untracked['saved'], $movesAfter($item, $mark), \count(array_filter($untracked['queue'], static fn (string $m): bool => str_contains($m, '#' . $vU))) > 0],
-            [true, [], true]);
+    // [SW6] the grid's checks.
+    $window = StockWindow::open(itemId: $item, userId: $super);
+    $mark = $lastMove($item);
+    $notNumber = $saveStock($item, ['combination_stock_cells' => [$vB => ['stock' => 'abc', 'stock_baseline' => '4']]], $window->stockState);
+    check('[SW6] a figure that is not a number is refused, nothing moved',
+        [$notNumber['saved'], \in_array(Text::_('COM_ALFA_INLINE_STOCK_INVALID'), $notNumber['queue'], true), $movesAfter($item, $mark)],
+        [false, true, []]);
+    $lockedWindow = StockWindow::open(itemId: $locked, userId: $super);
+    $lockedMark = $lastMove($locked);
+    $ambiguous = $saveStock($locked, ['combination_stock_cells' => [$vL => ['stock' => '9', 'stock_baseline' => '5']]], $lockedWindow->stockState);
+    check('[SW6] a figure for a variant held at several locations is refused, nothing moved',
+        [$ambiguous['saved'], \in_array(Text::sprintf('COM_ALFA_ITEM_STOCK_PLAIN_AMBIGUOUS', 2), $ambiguous['queue'], true), $movesAfter($locked, $lockedMark)],
+        [false, true, []]);
+    $untracked = $saveStock($item, ['combination_stock_cells' => [$vU => ['stock' => '3', 'stock_baseline' => '0']]], $window->stockState);
+    check('[SW6] a figure for a variant that does not track stock is not applied, and the save says so naming it',
+        [$untracked['saved'], $movesAfter($item, $mark), \count(array_filter($untracked['queue'], static fn (string $m): bool => str_contains($m, '#' . $vU))) > 0],
+        [true, [], true]);
 
-        // [SW5] another user holds the product.
-        $other = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}users`")->loadResult();
-        $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = {$other}, checked_out_time = UTC_TIMESTAMP() WHERE id = {$item}")->execute();
-        $held = StockWindow::open(itemId: $item, userId: $super);
-        $mark = $lastMove($item);
-        $refused = $saveStock($item, ['combination_stock_cells' => [$vA => ['stock' => '1', 'stock_baseline' => '9']]], $held->stockState);
-        check('[SW5] ★ the window says who holds the product and is read only', [$held->heldBy, $held->editable()], [$other, false]);
-        check('[SW5] ★ its save is refused with the list\'s locked sentence, nothing moved',
-            [$refused['saved'], $refused['message'], $movesAfter($item, $mark), $physical($item, $vA)],
-            [false, Text::_('COM_ALFA_INLINE_LOCKED'), [], 9.0]);
-    }
+    // [SW5] another user holds the product.
+    $other = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}users`")->loadResult();
+    $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = {$other}, checked_out_time = UTC_TIMESTAMP() WHERE id = {$item}")->execute();
+    $held = StockWindow::open(itemId: $item, userId: $super);
+    $mark = $lastMove($item);
+    $refused = $saveStock($item, ['combination_stock_cells' => [$vA => ['stock' => '1', 'stock_baseline' => '9']]], $held->stockState);
+    check('[SW5] ★ the window says who holds the product and is read only', [$held->heldBy, $held->editable()], [$other, false]);
+    check('[SW5] ★ its save is refused with the list\'s locked sentence, nothing moved',
+        [$refused['saved'], $refused['message'], $movesAfter($item, $mark), $physical($item, $vA)],
+        [false, Text::_('COM_ALFA_INLINE_LOCKED'), [], 9.0]);
 
     // [SW1] the list's Stock cell of the product with variants, from its row as stored now.
     $listed = ItemListCells::stock(itemId: $item, canEdit: true);
@@ -376,9 +384,7 @@ try {
         $first = $first ?: $id;
     }
 
-    if ($single !== null) {
-        $fx->receive(itemId: $many, combinationId: $first, quantity: 3.0, locationId: $single);
-    }
+    $fx->receive(itemId: $many, combinationId: $first, quantity: 3.0, locationId: $single);
 
     $listWindow = StockWindow::open(itemId: $many, userId: $super);
     check('[SW7] the bounds: 100 cells edited (variants times locations), 100 variants listed past them', [StockWindow::CELLS, StockWindow::LISTED_VARIANTS], [100, 100]);
@@ -387,128 +393,122 @@ try {
         [StockWindow::VARIANTS_LIST, StockWindow::LISTED_VARIANTS, StockWindow::LISTED_VARIANTS + 1]);
     check('[SW7] each listed with its stock on hand, or as not tracking it',
         [$listWindow->onHand($byId($listWindow)[$first]), $listWindow->onHand($listWindow->combinations[\count($listWindow->combinations) - 1])],
-        [$single !== null ? '3' : '0', '']);
+        ['3', '']);
 
-    // [SW9] to [SW13] a shop with several enabled locations: the shop's own, or a second of this run's beside its one.
-    $locationsNow = LocationPolicy::enabledIds(db: $db);
+    // [SW9] to [SW13] a shop with several enabled locations: the shop's own enabled again in the copy, or a second of
+    // this run's beside its one.
+    ProcessSeam::update('alfa_inventory_locations', ['state' => 1], ['id' => $second]);
+    $locationsNow = array_map('intval', LocationPolicy::enabledIds(db: $db));
+    check('fixture: SW9 to SW13 have two enabled stock locations or more', [\count($locationsNow) >= 2, \in_array($single, $locationsNow, true)], [true, true]);
 
-    if (\count($locationsNow) === 1) {
-        $fx->location(title: 'SW second', state: 1);
-        $locationsNow = LocationPolicy::enabledIds(db: $db);
-    }
+    [$locA, $locB] = [(int) $locationsNow[0], (int) $locationsNow[1]];
+    $multi = $fx->item(columns: []);
+    $mA = $fx->combination(itemId: $multi, columns: ['default_on' => 1]);
+    $mB = $fx->combination(itemId: $multi, columns: []);
+    $fx->receive(itemId: $multi, combinationId: $mA, quantity: 5.0, locationId: $locA);
+    $fx->receive(itemId: $multi, combinationId: $mA, quantity: 3.0, locationId: $locB);
+    $fx->receive(itemId: $multi, combinationId: $mB, quantity: 2.0, locationId: $locA);
 
-    if (\count($locationsNow) < 2) {
-        skip('SW9 to SW13: this shop has no enabled stock location');
-    } else {
-        [$locA, $locB] = [(int) $locationsNow[0], (int) $locationsNow[1]];
-        $multi = $fx->item(columns: []);
-        $mA = $fx->combination(itemId: $multi, columns: ['default_on' => 1]);
-        $mB = $fx->combination(itemId: $multi, columns: []);
-        $fx->receive(itemId: $multi, combinationId: $mA, quantity: 5.0, locationId: $locA);
-        $fx->receive(itemId: $multi, combinationId: $mA, quantity: 3.0, locationId: $locB);
-        $fx->receive(itemId: $multi, combinationId: $mB, quantity: 2.0, locationId: $locA);
+    // [SW9] the window and a cell.
+    $multiWindow = StockWindow::open(itemId: $multi, userId: $super);
+    $columns = array_column($multiWindow->locations, 'id');
+    $cellA = (new FileLayout('combinations.locationstock', $layouts))->render([
+        'locationId' => $locA,
+        'enabled'    => true,
+        'figures'    => $multiWindow->stockByCombination[$mA][$locA] ?? null,
+        'base'       => 'jform[combination_location_stock][' . $mA . ']',
+        'label'      => 'A',
+    ]);
+    check('[SW9] ★ each variant is edited at each location: the enabled locations are the window\'s columns, its cells bounded over them',
+        [$multiWindow->perLocation, \in_array($locA, $columns, true) && \in_array($locB, $columns, true), $multiWindow->variants, $multiWindow->editableVariants],
+        [true, true, StockWindow::VARIANTS_GRID, intdiv(StockWindow::CELLS, \count($multiWindow->locations))]);
+    check('[SW9] a variant\'s figure at a location posts under jform[combination_location_stock] with the figure it drew',
+        [$inputValue($cellA, "jform[combination_location_stock][{$mA}][stock][{$locA}]"), (bool) preg_match('~type="hidden" name="jform\[combination_location_stock\]\[' . $mA . '\]\[stock_baseline\]\[' . $locA . '\]" value="5"~', $cellA)],
+        ['5', true]);
 
-        // [SW9] the window and a cell.
-        $multiWindow = StockWindow::open(itemId: $multi, userId: $super);
-        $columns = array_column($multiWindow->locations, 'id');
-        $cellA = (new FileLayout('combinations.locationstock', $layouts))->render([
-            'locationId' => $locA,
-            'enabled'    => true,
-            'figures'    => $multiWindow->stockByCombination[$mA][$locA] ?? null,
-            'base'       => 'jform[combination_location_stock][' . $mA . ']',
-            'label'      => 'A',
-        ]);
-        check('[SW9] ★ each variant is edited at each location: the enabled locations are the window\'s columns, its cells bounded over them',
-            [$multiWindow->perLocation, \in_array($locA, $columns, true) && \in_array($locB, $columns, true), $multiWindow->variants, $multiWindow->editableVariants],
-            [true, true, StockWindow::VARIANTS_GRID, intdiv(StockWindow::CELLS, \count($multiWindow->locations))]);
-        check('[SW9] a variant\'s figure at a location posts under jform[combination_location_stock] with the figure it drew',
-            [$inputValue($cellA, "jform[combination_location_stock][{$mA}][stock][{$locA}]"), (bool) preg_match('~type="hidden" name="jform\[combination_location_stock\]\[' . $mA . '\]\[stock_baseline\]\[' . $locA . '\]" value="5"~', $cellA)],
-            ['5', true]);
+    // [SW10] A at the first location from 5 to 8; every other figure posted back as drawn.
+    $rowsBefore = $variantRows($multi);
+    $reservedBefore = $reservedOf($multi);
+    $mark = $lastMove($multi);
+    $done = $saveStock($multi, ['combination_location_stock' => [
+        $mA => ['stock' => [$locA => '8', $locB => '3'], 'stock_baseline' => [$locA => '5', $locB => '3']],
+        $mB => ['stock' => [$locA => '2', $locB => '0'], 'stock_baseline' => [$locA => '2', $locB => '0']],
+    ]], $multiWindow->stockState);
+    check('[SW10] the save is done', [$done['saved'], $done['message']], [true, Text::_('COM_ALFA_STOCK_WINDOW_SAVED')]);
+    check('[SW10] ★ one adjustment of +3 for A at that location alone (catalog_edit); the figures posted back as drawn move nothing',
+        $movesAt($multi, $mark), [[$mA, $locA, 3.0, 'adjust', 'catalog_edit']]);
+    check('[SW10] ★ the records hold the figures; the reserved quantities and the variants are as they were',
+        [$atLocation($multi, $mA, $locA), $atLocation($multi, $mA, $locB), $atLocation($multi, $mB, $locA), $reservedOf($multi), $variantRows($multi)],
+        [8.0, 3.0, 2.0, $reservedBefore, $rowsBefore]);
 
-        // [SW10] A at the first location from 5 to 8; every other figure posted back as drawn.
-        $rowsBefore = $variantRows($multi);
-        $reservedBefore = $reservedOf($multi);
-        $mark = $lastMove($multi);
-        $done = $saveStock($multi, ['combination_location_stock' => [
-            $mA => ['stock' => [$locA => '8', $locB => '3'], 'stock_baseline' => [$locA => '5', $locB => '3']],
-            $mB => ['stock' => [$locA => '2', $locB => '0'], 'stock_baseline' => [$locA => '2', $locB => '0']],
-        ]], $multiWindow->stockState);
-        check('[SW10] the save is done', [$done['saved'], $done['message']], [true, Text::_('COM_ALFA_STOCK_WINDOW_SAVED')]);
-        check('[SW10] ★ one adjustment of +3 for A at that location alone (catalog_edit); the figures posted back as drawn move nothing',
-            $movesAt($multi, $mark), [[$mA, $locA, 3.0, 'adjust', 'catalog_edit']]);
-        check('[SW10] ★ the records hold the figures; the reserved quantities and the variants are as they were',
-            [$atLocation($multi, $mA, $locA), $atLocation($multi, $mA, $locB), $atLocation($multi, $mB, $locA), $reservedOf($multi), $variantRows($multi)],
-            [8.0, 3.0, 2.0, $reservedBefore, $rowsBefore]);
+    // A product without variants, 4 and 1 at the two locations: its stock at each, in the same window.
+    $simple = $fx->item(columns: []);
+    $fx->receive(itemId: $simple, combinationId: null, quantity: 4.0, locationId: $locA);
+    $fx->receive(itemId: $simple, combinationId: null, quantity: 1.0, locationId: $locB);
+    $simpleWindow = StockWindow::open(itemId: $simple, userId: $super);
+    $mark = $lastMove($simple);
+    $simpleSaved = $saveStock($simple, [
+        'inventory_stock' => [$locA => '7', $locB => '1'],
+        'inventory_stock_baseline' => [$locA => '4', $locB => '1'],
+    ], $simpleWindow->stockState);
+    $simpleCell = ItemListCells::stock(itemId: $simple, canEdit: true);
+    check('[SW10] ★ a product without variants is changed at each location in the same window, by the product form\'s writer',
+        [$simpleWindow->variants, $simpleWindow->perLocation, $simpleSaved['saved'], $movesAt($simple, $mark), $atLocation($simple, 0, $locA)],
+        [StockWindow::VARIANTS_NONE, true, true, [[0, $locA, 3.0, 'adjust', 'catalog_edit']], 7.0]);
+    check('[SW10] the list\'s cell of such a product opens its window, with no count of variants',
+        [str_contains($simpleCell, 'layout=stock&amp;id=' . $simple . '"'), str_contains($simpleCell, htmlspecialchars(Text::_('COM_ALFA_ITEMS_STOCK_PER_LOCATION_HINT'), ENT_QUOTES, 'UTF-8')), str_contains($simpleCell, '<small')],
+        [true, true, false]);
 
-        // A product without variants, 4 and 1 at the two locations: its stock at each, in the same window.
-        $simple = $fx->item(columns: []);
-        $fx->receive(itemId: $simple, combinationId: null, quantity: 4.0, locationId: $locA);
-        $fx->receive(itemId: $simple, combinationId: null, quantity: 1.0, locationId: $locB);
-        $simpleWindow = StockWindow::open(itemId: $simple, userId: $super);
-        $mark = $lastMove($simple);
-        $simpleSaved = $saveStock($simple, [
-            'inventory_stock' => [$locA => '7', $locB => '1'],
-            'inventory_stock_baseline' => [$locA => '4', $locB => '1'],
-        ], $simpleWindow->stockState);
-        $simpleCell = ItemListCells::stock(itemId: $simple, canEdit: true);
-        check('[SW10] ★ a product without variants is changed at each location in the same window, by the product form\'s writer',
-            [$simpleWindow->variants, $simpleWindow->perLocation, $simpleSaved['saved'], $movesAt($simple, $mark), $atLocation($simple, 0, $locA)],
-            [StockWindow::VARIANTS_NONE, true, true, [[0, $locA, 3.0, 'adjust', 'catalog_edit']], 7.0]);
-        check('[SW10] the list\'s cell of such a product opens its window, with no count of variants',
-            [str_contains($simpleCell, 'layout=stock&amp;id=' . $simple . '"'), str_contains($simpleCell, htmlspecialchars(Text::_('COM_ALFA_ITEMS_STOCK_PER_LOCATION_HINT'), ENT_QUOTES, 'UTF-8')), str_contains($simpleCell, '<small')],
-            [true, true, false]);
+    // [SW11] the guard: B sells one at the first location while the window is open; the save changes A at the second.
+    $multiWindow = StockWindow::open(itemId: $multi, userId: $super);
+    $fx->adjust(itemId: $multi, combinationId: $mB, quantityDelta: -1.0, locationId: $locA);
+    $mark = $lastMove($multi);
+    $stale = $saveStock($multi, ['combination_location_stock' => [
+        $mA => ['stock' => [$locB => '9'], 'stock_baseline' => [$locB => '3']],
+    ]], $multiWindow->stockState);
+    check('[SW11] ★ a save made after the stock moved at another location is refused whole, nothing moved',
+        [$stale['saved'], $stale['message'], $movesAt($multi, $mark), $atLocation($multi, $mA, $locB)],
+        [false, Text::_('COM_ALFA_STOCK_WINDOW_CHANGED'), [], 3.0]);
 
-        // [SW11] the guard: B sells one at the first location while the window is open; the save changes A at the second.
-        $multiWindow = StockWindow::open(itemId: $multi, userId: $super);
-        $fx->adjust(itemId: $multi, combinationId: $mB, quantityDelta: -1.0, locationId: $locA);
-        $mark = $lastMove($multi);
-        $stale = $saveStock($multi, ['combination_location_stock' => [
-            $mA => ['stock' => [$locB => '9'], 'stock_baseline' => [$locB => '3']],
-        ]], $multiWindow->stockState);
-        check('[SW11] ★ a save made after the stock moved at another location is refused whole, nothing moved',
-            [$stale['saved'], $stale['message'], $movesAt($multi, $mark), $atLocation($multi, $mA, $locB)],
-            [false, Text::_('COM_ALFA_STOCK_WINDOW_CHANGED'), [], 3.0]);
+    // [SW13] the bound: as many variants as the cells allow over these locations are edited; one more are listed.
+    $cap = intdiv(StockWindow::CELLS, \count($multiWindow->locations));
+    $atBound = $fx->item(columns: []);
+    $pastBound = $fx->item(columns: []);
 
-        // [SW13] the bound: as many variants as the cells allow over these locations are edited; one more are listed.
-        $cap = intdiv(StockWindow::CELLS, \count($multiWindow->locations));
-        $atBound = $fx->item(columns: []);
-        $pastBound = $fx->item(columns: []);
-
-        for ($n = 1; $n <= $cap + 1; $n++) {
-            if ($n <= $cap) {
-                $fx->combination(itemId: $atBound, columns: ['default_on' => $n === 1 ? 1 : 0, 'ordering' => $n]);
-            }
-
-            $fx->combination(itemId: $pastBound, columns: ['default_on' => $n === 1 ? 1 : 0, 'ordering' => $n]);
+    for ($n = 1; $n <= $cap + 1; $n++) {
+        if ($n <= $cap) {
+            $fx->combination(itemId: $atBound, columns: ['default_on' => $n === 1 ? 1 : 0, 'ordering' => $n]);
         }
 
-        $tooMany = [];
-
-        for ($n = 1; $n <= StockWindow::CELLS + 1; $n++) {
-            $tooMany[$mA + $n] = ['stock' => [$locA => '1'], 'stock_baseline' => [$locA => '0']];
-        }
-
-        $mark = $lastMove($multi);
-        $overflow = $saveStock($multi, ['combination_location_stock' => $tooMany], StockWindow::open(itemId: $multi, userId: $super)->stockState);
-        check('[SW13] ★ the cells over the locations bound the variants edited: at the bound edited, one past it listed',
-            [StockWindow::open(itemId: $atBound, userId: $super)->variants, StockWindow::open(itemId: $pastBound, userId: $super)->variants],
-            [StockWindow::VARIANTS_GRID, StockWindow::VARIANTS_LIST]);
-        check('[SW13] ★ a save posting more figures than the bound is refused before anything',
-            [$overflow['saved'], $overflow['message'], $movesAt($multi, $mark)],
-            [false, Text::sprintf('COM_ALFA_STOCK_WINDOW_TOO_MANY', StockWindow::CELLS), []]);
-
-        // [SW12] another user holds the product.
-        $other = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}users`")->loadResult();
-        $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = {$other}, checked_out_time = UTC_TIMESTAMP() WHERE id = {$multi}")->execute();
-        $heldWindow = StockWindow::open(itemId: $multi, userId: $super);
-        $mark = $lastMove($multi);
-        $heldSave = $saveStock($multi, ['combination_location_stock' => [
-            $mA => ['stock' => [$locA => '1'], 'stock_baseline' => [$locA => '8']],
-        ]], $heldWindow->stockState);
-        check('[SW12] ★ held by another user: the window is read only and its save is refused, nothing moved',
-            [$heldWindow->heldBy, $heldWindow->editable(), $heldSave['saved'], $heldSave['message'], $movesAt($multi, $mark), $atLocation($multi, $mA, $locA)],
-            [$other, false, false, Text::_('COM_ALFA_INLINE_LOCKED'), [], 8.0]);
+        $fx->combination(itemId: $pastBound, columns: ['default_on' => $n === 1 ? 1 : 0, 'ordering' => $n]);
     }
+
+    $tooMany = [];
+
+    for ($n = 1; $n <= StockWindow::CELLS + 1; $n++) {
+        $tooMany[$mA + $n] = ['stock' => [$locA => '1'], 'stock_baseline' => [$locA => '0']];
+    }
+
+    $mark = $lastMove($multi);
+    $overflow = $saveStock($multi, ['combination_location_stock' => $tooMany], StockWindow::open(itemId: $multi, userId: $super)->stockState);
+    check('[SW13] ★ the cells over the locations bound the variants edited: at the bound edited, one past it listed',
+        [StockWindow::open(itemId: $atBound, userId: $super)->variants, StockWindow::open(itemId: $pastBound, userId: $super)->variants],
+        [StockWindow::VARIANTS_GRID, StockWindow::VARIANTS_LIST]);
+    check('[SW13] ★ a save posting more figures than the bound is refused before anything',
+        [$overflow['saved'], $overflow['message'], $movesAt($multi, $mark)],
+        [false, Text::sprintf('COM_ALFA_STOCK_WINDOW_TOO_MANY', StockWindow::CELLS), []]);
+
+    // [SW12] another user holds the product.
+    $other = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}users`")->loadResult();
+    $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = {$other}, checked_out_time = UTC_TIMESTAMP() WHERE id = {$multi}")->execute();
+    $heldWindow = StockWindow::open(itemId: $multi, userId: $super);
+    $mark = $lastMove($multi);
+    $heldSave = $saveStock($multi, ['combination_location_stock' => [
+        $mA => ['stock' => [$locA => '1'], 'stock_baseline' => [$locA => '8']],
+    ]], $heldWindow->stockState);
+    check('[SW12] ★ held by another user: the window is read only and its save is refused, nothing moved',
+        [$heldWindow->heldBy, $heldWindow->editable(), $heldSave['saved'], $heldSave['message'], $movesAt($multi, $mark), $atLocation($multi, $mA, $locA)],
+        [$other, false, false, Text::_('COM_ALFA_INLINE_LOCKED'), [], 8.0]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
@@ -590,7 +590,8 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no shop row changed: the locations the arms needed lived in this process only', ProcessSeam::untouched(), []);
 
-echo "\nstock window: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
+echo "\nstock window: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

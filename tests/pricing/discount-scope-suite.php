@@ -53,7 +53,8 @@
  *         the same on the index's path and the cart's. A variant either list names, or whose own Discount rules switch
  *         is set, is priced apart from its product:
  *         (with a prepared price index context) it has a row of its own in the index, the index records each rule
- *         beside the unit it priced, and the card's price combination is the variant it opens on.
+ *         beside the unit it priced, and the card's price combination is the variant it opens on (the variants are
+ *         made of the values of a choice field of the run, so the card resolves one).
  *   [SC14] ★ the reach counts the product for both rules, and the Reach list names the variant each takes alone or
  *         leaves out; two rules stack on the product only through a unit both take in; the saved rule answers its
  *         units; a variant under Products while Except: products names it is saved with the warning that names the
@@ -756,6 +757,19 @@ try {
     $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$pVar}, 'ds-{$run}-v1', 'DS-{$run}-V1', 1), ({$pVar}, 'ds-{$run}-v2', 'DS-{$run}-V2', 1)")->execute();
     [$vOne, $vTwo] = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id = {$pVar} ORDER BY id")->loadColumn());
 
+    // The card resolves the variant it opens on from the values a variant is made of: a choice field of the run, one
+    // value for each variant. A field reaches a product only through the values of its variants, so no other product
+    // is offered it. A docroot that still has the field's key column (NOT NULL, unique) gets a word of the run there.
+    $fieldKey = \in_array('field_name', $db->setQuery("SHOW COLUMNS FROM `{$p}alfa_item_fields`")->loadColumn(), true) ? ['field_name' => 'ds_' . $run] : [];
+    $variantField = (object) ($fieldKey + ['type' => 'choice', 'params' => '{}', 'state' => 1, 'ordering' => 0]);
+    $db->insertObject('#__alfa_item_fields', $variantField, 'id');
+
+    foreach ([$vOne, $vTwo] as $ordering => $variant) {
+        $variantValue = (object) ['item_field_id' => (int) $variantField->id, 'params' => '{}', 'state' => 1, 'ordering' => $ordering];
+        $db->insertObject('#__alfa_item_field_values', $variantValue, 'id');
+        $db->setQuery("INSERT INTO `{$p}alfa_item_combination_values` (combination_id, value_id) VALUES ({$variant}, " . (int) $variantValue->id . ')')->execute();
+    }
+
     /** Each unit of the product as the index's path and the cart's path price it: after discounts as a share of its base
      *  price before them (the shop's prices may hold their tax), the rules, charged. */
     $unitsOf = static function () use ($pVar, $vOne, $vTwo, $context): array {
@@ -1045,12 +1059,8 @@ if (isset($result['error'])) {
         check('[SC13] ★ the index holds a row now for the product itself and for each variant a rule names', $vr['rowsOfUnits'], [0, $vOne, $vTwo]);
         check('[SC13] ★ the index records each rule beside the unit it priced: the product whole rule on the product itself, the variant rule on its variant, none on the variant both leave', [$vr['indexed'][0], $vr['indexed'][$vOne], $vr['indexed'][$vTwo]], [[$d8], [$d7], []]);
 
-        // The fixture's variants have no values, so the card's own rule may open it on none of them.
-        if (!\in_array($vr['pointer'][0], [$vOne, $vTwo], true)) {
-            echo "  skip [SC13] the card opens on no variant of the fixture product, so its price combination is not judged\n";
-        } else {
-            check('[SC13] ★ the card\'s price combination is the variant it opens on, priced apart now that a rule names it', $vr['pointer'][1], $vr['pointer'][0]);
-        }
+        check('[SC13] the card opens on a variant of the fixture product, resolved from its values', \in_array($vr['pointer'][0], [$vOne, $vTwo], true), true);
+        check('[SC13] ★ the card\'s price combination is the variant it opens on, priced apart now that a rule names it', $vr['pointer'][1], $vr['pointer'][0]);
     }
 
     check('[SC14] ★ the reach counts the product for both rules', $vr['reach'], [true, true]);

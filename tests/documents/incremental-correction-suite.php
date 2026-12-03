@@ -81,6 +81,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
@@ -2972,6 +2973,7 @@ try {
             'activity_log' => 0, 'userinfo' => 0, 'inventory' => 0, 'effect_outbox' => 0, 'parcels' => 0, 'fees' => 0,
             'rules' => 0, 'downloads' => 0, 'line_fields' => 0, 'payments' => 0, 'series' => 0, 'types' => 0,
         ]);
+    $check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
     $check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 } catch (\Throwable $unexpected) {
     $fail++;

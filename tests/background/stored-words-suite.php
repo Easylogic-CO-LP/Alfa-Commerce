@@ -17,7 +17,8 @@
  *        card says them in its reader's language;
  *   SW4  ★ the price check keeps rule ids, never names: the page names a rule finding's rule and the rules a finding
  *        lists in its reader's language, in their place among the details;
- *   SW5  ★ the Dashboard's best seller running low is kept named in every content language, read in the reader's;
+ *   SW5  ★ the Dashboard's best seller running low is kept named in every content language, read in the reader's: a
+ *        product of the run's own, sold today and running low, inside the transaction that is rolled back;
  *   SW6  only the setup checklist's job loads the component's administrator language when it runs: its plugins' steps
  *        write their values then; no other stored job writes a word.
  *
@@ -51,6 +52,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
@@ -68,6 +70,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Administrator\Setup\MenuProvisioningService;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
@@ -249,34 +252,62 @@ try {
     $stackedRow = (new \ReflectionMethod($audit, 'stackedRows'))->invoke($audit, [(object) ['item_id' => 1, 'rule_ids' => '1,2', 'discount_percent' => '60.00']])[0] ?? [];
     $check('SW4 ★ the job keeps a rule finding\'s rule and a stacked finding\'s rules by id, no name', [\array_key_exists('name', (array) ($ruleRow['rule'] ?? [])), array_keys((array) ($stackedRow['detail'] ?? []))], [false, ['rule_ids', 'rule_count', 'discount_percent']]);
 
+    // A discount of the run's own, unpublished and named in the current language, inside the transaction.
     $suffix = strtolower(str_replace('-', '_', MultilingualHelper::getCurrentLanguageTag()));
-    $discount = $db->setQuery("SELECT d.id, n.name FROM `{$p}alfa_discounts` d JOIN `{$p}alfa_discounts_{$suffix}` n ON n.id_discount = d.id WHERE n.name <> '' ORDER BY d.id", 0, 1)->loadObject();
-
-    if ($discount === null) {
-        echo "  skip  SW4 naming: the shop has no discount named in its current language\n";
-    } else {
-        $rows = PriceAudit::named(db: $db, rows: [
-            ['item' => null, 'rule' => ['kind' => RuleReach::DISCOUNT, 'id' => (int) $discount->id], 'row_id' => null, 'detail' => []],
-            ['item' => null, 'rule' => null, 'row_id' => null, 'detail' => ['rule_ids' => [(int) $discount->id, 999999999], 'rule_count' => 2, 'discount_percent' => '60.00']],
-        ]);
-        $check(
-            'SW4 ★ the page names the rule, and the listed rules in their place, in its reader\'s language',
-            [$rows[0]['rule']['name'] ?? null, array_keys($rows[1]['detail']), $rows[1]['detail']['rules'] ?? null],
-            [(string) $discount->name, ['rules', 'rule_count', 'discount_percent'], $discount->name . ', #999999999'],
-        );
-    }
+    $discount = (object) ['value' => 10, 'is_amount' => 0, 'behavior' => 0, 'apply_before_tax' => 1, 'state' => 0, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0];
+    $db->insertObject('#__alfa_discounts', $discount, 'id');
+    $discount->name = 'Stored words discount ' . bin2hex(random_bytes(4));
+    $db->insertObject('#__alfa_discounts_' . $suffix, (object) ['id_discount' => (int) $discount->id, 'name' => $discount->name]);
+    $rows = PriceAudit::named(db: $db, rows: [
+        ['item' => null, 'rule' => ['kind' => RuleReach::DISCOUNT, 'id' => (int) $discount->id], 'row_id' => null, 'detail' => []],
+        ['item' => null, 'rule' => null, 'row_id' => null, 'detail' => ['rule_ids' => [(int) $discount->id, 999999999], 'rule_count' => 2, 'discount_percent' => '60.00']],
+    ]);
+    $check(
+        'SW4 ★ the page names the rule, and the listed rules in their place, in its reader\'s language',
+        [$rows[0]['rule']['name'] ?? null, array_keys($rows[1]['detail']), $rows[1]['detail']['rules'] ?? null],
+        [$discount->name, ['rules', 'rule_count', 'discount_percent'], $discount->name . ', #999999999'],
+    );
 
     // ── SW5 ───────────────────────────────────────────────────────────────────
     echo "SW5 the Dashboard's best seller\n";
-    $bestseller = (new DashboardStatsService(DashboardPeriod::DEFAULT_DAYS))->signal(key: 'bestseller');
+    // A product of the run's own, inside the transaction: published, tracking stock, 2 left under a mark of 5, named in
+    // every content language, and one line of an order of today in the shop's currency that earned more than any
+    // product of the shop did.
+    $now = gmdate('Y-m-d H:i:s');
+    $tag = 'SW5' . bin2hex(random_bytes(4));
+    $product = (object) [
+        'sku' => $tag, 'state' => 1, 'manage_stock' => 1, 'stock_low' => 5, 'available_quantity' => 2, 'id_category_default' => 0,
+        'meta_data' => '{}', 'layouts' => '{}', 'modified' => $now,
+    ];
+    $db->insertObject('#__alfa_items', $product, 'id');
+    $names = [];
 
-    if ($bestseller === null || !\is_array($bestseller['extra']['name'] ?? null)) {
-        echo "  skip  SW5: no product of the catalogue sold in the window is running low\n";
-    } else {
-        $byLanguage = (array) ($bestseller['extra']['name']['ml'] ?? []);
-        $check('SW5 ★ kept named in every content language', \count($byLanguage) >= 1, true);
-        $check('SW5 ★ read in the reader\'s content language', NotificationText::readParameter($bestseller['extra']['name']), (string) ($byLanguage[MultilingualHelper::normaliseTag(tag: $app->getLanguage()->getTag())] ?? $byLanguage[MultilingualHelper::getDefaultLanguageTag()] ?? reset($byLanguage)));
+    foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $p . 'alfa_items_') . '%'))->loadColumn() ?: [] as $table) {
+        if (preg_match('/^alfa_items_([a-z]{2,3}_[a-z]{2,3})$/', substr((string) $table, \strlen($p)), $parts) === 1) {
+            // Keyed as a kept name keys its languages (MultilingualHelper::normaliseTag()).
+            $names[$parts[1]] = $name = 'Stored words ' . $tag . ' ' . $parts[1];
+            $db->insertObject('#__' . substr((string) $table, \strlen($p)), (object) ['id_item' => (int) $product->id, 'name' => $name, 'alias' => strtolower($tag . '-' . str_replace('_', '-', $parts[1]))]);
+        }
     }
+
+    $currency = Currency::getDefault();
+    $order = (object) [
+        'reference' => $tag, 'customer_name' => 'Stored words ' . $tag, 'customer_email' => 'test@easylogic.gr', 'customer_is_guest' => 1,
+        'source' => 'admin', 'state' => 1, 'id_order_status' => (int) OrderStatusHelper::getInitialId(), 'id_currency' => (int) $currency->getId(),
+        'currency_scale' => $currency->getDecimalPlaces(), 'id_payment_currency' => (int) $currency->getId(), 'created' => $now, 'created_by' => 0, 'modified' => $now,
+    ];
+    $db->insertObject('#__alfa_orders', $order, 'id');
+    $line = (object) [
+        'id_item' => (int) $product->id, 'id_order' => (int) $order->id, 'id_shipment_method' => 0, 'name' => json_encode($names), 'sku' => $tag,
+        'quantity' => 1, 'total_price_tax_incl' => '99999999.99', 'total_price_tax_excl' => '99999999.99',
+    ];
+    $db->insertObject('#__alfa_order_items', $line, 'id');
+
+    $bestseller = (new DashboardStatsService(DashboardPeriod::DEFAULT_DAYS))->signal(key: 'bestseller');
+    $byLanguage = (array) ($bestseller['extra']['name']['ml'] ?? []);
+    $check('SW5 the run\'s product is the best seller running low, 2 left', [(int) ($bestseller['extra']['id'] ?? 0), (int) ($bestseller['count'] ?? -1)], [(int) $product->id, 2]);
+    $check('SW5 ★ kept named in every content language', [\is_array($bestseller['extra']['name'] ?? null), $byLanguage !== [] && array_diff_assoc($byLanguage, $names) === []], [true, true]);
+    $check('SW5 ★ read in the reader\'s content language', NotificationText::readParameter($bestseller['extra']['name'] ?? ''), (string) ($byLanguage[MultilingualHelper::normaliseTag(tag: $app->getLanguage()->getTag())] ?? $byLanguage[MultilingualHelper::getDefaultLanguageTag()] ?? reset($byLanguage)));
 
     // ── SW6 ───────────────────────────────────────────────────────────────────
     echo "SW6 where a job loads the administrator language\n";

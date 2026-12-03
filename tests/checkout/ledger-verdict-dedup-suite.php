@@ -87,6 +87,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 CliSessionRow::watch();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -1479,6 +1480,7 @@ foreach ($after as $table => $count) {
 
 $check('[X1] the suite destroyed nothing that was there before it', $destroyed, []);
 $check('[X1] the suite left nothing behind', $leftBehind, []);
+$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $ownedOrders), []);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X1] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
 

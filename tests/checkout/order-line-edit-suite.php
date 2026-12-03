@@ -6494,6 +6494,8 @@ $named = [
     ['alfa_inventory_stock', 'location_id IN (' . $ids($created['locations']) . ')'],
     ['alfa_inventory_operations', "source_type = 'test_fixture' AND source_id IN (" . $ids($created['items']) . ')'],
     ['alfa_order_downloads', 'id_order IN (' . $ids($created['orders']) . ')'],
+    // The tasks of the run's orders, in any state.
+    ['alfa_tasks', "subject_type = 'order' AND subject_id IN (" . $ids($created['orders']) . ')'],
     ['alfa_items_price_index', 'item_id IN (' . $ids($created['items']) . ')'],
     ['alfa_notifications', $alerts === [] ? '0 = 1' : '(' . implode(') OR (', $alerts) . ')'],
 ];
