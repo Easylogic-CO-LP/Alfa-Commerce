@@ -218,6 +218,10 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
             $exec("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})");
         }
 
+        // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
+        // audit keeps it after the product): the run's product's are the run's.
+        $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id IN ({$list})");
+
         if ($combinations !== []) {
             $ids = implode(',', $combinations);
             $exec("DELETE FROM `{$p}alfa_items_prices` WHERE combination_id IN ({$ids})");
