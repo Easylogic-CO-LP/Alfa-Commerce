@@ -11,11 +11,13 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
+use Alfa\Component\Alfa\Site\Model\ItemModel as SiteItemModel;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
@@ -210,12 +212,7 @@ final class SectionTrial
      */
     private static function item(int $itemId, User $visitor): object
     {
-        $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Item', 'Site', ['ignore_request' => true]);
-
-        if (!$model instanceof \Alfa\Component\Alfa\Site\Model\ItemModel) {
-            throw new RuntimeException('The storefront\'s product model could not be made.');
-        }
-
+        $model = Models::create(SiteItemModel::class, ['ignore_request' => true]);
         $model->setState('plugin.layouts', false);
         $model->setCurrentUser($visitor);
         $item = $model->getItem($itemId);

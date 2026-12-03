@@ -75,7 +75,7 @@ class ItemModel extends BaseItemModel
         $app = Factory::getApplication();
 
         // Get the item ID from the request
-        $id = RequestScalar::int($app->input, 'id', 0);
+        $id = RequestScalar::int($app->getInput(), 'id', 0);
         $this->setState('item.id', $id);
     }
 
