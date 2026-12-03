@@ -291,6 +291,14 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['POST'], 'v1/alfa/outbound/deliveries/:id/retry', 'outbounddeliveries.trynow', ['id' => '\d+'], $defaults),
             new Route(['DELETE'], 'v1/alfa/outbound/deliveries/:id', 'outbounddeliveries.delete', ['id' => '\d+'], $defaults),
 
+            // The tools of the Tools screen and the Background toolbar, core's and the extensions' (Use Maintenance Tools):
+            // listed as their cards show them, run as their buttons run them, a single tool at once, a chunked one by
+            // its plan and its steps.
+            new Route(['GET'], 'v1/alfa/tools', 'tools.displayList', [], $defaults),
+            new Route(['POST'], 'v1/alfa/tools/run', 'tools.run', [], $defaults),
+            new Route(['POST'], 'v1/alfa/tools/plan', 'tools.plan', [], $defaults),
+            new Route(['POST'], 'v1/alfa/tools/chunk', 'tools.chunk', [], $defaults),
+
             // A webhook's screen actions, each through the save or the service the screen uses, with its permission:
             // New secret (the answer carries the secret, once) and stopping the secret it replaced while that still
             // signs, both Webhooks: Edit, as the save they are; the test, Webhooks: Edit, as the list's Send test.

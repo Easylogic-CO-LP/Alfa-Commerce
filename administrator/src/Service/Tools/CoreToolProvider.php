@@ -1550,9 +1550,9 @@ final class CoreToolProvider
 
     /**
      * Send the Tools screen to the progress page of the job just queued for a scope (Background, &job=N), whose
-     * 2-second ticks follow it to its end. A request that joined a job already waiting or running (it merges
-     * into that job) is told so, by the job's state, in the message area of the page that opens:
-     * a button pressed again never just goes grey.
+     * 2-second ticks follow it to its end, and name the job for the REST API, which answers it. A request that joined
+     * a job already waiting or running (it merges into that job) is told so, by the job's state, in the message area of
+     * the page that opens: a button pressed again never just goes grey.
      *
      * @param ExecuteToolActionEvent $event The tool request.
      * @param string $scope The job's scope.
@@ -1569,6 +1569,7 @@ final class CoreToolProvider
         }
 
         $event->setLocation(Route::_('index.php?option=com_alfa&view=tasks&job=' . (int) $job['id'], false));
+        $event->setJob((int) $job['id']);
 
         if ($joined && \in_array($job['state'], [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], true)) {
             $event->setMessage(Text::sprintf(

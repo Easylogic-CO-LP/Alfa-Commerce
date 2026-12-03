@@ -33,6 +33,13 @@
  *          on the sent one 409; the card's Retry and Discard with meta.retry and meta.discard; Pause and Resume with
  *          the screen's sentence; Delete of a waiting change 409 (kept), of the sent one 204, again 404; every route
  *          asks Use Maintenance Tools on the API routes page
+ *   [TP5]  ★ the tools, through the registry their buttons run: listed as their cards show them (how each runs, whether
+ *          it changes the shop; the price check a page of its own); the price index check, which only reads, run with
+ *          no key; refused at their pointers: no action, a tool no one lists, the price check's page, an owner that does
+ *          not list it, a tool that changes the shop with no key, a step with no place to start; Delete finished tasks
+ *          (the hourly prune's own rules) planned and stepped to its end, a fresh key each request, a key used again
+ *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task), deleted before any tick;
+ *          every route asks Use Maintenance Tools on the API routes page
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection
  *
@@ -67,11 +74,13 @@ CliSessionRow::watch();
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\ThumbnailsRecreateJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -174,9 +183,27 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 };
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => []];
+$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => [], 'once' => [], 'thumbnails' => null];
 $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api): void {
     $logged = [];
+
+    // The one-time keys the run's tools claimed.
+    if ($owned['once'] !== []) {
+        $db->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE id_user = " . (int) $api->userId . ' AND key_hash IN ('
+            . implode(', ', array_map(static fn (string $key): string => $db->quote(hash('sha256', $key)), $owned['once'])) . ')')->execute();
+        $owned['once'] = [];
+    }
+
+    // The thumbnails' mode as it was: none, or the one asked before the run.
+    if ($owned['thumbnails'] !== null) {
+        $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(ThumbnailRecreation::META))->execute();
+
+        if (\is_string($owned['thumbnails']['before'])) {
+            $db->setQuery("INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote(ThumbnailRecreation::META) . ', ' . $db->quote($owned['thumbnails']['before']) . ')')->execute();
+        }
+
+        $owned['thumbnails'] = null;
+    }
 
     // The run's consumer: its changes, its row, its notices in the bell and the job that sends its changes.
     foreach (array_map('intval', $owned['consumers']) as $consumer) {
@@ -467,6 +494,99 @@ try {
         'POST v1/alfa/outbound/consumers/:id/resume' => $tools,
         'POST v1/alfa/outbound/consumers/:id/retry' => $tools,
         'POST v1/alfa/outbound/deliveries/:id/retry' => $tools,
+    ]);
+
+    // [TP5] The tools: core's, as the Tools screen and the Background toolbar list them.
+    $toolsList = $ask('GET', 'v1/alfa/tools');
+    $card = static function (string $action) use ($toolsList): array {
+        foreach ((array) ($toolsList['json']['data'] ?? []) as $one) {
+            if ((string) ($one['id'] ?? '') === 'core/com_alfa:' . $action) {
+                return (array) ($one['attributes'] ?? []);
+            }
+        }
+
+        return [];
+    };
+    $runs = static fn (array $attributes): array => array_intersect_key($attributes, array_flip(['action', 'owner', 'surface', 'runs', 'mutates', 'enabled']));
+    check('[TP5] ★ the tools as their cards show them: the price index check reads only, Delete finished tasks a chunked tool that changes the shop, the price check a page of its own', [
+        (int) $toolsList['status'], $runs($card('pricing.check')), (string) ($card('pricing.check')['title'] ?? '') !== '',
+        $runs($card('tasks.prune')), (string) ($card('pricing.audit')['runs'] ?? ''),
+    ], [200, ['action' => 'pricing.check', 'owner' => 'core/com_alfa', 'surface' => 'maintenance', 'runs' => 'single', 'mutates' => false, 'enabled' => true], true,
+        ['action' => 'tasks.prune', 'owner' => 'core/com_alfa', 'surface' => 'background', 'runs' => 'chunked', 'mutates' => true, 'enabled' => true], 'page']);
+
+    $checked = $ask('POST', 'v1/alfa/tools/run', ['action' => 'pricing.check']);
+    check('[TP5] ★ the price index check run with no key (it reads only): its sentence', [
+        (int) $checked['status'], ApiCall::errorTitle($checked), (string) ($checked['json']['data']['id'] ?? ''), (string) ($attributes($checked)['message'] ?? '') !== '',
+        $attributes($checked)['refresh'] ?? null,
+    ], [200, '', 'core/com_alfa:pricing.check', true, false]);
+
+    $key = static function (string $what) use (&$owned, $run): string {
+        return $owned['once'][] = $run . '-tool-' . $what;
+    };
+    check('[TP5] ★ refused at their pointers: no action, a tool no one lists, a page, an owner that does not list it, no key, no place to start', [
+        $errors($ask('POST', 'v1/alfa/tools/run', [])),
+        $errors($ask('POST', 'v1/alfa/tools/run', ['action' => 'nosuch.' . strtolower($run)])),
+        $errors($ask('POST', 'v1/alfa/tools/run', ['action' => 'pricing.audit'])),
+        $errors($ask('POST', 'v1/alfa/tools/run', ['action' => 'pricing.check', 'owner' => 'alfa/nosuch' . strtolower($run)])),
+        $errors($ask('POST', 'v1/alfa/tools/plan', ['action' => 'tasks.prune'])),
+        $errors($ask('POST', 'v1/alfa/tools/chunk', ['action' => 'tasks.prune', 'once' => $key('offset'), 'offset' => -1])),
+    ], [['422 /action'], ['422 /action'], ['422 /action'], ['422 /owner'], ['422 /once'], ['422 /offset']]);
+
+    $planKey = $key('plan');
+    $planned = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'tasks.prune', 'once' => $planKey]);
+    $replayed = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'tasks.prune', 'once' => $planKey]);
+    $steps = [];
+    $offset = 0;
+
+    for ($step = 1; $step <= 50; $step++) {
+        $steps[] = $answer = $ask('POST', 'v1/alfa/tools/chunk', ['action' => 'tasks.prune', 'once' => $key('step' . $step), 'offset' => $offset]);
+
+        if ((int) $answer['status'] !== 200 || ($attributes($answer)['done'] ?? true) === true) {
+            break;
+        }
+
+        $offset = (int) ($attributes($answer)['next'] ?? 0);
+    }
+
+    $last = $steps[array_key_last($steps)];
+    check('[TP5] ★ Delete finished tasks: planned (its total, no job), the same key again 409 at /once, stepped to its end with a fresh key each step', [
+        (int) $planned['status'], (int) ($attributes($planned)['total'] ?? 0) >= 1, \array_key_exists('job', $attributes($planned)) ? $attributes($planned)['job'] : 'absent',
+        (int) $replayed['status'], $errors($replayed),
+        array_values(array_unique(array_map(static fn (array $one): int => (int) $one['status'], $steps))), $attributes($last)['done'] ?? null,
+        (string) ($attributes($last)['message'] ?? '') !== '',
+    ], [200, true, null, 409, ['409 /once'], [200], true, true]);
+
+    // The gallery's missing thumbnails: the job it queues waits (every tick is paused) and is deleted with the run's
+    // tasks; one already waiting or running is joined, and kept.
+    $owned['thumbnails'] = ['before' => $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote(ThumbnailRecreation::META))->loadResult()];
+    $activeThumbnails = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE scope_key = " . $db->quote(ThumbnailsRecreateJob::NAME)
+        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
+    $queued = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'media.thumbnails.missing', 'once' => $key('thumbnails')]);
+    $thumbnailsJob = (int) ($attributes($queued)['job'] ?? 0);
+
+    if ($activeThumbnails === 0 && $thumbnailsJob > 0) {
+        $owned['tasks'][] = $thumbnailsJob;
+    }
+
+    check('[TP5] ★ a tool that queues a job: 202 with the job, Location the task (one already waiting joined)', [
+        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > 0, str_ends_with((string) ($queued['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $thumbnailsJob),
+        $activeThumbnails === 0 || $thumbnailsJob === $activeThumbnails,
+    ], [202, '', true, true, true]);
+
+    $listedTools = [];
+
+    foreach (ApiRouteRegistrar::collectCore() as $entry) {
+        if (str_starts_with($entry['route']->getPattern(), 'v1/alfa/tools')) {
+            $listedTools[implode(',', $entry['route']->getMethods()) . ' ' . $entry['route']->getPattern()] = $entry['access']?->permissions;
+        }
+    }
+
+    ksort($listedTools);
+    check('[TP5] ★ the API routes page lists every tools route with Use Maintenance Tools', $listedTools, [
+        'GET v1/alfa/tools' => $tools,
+        'POST v1/alfa/tools/chunk' => $tools,
+        'POST v1/alfa/tools/plan' => $tools,
+        'POST v1/alfa/tools/run' => $tools,
     ]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');

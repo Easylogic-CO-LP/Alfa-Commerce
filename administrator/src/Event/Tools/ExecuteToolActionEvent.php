@@ -211,6 +211,31 @@ class ExecuteToolActionEvent extends AbstractEvent
     }
 
     /**
+     * Name the job the action queued (or joined), a task of the Background screen: the REST API answers it, where
+     * the Tools screen opens its progress page ({@see self::setLocation()}).
+     *
+     * @param int $job The job's task id.
+     *
+     * @since  2.3.0
+     */
+    public function setJob(int $job): static
+    {
+        $this->arguments['job'] = $job;
+
+        return $this;
+    }
+
+    /**
+     * The job the action queued or joined, or 0 when it queued none.
+     *
+     * @since  2.3.0
+     */
+    public function getJob(): int
+    {
+        return (int) ($this->arguments['job'] ?? 0);
+    }
+
+    /**
      * Record that the action failed, without throwing.
      *
      * A maintenance tool reporting "could not reach the search server" is a normal
