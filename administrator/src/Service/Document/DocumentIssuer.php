@@ -2048,13 +2048,13 @@ final class DocumentIssuer
         // the quantity pool: a concurrent issuance cannot double-claim.
         self::guardCharges(db: $db, docType: $docType, orderId: $orderId, lines: $lines);
 
-        // A credit document must name what it corrects
-        // This whole block used to be gated on `$correctsId > 0`, which read
-        // as "validate the target when one was given". But the block is not
-        // only the target check; it is also the CUMULATIVE CREDIT CAP. So a
-        // credit note with no id_corrects had no target AND NO CEILING:
-        // measured, a 620.00 credit note issued against a 62.00 invoice,
-        // restoring stock and creditable to the customer's wallet.
+        // A document names what it corrects when its type requires it
+        // The type's family decides (DocumentHelper::requiresOriginal()): a
+        // credit must, every other type must not. The
+        // block below is not only the target check; it is also the CUMULATIVE
+        // CREDIT CAP. So a credit note with no id_corrects would have no target
+        // AND NO CEILING: measured, a 620.00 credit note issued against a 62.00
+        // invoice, restoring stock and creditable to the customer's wallet.
         //
         // Required HERE rather than in the screens because every issuance
         // path funnels through this guard: the order screen, the RMA
@@ -2069,11 +2069,11 @@ final class DocumentIssuer
         // stock movement, no wallet entry.
         $correctsId = (int) ($draft['id_corrects'] ?? 0);
 
-        if (\in_array($docType, DocumentHelper::creditTypes(), true)) {
+        if (DocumentHelper::requiresOriginal(docType: $docType)) {
             if ($correctsId <= 0) {
-                throw new RuntimeException(
-                    'a credit document must name the document it corrects (id_corrects); '
-                    . 'without one nothing caps what may be credited.',
+                throw new DocumentRefusedException(
+                    message: 'a credit document must name the document it corrects (id_corrects); without one nothing caps what may be credited.',
+                    key: 'COM_ALFA_DOCUMENTS_CORRECTS_REQUIRED',
                 );
             }
 
@@ -2249,8 +2249,9 @@ final class DocumentIssuer
             // The reverse of the rule above: naming a corrected document IS
             // being a credit. Stored on any other type, id_corrects would be
             // summed as a credit against its target and lend it its identity.
-            throw new RuntimeException(
-                "id_corrects #{$correctsId} is set on '{$docType}', which is not a credit document; only a credit corrects another document.",
+            throw new DocumentRefusedException(
+                message: "id_corrects #{$correctsId} is set on '{$docType}', which is not a credit document; only a credit corrects another document.",
+                key: 'COM_ALFA_DOCUMENTS_CORRECTS_NOT_TAKEN',
             );
         }
     }

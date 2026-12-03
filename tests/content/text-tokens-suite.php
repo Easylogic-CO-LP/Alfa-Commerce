@@ -36,7 +36,7 @@
  *   [TT11] ★ an extension's codes are not the core's: {aitem 12}, {acategory 5 show=products} and {amanufacturer 3}
  *         are not read, not flagged by the save's warning, not offered as a name meant, and stay as typed when the
  *         core draws its own codes beside them; an extension reads its own names through the same replace() with its
- *         own reader.
+ *         own reader. ★ The sentence the save gives a code that names nothing names the core's own codes only.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/text-tokens-suite.php
  *
@@ -65,6 +65,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\TextToken;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
 
@@ -265,6 +266,13 @@ $check('[TT11] ★ an extension reads its own names through the same replace(), 
             : TextTokens::NAMES_NOTHING,
     ),
     '<p><article>12</article></p><p>{afield 3}</p>');
+
+// The sentence a code that names nothing is given: the codes it offers are the core's own, an extension's never.
+$namesNothing = Text::sprintf(TextTokens::NAMES_NOTHING, '{afield}');
+$check('[TT11] ★ the sentence for a code that names nothing offers the core\'s own codes only',
+    [$namesNothing !== TextTokens::NAMES_NOTHING, preg_match_all('/\{(a[a-z]+)[ }]/', $namesNothing, $offered) > 0
+        ? array_values(array_diff(array_unique($offered[1]), TextTokens::NAMES)) : null],
+    [true, []]);
 
 echo "\ntext tokens: {$pass} passed, {$fail} failed\n";
 

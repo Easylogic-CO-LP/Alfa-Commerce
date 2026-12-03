@@ -16,7 +16,6 @@ use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
@@ -204,7 +203,7 @@ class SetupController extends ApiController
             'state' => (string) $stored['state'],
             'checked_at' => $status['generated'] ?? null,
             'stale_since' => $stored['stale_since'] ?? null,
-            'job' => $job === null ? null : ['id' => (int) $job['id'], 'state' => (string) $job['state'], 'task' => TaskDocument::path(id: (int) $job['id'])],
+            'job' => $job === null ? null : ['id' => (int) $job['id'], 'state' => (string) $job['state'], 'task' => $this->routeAddress(route: 'v1/alfa/tasks/' . (int) $job['id'])],
             'failure' => (string) $stored['failure'] !== '' ? (string) $stored['failure'] : null,
             'counts' => $counts,
             'ready' => $status['generated'] !== null && (int) ($counts['required_missing'] ?? 0) === 0,

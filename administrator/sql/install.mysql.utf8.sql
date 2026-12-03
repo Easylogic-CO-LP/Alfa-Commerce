@@ -450,7 +450,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_discounts` (
   `modified` datetime NOT NULL,
   `modified_by` int(11) DEFAULT 0,
   `ordering` int(11) DEFAULT 0,
-  `apply_before_tax` tinyint(4) NOT NULL COMMENT '0 => discount applied before tax,\r\n1 => discount applied after tax',
+  `apply_before_tax` tinyint(4) NOT NULL COMMENT '1 = the discount is taken from the price before tax, 0 = from the price after tax',
   `new_products` tinyint(1) NOT NULL DEFAULT 0 COMMENT '0 = reaches new products; 1 = leaves out products new within the shop''s days (Options > General > Products); 2 = leaves out products new within new_days',
   `new_days` int(11) NOT NULL DEFAULT 0 COMMENT 'The rule''s own days a product counts as new for, when new_products is 2; else 0',
   `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the shop''s filters offer the rule (the Discount section of a filters panel, the listing''s bar); 0 = not offered there, though a menu item''s preset or the REST API''s filter[discount] may still name it',
@@ -3033,7 +3033,6 @@ CREATE TABLE IF NOT EXISTS `#__alfa_document_types` (
   `quantity_pool` varchar(16) NOT NULL COMMENT 'Counting semantics (closed engine axis): sales (shared pool) | credit (draws on issued sales) | independent (per-type counter) | none (uncounted)',
   `shows_prices` tinyint(1) NOT NULL DEFAULT 1 COMMENT 'Money columns and tax/total blocks render',
   `movement_mode` varchar(10) NOT NULL DEFAULT 'none' COMMENT 'none | optional | required: movement-block applicability and requirement',
-  `requires_original` varchar(10) NOT NULL DEFAULT 'no' COMMENT 'no | optional | required: corrective association strictness',
   `corrects` varchar(1000) NOT NULL DEFAULT '' COMMENT 'Credit types: comma set of the sales type aliases this type corrects; an automatic correction of such a document is issued as this type. Empty = corrects none',
   `requires_buyer_tax_id` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Issuance requires a buyer tax/VAT number (jurisdiction packages enable)',
   `stock_effect` varchar(10) NOT NULL DEFAULT 'none' COMMENT 'Semantic axis: none | deduct | restore; what issuing this type does to physical stock',
@@ -3054,13 +3053,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_document_types` (
   UNIQUE KEY `uq_alias` (`alias`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Document type registry: protected semantic core, extended by packages';
 
-INSERT INTO `#__alfa_document_types` (`id`, `alias`, `family`, `quantity_pool`, `shows_prices`, `movement_mode`, `requires_original`, `corrects`, `requires_buyer_tax_id`, `stock_effect`, `ordering`, `state`, `is_core`)
+INSERT INTO `#__alfa_document_types` (`id`, `alias`, `family`, `quantity_pool`, `shows_prices`, `movement_mode`, `corrects`, `requires_buyer_tax_id`, `stock_effect`, `ordering`, `state`, `is_core`)
 SELECT * FROM (
-            SELECT 1 AS `id`, 'core.invoice' AS `alias`, 'sales' AS `family`, 'sales' AS `quantity_pool`, 1 AS `shows_prices`, 'optional' AS `movement_mode`, 'no' AS `requires_original`, '' AS `corrects`, 0 AS `requires_buyer_tax_id`, 'none' AS `stock_effect`, 1 AS `ordering`, 1 AS `state`, 1 AS `is_core`
-  UNION ALL SELECT 2, 'core.retail_receipt', 'sales', 'sales', 1, 'optional', 'no', '', 0, 'none', 2, 1, 1
-  UNION ALL SELECT 3, 'core.credit_invoice', 'credit', 'credit', 1, 'none', 'optional', 'core.invoice', 0, 'restore', 3, 1, 1
-  UNION ALL SELECT 4, 'core.credit_receipt', 'credit', 'credit', 1, 'none', 'optional', 'core.retail_receipt', 0, 'restore', 4, 1, 1
-  UNION ALL SELECT 5, 'core.delivery_note', 'logistics', 'independent', 0, 'optional', 'no', '', 0, 'deduct', 5, 1, 1
+            SELECT 1 AS `id`, 'core.invoice' AS `alias`, 'sales' AS `family`, 'sales' AS `quantity_pool`, 1 AS `shows_prices`, 'optional' AS `movement_mode`, '' AS `corrects`, 0 AS `requires_buyer_tax_id`, 'none' AS `stock_effect`, 1 AS `ordering`, 1 AS `state`, 1 AS `is_core`
+  UNION ALL SELECT 2, 'core.retail_receipt', 'sales', 'sales', 1, 'optional', '', 0, 'none', 2, 1, 1
+  UNION ALL SELECT 3, 'core.credit_invoice', 'credit', 'credit', 1, 'none', 'core.invoice', 0, 'restore', 3, 1, 1
+  UNION ALL SELECT 4, 'core.credit_receipt', 'credit', 'credit', 1, 'none', 'core.retail_receipt', 0, 'restore', 4, 1, 1
+  UNION ALL SELECT 5, 'core.delivery_note', 'logistics', 'independent', 0, 'optional', '', 0, 'deduct', 5, 1, 1
 ) AS `seed`
 WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_document_types`);
 

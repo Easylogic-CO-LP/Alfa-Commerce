@@ -543,10 +543,9 @@ try {
             'created_by' => 0,
             'actor_name' => 'small parity ' . $run,
             'deduct_stock' => false,
-            // The line as a priced line is placed: its whole-line authority and the unit a piece is paid, which a
-            // change of its quantity is judged by, as the order screen's lines carry them.
-            'lines' => [['id_item' => $product, 'quantity' => 1, 'unit_price_tax_excl' => 25.0, 'unit_price_tax_incl' => 25.0, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0,
-                'base_total_tax_excl' => 25.0, 'base_total_tax_incl' => 25.0, 'reference_total_tax_excl' => 25.0, 'reference_total_tax_incl' => 25.0, 'payable_unit' => 25.0]],
+            // The line states what it charges; OrderCreator gives it the whole-line authority and the unit a piece is
+            // paid, which a change of its quantity is judged by, as the order screen's lines carry them.
+            'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
         ]);
         $owned['orders'][] = $orderId = (int) $made->orderId;
         $orderRoute = 'v1/alfa/orders/' . $orderId;
@@ -572,9 +571,9 @@ try {
 
         $badNote = $ask('POST', $orderRoute . '/status-email', ['note' => ['not' => 'text']]);
         $noOrder = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/status-email', []);
-        check('[SP6] gap 27 refused: a note that is not text (422 /note), an order that does not exist (404); nothing more on the history', [
-            $errors($badNote), $noOrder['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
-        ], [['422 /note'], 404, 1]);
+        check('[SP6] gap 27 refused: a note that is not text (422 /note, its sentence led by the field once), an order that does not exist (404); nothing more on the history', [
+            $errors($badNote), (string) ($badNote['json']['errors'][0]['title'] ?? ''), $noOrder['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
+        ], [['422 /note'], 'note: send text, or leave it out. Nothing was saved.', 404, 1]);
 
         // [SP7] gap 26, Send payment link: the order pointed at the first published method whose gateway opens a new
         // payment, if the shop has one; the verdict is the confirmation page's.

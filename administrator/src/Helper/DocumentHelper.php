@@ -487,6 +487,21 @@ final class DocumentHelper
     }
 
     /**
+     * Whether a document of THIS type must name the document it corrects. Its family decides: a credit must, since
+     * what it corrects caps what it may credit; a document of any other family names none, since naming one is being
+     * a credit ({@see \Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry::originalRule()}).
+     * The issue asks it on every path: the order screen, the REST API and the background corrections.
+     *
+     * @param string $docType The type alias.
+     *
+     * @since  2.3.0
+     */
+    public static function requiresOriginal(string $docType): bool
+    {
+        return self::familyOf($docType) === self::FAMILY_CREDIT;
+    }
+
+    /**
      * Whether THIS type must carry the movement block at issuance
      * (movement_mode = 'required' on the registry row).
      *

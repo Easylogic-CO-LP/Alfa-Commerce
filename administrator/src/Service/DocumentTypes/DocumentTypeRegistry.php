@@ -87,8 +87,9 @@ final class DocumentTypeRegistry
     ];
 
     /**
-     * Definition keys that map to semantic/presentation columns. Anything
-     * else (except 'name') is rejected: semantics never hide in params.
+     * Definition keys that map to semantic/presentation columns, and requires_original, which the family decides
+     * and a definition may only confirm ({@see self::originalRule()}). Anything else (except 'name') is rejected:
+     * semantics never hide in params.
      */
     private const DEFINITION_COLUMNS = [
         'family', 'quantity_pool', 'shows_prices', 'movement_mode',
@@ -121,6 +122,37 @@ final class DocumentTypeRegistry
     public function type(string $alias): DocumentTypeBuilder
     {
         return new DocumentTypeBuilder($this, $alias);
+    }
+
+    /**
+     * Whether a type's documents name the document they correct, as its family decides. A credit names it ('required'):
+     * what it corrects caps what it may credit. A document of any other family names none ('no'): naming one is being a
+     * credit. Nothing stores it ({@see DocumentHelper::requiresOriginal()} reads the family). A definition may leave
+     * requires_original out; one that declares it declares this value.
+     *
+     * @param string $family The type's family.
+     * @param string|null $declared What the definition declares; null when it declares nothing.
+     * @param string $alias The type, as a refusal names it.
+     *
+     * @return string 'required' or 'no'.
+     *
+     * @throws RuntimeException When the definition declares another value.
+     *
+     * @since  2.3.0
+     */
+    public static function originalRule(string $family, ?string $declared, string $alias): string
+    {
+        $rule = $family === DocumentHelper::FAMILY_CREDIT ? 'required' : 'no';
+
+        if ($declared !== null && $declared !== $rule) {
+            throw new RuntimeException(
+                "DocumentTypeRegistry: requires_original '{$declared}' on '{$alias}': a {$family} document "
+                . ($rule === 'required' ? 'names the document it corrects, which caps what it may credit' : 'corrects no document, only a credit does')
+                . "; declare '{$rule}' or leave it out.",
+            );
+        }
+
+        return $rule;
     }
 
     /**
@@ -227,6 +259,14 @@ final class DocumentTypeRegistry
 
         $corrects = $this->pairing(alias: $alias, family: $family, corrects: $corrects);
 
+        // The family decides whether its documents name the one they correct: a definition may confirm it, never
+        // say otherwise.
+        self::originalRule(
+            family: $family,
+            declared: isset($definition['requires_original']) ? (string) $definition['requires_original'] : null,
+            alias: $alias,
+        );
+
         $db = Factory::getContainer()->get('DatabaseDriver');
         $existing = $this->loadRow(alias: $alias);
 
@@ -251,7 +291,6 @@ final class DocumentTypeRegistry
             'quantity_pool' => $pool,
             'shows_prices' => (int) (bool) ($definition['shows_prices'] ?? true),
             'movement_mode' => $this->enumValue($definition['movement_mode'] ?? 'none', ['none', 'optional', 'required'], 'movement_mode', $alias),
-            'requires_original' => $this->enumValue($definition['requires_original'] ?? 'no', ['no', 'optional', 'required'], 'requires_original', $alias),
             'corrects' => $corrects,
             'requires_buyer_tax_id' => (int) (bool) ($definition['requires_buyer_tax_id'] ?? false),
             'stock_effect' => $this->enumValue($definition['stock_effect'] ?? 'none', ['none', 'deduct', 'restore'], 'stock_effect', $alias),

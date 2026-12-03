@@ -792,3 +792,11 @@ ALTER TABLE `#__alfa_media` MODIFY `thumbnail` varchar(2048) CHARACTER SET utf8m
 ALTER TABLE `#__alfa_customer_credit_accounts` ADD COLUMN `customer_name` varchar(400) NOT NULL DEFAULT '' COMMENT 'The holder''s name when the holder''s account was deleted, as an order keeps its customer; empty while the account exists' AFTER `modified` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_customer_credit_accounts` ADD COLUMN `customer_email` varchar(254) NOT NULL DEFAULT '' COMMENT 'The holder''s e-mail address when the holder''s account was deleted; empty while the account exists' AFTER `customer_name` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_customer_credit_accounts` ADD COLUMN `holder_deleted` datetime DEFAULT NULL COMMENT 'When the holder''s Joomla account was deleted (UTC); NULL while it exists. The account and its entries stay for the books' AFTER `customer_email` /** CAN FAIL **/;
+
+-- What a discount's apply_before_tax means
+
+-- 1 takes the discount from the price before tax and 0 from the price after it, as the discount form and the price
+-- calculation read it; the column's comment said the reverse. Only the comment changes, so the statement runs again
+-- harmlessly. The install SQL has the same column.
+
+ALTER TABLE `#__alfa_discounts` MODIFY `apply_before_tax` tinyint(4) NOT NULL COMMENT '1 = the discount is taken from the price before tax, 0 = from the price after tax';

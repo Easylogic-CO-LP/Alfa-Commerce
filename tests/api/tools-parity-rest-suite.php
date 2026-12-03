@@ -16,7 +16,9 @@
  *
  *   [TP1]  ★ document types: listed; one of the run's edited (its colour) and unpublished by PATCH, as its form and the
  *          list's Unpublish; a core type's delete refused (409, kept); the run's deleted (204, gone); Sync providers by
- *          POST documenttypes/sync answers meta.sync (registered, errors by provider)
+ *          POST documenttypes/sync answers meta.sync (registered, errors by provider). ★ Whether a type's documents name
+ *          the document they correct is its family's: requires_original reads required for a credit type and no for
+ *          any other, and a definition that declares otherwise is refused
  *   [TP2]  ★ document series: made by POST (201, Location), read with positions an object, its places' texts written
  *          by language and kept by a PATCH that leaves them out; listed by its type and its code with its documents'
  *          count; a sort the list does not offer refused (400); unpublished by PATCH; deleted (204, gone)
@@ -38,7 +40,8 @@
  *          no key; refused at their pointers: no action, a tool no one lists, the price check's page, an owner that does
  *          not list it, a tool that changes the shop with no key, a step with no place to start; Delete finished tasks
  *          (the hourly prune's own rules) planned and stepped to its end, a fresh key each request, a key used again
- *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task), deleted before any tick;
+ *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task's full address, as a
+ *          record's), deleted before any tick;
  *          every route asks Use Maintenance Tools on the API routes page
  *   [TP6]  ★ the price check: where it stands (its state, its sections when a result is kept); a section's findings a
  *          page at a time with meta.total, a section the check does not have 400; Check again 202 with the run due now
@@ -66,6 +69,7 @@
  *          first refused before anything is written, each at its pointer: a product, a line, an order that do not
  *          exist, values missing, a reason too long; Repair all of a product that does not exist stopped at it with
  *          nothing repaired; every route asks Super User on the API routes page
+ *   [TP13] an inventory location's capabilities read as a list, in the list as in the record, the same list
  *   [TP12] ★ every tools and Dashboard route the API routes page lists was asked by the arms above and none answered
  *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
  *          line the shop's error log (com_alfa_errors.php) holds for it
@@ -353,7 +357,7 @@ $count = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResu
 try {
     // [TP1] Document types: a type of the run's own, informational, no provider, named in every language.
     $type = (object) ['alias' => 'suite.' . strtolower($run), 'family' => 'informational', 'quantity_pool' => 'none', 'shows_prices' => 0,
-        'movement_mode' => 'none', 'requires_original' => 'no', 'corrects' => '', 'requires_buyer_tax_id' => 0, 'stock_effect' => 'none',
+        'movement_mode' => 'none', 'corrects' => '', 'requires_buyer_tax_id' => 0, 'stock_effect' => 'none',
         'default_layout' => '', 'icon' => '', 'color' => '', 'ordering' => 0, 'state' => 1, 'is_core' => 0, 'provider' => '', 'provider_version' => '',
         'params' => '{}', 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0];
     $db->insertObject('#__alfa_document_types', $type, 'id');
@@ -366,6 +370,25 @@ try {
     $typeRoute = 'v1/alfa/documenttypes/' . $typeId;
     $listed = $ask('GET', 'v1/alfa/documenttypes?list[limit]=100');
     $edited = $ask('PATCH', $typeRoute, ['color' => '#123456', 'state' => 0]);
+    // Whether a type's documents name the one they correct, as REST reads it: its family's rule.
+    $rules = [];
+
+    foreach ((array) ($listed['json']['data'] ?? []) as $one) {
+        $rules[(string) ($one['attributes']['alias'] ?? '')] = (string) ($one['attributes']['requires_original'] ?? '');
+    }
+
+    $declared = static function (string $family, string $value): string {
+        try {
+            return \Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry::originalRule(family: $family, declared: $value, alias: 'suite.rule');
+        } catch (\RuntimeException) {
+            return 'refused';
+        }
+    };
+    check('[TP1] ★ requires_original is the family\'s: required for a credit type, no for any other; a definition that says otherwise is refused', [
+        $rules[DocumentHelper::TYPE_CREDIT_RECEIPT] ?? null, $rules[DocumentHelper::TYPE_RETAIL_RECEIPT] ?? null, $rules['suite.' . strtolower($run)] ?? null,
+        DocumentHelper::requiresOriginal(docType: DocumentHelper::TYPE_CREDIT_RECEIPT), DocumentHelper::requiresOriginal(docType: DocumentHelper::TYPE_RETAIL_RECEIPT),
+        $declared('credit', 'required'), $declared('credit', 'optional'), $declared('sales', 'required'), $declared('sales', 'no'),
+    ], ['required', 'no', 'no', true, false, 'required', 'refused', 'refused', 'no']);
     $core = $count("SELECT id FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote(DocumentHelper::TYPE_RETAIL_RECEIPT));
     $coreDelete = $ask('DELETE', 'v1/alfa/documenttypes/' . $core);
     $deleted = $ask('DELETE', $typeRoute);
@@ -390,6 +413,9 @@ try {
         'seller_name' => $run . ' seller']);
     $owned['series'][] = $seriesId = (int) ($made['json']['data']['id'] ?? 0);
     $seriesRoute = 'v1/alfa/documentseries/' . $seriesId;
+    // The address a record's Location is given before its route: a task's Location is given the same (TP5).
+    $recordLocation = (string) ($made['headers']['location'] ?? '');
+    $addressRoot = str_ends_with($recordLocation, $seriesRoute) ? substr($recordLocation, 0, -\strlen($seriesRoute)) : '';
     check('[TP2] ★ made: 201, Location, its code, positions an object (a refusal\'s sentence shown when it is refused)', [
         (int) $made['status'], ApiCall::errorTitle($made), $seriesId > 0, str_ends_with((string) ($made['headers']['location'] ?? ''), '/v1/alfa/documentseries/' . $seriesId),
         (string) ($attributes($made)['code'] ?? ''), $attributes($made)['positions'] ?? null,
@@ -655,10 +681,11 @@ try {
         $owned['tasks'][] = $thumbnailsJob;
     }
 
-    check('[TP5] ★ a tool that queues a job: 202 with the job, Location the task (one already waiting joined)', [
-        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > 0, str_ends_with((string) ($queued['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $thumbnailsJob),
+    check('[TP5] ★ a tool that queues a job: 202 with the job, Location the task\'s full address as a record\'s is (one already waiting joined)', [
+        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > 0, str_starts_with($addressRoot, 'http'),
+        (string) ($queued['headers']['location'] ?? '') === $addressRoot . 'v1/alfa/tasks/' . $thumbnailsJob,
         $activeThumbnails === 0 || $thumbnailsJob === $activeThumbnails,
-    ], [202, '', true, true, true]);
+    ], [202, '', true, true, true, true]);
 
     $listedTools = [];
 
@@ -993,6 +1020,16 @@ try {
         'POST v1/alfa/inventoryaudit/serve-first' => ['inventoryaudit.serveFirst', $admin],
         'POST v1/alfa/inventoryaudit/write-off' => ['inventoryaudit.writeOff', $admin],
     ]);
+
+    // [TP13] A location's capabilities, read as a list in the list and in the record alike.
+    $locations = $ask('GET', 'v1/alfa/locations?list[limit]=100');
+    $firstLocation = (array) ($locations['json']['data'][0] ?? []);
+    $location = $ask('GET', 'v1/alfa/locations/' . (int) ($firstLocation['id'] ?? 0));
+    $listedCapabilities = $firstLocation['attributes']['capabilities'] ?? null;
+    check('[TP13] an inventory location\'s capabilities read as a list, in the list as in the record, the same list', [
+        (int) $locations['status'], (int) $location['status'], \is_array($listedCapabilities) && array_is_list($listedCapabilities),
+        $attributes($location)['capabilities'] ?? null,
+    ], [200, 200, true, $listedCapabilities]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 } finally {

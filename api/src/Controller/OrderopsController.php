@@ -1479,7 +1479,8 @@ class OrderopsController extends OrdersController
                 }
             }
 
-            if ($isCredit && (int) ($body['id_corrects'] ?? 0) <= 0) {
+            // The type's rule, the one the issue enforces: a type that requires its original names it.
+            if (DocumentHelper::requiresOriginal(docType: $docType) && (int) ($body['id_corrects'] ?? 0) <= 0) {
                 $this->refuseField(field: 'id_corrects', sentence: 'required: the id of the document the credit corrects');
             }
 

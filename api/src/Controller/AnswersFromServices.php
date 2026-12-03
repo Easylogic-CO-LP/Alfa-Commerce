@@ -14,7 +14,6 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Controller\Exception\Save;
@@ -191,7 +190,8 @@ trait AnswersFromServices
     }
 
     /**
-     * Name the task of the request in Location (v1/alfa/tasks/{id}) and give the answer its status: 202 for work the
+     * Name the task of the request in Location, at its full address as a record's ({@see self::routeAddress()}:
+     * https://shop.example/api/index.php/v1/alfa/tasks/{id}), and give the answer its status: 202 for work the
      * request queued, whose own work follows; 201 for a task the request made and answers. Retry-After, when given,
      * says in how many seconds to ask the task again. The one way an answer names its task; called after the answer's
      * body is set (answer() or the view), since its status is the one the client gets.
@@ -206,7 +206,7 @@ trait AnswersFromServices
     {
         // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx, and the
         // status set after it puts the answer's own back (the headers go out in the order they were set).
-        $this->app->setHeader('Location', TaskDocument::path(id: $job), true);
+        $this->app->setHeader('Location', $this->routeAddress(route: 'v1/alfa/tasks/' . $job), true);
 
         if ($retryAfter > 0) {
             $this->app->setHeader('Retry-After', (string) $retryAfter, true);
@@ -216,10 +216,8 @@ trait AnswersFromServices
     }
 
     /**
-     * Name the record the request created in Location, at its address in the form the request was made in: the
-     * request's own address with its route put in place of the request's (a client that called api/index.php/v1/... is
-     * answered api/index.php/v1/..., one behind a rewrite that leaves index.php out is answered without it). The one way
-     * an answer names a record it created.
+     * Name the record the request created in Location, at its full address ({@see self::routeAddress()}). The one way an
+     * answer names a record it created.
      *
      * @param string $route The record's route: v1/alfa/items/12, v1/alfa/items/12/options/40.
      *
@@ -227,10 +225,25 @@ trait AnswersFromServices
      */
     protected function createdAt(string $route): void
     {
+        $this->app->setHeader('Location', $this->routeAddress(route: $route), true);
+    }
+
+    /**
+     * A route's full address in the form the request was made in: the request's own address with the route put in
+     * place of the request's (a client that called api/index.php/v1/... is answered api/index.php/v1/..., one behind a
+     * rewrite that leaves index.php out is answered without it). The one way an answer names an address, a record's
+     * and a task's alike.
+     *
+     * @param string $route The route: v1/alfa/items/12, v1/alfa/tasks/40.
+     *
+     * @since  2.3.0
+     */
+    protected function routeAddress(string $route): string
+    {
         $address = rtrim(Uri::current(), '/');
         $root = substr($address, 0, \strlen($address) - \strlen($this->requestRoute()));
 
-        $this->app->setHeader('Location', $root . ltrim($route, '/'), true);
+        return $root . ltrim($route, '/');
     }
 
     /**

@@ -9,16 +9,11 @@
 
 namespace Alfa\Component\Alfa\Administrator\Event\Payments;
 
-use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentEnvironment;
 use BadMethodCallException;
 use InvalidArgumentException;
-use Joomla\CMS\Component\ComponentHelper;
-use Joomla\CMS\Factory;
-use Joomla\CMS\Language\LanguageHelper;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 
 // phpcs:disable PSR1.Files.SideEffects
@@ -256,72 +251,16 @@ final class PaymentCheckupEvent extends PaymentsEvent
     }
 
     /**
-     * The address a buyer returns to from the gateway, for this method's plugin.
+     * The address a buyer returns to from the gateway, for this method's plugin: the payment plugins' own
+     * (PaymentsPlugin::returnUrlFor()) in the site's default language, so the card prints the address a gateway is
+     * given for an order placed in it.
      *
+     * @throws InvalidArgumentException When the method's type is no plugin element.
      *
      * @since  2.0.0
      */
     public function returnUrl(): string
     {
-        return self::returnAddress(element: (string) ($this->getSubject()->type ?? ''));
-    }
-
-    /**
-     * The return address of this site, in the form the buyer's browser reaches
-     * without a redirect.
-     *
-     * On a multilingual SEF site Joomla's language filter redirects a page
-     * address that names no language, so the return address is the component
-     * route with the default language's prefix, without a trailing slash. TLS
-     * is forced: gateways send buyers back to https only.
-     *
-     * @param string $element The payment plugin element.
-     *
-     * @return string Absolute URL.
-     *
-     * @since  2.2.1
-     */
-    private static function returnAddress(string $element): string
-    {
-        $app = Factory::getApplication();
-        $element = (string) preg_replace('/[^a-z0-9_]/', '', strtolower($element));
-        $query = 'task=payment.response&method=' . $element;
-        $root = rtrim(Uri::root(), '/') . '/';
-
-        if (!(bool) $app->get('sef', true)) {
-            $url = $root . 'index.php?option=com_alfa&' . $query;
-        } else {
-            $url = $root . ((bool) $app->get('sef_rewrite', false) ? '' : 'index.php/')
-                . self::languagePrefix() . 'component/alfa?' . $query;
-        }
-
-        return (string) preg_replace('#^http://#i', 'https://', $url);
-    }
-
-    /**
-     * The default site language's URL prefix, when the language filter adds one.
-     *
-     * @return string 'en/' or ''.
-     *
-     * @since  2.0.0
-     */
-    private static function languagePrefix(): string
-    {
-        // The language filter's configuration as Joomla lists it, through the plugin helper; null when it is off.
-        $params = AlfaPluginHelper::get()->params(PluginId::from('system', 'languagefilter'));
-
-        if ($params === null) {
-            return '';
-        }
-
-        if ((int) $params->get('remove_default_prefix', 0) === 1) {
-            return '';
-        }
-
-        $tag = (string) ComponentHelper::getParams('com_languages')->get('site', 'en-GB');
-        $languages = LanguageHelper::getLanguages('lang_code');
-        $sef = (string) ($languages[$tag]->sef ?? '');
-
-        return $sef !== '' ? $sef . '/' : '';
+        return PaymentsPlugin::returnUrlFor(element: PluginId::from('alfa-payments', (string) ($this->getSubject()->type ?? ''))->element);
     }
 }

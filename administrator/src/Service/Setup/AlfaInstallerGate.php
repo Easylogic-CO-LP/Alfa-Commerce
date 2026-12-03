@@ -35,39 +35,51 @@ use Throwable;
  * (`<alfacore min="2.3" max="2.3"/>`, {@see AlfaCoreRange}) and is refused outside them by this gate, which reads the
  * range from the extension's own manifest, the one place core's notice after an update reads it too.
  *
- * AN EXTENSION'S PREFLIGHT, exactly (the warning on uninstall is given by Alfa Commerce for every Alfa extension):
+ * AN EXTENSION'S INSTALL SCRIPT, exactly (the warning on uninstall is given by Alfa Commerce for every Alfa extension).
+ * The manifest names it, <scriptfile>script.php</scriptfile>, and the script returns an object that implements
+ * InstallerScriptInterface: Joomla 6 runs no method of a returned object without it, so a preflight copied into a
+ * plain class or an anonymous class without the interface is never asked. The other four methods return true:
  *
- *     public function preflight($type, $parent): bool
- *     {
- *         $gate = \Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate::class;
- *         $file = JPATH_ROOT . '/administrator/components/com_alfa/src/Service/Setup/AlfaInstallerGate.php';
+ *     use Joomla\CMS\Factory;
+ *     use Joomla\CMS\Installer\InstallerAdapter;
+ *     use Joomla\CMS\Installer\InstallerScriptInterface;
  *
- *         if (!class_exists($gate) && is_file($file)) {
- *             require_once $file;
- *         }
+ *     return new class () implements InstallerScriptInterface {
+ *         public function preflight(string $type, InstallerAdapter $adapter): bool
+ *         {
+ *             $gate = \Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate::class;
+ *             $file = JPATH_ROOT . '/administrator/components/com_alfa/src/Service/Setup/AlfaInstallerGate.php';
  *
- *         if ($type === 'uninstall') {
+ *             if (!class_exists($gate) && is_file($file)) {
+ *                 require_once $file;
+ *             }
+ *
+ *             if ($type === 'uninstall') {
+ *                 return true;
+ *             }
+ *
+ *             if (!class_exists($gate)) {
+ *                 // No Alfa Commerce installed.
+ *                 Factory::getApplication()->enqueueMessage('<Name> requires Alfa Commerce. Install Alfa Commerce'
+ *                     . ' first, then install <Name> again. Nothing was changed.', 'error');
+ *
+ *                 return false;
+ *             }
+ *
+ *             $refusal = $gate::rangeRefusal(name: '<Name>', route: $type, manifest: $adapter->getManifest());
+ *
+ *             if ($refusal !== null) {
+ *                 Factory::getApplication()->enqueueMessage($refusal, 'error');
+ *
+ *                 return false;
+ *             }
+ *
  *             return true;
  *         }
  *
- *         if (!class_exists($gate)) {
- *             // No Alfa Commerce installed.
- *             Factory::getApplication()->enqueueMessage('<Name> requires Alfa Commerce. Install Alfa Commerce'
- *                 . ' first, then install <Name> again. Nothing was changed.', 'error');
- *
- *             return false;
- *         }
- *
- *         $refusal = $gate::rangeRefusal(name: '<Name>', route: (string) $type, manifest: $parent->getManifest());
- *
- *         if ($refusal !== null) {
- *             Factory::getApplication()->enqueueMessage($refusal, 'error');
- *
- *             return false;
- *         }
- *
- *         return true;
- *     }
+ *         // install(), update(), uninstall(InstallerAdapter $adapter) and postflight(string $type, InstallerAdapter
+ *         // $adapter), each returning true.
+ *     };
  *
  * The refusal is plain English: no language file exists yet at an install's preflight.
  *

@@ -20,9 +20,8 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
-use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
-use Alfa\Component\Alfa\Site\Service\Pricing\Money;
-use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
+use DomainException;
+use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -41,9 +40,16 @@ use Throwable;
  *   - subscription renewals   - lines charged from the subscription's frozen
  *                               snapshot (a renewal must NEVER re-price
  *                               through the catalog)
- *   - admin manual orders     - lines the admin composed in the backend
+ *   - admin manual orders     - the order row only: their lines are added
+ *                               through the order model's line writer
  *   - checkout                - OrderPlacement builds the draft from the
  *                               cart's PriceResults and delegates here
+ *
+ * EVERY LINE'S MONEY IS AN OrderLineMoney, the one place an order line's
+ * money is computed: the checkout hands the one it read off the engine, and
+ * a line its writer states is read by OrderLineMoney::ofStatedLine(). So a
+ * line written here carries the whole-line authority a later quantity edit
+ * is computed from, as a line the order screen writes does.
  *
  * Scope is deliberately narrow: order row, order_items rows, optional stock
  * deduction, the order-created activity entry. NO emails, NO plugin events,
@@ -117,14 +123,19 @@ final class OrderCreator
      *     id_item (required), id_combination (null ok), quantity (required),
      *     name (frozen {lang:text} JSON string; absent = auto-frozen from the
      *     catalog via ItemFieldsSnapshot::freezeItemName),
-     *     sku/gtin/mpn, weight,
-     *     unit_price_tax_excl / unit_price_tax_incl (required),
-     *     total_price_tax_excl / total_price_tax_incl (required: the line's
-     *     whole amounts as charged; a line is never priced as its unit times
-     *     its quantity),
-     *     original_product_price (absent = unit_price_tax_excl),
-     *     tax_rate, tax_name, discount_percent,
-     *     discount_amount_tax_excl / _incl, id_shipment_method.
+     *     sku/gtin/mpn, weight, tax_rate, tax_name, id_shipment_method,
+     *     and its money, one of:
+     *       money   OrderLineMoney: the money computed for it (the checkout's,
+     *               from the engine's PriceResult); every money column is
+     *               written from it alone;
+     *       the money its writer states, read by
+     *               OrderLineMoney::ofStatedLine(): total_price_tax_excl /
+     *               _incl (required: the line's whole amounts as charged; a
+     *               line is never priced as its unit times its quantity), and
+     *               optionally base_total_tax_* or discount_amount_tax_*,
+     *               reference_total_tax_*, custom_unit_price_tax_incl and
+     *               payable_unit. Units, the original price and the discount
+     *               percentage are derived from the whole line.
      *
      * @param array $draft The order draft (see above).
      * @param bool $manageTransaction Wrap in a DB transaction (default true);
@@ -166,28 +177,21 @@ final class OrderCreator
             throw new RuntimeException('OrderCreator: a draft needs at least one line (or an explicit allow_empty).');
         }
 
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $currencyId = (int) ($draft['id_currency'] ?? 0);
+        // The lines' money is the order's, at the scale the order freezes from this currency.
+        $currency = Currency::loadById($currencyId > 0 ? $currencyId : self::defaultCurrencyId(db: $db));
+        $columns = [];
+
+        // Each line's money columns, before anything is written: a line whose money is not stated whole, or whose
+        // quantity its payable unit does not charge, is refused here, in the sentence that says why.
         foreach ($lines as $i => $line) {
             if ((int) ($line['id_item'] ?? 0) <= 0 || (int) ($line['quantity'] ?? 0) <= 0) {
                 throw new RuntimeException("OrderCreator: line {$i} needs id_item and a positive quantity.");
             }
 
-            if (!isset($line['unit_price_tax_excl'], $line['unit_price_tax_incl'])) {
-                throw new RuntimeException("OrderCreator: line {$i} needs explicit unit prices (the service never re-prices).");
-            }
-
-            // A line states what was charged for it, whole: a rounded unit times the quantity can differ by cents
-            // from it, so a line without its totals is refused, never priced from its unit.
-            $missing = array_values(array_filter(
-                ['total_price_tax_excl', 'total_price_tax_incl'],
-                static fn (string $total): bool => !isset($line[$total]),
-            ));
-
-            if ($missing !== []) {
-                throw new RuntimeException("OrderCreator: line {$i} needs its totals, " . implode(' and ', $missing) . ' (a line is never priced as its unit times its quantity).');
-            }
+            $columns[$i] = self::lineMoney(index: $i, line: $line, currency: $currency)->toColumns();
         }
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
 
         // An order that is shipped is shipped somewhere: a draft that names a shipping method names an existing
         // delivery record, or it is refused before anything is written; a virtual order (no shipping method) needs
@@ -290,18 +294,16 @@ final class OrderCreator
         }
 
         try {
-            $orderId = self::insertOrder(db: $db, draft: $draft, statusId: $statusId);
+            $orderId = self::insertOrder(db: $db, draft: $draft, statusId: $statusId, currency: $currency);
             // The consumers of new orders are owed this one, written with it; they read it whole when it is sent.
             // The status the order opened in travels with the row: the consumer is told it, not the status of the moment it is sent.
             OutboundFeed::record(db: TransactionState::driver($db), topic: OutboundTopics::ORDER_CREATED, subjectId: $orderId, payload: (string) $statusId);
             // The Dashboard's figures count the shop's orders: out of date once this order commits.
             DashboardFiguresStore::markStaleAfterCommit(db: TransactionState::driver($db));
-            // The lines' money is the order's, at the scale the order froze.
-            $currency = OrderCurrency::of(orderId: $orderId);
             $lineIds = [];
 
-            foreach ($lines as $line) {
-                $lineIds[] = self::insertLine(db: $db, orderId: $orderId, draft: $draft, line: $line, currency: $currency);
+            foreach ($lines as $i => $line) {
+                $lineIds[] = self::insertLine(db: $db, orderId: $orderId, draft: $draft, line: $line, columns: $columns[$i]);
             }
 
             // Whether each line's stock identity tracks stock now is recorded
@@ -469,22 +471,18 @@ final class OrderCreator
      * @param object $db Database driver.
      * @param array $draft The order draft.
      * @param int $statusId Resolved landing status.
+     * @param Currency $currency The order's currency: the draft's, else the component's default.
      *
      * @return int New order PK.
      *
      * @since  2.0.0
      */
-    private static function insertOrder(object $db, array $draft, int $statusId): int
+    private static function insertOrder(object $db, array $draft, int $statusId, Currency $currency): int
     {
         $now = Factory::getDate('now', 'UTC')->toSql();
         $userId = (int) ($draft['id_user'] ?? 0);
         $createdBy = (int) ($draft['created_by'] ?? self::currentUserId());
-
-        $currencyId = (int) ($draft['id_currency'] ?? 0);
-
-        if ($currencyId <= 0) {
-            $currencyId = self::defaultCurrencyId(db: $db);
-        }
+        $currencyId = $currency->getId();
 
         $order = new stdClass();
         $order->id_user = $userId;
@@ -515,7 +513,7 @@ final class OrderCreator
         //
         // Write-once: nothing may change it afterwards, and there is no runtime
         // fallback to the live row for a record that lacks it.
-        $order->currency_scale = Currency::loadById($currencyId)->getDecimalPlaces();
+        $order->currency_scale = $currency->getDecimalPlaces();
         $order->conversion_rate = (float) ($draft['conversion_rate'] ?? 1.0);
         $order->id_address_delivery = (int) ($draft['id_address_delivery'] ?? 0) ?: null;
         $order->id_address_invoice = (int) ($draft['id_address_invoice'] ?? 0) ?: null;
@@ -553,35 +551,52 @@ final class OrderCreator
     }
 
     /**
+     * The money of one draft line: the OrderLineMoney it carries, or the one its stated money is read as.
+     *
+     * @param int|string $index The line's key in the draft, for the refusal.
+     * @param array $line One draft line.
+     * @param Currency $currency The order's currency, at the scale it freezes.
+     *
+     * @throws RuntimeException When the line's money is not an OrderLineMoney or not stated whole.
+     *
+     * @since  2.3.0
+     */
+    private static function lineMoney(int|string $index, array $line, Currency $currency): OrderLineMoney
+    {
+        if (\array_key_exists('money', $line)) {
+            if (!$line['money'] instanceof OrderLineMoney) {
+                throw new RuntimeException("OrderCreator: line {$index} carries money that is not an OrderLineMoney.");
+            }
+
+            return $line['money'];
+        }
+
+        try {
+            return OrderLineMoney::ofStatedLine(line: $line, currency: $currency);
+        } catch (DomainException|InvalidArgumentException $e) {
+            throw new RuntimeException("OrderCreator: line {$index}: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
      * Insert one `#__alfa_order_items` line from explicit draft data.
      *
-     * Prices are taken AS GIVEN: the whole point of this service is that
-     * renewals/admin orders write frozen amounts, never recomputed ones.
-     *
-     * EVERY FIGURE IS HANDED TO ITS COLUMN AS ITS EXACT DECIMAL TEXT
-     * ({@see StoredDecimal::of()}), never as a float, which a database driver
-     * prints with fourteen significant digits. A whole-line figure is the
-     * order's Money; a unit or a rate is held at its eighth place. A line built
-     * by OrderLineMoney states each as that text already; a number is read
-     * once, a whole-line one as Money reads it.
+     * The line's money columns are its OrderLineMoney's ({@see OrderLineMoney::toColumns()}), as every writer of an
+     * order line takes them: each figure the exact decimal text of its column, the whole-line authority beside the
+     * final amounts. Nothing here prices or reads a money key of the draft.
      *
      * @param object $db Database driver.
      * @param int $orderId Parent order PK.
      * @param array $draft The order draft (for line-level defaults).
      * @param array $line One draft line.
-     * @param Currency $currency The order's currency, at its frozen scale.
+     * @param array<string, float|string|null> $columns The line's money columns.
      *
      * @return int New order-item PK.
      *
      * @since  2.0.0
      */
-    private static function insertLine(object $db, int $orderId, array $draft, array $line, Currency $currency): int
+    private static function insertLine(object $db, int $orderId, array $draft, array $line, array $columns): int
     {
-        $quantity = (int) $line['quantity'];
-        $money = static fn (string|int|float $value): string => StoredDecimal::of(Money::of($value, $currency));
-        $unit = static fn (string|int|float $value): string => StoredDecimal::of(ExactAmount::ofNumber($value)->roundedAt(Currency::SCALE_MAX));
-        $unitExcl = $line['unit_price_tax_excl'];
-        $unitIncl = $line['unit_price_tax_incl'];
         $combinationId = (int) ($line['id_combination'] ?? 0) ?: null;
 
         $name = (string) ($line['name'] ?? '');
@@ -603,50 +618,16 @@ final class OrderCreator
         $row->gtin = $line['gtin'] ?? null;
         $row->mpn = $line['mpn'] ?? null;
         $row->weight = (float) ($line['weight'] ?? 0);
-        $row->quantity = $quantity;
-        $row->unit_price_tax_excl = $unit($unitExcl);
-        $row->unit_price_tax_incl = $unit($unitIncl);
+        $row->quantity = (int) $line['quantity'];
 
-        // The line's whole amounts as the caller stated them (create() refuses a line without them).
-        $row->total_price_tax_excl = $money($line['total_price_tax_excl']);
-        $row->total_price_tax_incl = $money($line['total_price_tax_incl']);
-        $row->original_product_price = $unit($line['original_product_price'] ?? $unitExcl);
-
-        // THE AUTHORITATIVE WHOLE-LINE FACTS. NULL when the caller carries no
-        // PriceResult (a renewal drafted from stored columns, say) because
-        // NULL means "this row has no Item 3 authority" and 0.00 means "the
-        // authority says zero". Writing 0 for the first would be fabricating
-        // financial truth, and no consumer could tell it from the second.
-        // The custom price travels with its own whole line (custom_total_tax_*): a
-        // placed custom-priced line keeps what a manual discount
-        // on it must later be taken off.
-        foreach ([
-            'base_total_tax_excl',
-            'base_total_tax_incl',
-            'reference_total_tax_excl',
-            'reference_total_tax_incl',
-            'custom_unit_price_tax_incl',
-            'custom_total_tax_excl',
-            'custom_total_tax_incl',
-        ] as $authority) {
-            $row->{$authority} = !isset($line[$authority]) ? null : ($authority === 'custom_unit_price_tax_incl' ? $unit($line[$authority]) : $money($line[$authority]));
+        foreach ($columns as $column => $value) {
+            $row->{$column} = $value;
         }
-        // What a piece is paid before any discount, as the engine stated it: a
-        // later quantity edit on the line's own terms is judged by it. Kept as
-        // text, so its eight decimals are written as stated; NULL when the
-        // caller carries no PriceResult.
-        $row->payable_unit = isset($line['payable_unit']) ? $unit($line['payable_unit']) : null;
-        // The stored price the line's units are (OrderLineMoney): the line prints its units as the storefront did.
-        // NULL when a unit was computed, and when the caller carries no PriceResult.
-        $row->stated_unit_tax_excl = isset($line['stated_unit_tax_excl']) ? $unit($line['stated_unit_tax_excl']) : null;
-        $row->stated_unit_tax_incl = isset($line['stated_unit_tax_incl']) ? $unit($line['stated_unit_tax_incl']) : null;
+
         $row->tax_rate = (float) ($line['tax_rate'] ?? 0);
         // The applied tax's name, whole (the column is text): a combined rules' name joined with ' + ' can
         // pass 255 characters, and a name on a fiscal document is never shortened.
         $row->tax_name = (string) ($line['tax_name'] ?? '');
-        $row->discount_percent = (float) ($line['discount_percent'] ?? 0);
-        $row->discount_amount_tax_excl = $money($line['discount_amount_tax_excl'] ?? 0);
-        $row->discount_amount_tax_incl = $money($line['discount_amount_tax_incl'] ?? 0);
 
         $db->insertObject('#__alfa_order_items', $row, 'id');
 

@@ -223,6 +223,112 @@ final class OrderLineMoney
     }
 
     /**
+     * A LINE WHOSE WRITER STATES ITS MONEY: an order line written with no
+     * engine result to read (a subscription renewal charging its frozen cycle,
+     * a line an import or a test writes), given the same whole-line authority
+     * a line priced by the engine carries.
+     *
+     * The line states what it charges, whole: its final net and gross
+     * (total_price_tax_excl / _incl), never a unit times the quantity. Every
+     * other fact is a pair stated whole or not at all, and a fact not stated
+     * is the fact of a line charged as stated:
+     *
+     *   - the undiscounted line (base_total_tax_*): the final; a line that
+     *     states its saving instead (discount_amount_tax_*) has the final
+     *     plus that saving;
+     *   - what the ordinary pricing charged (reference_total_tax_*): the
+     *     final, since nothing overrode it;
+     *   - what a piece is paid before any discount (payable_unit): the custom
+     *     unit rate, else the undiscounted gross over the quantity at eight
+     *     places.
+     *
+     * A custom unit rate (custom_unit_price_tax_incl) charges the final: a
+     * stated line carries no manual discount, so the rate's own whole line is
+     * the final pair. The saving is base - final and its percentage is taken
+     * of the base gross; the units are the whole line over the quantity, as
+     * every other line's are. A unit, an original price, a percentage or a
+     * custom whole line the line carries is not read: each is derived here.
+     * A gross is split at the line's tax_rate. A quantity its payable unit
+     * does not charge is refused by {@see self::toColumns()}, as a priced
+     * line's is.
+     *
+     * @param object|array $line The line as its writer states it.
+     * @param Currency $currency The order's currency at its frozen scale.
+     *
+     *
+     * @throws InvalidArgumentException When the quantity is not positive.
+     * @throws DomainException When the final pair is not stated, or a pair is stated in half.
+     *
+     * @since  2.3.0
+     */
+    public static function ofStatedLine(object|array $line, Currency $currency): self
+    {
+        $line = (object) $line;
+        $quantity = (int) ($line->quantity ?? 0);
+
+        if ($quantity <= 0) {
+            throw new InvalidArgumentException('A line states its money at a positive quantity only.');
+        }
+
+        $stated = static fn (mixed $value): bool => $value !== null && $value !== '';
+
+        /** @return array{0: Money, 1: Money}|null [net, gross], or null when neither is stated. */
+        $pair = static function (string $name) use ($line, $currency, $stated): ?array {
+            $excl = $line->{$name . '_tax_excl'} ?? null;
+            $incl = $line->{$name . '_tax_incl'} ?? null;
+
+            if (!$stated($excl) && !$stated($incl)) {
+                return null;
+            }
+
+            if (!$stated($excl) || !$stated($incl)) {
+                throw new DomainException('A line states ' . $name . '_tax_excl and ' . $name . '_tax_incl together, or neither.');
+            }
+
+            return [Money::of($excl, $currency), Money::of($incl, $currency)];
+        };
+
+        [$finalNet, $finalGross] = $pair('total_price') ?? throw new DomainException('A line states what it charges, whole: total_price_tax_excl and total_price_tax_incl.');
+        $saving = $pair('discount_amount');
+        [$baseNet, $baseGross] = $pair('base_total')
+            ?? ($saving === null ? [$finalNet, $finalGross] : [$finalNet->add($saving[0]), $finalGross->add($saving[1])]);
+        [$referenceNet, $referenceGross] = $pair('reference_total') ?? [$finalNet, $finalGross];
+
+        $rate = $stated($line->custom_unit_price_tax_incl ?? null)
+            ? ExplicitPriceInstruction::canonicalRate(value: $line->custom_unit_price_tax_incl)
+            : null;
+        $payableUnit = match (true) {
+            $stated($line->payable_unit ?? null) => PriceComputationEngine::catalogueUnit(value: $line->payable_unit),
+            $rate !== null => $rate,
+            default => ExactAmount::ofMoney($baseGross)->dividedBy(whole: $quantity, places: Currency::SCALE_MAX)->text(),
+        };
+        $savingGross = $baseGross->subtract($finalGross)->nonNegative();
+
+        [$unitExcl, $unitIncl] = self::unitsOf(net: $finalNet, gross: $finalGross, quantity: $quantity, rate: $rate, chargedAtRate: true, currency: $currency);
+
+        return new self(
+            baseTotalTaxExcl: $baseNet,
+            baseTotalTaxIncl: $baseGross,
+            referenceTotalTaxExcl: $referenceNet,
+            referenceTotalTaxIncl: $referenceGross,
+            totalTaxExcl: $finalNet,
+            totalTaxIncl: $finalGross,
+            discountTaxExcl: $baseNet->subtract($finalNet)->nonNegative(),
+            discountTaxIncl: $savingGross,
+            discountPercent: Money::percentOf(part: $savingGross->getMinorUnits(), whole: $baseGross->getMinorUnits()),
+            customUnitPriceTaxIncl: $rate,
+            unitTaxExcl: $unitExcl,
+            unitTaxIncl: $unitIncl,
+            baseUnitTaxExcl: ExactAmount::ofMoney($baseNet->divide(divisor: $quantity))->text(),
+            splitRates: [(float) ($line->tax_rate ?? 0)],
+            customTotalTaxExcl: $rate === null ? null : $finalNet,
+            customTotalTaxIncl: $rate === null ? null : $finalGross,
+            payableUnit: $payableUnit,
+            refusal: self::refusalAt(unit: ChargeableQuantity::ofUnit(unit: $payableUnit, currency: $currency), quantity: $quantity),
+        );
+    }
+
+    /**
      * The SAME LINE AT ANOTHER QUANTITY, from the money it already carries.
      *
      * A quantity-only edit scales the money already agreed; it does not ask

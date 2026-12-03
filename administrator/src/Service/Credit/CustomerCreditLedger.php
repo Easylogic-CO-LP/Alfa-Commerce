@@ -96,6 +96,15 @@ final class CustomerCreditLedger
     private const GOODWILL_HINT = 'For goodwill unrelated to a refund, add manual credit from the customer profile.';
 
     /**
+     * Why an order whose customer's account was deleted takes no credit: its credit account stays for the books and
+     * takes no entry ({@see \Alfa\Component\Alfa\Administrator\Service\Customer\AccountDeletion}).
+     *
+     * @var string
+     * @since  2.3.0
+     */
+    private const HOLDER_DELETED = "the order's customer account was deleted; its credit account is kept for the books and takes no new entries.";
+
+    /**
      * `#__alfa_documents.status` for a voided document; mirrors
      * DocumentHelper::STATUS_VOIDED, restated here so the ledger's voided
      * check needs no dependency on the documents helper.
@@ -573,8 +582,10 @@ final class CustomerCreditLedger
      */
     private static function accountRefusal(int $userId, int $orderId, int $currencyId, string $currencyCode, string|float $amount, ?object $header): ?string
     {
+        // No account on the order: a guest's order, or one whose customer's account was deleted since, as the order
+        // tells its customer.
         if ($userId <= 0) {
-            return 'a guest order has no credit account.';
+            return self::orderOfDeletedAccount(orderId: $orderId) ? self::HOLDER_DELETED : 'a guest order has no credit account.';
         }
 
         // "Must be a real account", enforced: a deleted customer's order
@@ -630,6 +641,30 @@ final class CustomerCreditLedger
         }
 
         return null;
+    }
+
+    /**
+     * Whether an order that names no account is one whose customer's account was deleted after it was placed, as the
+     * order tells its customer ({@see OrderIdentity::forOrder()}): not a guest's order, its account link cleared.
+     *
+     * @param int $orderId The order.
+     *
+     * @return bool False for a guest's order and for an order that does not exist.
+     *
+     * @since  2.3.0
+     */
+    private static function orderOfDeletedAccount(int $orderId): bool
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $order = $orderId > 0 ? $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id_user', 'customer_is_guest']))
+                ->from($db->quoteName('#__alfa_orders'))
+                ->where($db->quoteName('id') . ' = :orderId')
+                ->bind(':orderId', $orderId, ParameterType::INTEGER),
+        )->loadObject() : null;
+
+        return $order !== null && OrderIdentity::forOrder($order)['kind'] === OrderIdentity::KIND_DELETED;
     }
 
     /**
@@ -957,8 +992,9 @@ final class CustomerCreditLedger
      * @return object The credit transaction.
      *
      * @throws CreditNoteRefusedException When the ledger refuses the note, asked in
-     *                                    this order: a guest order, an account that
-     *                                    no longer exists, an account an
+     *                                    this order: a guest order, an order whose
+     *                                    customer's account was deleted, an account
+     *                                    that no longer exists, an account an
      *                                    administrator blocked, a foreign currency
      *                                    (or, for a note whose header froze none, an
      *                                    order that names no currency),
@@ -1525,7 +1561,8 @@ final class CustomerCreditLedger
      * @return object {entry: ledger row, payment_id: int}
      *
      * @throws CreditNoteRefusedException When the ledger refuses the spend: a
-     *                                    guest order; no positive amount; an order
+     *                                    guest order, or one whose customer's
+     *                                    account was deleted; no positive amount; an order
      *                                    that names no currency, in the sentence
      *                                    every refused command on such an order
      *                                    shows, or that is in another currency
@@ -1548,7 +1585,7 @@ final class CustomerCreditLedger
 
         if ($userId <= 0) {
             throw new CreditNoteRefusedException(reason: OrderIdentity::forOrder($order)['kind'] === OrderIdentity::KIND_DELETED
-                ? "the order's customer account was deleted; its credit account is kept for the books and takes no new entries."
+                ? self::HOLDER_DELETED
                 : 'a guest order cannot be paid from a credit account.');
         }
 

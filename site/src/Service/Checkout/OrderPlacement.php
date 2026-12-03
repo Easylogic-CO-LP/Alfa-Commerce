@@ -1974,7 +1974,7 @@ class OrderPlacement
      *
      * @param object $item The cart line (CartItem wrapper).
      *
-     * @return array One OrderCreator draft line.
+     * @return array One OrderCreator draft line, its money an OrderLineMoney under 'money'.
      *
      * @throws UnpricedLineException When the line carries no PriceResult: the placement is refused, never ordered at
      *                               nothing.
@@ -2032,12 +2032,11 @@ class OrderPlacement
         // saving was authoritatively zero. The saving is now always
         // written, because base - final is a fact whether or not it is
         // positive.
-        $money = OrderLineMoney::fromPriceResult($price);
-
-        foreach ($money->toColumns() as $column => $value) {
-            $line[$column] = $value;
-        }
-
+        //
+        // The line hands OrderCreator the money itself, not its columns: the
+        // writer takes every money column from it, as every writer of an order
+        // line does.
+        $line['money'] = OrderLineMoney::fromPriceResult($price);
         $line['tax_rate'] = $taxes->getEffectiveRate();
         $line['tax_name'] = !empty($appliedTaxes) ? ($appliedTaxes[0]->name ?? '') : '';
 

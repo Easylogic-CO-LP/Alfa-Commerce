@@ -82,7 +82,7 @@ class DocumenttypeModel extends AlfaAdminModel
      */
     private const PROTECTED_COLUMNS = [
         'alias', 'family', 'quantity_pool', 'shows_prices', 'movement_mode',
-        'requires_original', 'requires_buyer_tax_id', 'stock_effect',
+        'requires_buyer_tax_id', 'stock_effect',
         'default_layout', 'is_core', 'params',
     ];
 

@@ -320,8 +320,6 @@ final class DisputeKit
             'lines' => [[
                 'id_item' => $this->item,
                 'quantity' => 1,
-                'unit_price_tax_excl' => $total,
-                'unit_price_tax_incl' => $total,
                 'total_price_tax_excl' => $total,
                 'total_price_tax_incl' => $total,
             ]],
