@@ -510,11 +510,13 @@ try {
         return $id;
     };
     // A shipping method of the run's own, offered to no customer (its customers scope names an account that does not
-    // exist): $categories null serves every category, [] serves none; $tax names the tax its charge carries.
+    // exist): $categories null serves every category, [] serves none; $tax names the tax its charge carries. Its
+    // shipping tax is fixed, the taxes it names (the column's default, proportional, follows the goods' taxes, which
+    // the run's own tax does not reach).
     $nobody = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}users`")->loadResult();
     $shippingMethod = static function (string $label, ?array $categories, int $tax = 0) use ($db, $p, $nameRows, $shipmentTexts, $run, $nobody, &$owned): int {
         $row = (object) ['type' => 'standard', 'color' => 'rgba(0, 0, 0, 1)', 'bg_color' => 'rgba(214, 214, 214, 1)', 'params' => '{}', 'price_entry_mode' => 'tax_included',
-            'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1];
+            'shipping_tax_mode' => 'fixed', 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1];
         $db->insertObject('#__alfa_shipments', $row, 'id');
         $owned['shipments'][] = $id = (int) $row->id;
 
