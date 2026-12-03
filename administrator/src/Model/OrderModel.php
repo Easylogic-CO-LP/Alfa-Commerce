@@ -3015,6 +3015,10 @@ class OrderModel extends AlfaAdminModel
      * ({@see OrderLineMoney::withPreManualTotals()}); under Set or Clear they
      * are the explicit reprice's result.
      *
+     * A FIELD THE PRODUCT'S VISIBILITY RULES HIDE for the configuration posted is
+     * no part of it ({@see ItemConfigurationHelper::hiddenFields()}): what is posted
+     * for it is dropped before the line is priced or frozen, and it is not required.
+     *
      * @param array $data id (0 = new), id_order, id_item, quantity; a new
      *                    line may carry id_combination (REST addLine).
      *                    Every other key is ignored: a stored or posted
@@ -3251,6 +3255,13 @@ class OrderModel extends AlfaAdminModel
         $combinationId = null;
 
         if ($posted !== null && ($oldRow === null || $plan['reconfigured'])) {
+            // A field the product's visibility rules hide for this configuration is no part of it: its value, its
+            // composition and its uploads are dropped before the line is priced or frozen, as the cart drops them.
+            $hidden = ItemConfigurationHelper::hiddenFields(item: $item, request: $posted);
+            $posted = ItemConfigurationHelper::withoutFields(request: $posted, fieldIds: $hidden);
+            $fullPayloads = array_diff_key($fullPayloads, $hidden);
+            $files = array_diff_key((array) ($configuration['files'] ?? []), $hidden);
+
             // The configuration the operator chose now.
             $variant = VariantHelper::resolve(
                 $item,
@@ -3292,7 +3303,7 @@ class OrderModel extends AlfaAdminModel
                 'request' => $posted,
                 // Without the untouched compositions: those are the frozen ones.
                 'fullPayloads' => $fullPayloads,
-                'files' => (array) ($configuration['files'] ?? []),
+                'files' => $files,
                 'breakdown' => $breakdown,
             ];
         } elseif ($oldRow !== null) {

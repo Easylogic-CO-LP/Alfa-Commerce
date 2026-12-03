@@ -33,6 +33,11 @@ defined('_JEXEC') or die;
  * element takes it out of `Form::filter()` too, so a value posted for a field the
  * rules hide can never reach the order or the saved user-info row.
  *
+ * A product's fields (the options a customer chooses on the product page) are
+ * judged by the same passes when a product goes into a cart or onto an order
+ * ({@see self::hiddenItemFields()}): the buy form is one scope, and each field
+ * answers under its number.
+ *
  * @since  2.0.0
  */
 final class SubmitAuthority
@@ -116,17 +121,57 @@ final class SubmitAuthority
     }
 
     /**
+     * The fields of one product that its visibility rules hide for these answers, as field number => true: the
+     * product's half of {@see self::hiddenFields()}, settled by the same passes and the same evaluator.
+     *
+     * The buy form is one scope and every field the page draws answers in it under its number, so a condition on
+     * such a field is always decisive: a field with no answer is "not set". A field the page does not draw (its
+     * plugin is unavailable) is not in $answers: a condition on it reads an address the state does not hold and is
+     * skipped, as the engine skips one whose field it does not find on the page. A field the rules hide gives no
+     * answer to the next pass, as the engine disables its inputs before it reads the form again.
+     *
+     * @param array<int, array> $rules Field number => its rule, for the fields that carry one.
+     * @param array<int, mixed> $answers Every field of the product the page draws: its number => its answer (a
+     *                                   value's number, a composition, a list of them, or null).
+     *
+     * @return array<int, true> The hidden fields, by number.
+     *
+     * @since  2.3.0
+     */
+    public static function hiddenItemFields(array $rules, array $answers): array
+    {
+        if ($rules === []) {
+            return [];
+        }
+
+        $addresses = [];
+
+        foreach (array_keys($answers) as $fieldId) {
+            $addresses[(int) $fieldId] = (string) (int) $fieldId;
+        }
+
+        $hidden = [];
+
+        foreach (array_keys(self::hidden(addresses: $addresses, rules: $rules, values: $answers, extra: [])) as $fieldId) {
+            $hidden[(int) $fieldId] = true;
+        }
+
+        return $hidden;
+    }
+
+    /**
      * Settle which fields the rules hide. Re-evaluated until stable because a
      * hidden field stops contributing its value, exactly how the JS engine
      * parks a hidden field's inputs before the next pass reads the DOM.
      *
-     * @param array<string, string> $addresses Every active field of the section: its name => its number, the prefix
-     *                                          of its address in a rule.
+     * @param array<int|string, string> $addresses Every active field of the section: its name => its number, the
+     *                                              prefix of its address in a rule (a product's field is named by its
+     *                                              number).
      * @param array $rules Field name => rule tree, for the fields that carry one.
      * @param array $values The section's posted values, by field name.
      * @param array $extra Non-field surfaces of the same scope, by the name a rule addresses them with.
      *
-     * @return array<string, true> The hidden field names, as a set.
+     * @return array<int|string, true> The hidden field names, as a set.
      *
      * @since  2.0.0
      */

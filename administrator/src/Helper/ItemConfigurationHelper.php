@@ -16,6 +16,8 @@ use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
+use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
 use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
@@ -42,6 +44,10 @@ use Throwable;
  * its field plugin implements the payload handler, onPrepareForCart
  * ({@see self::payloadFields()}); a composition posted for any other field
  * refuses the configuration on both writers ({@see self::compositionRefusal()}).
+ *
+ * A field the product's visibility rules hide for the selection is no part of
+ * it ({@see self::hiddenFields()}): both writers drop its answer before the
+ * line is priced or stored, and it is never required.
  *
  * @since  2.0.0
  */
@@ -79,6 +85,9 @@ class ItemConfigurationHelper
      * Before any of that, a composition posted for a field that takes none refuses the
      * selection ({@see self::compositionRefusal()}): no field and no plugin ever judges it.
      *
+     * A field the visibility rules hide for this selection ({@see self::hiddenFields()}) is
+     * judged by nothing: it is not required, and its plugin is not asked about it.
+     *
      * @param object $item The hydrated item (fields + combinations).
      * @param int|null $combinationId The resolved combination (null = none).
      * @param array $request requestSelection() output.
@@ -110,11 +119,14 @@ class ItemConfigurationHelper
             }
         }
 
+        // A field the rules hide is no part of the selection: the browser sends nothing for it.
+        $hidden = self::hiddenFields(item: $item, request: $request);
+
         // REQUIRED fields (global flag, item-level override wins): the buyer
         // must have picked a value (variant/option) or provided a plugin
         // configuration before the line may enter.
         foreach ($item->fields as $field) {
-            if (!self::isFieldRequired(itemId: (int) $item->id, field: $field)) {
+            if (isset($hidden[(int) $field->id]) || !self::isFieldRequired(itemId: (int) $item->id, field: $field)) {
                 continue;
             }
 
@@ -136,6 +148,10 @@ class ItemConfigurationHelper
         $plugins = AlfaPluginHelper::get();
 
         foreach ($item->fields as $field) {
+            if (isset($hidden[(int) $field->id])) {
+                continue;
+            }
+
             // The field's own plugin, through the plugin helper (targeted): one Joomla does not list as
             // enabled (or that is missing, or of another family) takes no part, as a missing one never did.
             try {
@@ -203,6 +219,185 @@ class ItemConfigurationHelper
         $key = $wording[$refusal['key']] ?? $refusal['key'];
 
         return $refusal['params'] === [] ? Text::_($key) : Text::sprintf($key, ...$refusal['params']);
+    }
+
+    /**
+     * The fields of the product that its visibility rules (ShowOn) hide for this selection, as field id => true.
+     *
+     * The rules are the ones the product page draws: each field's effective rule as the field loader resolved it
+     * (the product's own rule over the field's, none on a variant dimension, none reading a field the product lacks,
+     * an informational field or a later one). They are settled by the evaluator and the passes the checkout's fields
+     * are settled by ({@see SubmitAuthority::hiddenItemFields()}), so the cart and the order keep what the browser
+     * sends: the engine disables a hidden field's inputs, and a field it makes inert (Disable instead of Hide) the
+     * same, so neither posts nor feeds another field's rule.
+     *
+     * The state is each field's answer under its number (7.value): the value chosen for it (a variant dimension or an
+     * option), or its composition; null when it has none. That is the one fact the server has about a field. A rule
+     * may also name another fact of a field (14.ready), which a field's widget would work out in the browser and
+     * publish on its surface (data-state-ready); no field of a product publishes one, and none produces one here
+     * (none implements ProvidesState). Such a condition reads an address that is in neither state, and the
+     * evaluator skips it on both sides: the field is judged by the rule's other conditions, and shows when it has
+     * none. A field type that comes to publish a fact must give this state the same fact from its composition, or
+     * the browser and the cart part.
+     *
+     * A field the product page does not draw ({@see self::isDrawn()}: its plugin is unavailable) has no answer in the
+     * state either, whatever the request says for it: the browser has no element for it, so a condition on it is
+     * skipped there, and is skipped here alike.
+     *
+     * @param object $item The product, with its fields (effective rules resolved) and combinations.
+     * @param array $request The selection, requestSelection() shape.
+     *
+     * @return array<int, true>
+     *
+     * @since  2.3.0
+     */
+    public static function hiddenFields(object $item, array $request): array
+    {
+        $rules = [];
+
+        foreach ((array) ($item->fields ?? []) as $field) {
+            $rule = self::ruleOf(field: $field);
+
+            if ($rule !== null && (int) ($field->id ?? 0) > 0) {
+                $rules[(int) $field->id] = $rule;
+            }
+        }
+
+        if ($rules === []) {
+            return [];
+        }
+
+        $request = self::withFixedDimensions(item: $item, request: $request);
+        $answers = [];
+
+        foreach ((array) ($item->fields ?? []) as $field) {
+            $fieldId = (int) ($field->id ?? 0);
+
+            if ($fieldId > 0 && self::isDrawn(field: $field)) {
+                $answers[$fieldId] = self::answerOf(request: $request, fieldId: $fieldId);
+            }
+        }
+
+        return SubmitAuthority::hiddenItemFields(rules: $rules, answers: $answers);
+    }
+
+    /**
+     * Whether the product page draws a field: its plugin is available ({@see self::fieldPlugin()}). A field whose
+     * plugin is unavailable is left off the page (the product page asks a field's plugin to draw it, and one that
+     * cannot be booted draws nothing), so it is in neither the browser's state nor the server's: the state the page
+     * is painted with ({@see \Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder::fromItem()}) and the
+     * state a selection is judged by ({@see self::hiddenFields()}) both leave it out.
+     *
+     * @param object $field The field (its type names its plugin).
+     *
+     * @since  2.3.0
+     */
+    public static function isDrawn(object $field): bool
+    {
+        return !self::fieldPlugin(field: $field) instanceof PluginUnavailable;
+    }
+
+    /**
+     * A cart line's stored rows as its product judges them now ({@see self::hiddenFields()}): the rows of a field the
+     * product's visibility rules hide for what the line holds are left out.
+     *
+     * A line stored before the server applied the rules, or before a rule changed, can hold a value for a field that
+     * is now hidden. Every reading of the line (its summary and its price in the cart, the totals, the order placed
+     * from it, the line opened again for a change) reads it without that value, as the product page would send it
+     * now, so the cart, its totals and the order agree. The stored rows are not changed: a reading writes nothing.
+     *
+     * @param object $item The product as loaded now (its fields, their effective rules, its combinations).
+     * @param array<int, array{value_id: ?int, payload: ?string}> $rows The line's stored rows, by field id.
+     *
+     * @return array<int, array{value_id: ?int, payload: ?string}> The rows of the fields that show, by field id.
+     *
+     * @since  2.3.0
+     */
+    public static function visibleRows(object $item, array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+
+        return array_diff_key($rows, self::hiddenFields(item: $item, request: ItemFieldsSnapshot::selectionOf(item: $item, rows: $rows)));
+    }
+
+    /**
+     * The selection without anything it says for these fields: their value, chosen or as an option, and their
+     * composition.
+     *
+     * @param array $request The selection, requestSelection() shape.
+     * @param array<int, true> $fieldIds The fields to take out, as {@see self::hiddenFields()} names them.
+     *
+     * @return array The selection, in the same shape.
+     *
+     * @since  2.3.0
+     */
+    public static function withoutFields(array $request, array $fieldIds): array
+    {
+        if ($fieldIds === []) {
+            return $request;
+        }
+
+        foreach (['selection', 'optionValueIds', 'payloads'] as $part) {
+            $request[$part] = array_diff_key((array) ($request[$part] ?? []), $fieldIds);
+        }
+
+        return $request;
+    }
+
+    /**
+     * What a selection says for one field, as the browser reads the field's inputs: the value chosen for it (a
+     * variant dimension or an option) and its composition, each only when it carries something; one answer as
+     * itself, two as a list, none as null.
+     *
+     * @param array $request The selection, requestSelection() shape.
+     * @param int $fieldId The field.
+     *
+     * @since  2.3.0
+     */
+    private static function answerOf(array $request, int $fieldId): mixed
+    {
+        $answer = [];
+
+        foreach (['selection', 'optionValueIds'] as $part) {
+            $valueId = (int) ($request[$part][$fieldId] ?? 0);
+
+            if ($valueId > 0) {
+                $answer[] = $valueId;
+            }
+        }
+
+        $payload = $request['payloads'][$fieldId] ?? null;
+
+        if ($payload !== null && self::isComposition(payload: $payload)) {
+            $answer[] = \is_string($payload) ? $payload : (string) json_encode($payload);
+        }
+
+        return match (\count($answer)) {
+            0 => null,
+            1 => $answer[0],
+            default => $answer,
+        };
+    }
+
+    /**
+     * A field's effective visibility rule, or null when it has none: the loader leaves it in the field's
+     * params_decoded, as text or already decoded.
+     *
+     * @param object $field The field, as the field loader resolved it.
+     *
+     * @since  2.3.0
+     */
+    private static function ruleOf(object $field): ?array
+    {
+        $rule = ((array) ($field->params_decoded ?? []))['showon'] ?? null;
+
+        if (\is_string($rule)) {
+            $rule = json_decode($rule, true);
+        }
+
+        return \is_array($rule) && !empty($rule['rules']) ? $rule : null;
     }
 
     /**
@@ -541,6 +736,10 @@ class ItemConfigurationHelper
      * A field is payload-nature when it takes a composition ({@see self::payloadFields()});
      * every other field with values is answered by picking one.
      *
+     * A required field the visibility rules hide for the selection drawn is never
+     * missing ({@see self::hiddenFields()}): the add does not ask for it. It stays in
+     * choiceIds, since another choice may show it, and the client judges it live.
+     *
      * @param object $item The hydrated item (fields, variant, selectedOptionValueIds).
      * @param string $payloadLabel The label standing in for payload fields (e.g. "your design").
      *
@@ -554,6 +753,7 @@ class ItemConfigurationHelper
         $chosenOptions = array_map('intval', (array) ($item->selectedOptionValueIds ?? []));
         $variant = $item->variant ?? null;
         $taking = null;
+        $hidden = null;
 
         foreach ((array) ($item->fields ?? []) as $field) {
             if (!self::isFieldRequired(itemId: (int) $item->id, field: $field)) {
@@ -562,6 +762,7 @@ class ItemConfigurationHelper
 
             $fid = (int) $field->id;
             $taking ??= self::payloadFields(item: $item);
+            $hidden ??= self::hiddenFields(item: $item, request: self::drawnSelection(item: $item));
 
             if (isset($taking[$fid]) || empty($field->values)) {
                 $out['payloadIds'][] = $fid;
@@ -576,12 +777,44 @@ class ItemConfigurationHelper
             $chosen = !empty($variant->selection[$fid])
                 || array_intersect($valueIds, $chosenOptions) !== [];
 
-            if (!$chosen) {
+            if (!$chosen && !isset($hidden[$fid])) {
                 $out['missing'][] = $out['labels'][$fid];
             }
         }
 
         return $out;
+    }
+
+    /**
+     * The selection a resolved item is drawn with, in requestSelection() shape: the variant's values and the option
+     * value chosen for each field, as the buy form starts out.
+     *
+     * @param object $item The resolved item (fields, variant, selectedOptionValueIds).
+     *
+     * @return array{selection: array<int, int>, optionValueIds: array<int, int>, payloads: array}
+     *
+     * @since  2.3.0
+     */
+    private static function drawnSelection(object $item): array
+    {
+        $chosen = array_flip(array_map('intval', (array) ($item->selectedOptionValueIds ?? [])));
+        $options = [];
+
+        foreach ((array) ($item->fields ?? []) as $field) {
+            foreach ((array) ($field->values ?? []) as $value) {
+                if (isset($chosen[(int) $value->id])) {
+                    $options[(int) $field->id] = (int) $value->id;
+
+                    break;
+                }
+            }
+        }
+
+        return [
+            'selection' => array_map('intval', (array) ($item->variant->selection ?? [])),
+            'optionValueIds' => $options,
+            'payloads' => [],
+        ];
     }
 
     /**

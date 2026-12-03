@@ -145,8 +145,8 @@ $check('B1a the request itself repairs at most fifty products', StockRepairJob::
 $check('B1b the handler is one of core\'s, under its name', Runner::handler(name: StockRepairJob::NAME) instanceof StockRepairJob, true);
 $check('B1c core declares it among its job handlers', \in_array(StockRepairJob::NAME, Runner::coreHandlerNames(), true), true);
 $check('B1d its policy names it for staff', Runner::handler(name: StockRepairJob::NAME)?->policy()->label, 'COM_ALFA_TASKS_HANDLER_STOCK_REPAIR');
-$controller = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Controller/InventoryauditController.php');
-$check('B1e the audit controller sends more than the threshold to the job', str_contains($controller, 'StockRepairJob::INLINE_MAX') && str_contains($controller, 'StockRepairJob::enqueue('), true);
+$actions = (string) file_get_contents(JPATH_COMPONENT_ADMINISTRATOR . '/src/Service/Inventory/InventoryAuditActions.php');
+$check('B1e the audit\'s actions (the page\'s and the REST API\'s) send more than the threshold to the job', str_contains($actions, 'StockRepairJob::INLINE_MAX') && str_contains($actions, 'StockRepairJob::enqueue('), true);
 
 // ── B2: one job per selection ────────────────────────────────────────────────
 echo "B2 one job per selection\n";

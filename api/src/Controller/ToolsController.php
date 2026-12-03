@@ -18,7 +18,6 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginAction;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\Save;
@@ -117,10 +116,7 @@ class ToolsController extends ApiController
         });
 
         if ($job > 0) {
-            // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx, and
-            // the status set after it puts 202 back (the headers go out in the order they were set).
-            $this->app->setHeader('Location', TaskDocument::path(id: $job), true);
-            $this->app->setHeader('status', '202', true);
+            $this->acceptedFor(job: $job);
         }
 
         return $this;
@@ -285,17 +281,5 @@ class ToolsController extends ApiController
     private static function ownerOf(PluginAction $tool): string
     {
         return ($tool->metadata['owner_group'] ?? '') . '/' . ($tool->metadata['owner_name'] ?? '');
-    }
-
-    /**
-     * A text written for a page (a language string may carry HTML and entities), as plain words.
-     *
-     * @param string $text The text.
-     *
-     * @since  2.3.0
-     */
-    private static function plain(string $text): string
-    {
-        return trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
     }
 }

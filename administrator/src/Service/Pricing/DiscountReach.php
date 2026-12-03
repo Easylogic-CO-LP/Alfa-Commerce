@@ -217,7 +217,7 @@ final class DiscountReach
      */
     public static function listUrl(int $discountId): string
     {
-        return Route::_('index.php?option=com_alfa&view=items&layout=reach&tmpl=component&discount=' . $discountId, false);
+        return Route::link('administrator', 'index.php?option=com_alfa&view=items&layout=reach&tmpl=component&discount=' . $discountId, false);
     }
 
     /**
@@ -323,7 +323,7 @@ final class DiscountReach
         $manufacturers = $this->scopeIds(table: '#__alfa_discount_manufacturers', column: 'manufacturer_id', discountId: $discountId);
         $items = $db->quoteName('#__alfa_items', 'a');
         $published = $db->quoteName('a.state') . ' = 1';
-        $list = static fn (array $filter): string => Route::_('index.php?option=com_alfa&view=items&' . http_build_query(['filter' => $filter]), false);
+        $list = static fn (array $filter): string => Route::link('administrator', 'index.php?option=com_alfa&view=items&' . http_build_query(['filter' => $filter]), false);
 
         // The products of its manufacturers that its categories leave out: only a rule naming both has them.
         $outside = null;
@@ -396,7 +396,7 @@ final class DiscountReach
                     'name' => (string) $other->name,
                     'count' => $count,
                     // The rule opens with this form as its way back: its own edit task, as a form is reached.
-                    'url' => Route::_(AlfaHelper::withReturn('index.php?option=com_alfa&task=discount.edit&id=' . (int) $other->id), false),
+                    'url' => Route::link('administrator', AlfaHelper::withReturn('index.php?option=com_alfa&task=discount.edit&id=' . (int) $other->id), false),
                 ];
             }
         }

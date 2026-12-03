@@ -533,7 +533,7 @@ final class RuleScopeGuard
 
                 // In the back office the name opens the rule or the method, where its scope is changed.
                 if ($linked) {
-                    $label = HTMLHelper::_('link', Route::_('index.php?option=com_alfa&task=' . $spec['edit'] . '&id=' . $id), $label);
+                    $label = HTMLHelper::_('link', Route::link('administrator', 'index.php?option=com_alfa&task=' . $spec['edit'] . '&id=' . $id), $label);
                 }
 
                 $rules[] = [

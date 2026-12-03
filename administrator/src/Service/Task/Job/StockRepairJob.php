@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAuditActions;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
@@ -186,7 +187,7 @@ final class StockRepairJob implements JobHandler
 
         foreach ($toRepair as $itemId) {
             try {
-                $result = $service->reconcile(itemId: $itemId, sourceType: 'inventory_repair', sourceId: $itemId, context: $context);
+                $result = $service->reconcile(itemId: $itemId, sourceType: InventoryAuditActions::REPAIR_SOURCE, sourceId: $itemId, context: $context);
             } catch (RuntimeException $e) {
                 // The first refusal ends the run; what was repaired before it stands, and the products checked before it
                 // are counted.

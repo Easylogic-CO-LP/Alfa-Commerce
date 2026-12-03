@@ -1,10 +1,10 @@
 <?php
 
 /**
- * A SHOP'S PRODUCTS IN A TEXT: {aitem ID}, {aitem ID variant=ID}, {aitem sku=SKU} AND {acategory ID ...}.
+ * A SHOP'S PRODUCTS IN A TEXT: {aitem ID}, {aitem ID variant=ID}, {aitem sku=SKU} AND {acategory ID show=products}.
  *
  * Alfa Commerce's system plugin draws the shop's variables in a text that runs Joomla's content plugins (TextVariables,
- * through the layouts tokens/aitem.php and tokens/acategory.php): the card the shop's lists draw for a product (the
+ * through the layouts tokens/aitem.php and tokens/acategory_products.php): the card the shop's lists draw for a product (the
  * listing's own card, with its price and its add to cart), opening on a variant when one is named, or a category's
  * first products as a grid of those cards, and a link to the category. What the visitor may not see draws nothing, the
  * products and categories of a text are read one read per kind whatever the number of variables, and the cards' assets
@@ -19,10 +19,11 @@
  *   [AI3] ★ visibility as the shop's: an unpublished product, one past its publish window, one restricted to another
  *         group, one out of stock while it hides such products, and one that does not exist print nothing, by number
  *         and by SKU.
- *   [AI4] ★ a category: its first products in its own order (its listing option, else the Options'), as many as count=
+ *   [AI4] ★ a category's products (show=products): its first products in its own order (its listing option, else the Options'), as many as count=
  *         says (8 without it), its subcategories' products as the shop includes them, then a link to its page; two
  *         categories of two orders in one text each keep their own; an unpublished category, one under an unpublished
- *         category, one restricted to another group, and one with no product to show print nothing.
+ *         category, one restricted to another group, and one with no product to show print nothing. A category shown as
+ *         a card, its subcategories or its path is the category-variable-live-suite's.
  *   [AI5] ★ bounded: a text of many variables reads the SKUs, the categories, the categories' first products and the
  *         cards with one statement each, as a text of few does; the same text again reads none.
  *   [AI6] the display limits: a card beyond TextVariables::CARDS_PER_TEXT and a category beyond
@@ -369,7 +370,7 @@ try {
     }
 
     $includes = (bool) $app->getParams('com_alfa')->get('include_subcategories', 1);
-    $grids = $prepare('{acategory ' . $byName . ' count=2}{acategory ' . $bySetting . ' count=2}');
+    $grids = $prepare('{acategory ' . $byName . ' show=products count=2}{acategory ' . $bySetting . ' show=products count=2}');
     preg_match_all('/<div class="alfa-products">(.*?)<p class="products-more">\s*<a href="([^"]*)">(.*?)<\/a>/s', $grids, $parts, PREG_SET_ORDER);
 
     check(
@@ -388,7 +389,7 @@ try {
 
     check(
         '[AI4] a larger count shows more of the same order',
-        $cardIds($prepare('{acategory ' . $byName . ' count=3}')),
+        $cardIds($prepare('{acategory ' . $byName . ' show=products count=3}')),
         $includes ? [$aardvark, $alpha, $beta] : [$alpha, $beta, $gamma],
     );
 
@@ -410,12 +411,12 @@ try {
     CategoryHelper::clearCache();
     check(
         '[AI4] ★ an unpublished category, one under an unpublished category, one restricted and one with no product to show print nothing',
-        $prepare('[{acategory ' . $unpublished . '}|{acategory ' . $under . '}|{acategory ' . $closed . '}|{acategory ' . $empty . '}|{acategory ' . ($missing + 7) . '}]'),
+        $prepare('[{acategory ' . $unpublished . ' show=products}|{acategory ' . $under . ' show=products}|{acategory ' . $closed . ' show=products}|{acategory ' . $empty . ' show=products}|{acategory ' . ($missing + 7) . ' show=products}]'),
         '[||||]',
     );
 
     // [AI5] One statement per kind.
-    $few = '{aitem ' . $own . '}{aitem sku=' . $sku . '}{acategory ' . $byName . ' count=2}';
+    $few = '{aitem ' . $own . '}{aitem sku=' . $sku . '}{acategory ' . $byName . ' show=products count=2}';
     $many = '';
 
     foreach ([$own, $alpha2, $alpha, $beta, $gamma, $hidden, $expired, $missing] as $itemId) {
@@ -427,7 +428,7 @@ try {
     }
 
     foreach ([$byName, $bySetting, $closed] as $categoryId) {
-        $many .= '{acategory ' . $categoryId . ' count=2}|';
+        $many .= '{acategory ' . $categoryId . ' show=products count=2}|';
     }
 
     [, $fewReads] = $reads(static fn (): string => $prepare($few));
@@ -447,12 +448,12 @@ try {
     $categories = '';
 
     for ($i = 1; $i <= TextVariables::CATEGORIES_PER_TEXT; $i++) {
-        $categories .= '{acategory ' . ($missing + 100 + $i) . '}';
+        $categories .= '{acategory ' . ($missing + 100 + $i) . ' show=products}';
     }
 
     check(
         '[AI6] a product beyond the products a text names, and a category beyond its categories, print nothing even when shown to the visitor',
-        $prepare($limit . '[{aitem ' . $own . '}]' . $categories . '[{acategory ' . $byName . '}]'),
+        $prepare($limit . '[{aitem ' . $own . '}]' . $categories . '[{acategory ' . $byName . ' show=products}]'),
         '[][]',
     );
 
@@ -474,13 +475,13 @@ try {
     // [AI8] Where no card is drawn.
     check(
         '[AI8] ★ in the search index\'s context the variables are taken out, the paragraph that held one alone with it',
-        $prepare('<p>{aitem ' . $own . '}</p><p>Words {acategory ' . $byName . '} stay.</p>', 'com_finder.indexer'),
+        $prepare('<p>{aitem ' . $own . '}</p><p>Words {acategory ' . $byName . ' show=products} stay.</p>', 'com_finder.indexer'),
         '<p>Words  stay.</p>',
     );
     check(
         '[AI8] ★ the texts shown without the content plugins drop them through the one helper',
         [
-            AlfaHelper::withoutPluginTokens(html: '<p>A {aitem 12} B {aitem sku=AB-12} C {acategory 5 count=2} D {aitems 3}</p>'),
+            AlfaHelper::withoutPluginTokens(html: '<p>A {aitem 12} B {aitem sku=AB-12} C {acategory 5 show=products count=2} D {aitems 3}</p>'),
             AlfaHelper::metaDescription(text: '<p>Soft {aitem 12}wool{acategory 5}.</p>'),
         ],
         ['<p>A  B  C  D {aitems 3}</p>', 'Soft wool.'],
@@ -519,13 +520,13 @@ try {
 
     // [AI10] A category's choices.
     $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_items') . ' SET ' . $db->quoteName('featured') . ' = 1 WHERE ' . $db->quoteName('id') . ' = ' . $gamma)->execute();
-    $plain = $prepare('{acategory ' . $byName . ' count=2 order=name-desc link=0}');
+    $plain = $prepare('{acategory ' . $byName . ' show=products count=2 order=name-desc link=0}');
     check(
         '[AI10] ★ order= of the shop\'s sorts, featured=1 only its featured products, link=0 no link to the category',
         [
             $cardIds($plain),
             str_contains($plain, 'products-more'),
-            $cardIds($prepare('{acategory ' . $byName . ' featured=1}')),
+            $cardIds($prepare('{acategory ' . $byName . ' show=products featured=1}')),
         ],
         [$includes ? [$gamma, $beta] : [$gamma, $beta], false, [$gamma]],
     );

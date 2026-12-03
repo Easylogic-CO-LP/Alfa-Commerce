@@ -9,6 +9,7 @@
 
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
+use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\AddToCartCommand;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\QuantityDecision;
@@ -81,9 +82,10 @@ final class CartLineWriter
      * out-of-stock sentence and no upload is stored for it. The kernel ceiling
      * then shapes the quantity of a sellable one.
      *
-     * The configuration is first reduced to what the product itself offers
-     * ({@see self::asOffered()}): a line is described, priced and ordered from
-     * the rows stored for it, so nothing a request merely names is stored.
+     * The configuration is first reduced to what the product itself offers and
+     * its visibility rules show ({@see self::asOffered()}): a line is described,
+     * priced and ordered from the rows stored for it, so nothing a request merely
+     * names, and nothing for a field the rules hide, is stored.
      * Before that, a composition, a full composition or an upload posted for a
      * field that takes none refuses the add with a sentence naming the field
      * (the invalid-selection sentence for a field the product does not have):
@@ -139,7 +141,7 @@ final class CartLineWriter
                 return false;
             }
 
-            // Only what the product itself offers is resolved, validated and stored.
+            // Only what the product itself offers, and its visibility rules show, is resolved, validated and stored.
             $command = $this->asOffered(item: $item, command: $command);
 
             $request = $command->selection;
@@ -251,7 +253,7 @@ final class CartLineWriter
             }
 
             $signature = $this->configuration->signature($combinationId, $rows);
-            $existingId = $this->configuration->find($this->cartId(), $command->itemId, $signature);
+            $existingId = $this->configuration->find($this->cartId(), $item, $signature);
 
             try {
                 if ($existingId > 0) {
@@ -657,6 +659,11 @@ final class CartLineWriter
      * carries anything for a field that takes none never reaches here: the add
      * was refused for it; what is dropped here for such a field is empty.
      *
+     * A field the product's visibility rules hide for that selection
+     * ({@see ItemConfigurationHelper::hiddenFields()}) is dropped too, its value,
+     * its composition and its uploads: the browser sends nothing for it, so a
+     * value that arrives for it is never priced, stored or ordered.
+     *
      * @param object $item The product, with its fields, options and combinations.
      * @param AddToCartCommand $command The add as it was asked for.
      *
@@ -666,12 +673,14 @@ final class CartLineWriter
      */
     private function asOffered(object $item, AddToCartCommand $command): AddToCartCommand
     {
-        $taking = VariantHelper::payloadFields(item: $item);
+        $offered = VariantHelper::offeredSelection(item: $item, request: $command->selection);
+        $hidden = ItemConfigurationHelper::hiddenFields(item: $item, request: $offered);
+        $taking = array_diff_key(VariantHelper::payloadFields(item: $item), $hidden);
 
         return new AddToCartCommand(
             itemId:       $command->itemId,
             quantity:     $command->quantity,
-            selection:    VariantHelper::offeredSelection(item: $item, request: $command->selection),
+            selection:    ItemConfigurationHelper::withoutFields(request: $offered, fieldIds: $hidden),
             fullPayloads: array_intersect_key($command->fullPayloads, $taking),
             files:        array_intersect_key($command->files, $taking),
             editLineId:   $command->editLineId,

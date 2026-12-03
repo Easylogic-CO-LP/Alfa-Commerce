@@ -13,11 +13,8 @@ namespace Alfa\Component\Alfa\Administrator\View\Extensions;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
-use Alfa\Component\Alfa\Administrator\Plugin\PluginSettings;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
-use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataStatus;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
-use Alfa\Component\Alfa\Administrator\Service\Setup\LanguagePacks;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -104,42 +101,25 @@ class HtmlView extends BaseHtmlView
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        $lister = new ClearDataExtensions();
+        // The rows as the service lists them for this user (ClearDataExtensions::listing()): the page never waits for
+        // the lock, and while a clear is at work it shows what it could read and says so.
+        $listing = (new ClearDataExtensions())->listing(user: $user);
+        $this->busy = $listing['busy'];
+        $this->rows = $listing['rows'];
 
-        // A mark left by a request that died inside an extension's hook becomes cleanup failed, with the reason.
-        $lister->recoverStale();
-
-        // Each plugin booted under the lock, marked while it loads: one whose code cannot be loaded is shown so. The page
-        // never waits for the lock: while a clear is at work it shows what it could read and says so.
-        $rows = $lister->inspect(entries: $lister->rows(), wait: 0);
-        $this->busy = $lister->busy();
-        $statuses = ClearDataStatus::all();
-        $last = static fn (array $entry): ?array => \is_array($statuses[$entry['key']] ?? null) && isset($statuses[$entry['key']]['status']) ? $statuses[$entry['key']] : null;
-
-        // A language pack owns no data: its Clear Data cell says so.
-        $packs = LanguagePacks::installed();
-
-        // The way to a plugin's settings, for a plugin whose manifest declares any and a user who may edit plugins.
-        $mayEditPlugins = PluginSettings::mayEdit(user: $user);
-        $settings = static fn (array $entry): bool => $mayEditPlugins
-            && $entry['type'] === 'plugin'
-            && PluginSettings::declared(group: (string) $entry['folder'], element: (string) $entry['element']);
-
-        foreach ($rows as $row) {
-            $row['last'] = $last($row);
-            $row['language_pack'] = isset($packs[(int) $row['extension_id']]);
-            $row['settings'] = $settings($row);
-            $row['children'] = array_map(static fn (array $child): array => $child + ['last' => $last($child), 'settings' => $settings($child)], (array) $row['children']);
+        foreach ($this->rows as $row) {
             $this->showsSettings = $this->showsSettings || $row['settings'] || \in_array(true, array_column($row['children'], 'settings'), true);
-            $this->rows[] = $row;
         }
 
         // The verdicts this page shows, and the notification that leads here brought in line with them.
-        try {
-            $this->compatibility = ExtensionCompatibility::verdicts();
-            ExtensionCompatibility::follow(verdicts: $this->compatibility);
-        } catch (Throwable $e) {
-            Log::add('Tools > Extensions could not read which extensions are built for this version: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
+        if ($listing['verdicts'] !== null) {
+            $this->compatibility = $listing['verdicts'];
+
+            try {
+                ExtensionCompatibility::follow(verdicts: $this->compatibility);
+            } catch (Throwable $e) {
+                Log::add('Tools > Extensions could not bring the notification of extensions not built for this version in line: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
+            }
         }
 
         $this->mayClear = ClearDataExtensions::permitted(user: $user);

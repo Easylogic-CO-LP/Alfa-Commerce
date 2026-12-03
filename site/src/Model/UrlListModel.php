@@ -74,6 +74,16 @@ abstract class UrlListModel extends ListModel
     protected bool $ignoreRequest = false;
 
     /**
+     * The filters of a list's address a caller hands this model in place of the request's (filter[...] as the address
+     * gives it): the list is then the one a shopper sees on the page with those filters ticked. Null when none was
+     * handed ({@see self::filterAs()}).
+     *
+     * @var array<string, mixed>|null
+     * @since  2.3.0
+     */
+    protected ?array $addressFilters = null;
+
+    /**
      * Constructor
      *
      * @param array $config Configuration array
@@ -320,6 +330,58 @@ abstract class UrlListModel extends ListModel
     // State management
 
     /**
+     * Read the list as its page reads it with these filters in its address, in place of the request's: each key this
+     * model reads from filter[...], in the shape its readers take, set on its state by the very reading of the page's
+     * own address ({@see self::readAddressFilters()}), and the page's rules for an address that carries filters with
+     * them (a menu item's presets do not apply, a field's ShowOn rule does). ['manufacturer' => '3,7', 'on_sale' => '1',
+     * 'fields' => [5 => '12,13']] is the page at ?filter[manufacturer]=3,7&filter[on_sale]=1&filter[fields][5]=12,13. A
+     * key the model does not read is left out, as the page leaves it out.
+     *
+     * For a model driven by setState() (ignore_request), or handed before a request-driven model's state is first read.
+     *
+     * @param array<string, mixed> $filters The filters, by the address's key.
+     *
+     * @return $this
+     *
+     * @since  2.3.0
+     */
+    public function filterAs(array $filters): static
+    {
+        $this->addressFilters = $filters;
+        $this->readAddressFilters(filters: $filters);
+
+        return $this;
+    }
+
+    /**
+     * The one reading of a list's address filters (filter[...]): each key this model reads set on its state as
+     * filter.<key>, its value in the shape the readers take ({@see self::normalizeFilterValue()}); any other key left
+     * out.
+     *
+     * WHITELISTED, NOT ACCEPTED-THEN-IGNORED. A key this model does not read has no effect on the query, but
+     * robots/noindex, hreflang and pagination hrefs all key off a filter's mere PRESENCE, so an invented key used to
+     * mint crawlable, deindexed variants of this page from the address bar. Refusing it here keeps it out of state, and
+     * every surface that reads state is fixed at once. See {@see FilterKeyWhitelist} for the contract and for why an
+     * omission there silently kills a live filter.
+     *
+     * @param array<string, mixed> $filters The filters, by the address's key.
+     *
+     * @since  2.3.0
+     */
+    protected function readAddressFilters(array $filters): void
+    {
+        $allowed = FilterKeyWhitelist::forModel(static::class);
+
+        foreach ($filters as $name => $value) {
+            if (!FilterKeyWhitelist::accepts($name, $allowed)) {
+                continue;
+            }
+
+            $this->setState('filter.' . $name, $this->normalizeFilterValue($value, $name));
+        }
+    }
+
+    /**
      * Populate state from URL
      *
      * @param string|null $ordering Unused
@@ -349,28 +411,12 @@ abstract class UrlListModel extends ListModel
         $limitstart = $limit ? (int) (floor($limitstart / $limit) * $limit) : 0;
         $this->setState('list.start', $limitstart);
 
-        // Filters from URL (skipped when ignoring the request).
-        //
-        // WHITELISTED, NOT ACCEPTED-THEN-IGNORED. A key this model does not read has no effect on
-        // the query, but robots/noindex, hreflang and pagination hrefs all key off a filter's mere
-        // PRESENCE, so an invented key used to mint crawlable, deindexed variants of this page
-        // from the address bar. Refusing it here keeps it out of state, and every surface that
-        // reads state is fixed at once. See {@see FilterKeyWhitelist} for the contract and for why
-        // an omission there silently kills a live filter.
-        //
-        // This gate governs the REQUEST branch only. Programmatic setState() callers (sub-models,
-        // menu presets, the cart owners, the API controllers) are unaffected.
-        if (!$this->ignoreRequest) {
-            $filters = $input->get('filter', [], 'array');
-            $allowed = FilterKeyWhitelist::forModel(static::class);
-
-            foreach ($filters as $name => $value) {
-                if (!FilterKeyWhitelist::accepts($name, $allowed)) {
-                    continue;
-                }
-
-                $this->setState('filter.' . $name, $this->normalizeFilterValue($value, $name));
-            }
+        // Filters from the request's address (skipped when ignoring the request, or when a caller handed
+        // the model an address's filters in its place: filterAs()). This reading governs the address's
+        // filters only; programmatic setState() callers (sub-models, menu presets, the cart owners, the API
+        // controllers) are unaffected.
+        if (!$this->ignoreRequest && $this->addressFilters === null) {
+            $this->readAddressFilters(filters: $input->get('filter', [], 'array'));
         }
 
         // Layout

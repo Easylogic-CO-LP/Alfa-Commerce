@@ -616,13 +616,17 @@ class CategoryHelper
      * navigation shows. A grouped statement over the listing cannot give them: it would count a product once per
      * subcategory. A category the visitor may not see is absent.
      *
+     * Without the subcategories, each category counts the products assigned to it alone, as a category's page lists
+     * them when the shop does not include its subcategories' products (include_subcategories).
+     *
      * @param int[] $categoryIds The categories to count for.
+     * @param bool $subcategories Whether a category counts its subcategories' products too.
      *
      * @return array<int, int>
      *
      * @since  2.3.0
      */
-    public static function getProductCounts(array $categoryIds): array
+    public static function getProductCounts(array $categoryIds, bool $subcategories = true): array
     {
         $wanted = array_flip(array_filter(array_map('intval', $categoryIds), static fn (int $id): bool => $id > 0));
 
@@ -631,10 +635,10 @@ class CategoryHelper
         }
 
         $counts = [];
-        $walk = static function (array $categories) use (&$walk, &$counts, $wanted): void {
+        $walk = static function (array $categories) use (&$walk, &$counts, $wanted, $subcategories): void {
             foreach ($categories as $category) {
                 if (isset($wanted[(int) $category->id])) {
-                    $counts[(int) $category->id] = (int) ($category->product_count ?? 0);
+                    $counts[(int) $category->id] = (int) (($subcategories ? $category->product_count : $category->direct_product_count) ?? 0);
                 }
 
                 if (!empty($category->children) && \count($counts) < \count($wanted)) {

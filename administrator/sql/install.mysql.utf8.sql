@@ -639,8 +639,11 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_fields` (
 -- but the merchant may unpublish, regroup or delete them like any own field.
 -- `address`, `city` and `postcode` are default rows too: what a courier
 -- and a sales document need, required in the delivery section, optional at
--- registration and in the invoice section. A new shop only: an update adds no
--- field. Their #__alfa_user_info columns are part of that table's CREATE below.
+-- registration and in the invoice section. Their #__alfa_user_info columns are
+-- part of that table's CREATE below. The update from a version below 2.3.0 adds
+-- each one a shop lacks, once, as these rows and that CREATE make it
+-- (Service\Setup\AddressFieldsUpdate, held to them by
+-- tests/setup/address-fields-update-suite.php).
 INSERT INTO `#__alfa_form_fields` (`id`, `group_id`, `type`, `params`, `field_name`, `role`, `is_system`, `registration`, `billing`, `shipping`, `unique`, `ordering`, `created_by`, `state`)
 SELECT * FROM (
             SELECT 1 AS `id`, 0 AS `group_id`, 'text' AS `type`, '{"filter":"string","maxlength":"400","validation":"","sql_type":"varchar(400)"}' AS `params`, 'name' AS `field_name`, 'name' AS `role`, 1 AS `is_system`, 2 AS `registration`, 2 AS `billing`, 2 AS `shipping`, 0 AS `unique`, 1 AS `ordering`, 0 AS `created_by`, 1 AS `state`
