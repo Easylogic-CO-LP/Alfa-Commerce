@@ -56,7 +56,7 @@ trait RunsListStatus
      */
     public function changeState()
     {
-        $model = $this->listModel();
+        $model = $this->statusModel();
         $states = $model::listStates();
 
         if ($states === []) {
@@ -75,12 +75,12 @@ trait RunsListStatus
         }
 
         $column = $model->getTable()->getColumnAlias('published');
-        $before = $this->listValues(model: $model, ids: $ids, column: $column);
+        $before = $model->listValues(ids: $ids, column: $column);
         $told = \count($this->app->getMessageQueue());
         $pks = $ids;
         $done = $model->publish($pks, $state);
 
-        return $this->answerListChange(model: $model, name: 'state', value: $state, done: $done, ids: $ids, before: $before, after: $this->listValues(model: $model, ids: $ids, column: $column), told: $told, warnings: $warnings);
+        return $this->answerListChange(model: $model, name: 'state', value: $state, done: $done, ids: $ids, before: $before, after: $model->listValues(ids: $ids, column: $column), told: $told, warnings: $warnings);
     }
 
     /**
@@ -94,7 +94,7 @@ trait RunsListStatus
      */
     public function changeFeatured()
     {
-        $model = $this->listModel();
+        $model = $this->statusModel();
 
         if (!method_exists($model, 'featured')) {
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
@@ -110,11 +110,11 @@ trait RunsListStatus
             return $this->refuse(refusals: $refusals);
         }
 
-        $before = $this->listValues(model: $model, ids: $ids, column: 'featured');
+        $before = $model->listValues(ids: $ids, column: 'featured');
         $told = \count($this->app->getMessageQueue());
         $done = $model->featured($ids, $value);
 
-        return $this->answerListChange(model: $model, name: 'featured', value: $value, done: $done, ids: $ids, before: $before, after: $this->listValues(model: $model, ids: $ids, column: 'featured'), told: $told, warnings: $warnings);
+        return $this->answerListChange(model: $model, name: 'featured', value: $value, done: $done, ids: $ids, before: $before, after: $model->listValues(ids: $ids, column: 'featured'), told: $told, warnings: $warnings);
     }
 
     /**
@@ -124,7 +124,7 @@ trait RunsListStatus
      *
      * @since  2.3.0
      */
-    private function listModel(): AlfaAdminModel
+    private function statusModel(): AlfaAdminModel
     {
         $model = $this->getModel(ApiListActions::modelName(resource: $this->contentType), '', ['ignore_request' => true]);
 
@@ -174,32 +174,6 @@ trait RunsListStatus
         array_push($refusals, ...$selectionRefusals);
 
         return array_values(array_unique($ids));
-    }
-
-    /**
-     * Each record's value of the column the change writes, by id.
-     *
-     * @param AlfaAdminModel $model The list's model.
-     * @param list<int> $ids The records.
-     * @param string $column The column.
-     *
-     * @return array<int, int>
-     *
-     * @since  2.3.0
-     */
-    private function listValues(AlfaAdminModel $model, array $ids, string $column): array
-    {
-        $table = $model->getTable();
-        $db = $model->getDatabase();
-        $key = $table->getKeyName();
-        $rows = $db->setQuery(
-            $db->getQuery(true)
-                ->select([$db->quoteName($key, 'id'), $db->quoteName($column, 'value')])
-                ->from($db->quoteName($table->getTableName()))
-                ->whereIn($db->quoteName($key), $ids),
-        )->loadAssocList('id', 'value');
-
-        return array_map('intval', $rows ?: []);
     }
 
     /**

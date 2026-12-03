@@ -234,6 +234,36 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
+     * Each record's value of a column of the model's table, by id: what the list's Change status reads before and after
+     * it changes the records, to say which it changed and which it kept.
+     *
+     * @param list<int> $ids The records.
+     * @param string $column The column (published, featured).
+     *
+     * @return array<int, int>
+     *
+     * @since  2.3.0
+     */
+    public function listValues(array $ids, string $column): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $table = $this->getTable();
+        $db = $this->getDatabase();
+        $key = $table->getKeyName();
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select([$db->quoteName($key, 'id'), $db->quoteName($column, 'value')])
+                ->from($db->quoteName($table->getTableName()))
+                ->whereIn($db->quoteName($key), $ids),
+        )->loadAssocList('id', 'value');
+
+        return array_map('intval', $rows ?: []);
+    }
+
+    /**
      * Whether this model's list has a Check-in: its records carry an edit lock. Read from the class, without a model
      * made.
      *

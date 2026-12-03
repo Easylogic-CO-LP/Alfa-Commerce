@@ -20,7 +20,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 
 /**
@@ -150,7 +149,7 @@ class ItemfieldvaluesController extends ApiController
         $this->answer(data: self::shown(row: $this->requireValue(fieldId: $fieldId, valueId: $id)), status: $creating ? 201 : 200, warnings: $warnings);
 
         if ($creating) {
-            $this->app->setHeader('Location', Uri::root() . 'api/index.php/v1/alfa/itemfields/' . $fieldId . '/values/' . $id, true);
+            $this->createdAt(route: 'v1/alfa/itemfields/' . $fieldId . '/values/' . $id);
         }
 
         return $this;

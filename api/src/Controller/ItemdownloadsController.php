@@ -23,7 +23,6 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Exception\ConnectionFailureException;
 use Joomla\Database\Exception\ExecutionFailureException;
@@ -181,7 +180,7 @@ class ItemdownloadsController extends ApiController
         ));
 
         $this->answer(data: self::shown(row: $this->requireFile(itemId: $itemId, downloadId: (int) $row->id)), status: 201, warnings: $warnings);
-        $this->app->setHeader('Location', Uri::root() . 'api/index.php/v1/alfa/items/' . $itemId . '/downloads/' . (int) $row->id, true);
+        $this->createdAt(route: 'v1/alfa/items/' . $itemId . '/downloads/' . (int) $row->id);
 
         return $this;
     }

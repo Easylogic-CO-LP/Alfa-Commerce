@@ -37,7 +37,6 @@ use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Serializer\JoomlaSerializer;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Tobscure\JsonApi\Collection;
 
@@ -326,7 +325,7 @@ class ItemsController extends ApiController
         $writer->checkin($copyId);
         $this->displayItem($copyId);
         $this->app->setHeader('status', '201', true);
-        $this->app->setHeader('Location', Uri::root() . 'api/index.php/v1/alfa/items/' . $copyId, true);
+        $this->createdAt(route: 'v1/alfa/items/' . $copyId);
 
         return $this;
     }

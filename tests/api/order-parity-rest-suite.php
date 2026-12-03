@@ -21,7 +21,8 @@
  *   [OP2]  ★ gap 23, a line with the product's options: POST .../lines with selection and options by id gives the line
  *          the variant of the size chosen and freezes the size and the colour; without the required colour, 409 and no
  *          line; refused at its pointer: selection a list, a value that is not an id, an option field that is not an id,
- *          selection beside id_combination
+ *          selection beside id_combination; each option the run makes over REST named in Location at its address as
+ *          before (http://localhost/api/index.php/ and its route)
  *   [OP3]  ★ gap 23, a line changed: another size without a price command, 409, the line unchanged; with a price, the
  *          other variant and the colour kept (a part not sent is the line's own); another colour alone, the size kept; a
  *          quantity alone, the configuration kept
@@ -365,13 +366,22 @@ try {
 
     // The colours made options of the product, as its Options tab adds them: a field of the category is the product's
     // option only once a value of it is added.
+    $optionAddresses = [];
+
     foreach ([$red, $blue] as $colourValue) {
         $optioned = $ask('POST', 'v1/alfa/items/' . $product . '/options', ['value_id' => $colourValue]);
 
         if ((int) $optioned['status'] >= 300) {
             throw new RuntimeException('A colour was not made an option of the product: ' . ApiCall::errorTitle($optioned));
         }
+
+        $optionAddresses[] = (string) ($optioned['headers']['location'] ?? '');
     }
+
+    // ApiCall's worker calls http://localhost/api/index.php/, the address the hand-built Location gave before.
+    $k->check('[OP2] ★ each option made is named in Location at its address, as before', $optionAddresses, [
+        'http://localhost/api/index.php/v1/alfa/items/' . $product . '/options/' . $red, 'http://localhost/api/index.php/v1/alfa/items/' . $product . '/options/' . $blue,
+    ]);
     $comboOf = static fn (int $value): int => (int) $db->setQuery(
         "SELECT c.id FROM `{$p}alfa_item_combinations` c JOIN `{$p}alfa_item_combination_values` v ON v.combination_id = c.id WHERE c.item_id = {$product} AND v.value_id = {$value}",
     )->loadResult();
