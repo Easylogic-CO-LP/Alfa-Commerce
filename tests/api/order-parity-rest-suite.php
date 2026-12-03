@@ -624,9 +624,9 @@ try {
     $o4Line = $lines($o4)[0] ?? 0;
     $o4Receipt = $ask('POST', "v1/alfa/orders/{$o4}/documents", ['doc_type' => $receiptType, 'id_series' => $receipts, 'lines' => [(string) $o4Line => 1]]);
     $o4Document = (int) ($meta($o4Receipt, 'document')['id'] ?? 0);
-    $o4DocumentLine = $count("SELECT id FROM `{$p}alfa_document_items` WHERE id_document = {$o4Document} AND line_type = 'item' ORDER BY id");
+    // A credit names the order's lines too, those the corrected document charged.
     $credited = $ask('POST', "v1/alfa/orders/{$o4}/documents", [
-        'doc_type' => $creditType, 'id_series' => $credits, 'id_corrects' => $o4Document, 'lines' => [(string) $o4DocumentLine => 1], 'credit_destination' => 'credit_account',
+        'doc_type' => $creditType, 'id_series' => $credits, 'id_corrects' => $o4Document, 'lines' => [(string) $o4Line => 1], 'credit_destination' => 'credit_account',
     ]);
     $note = (int) ($meta($credited, 'document')['id'] ?? 0);
     $k->check('[OP7] ★ a credit receipt of it to the customer\'s account: issued, paid in, the balance up by the note', [
