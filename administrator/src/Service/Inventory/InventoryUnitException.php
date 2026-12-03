@@ -321,7 +321,7 @@ final class InventoryUnitException extends RuntimeException
                     . ' ON ovr.field_id = f.id AND ovr.item_id = ' . $itemId,
                 )
                 ->where($db->quoteName('cv.combination_id') . ' = ' . $combinationId)
-                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, v.ordering ASC'),
+                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC, v.ordering ASC, v.id ASC'),
         )->loadColumn() ?: []);
     }
 

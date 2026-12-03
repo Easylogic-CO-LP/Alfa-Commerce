@@ -699,7 +699,7 @@ class ItemsModel extends AlfaListModel
             ->join('INNER', $db->quoteName('#__alfa_item_field_values', 'v'), $db->quoteName('v.id') . ' = ' . $db->quoteName('cv.value_id'))
             ->join('INNER', $db->quoteName('#__alfa_item_fields', 'f'), $db->quoteName('f.id') . ' = ' . $db->quoteName('v.item_field_id'))
             ->whereIn($db->quoteName('cv.combination_id'), array_map('intval', array_keys($variants)))
-            ->order($db->quoteName('f.ordering') . ' ASC, ' . $db->quoteName('v.ordering') . ' ASC');
+            ->order($db->quoteName('f.ordering') . ' ASC, ' . $db->quoteName('f.id') . ' ASC, ' . $db->quoteName('v.ordering') . ' ASC, ' . $db->quoteName('v.id') . ' ASC');
 
         MultilingualHelper::addMultilingualJoinToQuery(
             query:             $values,

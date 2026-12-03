@@ -533,7 +533,7 @@ class FieldsHelper
         // the identity capture from the guests it exists for.
         $query->where('(a.is_system = 1 OR (' . $userDimension . ' AND ' . $groupDimension . '))');
 
-        $query->order('COALESCE(g.ordering, 0) ASC, a.ordering ASC');
+        $query->order('COALESCE(g.ordering, 0) ASC, a.ordering ASC, a.id ASC');
 
         $db->setQuery($query);
         $fields = $db->loadObjectList() ?: [];
@@ -1077,7 +1077,7 @@ class FieldsHelper
             ->select('a.id, a.state, a.ordering')
             ->from($db->quoteName('#__alfa_form_field_groups', 'a'))
             ->whereIn($db->quoteName('a.id'), array_map('intval', $ids))
-            ->order('a.ordering ASC');
+            ->order('a.ordering ASC, a.id ASC');
 
         // MULTILINGUAL: title + description in the active language (the translatable
         // columns now live in the per-language tables).

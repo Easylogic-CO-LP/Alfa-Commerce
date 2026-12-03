@@ -582,7 +582,7 @@ class CartModel extends ItemModel
                 ->select([$db->quoteName('id'), $db->quoteName('is_initial')])
                 ->from($db->quoteName('#__alfa_orders_statuses'))
                 ->where($db->quoteName('state') . ' = 1')
-                ->order($db->quoteName('ordering') . ' ASC'),
+                ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC'),
         )->loadObjectList() ?: [];
 
         $names = MultilingualHelper::getRecordsByIds(

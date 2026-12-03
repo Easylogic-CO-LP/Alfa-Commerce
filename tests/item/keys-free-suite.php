@@ -15,9 +15,11 @@
  *   [KF2] ★ a new field is saved with its name alone, and named by its number; a save that still sends a key (an
  *         older REST client) is saved, the key ignored.
  *   [KF3] ★ the update: a checkout field's visibility rule that names a field by its key (kf_type.value) names it by
- *         its number; the checkout's invoice_differs and the key of no field stay; a second run changes nothing; an
- *         item field's rule, by number already, stays as it is. The step writes its line to the maintenance log, as the
- *         update does; the rows it changed are rolled back with the fixtures.
+ *         its number, a key made only of digits too; the checkout's invoice_differs and the key of no field stay; an
+ *         item field's rule, by number already, stays as it is. Each family is carried once and says so in
+ *         #__alfa_meta (showon.by_number.<table>), so a second run reads no rule again. The step writes its line to the
+ *         maintenance log, as the update does; the rows it changed and the facts it wrote are rolled back with the
+ *         fixtures.
  *   [KF4] ★ a page section: its form offers the key once saved; a save that sends another key saves it; one that sends
  *         none keeps the stored key, whatever the title becomes; another section's key is given -2 and the save says so.
  *   [KF5] the section's key is described in words; the words of an item field's key are gone from the language.
@@ -243,9 +245,13 @@ try {
     };
     $leaf = static fn (string $operand, string $value): array => ['operand' => $operand, 'operator' => '=', 'value' => $value];
     $typeId = $insertCheckout('kf_type_' . $run);
+    // A key made only of digits, as a field named with digits was keyed: never a number of the 9 digits' size here.
+    $digitsKey = (string) random_int(100000000, 999999999);
+    $digitsId = $insertCheckout($digitsKey);
     $companyId = $insertCheckout('kf_company_' . $run, ['match' => 'all', 'action' => 'show', 'rules' => [
         $leaf('kf_type_' . $run . '.value', 'business'),
         ['match' => 'any', 'rules' => [$leaf('invoice_differs.value', '1'), $leaf('kf_gone_' . $run . '.value', 'x')]],
+        $leaf($digitsKey . '.value', 'y'),
     ]]);
     $itemRule = ['match' => 'all', 'action' => 'show', 'rules' => [$leaf($plain['id'] . '.value', '1')]];
     $gated = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key free gated ' . $run, 'showon' => (string) json_encode($itemRule)]));
@@ -271,19 +277,36 @@ try {
         require_once JPATH_ADMINISTRATOR . '/components/com_alfa/script.php';
     }
 
+    // A shop the update has not carried yet: the facts of the carried families go, inside the fixtures.
+    $carried = static fn (): array => array_map('strval', $db->setQuery(
+        'SELECT ' . $db->quoteName('name') . ' FROM ' . $db->quoteName('#__alfa_meta')
+        . ' WHERE ' . $db->quoteName('name') . ' LIKE ' . $db->quote('showon.by\\_number.%') . ' ORDER BY ' . $db->quoteName('name'),
+    )->loadColumn() ?: []);
+    $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_meta') . ' WHERE ' . $db->quoteName('name') . ' LIKE ' . $db->quote('showon.by\\_number.%'))->execute();
     $script = new \com_alfaInstallerScript();
     $rewrite = new \ReflectionMethod($script, 'showonRulesByNumber');
     $unmoved = $rewrite->invoke($script);
     $first = [$operands('#__alfa_form_fields', $companyId), $operands('#__alfa_item_fields', $gated['id'])];
+    $factsFirst = $carried();
+    // A checkout field named as a rewritten number reads as a key no more once its family is carried.
+    $db->setQuery(
+        'UPDATE ' . $db->quoteName('#__alfa_form_fields') . ' SET ' . $db->quoteName('field_name') . ' = ' . $db->quote((string) $typeId)
+        . ' WHERE ' . $db->quoteName('id') . ' = ' . $digitsId,
+    )->execute();
     $again = $rewrite->invoke($script);
     check('[KF3] fixture: the item field with a rule was saved', [$gated['saved'], $gated['error']], [true, '']);
     check(
-        '[KF3] ★ the checkout rule names the field by its number; invoice_differs and the key of no field stay; the item field\'s rule stays',
+        '[KF3] ★ the checkout rule names the fields by number, the one keyed with digits too; invoice_differs and the key of no field stay; the item field\'s rule stays',
         [$unmoved, $first],
-        [[], [[$typeId . '.value', 'invoice_differs.value', 'kf_gone_' . $run . '.value'], [$plain['id'] . '.value']]],
+        [[], [[$typeId . '.value', 'invoice_differs.value', 'kf_gone_' . $run . '.value', $digitsId . '.value'], [$plain['id'] . '.value']]],
     );
     check(
-        '[KF3] ★ a second run changes nothing',
+        '[KF3] ★ each family says it is carried',
+        $factsFirst,
+        ['showon.by_number.alfa_form_fields', 'showon.by_number.alfa_item_fields'],
+    );
+    check(
+        '[KF3] ★ a second run reads no rule again, though a field is now named as a number the rules hold',
         [$again, [$operands('#__alfa_form_fields', $companyId), $operands('#__alfa_item_fields', $gated['id'])]],
         [[], $first],
     );

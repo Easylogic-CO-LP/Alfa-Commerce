@@ -778,7 +778,7 @@ class CategoryHelper
                 ->from('#__alfa_categories AS c')
                 ->where('c.parent_id = :parent')
                 ->where('c.state = 1')
-                ->order('c.ordering ASC')
+                ->order('c.ordering ASC, c.id ASC')
                 ->bind(':parent', $parentId, ParameterType::INTEGER);
 
             // The navigation tree is a listing too: a restricted category must not

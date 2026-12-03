@@ -14,8 +14,10 @@ namespace Alfa\Component\Alfa\Administrator\Service\Place;
 /**
  * The places as earlier Alfa Commerce installations wrote them, where that is not the list's name and codes.
  *
- * The list's English names of the countries are the ones the installation of 2.2.1 wrote; the first releases wrote a
- * few countries with older names and codes ("Czech Republic"; East Timor as TP). A shop that updates holds those rows.
+ * The first releases wrote a few countries with older names and codes ("Czech Republic"; East Timor as TP), and every
+ * installation up to 2.2.1 wrote the official short names of ISO 3166 where the list writes the common English name
+ * ("Viet Nam" for Vietnam, "Russian Federation" for Russia, "Korea, Republic of" for South Korea). A shop that updates
+ * holds those rows.
  * The first import recognises a row still exactly as an installation wrote it, name and codes compared byte for byte,
  * and gives it the list's names in every language and the list's codes; any other text is the shop's own and stays
  * ({@see PlaceImport}). A row whose codes changed since (East Timor, TP) is found by that exact row only.
@@ -35,25 +37,43 @@ final class EarlierSeed
     public const COUNTRIES = [
         'BA' => [['Bosnia and Herzegowina', 'BA', 'BIH']],
         'BL' => [['St. Barthelemy', 'XB', 'XSB']],
-        'CD' => [['The Democratic Republic of Congo', 'DC', 'DRC']],
+        'BN' => [['Brunei Darussalam', 'BN', 'BRN']],
+        'CD' => [['The Democratic Republic of Congo', 'DC', 'DRC'], ['Congo, Democratic Republic of the', 'CD', 'COD']],
+        'CG' => [['Congo', 'CG', 'COG']],
         'CI' => [['Cote D\'Ivoire', 'CI', 'CIV']],
+        'CV' => [['Cabo Verde', 'CV', 'CPV']],
         'CZ' => [['Czech Republic', 'CZ', 'CZE']],
+        'FK' => [['Falkland Islands (Malvinas)', 'FK', 'FLK']],
+        'FM' => [['Micronesia, Federated States of', 'FM', 'FSM']],
         'GW' => [['Guinea-bissau', 'GW', 'GNB']],
         'HM' => [['Heard and Mc Donald Islands', 'HM', 'HMD']],
-        'MF' => [['Sint Maarten (French Antilles)', 'MF', 'MAF']],
+        'IR' => [['Iran (Islamic Republic of)', 'IR', 'IRN']],
+        'KP' => [['Korea, Democratic People\'s Republic of', 'KP', 'PRK']],
+        'KR' => [['Korea, Republic of', 'KR', 'KOR']],
+        'LA' => [['Lao People\'s Democratic Republic', 'LA', 'LAO']],
+        'MD' => [['Moldova, Republic of', 'MD', 'MDA']],
+        'MF' => [['Sint Maarten (French Antilles)', 'MF', 'MAF'], ['Saint Martin (French part)', 'MF', 'MAF']],
         'MK' => [['Macedonia, The Former Yugoslav Republic of', 'MK', 'MKD']],
         'MO' => [['Macau', 'MO', 'MAC']],
         'PM' => [['St. Pierre and Miquelon', 'PM', 'SPM']],
-        'PS' => [['Palestinian Territory, occupied', 'PS', 'PSE']],
+        'PN' => [['Pitcairn', 'PN', 'PCN']],
+        'PS' => [['Palestinian Territory, occupied', 'PS', 'PSE'], ['Palestine, State of', 'PS', 'PSE']],
         'RE' => [['Reunion', 'RE', 'REU']],
         'RO' => [['Romania', 'RO', 'ROM']],
+        'RU' => [['Russian Federation', 'RU', 'RUS']],
         'SH' => [['St. Helena', 'SH', 'SHN']],
         'SJ' => [['Svalbard and Jan Mayen Islands', 'SJ', 'SJM']],
-        'SX' => [['Sint Maarten (Netherlands Antilles)', 'SX', 'SXM']],
+        'ST' => [['Sao Tome and Principe', 'ST', 'STP']],
+        'SX' => [['Sint Maarten (Netherlands Antilles)', 'SX', 'SXM'], ['Sint Maarten (Dutch part)', 'SX', 'SXM']],
+        'SY' => [['Syrian Arab Republic', 'SY', 'SYR']],
         'SZ' => [['Swaziland', 'SZ', 'SWZ']],
         'TL' => [['East Timor', 'TP', 'TMP']],
         'TR' => [['Turkey', 'TR', 'TUR']],
-        'VA' => [['Vatican City State (Holy See)', 'VA', 'VAT']],
+        'TZ' => [['Tanzania, United Republic of', 'TZ', 'TZA']],
+        'VA' => [['Vatican City State (Holy See)', 'VA', 'VAT'], ['Holy See', 'VA', 'VAT']],
+        'VG' => [['Virgin Islands (British)', 'VG', 'VGB']],
+        'VI' => [['Virgin Islands (U.S.)', 'VI', 'VIR']],
+        'VN' => [['Viet Nam', 'VN', 'VNM']],
         'WF' => [['Wallis and Futuna Islands', 'WF', 'WLF']],
     ];
 

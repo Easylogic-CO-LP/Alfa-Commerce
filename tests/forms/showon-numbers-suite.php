@@ -11,15 +11,18 @@
  * nothing is read from a database: Text answers the key, and the installer's parent class is a stand-in.
  *
  *   [SN1] ★ the update: colour.value becomes 7.value in every group at any depth, another facet of the field too
- *         (colour.ready becomes 7.ready); an operand that is a number already, one whose key names no field (a field
- *         deleted since) and one of the checkout's own surfaces (invoice_differs) stay; a second run changes nothing.
+ *         (colour.ready becomes 7.ready); a key made only of digits is a key (2026.value becomes 2.value), never read
+ *         as a number; an operand whose field part is no key (12.value with no field keyed 12, a field deleted since)
+ *         and one of the checkout's own surfaces (invoice_differs) stay; a second run changes nothing.
  *   [SN2] ★ the checkout: a rule on field 4 hides field 5 while 4 is Private and shows it while 4 is Business; the
  *         field's key changes (customer_type to kind) and the rule answers the same, with the posted values under the
  *         new key; a hidden field is named by its key, as the form and the posted values name it; the checkout's
  *         invoice_differs is read by its name.
  *   [SN3] ★ the product's fields: the state is filled under each field's number; a listing card drops a field whose
  *         rule reads a field the product carries but the card does not draw, and keeps it when the card draws that
- *         field; the fields carry no key at all.
+ *         field; the fields carry no key at all. A rule that names a field the product lacks is dropped and the field
+ *         shows, as 2.2.1 did: a key the update could not give a number (a field deleted since) is such a field, never
+ *         field 0.
  *   [SN4] the words: a rule's summary names the field it reads by its name, in a product's popup and on the fields'
  *         lists; a field neither carries is named by its number (#7).
  *   [SN5] the markup: a product's field, a checkout field and a filter of the filters module put the field's number in
@@ -133,7 +136,7 @@ namespace {
 
     // [SN1] The update's rewrite.
     $byNumber = static fn (array $rule): array => (new \ReflectionMethod('com_alfaInstallerScript', 'operandsByNumber'))
-        ->invoke(null, $rule, ['colour' => 7, 'size' => 9, 'customer_type' => 4]);
+        ->invoke(null, $rule, ['colour' => 7, 'size' => 9, 'customer_type' => 4, '2026' => 2]);
     $stored = [
         'match' => 'all',
         'action' => 'show',
@@ -143,6 +146,7 @@ namespace {
             leaf('12.value', 5),
             leaf('gone.value', 1),
             leaf('invoice_differs.value', '1'),
+            leaf('2026.value', 3),
         ],
     ];
     $rewritten = $byNumber($stored);
@@ -152,8 +156,9 @@ namespace {
         [$rewritten['rules'][0]['operand'], $rewritten['rules'][1]['rules'][0]['operand'], $rewritten['rules'][1]['rules'][1]['rules'][0]['operand']],
         ['7.value', '9.value', '7.ready'],
     );
+    is_same('[SN1] ★ a key made only of digits is a key: 2026.value names the field keyed 2026, number 2', $rewritten['rules'][5]['operand'], '2.value');
     is_same(
-        '[SN1] ★ a number, a key of no field and the checkout\'s invoice_differs stay',
+        '[SN1] ★ an operand whose field part is no key (12, gone) and the checkout\'s invoice_differs stay',
         [$rewritten['rules'][2]['operand'], $rewritten['rules'][3]['operand'], $rewritten['rules'][4]['operand']],
         ['12.value', 'gone.value', 'invoice_differs.value'],
     );
@@ -204,6 +209,24 @@ namespace {
     $colour->show_on_listing = 1;
     is_same('[SN3] ★ a card that draws it keeps both', ItemFieldsHelper::listingFieldIds($item), [7, 8]);
     is_same('[SN3] a drawn field without an input answers no rule', ItemFieldsHelper::listingFieldIds($item, [7]), [7]);
+
+    // The guard of the product page: Engraving (8) after Colour (7), both options of the product.
+    $guard = new \ReflectionMethod(ItemFieldsHelper::class, 'resolveEffectiveShowon');
+    $kept = static function (array $rule) use ($guard): bool {
+        $field = (object) ['id' => 8, 'values' => [], 'params_decoded' => [], 'config' => new \Joomla\Registry\Registry(['showon' => json_encode($rule)])];
+        $guard->invoke(null, $field, [], [7 => ['role' => 1, 'rank' => 0], 8 => ['role' => 1, 'rank' => 1]]);
+
+        return isset($field->params_decoded['showon']);
+    };
+    is_same(
+        '[SN3] ★ a rule naming a field the product lacks is dropped and the field shows: a key left by the update (retired-field), a number of no field (2026); one on Colour is kept',
+        [
+            $kept(['match' => 'any', 'action' => 'show', 'rules' => [leaf('7.value', 31), ['match' => 'all', 'rules' => [leaf('retired-field.value', '1')]]]]),
+            $kept(['match' => 'all', 'action' => 'show', 'rules' => [leaf('2026.value', 'y')]]),
+            $kept(['match' => 'all', 'action' => 'show', 'rules' => [leaf('7.value', 31)]]),
+        ],
+        [false, false, true],
+    );
 
     // [SN4] The words.
     $popup = [

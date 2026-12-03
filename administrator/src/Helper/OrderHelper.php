@@ -552,7 +552,7 @@ class OrderHelper
             ->where('p.state = 1')
             ->where('(p.user_id = 0 OR p.user_id IS NULL)')
             ->where('(p.country_id = 0 OR p.country_id IS NULL)')
-            ->order('p.ordering ASC');
+            ->order('p.ordering ASC, p.id ASC');
 
         // Currency filter: match specific or default (0 = default currency)
         if ($currencyId !== null && $currencyId > 0) {

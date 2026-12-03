@@ -290,7 +290,9 @@ final class AlfaInstallerGate
 
     /**
      * CORE ONLY, just before Tools > Extensions hands an extension to Joomla's uninstall in Remove extension and its
-     * data: its Clear Data succeeded in this request, so its uninstall is not warned that data stays.
+     * data: its Clear Data succeeded in this request, so its uninstall is not warned that data stays. Core's installer
+     * asks it too, just before it uninstalls a plugin of its own it no longer ships and that holds no data
+     * (com_alfaInstallerScript::uninstallRemovedPlugins()): nothing of it stays.
      *
      * @param string[] $keys The extensions' keys (a package's and its plugins').
      *
