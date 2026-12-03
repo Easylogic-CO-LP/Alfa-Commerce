@@ -10,7 +10,9 @@
 /**
  * One {acategory 31 show=products} variable in a text: the category's first products, in the order asked (the
  * category's own when the variable names none) after the filters it names, as a grid of the cards the shop's lists
- * draw, then a link to the category's page unless the variable says link=0. {acategory all show=products} is the whole
+ * draw, then a link to the category's page unless the variable says link=0. The link carries the filters and the order
+ * the grid was read with, so it opens the whole list the grid shows the start of: {acategory 31 show=products count=4
+ * manufacturer=3} links to category 31's page with manufacturer 3 ticked. {acategory all show=products} is the whole
  * shop's: category 0, its link the shop's products page, worded COM_ALFA_VARIABLE_ALL_PRODUCTS_LINK.
  *
  * Overridable as html/layouts/com_alfa/tokens/acategory_products.php.
@@ -18,7 +20,7 @@
  * @var array{categoryId: int, name: string, link: string, cards: list<string>, showLink: bool} $displayData
  *      categoryId  The category, 0 for the whole shop.
  *      name        Its name in the page's language; '' for the whole shop.
- *      link        Its page's address.
+ *      link        Its page's address with the grid's filters and order, routed, not escaped.
  *      cards       Its first products' cards, HTML, in order; never empty.
  *      showLink    Whether the link to the category is drawn.
  */

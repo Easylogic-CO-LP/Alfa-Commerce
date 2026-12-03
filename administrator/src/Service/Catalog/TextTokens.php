@@ -27,6 +27,9 @@ use Joomla\CMS\Language\Text;
  *                                  show=content its description
  *   {aitem 2531}                   product 2531's card; variant=17 with its variant 17 chosen; {aitem sku=AB-12} the
  *                                  product or the variant whose SKU is AB-12
+ *   {aitem 2531 show=image,name}   only those parts of the product ({@see self::PARTS}), in the order written: image,
+ *                                  name, sku, price and button; link=0 leaves out the link to its page; variant= and
+ *                                  sku= as for the card
  *   {acategory 31}                 category 31's card: a link to its page, with the categories above it and its
  *                                  name; {acategory 31,32,33} the cards of several, in the order written; image=1 adds
  *                                  each one's picture, count=1 the number of its products
@@ -74,6 +77,15 @@ final class TextTokens
     /** A category: its card, the cards of the categories inside it, its products or its path. */
     public const CATEGORY = 'acategory';
 
+    /**
+     * The parts of a product {aitem 12 show=...} draws, by the words it takes: its picture, its name, its SKU, its price
+     * as its card draws it, and its card's button (Add to cart, or Choose options for a product with choices to make).
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    public const PARTS = ['image', 'name', 'sku', 'price', 'button'];
+
     /** A category's show= for the cards of the categories inside it. */
     public const SHOW_CHILDREN = 'children';
 
@@ -101,6 +113,15 @@ final class TextTokens
      * @since  2.3.0
      */
     public const PRODUCT_FILTERS = ['manufacturer', 'price_min', 'price_max', 'on_sale', 'new', 'featured'];
+
+    /**
+     * The filters of {@see self::PRODUCT_FILTERS} that hold a list of values: the page's address writes each value under
+     * the key, filter[manufacturer][]=3&filter[manufacturer][]=7, as a field's values ({@see self::address()}).
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    private const LIST_FILTERS = ['manufacturer'];
 
     /**
      * Every variable's name.
@@ -191,9 +212,10 @@ final class TextTokens
 
     /**
      * The options each variable takes, with what each accepts: a whole number over 0 (id), a whole number (number),
-     * whole numbers over 0 joined by commas (ids), an amount (price: digits, a dot and decimals allowed), one of a list
-     * of words, or any text (a SKU). A category takes a field's filter too ({@see self::FIELD_FILTER}, ids). A
-     * category's options are checked again by the way it is shown ({@see self::CATEGORY_SHOWS}).
+     * whole numbers over 0 joined by commas (ids), an amount (price: digits, a dot and decimals allowed), a product's
+     * parts joined by commas (parts, {@see self::PARTS}), one of a list of words, or any text (a SKU). A category takes
+     * a field's filter too ({@see self::FIELD_FILTER}, ids). A category's options are checked again by the way it is
+     * shown ({@see self::CATEGORY_SHOWS}); a product's link= goes with its parts only.
      *
      * @var array<string, array<string, string|list<string>>>
      * @since  2.3.0
@@ -203,7 +225,7 @@ final class TextTokens
         self::PRODUCT => ['item' => 'id', 'show' => ['label', 'value']],
         self::PAYMENT => ['show' => ['label', 'content']],
         self::SHIPPING => ['show' => ['label', 'content']],
-        self::ITEM => ['variant' => 'id', 'sku' => 'text'],
+        self::ITEM => ['variant' => 'id', 'sku' => 'text', 'show' => 'parts', 'link' => ['0', '1']],
         self::CATEGORY => [
             'show' => [self::SHOW_CHILDREN, self::SHOW_PRODUCTS, self::SHOW_PATH],
             'image' => ['0', '1'],
@@ -389,6 +411,11 @@ final class TextTokens
 
             if ($id === 0 && !isset($options['sku'])) {
                 return self::NAMES_NOTHING;
+            }
+
+            // link= says whether the parts link to the product: the card is the shop's and keeps its own links.
+            if (isset($options['link']) && !isset($options['show'])) {
+                return self::UNKNOWN_OPTION;
             }
         } elseif (\in_array($name, [self::FIELD, self::CATEGORY], true) && $id === 0 && $detail === '') {
             return self::NAMES_NOTHING;
@@ -791,7 +818,8 @@ final class TextTokens
     /**
      * An option's value as the variable keeps it, or null when the option does not take it.
      *
-     * @param string|list<string> $accepts What the option takes: id, number, text, order, or a list of words.
+     * @param string|list<string> $accepts What the option takes: id, number, ids, price, parts, text, order, or a list of
+     *                                     words.
      * @param string $value The value as written.
      *
      * @since  2.3.0
@@ -808,6 +836,7 @@ final class TextTokens
             'id' => preg_match('/^\d+$/', $value) === 1 && (int) $value > 0 ? (int) $value : null,
             'number' => preg_match('/^\d+$/', $value) === 1 ? (int) $value : null,
             'ids' => self::idList(value: $value),
+            'parts' => self::partList(value: $value),
             'price' => preg_match('/^\d+(?:\.\d+)?$/', $value) === 1 ? $value : null,
             'order' => isset(self::ORDERS[strtolower($value)]) ? strtolower($value) : null,
             default => $value !== '' ? $value : null,
@@ -833,6 +862,28 @@ final class TextTokens
         }
 
         return implode(',', array_values(array_unique(array_map('intval', $numbers))));
+    }
+
+    /**
+     * A product's parts joined by commas, as one list: each a word of {@see self::PARTS} in any letter case, kept in the
+     * order written, each once ("name,image,NAME" is "name,image"), spaces around a comma read through in quotes
+     * (show="image, name"); null when a part is not one of them or is empty.
+     *
+     * @param string $value The value as written.
+     *
+     * @since  2.3.0
+     */
+    private static function partList(string $value): ?string
+    {
+        $parts = array_map('trim', explode(',', strtolower($value)));
+
+        foreach ($parts as $part) {
+            if (!\in_array($part, self::PARTS, true)) {
+                return null;
+            }
+        }
+
+        return implode(',', array_values(array_unique($parts)));
     }
 
     /**
@@ -874,6 +925,66 @@ final class TextTokens
         }
 
         return $filters;
+    }
+
+    /**
+     * The address of the page a products grid's link opens, not yet routed: the category's page (category 0: the page
+     * of all the products) with the filters and the sort its grid was read with, written as the page's own filters write
+     * them in its address and as the editor window's Link writes them (editor-window.js, categoryAddress()): a list one
+     * key per value, filter[manufacturer][]=3&filter[manufacturer][]=7 and filter[fields][5][]=12, a single value
+     * filter[price_max]=50, the sort list[fullordering]=. The page reads it as the grid read them, so the link opens
+     * the list the grid shows the start of.
+     *
+     * Category 31 with ['manufacturer' => '3,7', 'price_max' => '50', 'fields' => [5 => '12']] and the sort by price
+     * is index.php?option=com_alfa&view=items&category_id=31&filter[manufacturer][]=3&filter[manufacturer][]=7
+     * &filter[price_max]=50&filter[fields][5][]=12&list[fullordering]=pf.final_price%20ASC.
+     *
+     * @param int $categoryId The category, 0 for the whole shop.
+     * @param array<string, string|array<int, string>> $filters The filters, as {@see self::filters()} gives them.
+     * @param string $ordering The shop's sort the grid is in ({@see self::ORDERS}), '' for the category's own.
+     *
+     * @since  2.3.0
+     */
+    public static function address(int $categoryId, array $filters, string $ordering = ''): string
+    {
+        $address = 'index.php?option=com_alfa&view=items' . ($categoryId > 0 ? '&category_id=' . $categoryId : '');
+
+        foreach ($filters as $name => $value) {
+            if ($name === 'fields') {
+                foreach ((array) $value as $fieldId => $values) {
+                    $address .= self::addressList(key: 'filter[fields][' . (int) $fieldId . '][]', values: (string) $values);
+                }
+
+                continue;
+            }
+
+            $address .= \in_array($name, self::LIST_FILTERS, true)
+                ? self::addressList(key: 'filter[' . $name . '][]', values: (string) $value)
+                : '&filter[' . $name . ']=' . rawurlencode((string) $value);
+        }
+
+        return $address . ($ordering !== '' ? '&list[fullordering]=' . rawurlencode($ordering) : '');
+    }
+
+    /**
+     * A list of values joined by commas as an address writes it: the key once per value, in their order.
+     *
+     * @param string $key The key, brackets included: filter[manufacturer][].
+     * @param string $values The values joined by commas: 3,7.
+     *
+     * @since  2.3.0
+     */
+    private static function addressList(string $key, string $values): string
+    {
+        $out = '';
+
+        foreach (explode(',', $values) as $value) {
+            if ($value !== '') {
+                $out .= '&' . $key . '=' . rawurlencode($value);
+            }
+        }
+
+        return $out;
     }
 
     /**

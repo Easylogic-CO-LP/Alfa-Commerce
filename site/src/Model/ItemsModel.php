@@ -1287,6 +1287,40 @@ class ItemsModel extends UrlListModel
     }
 
     /**
+     * Draw this read's cards as cards that show no field: no selector, no specification, the buy area the model decides
+     * for a card that offers no choice. A product with choices to make (a variant with two values or more, a required
+     * option) gets Choose options, a link to its page; a product bought as it is gets the card's add to cart; each is
+     * priced, and opens on the variant a related link names ('card.selections'), as any card. The parts of a product a
+     * text shows ({aitem 12 show=price,button}) are read so, in a read of their own, never mixed with the rows of the
+     * whole cards, which draw their fields. Only this model's reads change.
+     *
+     * @return $this
+     *
+     * @since  2.3.0
+     */
+    public function drawingNoField(): static
+    {
+        $this->setState('card.fields', false);
+
+        return $this;
+    }
+
+    /**
+     * The fields a card draws: those its product shows on listings ({@see ItemFieldsHelper::listingFieldIds()}), none
+     * for a read drawing no field ({@see self::drawingNoField()}).
+     *
+     * @param object $item The card, its fields loaded.
+     *
+     * @return int[]
+     *
+     * @since  2.3.0
+     */
+    private function cardFieldIds(object $item): array
+    {
+        return $this->getState('card.fields', true) ? ItemFieldsHelper::listingFieldIds($item) : [];
+    }
+
+    /**
      * The first products of each of these categories, each category in its own order, read together in one statement:
      * what each category's page lists first to this visitor, read as the listing reads it (published and inside the
      * publish window, what the visitor may see, the shop's stock rule, a subcategory's products when the shop includes
@@ -2292,7 +2326,7 @@ class ItemsModel extends UrlListModel
             $shownFieldIds = null;
 
             if ($this->getState('plugin.layouts', true)) {
-                $item->listingFieldIds = ItemFieldsHelper::listingFieldIds($item);
+                $item->listingFieldIds = $this->cardFieldIds(item: $item);
                 $shownFieldIds = $item->listingFieldIds;
             }
 
@@ -2466,7 +2500,7 @@ class ItemsModel extends UrlListModel
         $shownFieldIds = null;
 
         if ($this->getState('plugin.layouts', true)) {
-            $item->listingFieldIds = ItemFieldsHelper::listingFieldIds($item);
+            $item->listingFieldIds = $this->cardFieldIds(item: $item);
             $shownFieldIds = $item->listingFieldIds;
         }
 

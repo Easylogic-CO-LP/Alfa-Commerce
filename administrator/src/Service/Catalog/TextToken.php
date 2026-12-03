@@ -17,6 +17,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
  *   {afield 3 item=2542 show=value}   name afield, id 3, options item 2542 and show value
  *   {aproduct weight show=label}      name aproduct, detail weight, option show label
  *   {aitem sku=PLK-GRY-M}             name aitem, id 0, option sku PLK-GRY-M
+ *   {aitem 12 show=name,price link=0} name aitem, id 12, options show name,price and link 0: the parts name and price
  *   {acategory 31,32 image=1}         name acategory, id 31, ids 31 and 32, option image 1
  *
  * Every option a variable may carry is checked by the parser, so a token read here is always one the shop may show.
@@ -72,12 +73,25 @@ final class TextToken
 
     /**
      * What it asks to show (show=), '' when it does not say: label and value for a field or a product detail, the
-     * whole block for payment or shipping methods.
+     * whole block for payment or shipping methods, the card for a product.
      *
      * @since  2.3.0
      */
     public function show(): string
     {
         return (string) ($this->options['show'] ?? '');
+    }
+
+    /**
+     * The parts of a product it shows, in the order written ({@see TextTokens::PARTS}): {aitem 12 show=price,name} shows
+     * price then name. [] for a product's whole card, and for any other variable.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public function parts(): array
+    {
+        return $this->name === TextTokens::ITEM && $this->show() !== '' ? explode(',', $this->show()) : [];
     }
 }
