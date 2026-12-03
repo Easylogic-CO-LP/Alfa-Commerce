@@ -11,8 +11,9 @@
  * nothing is read from a database: Text answers the key, and the installer's parent class is a stand-in.
  *
  *   [SN1] ★ the update: colour.value becomes 7.value in every group at any depth, another facet of the field too
- *         (colour.ready becomes 7.ready); an operand that is a number already, one whose key names no field (a field
- *         deleted since) and one of the checkout's own surfaces (invoice_differs) stay; a second run changes nothing.
+ *         (colour.ready becomes 7.ready); a key made only of digits is a key (2026.value becomes 2.value), never read
+ *         as a number; an operand whose field part is no key (12.value with no field keyed 12, a field deleted since)
+ *         and one of the checkout's own surfaces (invoice_differs) stay; a second run changes nothing.
  *   [SN2] ★ the checkout: a rule on field 4 hides field 5 while 4 is Private and shows it while 4 is Business; the
  *         field's key changes (customer_type to kind) and the rule answers the same, with the posted values under the
  *         new key; a hidden field is named by its key, as the form and the posted values name it; the checkout's
@@ -133,7 +134,7 @@ namespace {
 
     // [SN1] The update's rewrite.
     $byNumber = static fn (array $rule): array => (new \ReflectionMethod('com_alfaInstallerScript', 'operandsByNumber'))
-        ->invoke(null, $rule, ['colour' => 7, 'size' => 9, 'customer_type' => 4]);
+        ->invoke(null, $rule, ['colour' => 7, 'size' => 9, 'customer_type' => 4, '2026' => 2]);
     $stored = [
         'match' => 'all',
         'action' => 'show',
@@ -143,6 +144,7 @@ namespace {
             leaf('12.value', 5),
             leaf('gone.value', 1),
             leaf('invoice_differs.value', '1'),
+            leaf('2026.value', 3),
         ],
     ];
     $rewritten = $byNumber($stored);
@@ -152,8 +154,9 @@ namespace {
         [$rewritten['rules'][0]['operand'], $rewritten['rules'][1]['rules'][0]['operand'], $rewritten['rules'][1]['rules'][1]['rules'][0]['operand']],
         ['7.value', '9.value', '7.ready'],
     );
+    is_same('[SN1] ★ a key made only of digits is a key: 2026.value names the field keyed 2026, number 2', $rewritten['rules'][5]['operand'], '2.value');
     is_same(
-        '[SN1] ★ a number, a key of no field and the checkout\'s invoice_differs stay',
+        '[SN1] ★ an operand whose field part is no key (12, gone) and the checkout\'s invoice_differs stay',
         [$rewritten['rules'][2]['operand'], $rewritten['rules'][3]['operand'], $rewritten['rules'][4]['operand']],
         ['12.value', 'gone.value', 'invoice_differs.value'],
     );
