@@ -20,7 +20,9 @@
  *         invoice_differs is read by its name.
  *   [SN3] ★ the product's fields: the state is filled under each field's number; a listing card drops a field whose
  *         rule reads a field the product carries but the card does not draw, and keeps it when the card draws that
- *         field; the fields carry no key at all.
+ *         field; the fields carry no key at all. A rule that names a field the product lacks is dropped and the field
+ *         shows, as 2.2.1 did: a key the update could not give a number (a field deleted since) is such a field, never
+ *         field 0.
  *   [SN4] the words: a rule's summary names the field it reads by its name, in a product's popup and on the fields'
  *         lists; a field neither carries is named by its number (#7).
  *   [SN5] the markup: a product's field, a checkout field and a filter of the filters module put the field's number in
@@ -207,6 +209,24 @@ namespace {
     $colour->show_on_listing = 1;
     is_same('[SN3] ★ a card that draws it keeps both', ItemFieldsHelper::listingFieldIds($item), [7, 8]);
     is_same('[SN3] a drawn field without an input answers no rule', ItemFieldsHelper::listingFieldIds($item, [7]), [7]);
+
+    // The guard of the product page: Engraving (8) after Colour (7), both options of the product.
+    $guard = new \ReflectionMethod(ItemFieldsHelper::class, 'resolveEffectiveShowon');
+    $kept = static function (array $rule) use ($guard): bool {
+        $field = (object) ['id' => 8, 'values' => [], 'params_decoded' => [], 'config' => new \Joomla\Registry\Registry(['showon' => json_encode($rule)])];
+        $guard->invoke(null, $field, [], [7 => ['role' => 1, 'rank' => 0], 8 => ['role' => 1, 'rank' => 1]]);
+
+        return isset($field->params_decoded['showon']);
+    };
+    is_same(
+        '[SN3] ★ a rule naming a field the product lacks is dropped and the field shows: a key left by the update (retired-field), a number of no field (2026); one on Colour is kept',
+        [
+            $kept(['match' => 'any', 'action' => 'show', 'rules' => [leaf('7.value', 31), ['match' => 'all', 'rules' => [leaf('retired-field.value', '1')]]]]),
+            $kept(['match' => 'all', 'action' => 'show', 'rules' => [leaf('2026.value', 'y')]]),
+            $kept(['match' => 'all', 'action' => 'show', 'rules' => [leaf('7.value', 31)]]),
+        ],
+        [false, false, true],
+    );
 
     // [SN4] The words.
     $popup = [
