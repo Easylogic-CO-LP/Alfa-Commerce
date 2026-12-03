@@ -38,7 +38,7 @@
  *   E6b a refused document effect raises the document's refused notice;
  *   E6c issuing a document whose own drain refused its effect, or met stock
  *       other claims reserve, keeps the notice that drain raised: the
- *       Tools-worded deferral, which would replace either, is raised only for
+ *       retry-worded deferral, which would replace either, is raised only for
  *       another retryable failure or an unreachable outbox;
  *   E7  a line sold on the product itself before it had combinations, a stock
  *       claim when it was placed: moving its order to a deducting status
@@ -103,7 +103,7 @@
  *       (a) a status change into a deducting status is saved, its stock effect
  *       stays owed ('failed', claimable again) with the service's text as its
  *       last error, the transition keeps the refusal for its caller, and the
- *       order's notice carries it and links to Tools; a later drain announces
+ *       order's notice carries it and links to the Background screen; a later drain announces
  *       it again; (b) once the other order lets go, the next drain applies the
  *       movement and retires the notice; (c) the admin status change shows the
  *       refusal once, escaped once; (d) a document that deducts is refused in
@@ -311,6 +311,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Inventory
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\StockBridge;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CommitmentRequest;
@@ -324,7 +326,9 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
@@ -520,6 +524,27 @@ $obligation = static function (string $sourceType, int $sourceId) use ($db, $p):
         'last_error' => (string) $row->last_error,
     ];
 };
+/**
+ * A failed obligation of this run is claimed again only once the wait of its step of the task engine's
+ * ladder has passed since its last try (Tasks::BACKOFF_SECONDS, by its tries so far): its last try is
+ * moved back by that wait, as if the wait had passed.
+ *
+ * @param int $rowId The outbox row, one of this run's own.
+ */
+$waitPassed = static function (int $rowId) use ($db, $p): void {
+    $tries = (int) $db->setQuery("SELECT attempts FROM `{$p}alfa_inventory_effect_outbox` WHERE id = {$rowId}")->loadResult();
+    $wait = $tries <= 0 ? 0 : (int) (Tasks::BACKOFF_SECONDS[$tries - 1] ?? Tasks::BACKOFF_SECONDS[\count(Tasks::BACKOFF_SECONDS) - 1]);
+
+    $db->setQuery(
+        "UPDATE `{$p}alfa_inventory_effect_outbox` SET modified = DATE_SUB(modified, INTERVAL " . ($wait + 1) . ' SECOND)'
+        . " WHERE id = {$rowId} AND status = " . $db->quote(InventoryEffectOutbox::STATUS_FAILED),
+    )->execute();
+};
+
+/** As $waitPassed, for the stock claim obligation of one of this run's orders. */
+$claimWaitPassed = static function (int $orderId) use ($scalar, $p, $waitPassed): void {
+    $waitPassed((int) $scalar("SELECT id FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'order_claim' AND source_id = {$orderId}"));
+};
 $ledgerChecksum = static function (int $itemId) use ($db, $p): array {
     $row = $db->setQuery(
         "SELECT COUNT(*) AS n, COALESCE(SUM(qty_change), 0) AS s FROM `{$p}alfa_inventory_movements` WHERE item_id = {$itemId}",
@@ -704,6 +729,85 @@ $moveOrder = static function (int $orderId, int $statusId) use ($db, $p, $fx): a
     );
 
     return InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
+};
+
+/**
+ * Inside the fixture transaction: run the stock single that the latest status change of one of this run's orders
+ * wrote, as the change's batch runs it once the outermost transaction commits (OrderStock). A change saved inside
+ * the arm's transaction leaves its singles waiting for that commit, which never comes because the arm rolls back,
+ * so the arm runs the single's work itself: the order's drain (Transition::drainFor()), its outcome handed to the
+ * transition that wrote the single (Transition::deliverStockOutcome()), whose stock getters answer from then on.
+ * The single's row stays pending and leaves with the rollback. The single's last step, owing the shop's stock drain
+ * job when the movement stays owed, is left out: that job is shared with the shop, and no arm reads it.
+ *
+ * @param int $orderId One of this run's orders.
+ *
+ * @return bool Whether the change wrote a stock single.
+ */
+$runStockSingle = static function (int $orderId) use ($db, $p): bool {
+    $single = $db->setQuery(
+        "SELECT id, payload FROM `{$p}alfa_tasks` WHERE type = " . $db->quote(Tasks::TYPE_SINGLE)
+        . ' AND handler = ' . $db->quote(OrderStock::NAME)
+        . " AND subject_type = 'order' AND subject_id = {$orderId}"
+        . ' AND state = ' . $db->quote(Tasks::STATE_PENDING)
+        . ' ORDER BY id DESC',
+        0,
+        1,
+    )->loadObject();
+
+    if ($single === null) {
+        return false;
+    }
+
+    $payload = (array) json_decode(json: (string) $single->payload, associative: true);
+
+    Transition::deliverStockOutcome(
+        taskId: (int) $single->id,
+        outcome: Transition::drainFor(
+            orderId: $orderId,
+            oldStatusId: (int) ($payload['from'] ?? 0),
+            toStatusId: (int) ($payload['to'] ?? 0),
+        ),
+    );
+
+    return true;
+};
+
+/**
+ * Inside the fixture transaction: the order screen's status change of one of this run's orders after it saved the
+ * order, as OrderModel::applyStatusChange() makes it when no note and no e-mail choice came with it: a forced
+ * transition, then, once it moved, reportStockOutcome() says what is true afterwards. In a request the change's stock
+ * single runs at the transition's commit, before the screen reads the outcome; inside the arm's transaction it would
+ * wait for a commit that never comes, so it runs in between here ($runStockSingle). [E19c] pins applyStatusChange()
+ * to these steps.
+ *
+ * @param int $orderId One of this run's orders.
+ * @param int $target  The status it moves to.
+ *
+ * @return array{warnings: list<string>, errors: list<string>} What the screen queued for the operator.
+ */
+$adminStatusChange = static function (int $orderId, int $target) use ($app, $runStockSingle): array {
+    $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
+        ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
+    $app->getMessageQueue(clear: true);
+    $transition = Transition::for(orderId: $orderId)->to(statusId: $target)->force();
+
+    if ($transition->save()) {
+        $runStockSingle(orderId: $orderId);
+        (new \ReflectionMethod($model, 'reportStockOutcome'))->invoke($model, $transition);
+    }
+
+    $queued = ['warnings' => [], 'errors' => []];
+
+    foreach ($app->getMessageQueue(clear: true) as $message) {
+        if (($message['type'] ?? '') === 'warning') {
+            $queued['warnings'][] = (string) $message['message'];
+        } elseif (($message['type'] ?? '') === 'error') {
+            $queued['errors'][] = (string) $message['message'];
+        }
+    }
+
+    return $queued;
 };
 
 /** What the stock records of one identity hold, summed over locations. */
@@ -913,19 +1017,51 @@ $driverDepth = $db instanceof DatabaseDriver
     : null;
 $transactionOpen = static fn (): bool => $driverDepth !== null && $driverDepth() > 0;
 
-/** A notice as it stands: its title, text, link and whether it is still open; null when none carries the key. */
+/**
+ * A notice as it stands: its title, text, link and whether it is still open; null when none carries the key.
+ *
+ * Inside a transaction a notice's writes wait in the notice journal and reach the table at the outermost commit, so
+ * what stands is the row with the writes this connection journaled for the key laid over it in order, as the commit
+ * writes them: a push states the notice (open when it is new or re-alerts), a soft clear closes it and a hard clear
+ * removes it. Title and text are read as the table keeps them, in the shop's default administrator language.
+ */
 $noticeOf = static function (string $key) use ($db, $p): ?array {
     $row = $db->setQuery(
         "SELECT title, message, url, url_access, dismissed FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($key),
     )->loadObject();
 
-    return $row === null ? null : [
+    $notice = $row === null ? null : [
         'title'   => (string) $row->title,
         'message' => (string) $row->message,
         'url'     => (string) $row->url,
         'access'  => (string) ($row->url_access ?? ''),
         'open'    => $row->dismissed === null,
     ];
+
+    foreach (PostCommit::journaled(db: $db) as $entry) {
+        $op = (array) ($entry['op'] ?? []);
+
+        if ((string) ($op['key'] ?? '') !== $key) {
+            continue;
+        }
+
+        if (($op['op'] ?? '') === 'clear') {
+            $notice = !empty($op['hard']) || $notice === null ? null : ['open' => false] + $notice;
+        } elseif (($op['op'] ?? '') === 'push') {
+            $options = (array) ($op['options'] ?? []);
+            $title = NotificationText::unpack(packed: $op['title'] ?? '');
+            $message = NotificationText::unpack(packed: $options['message'] ?? '');
+            $notice = [
+                'title'   => $title instanceof NotificationText ? NotificationText::snapshot(text: $title) : $title,
+                'message' => $message instanceof NotificationText ? NotificationText::snapshot(text: $message) : $message,
+                'url'     => NotificationHelper::safeUrl(url: (string) ($options['url'] ?? '')),
+                'access'  => (string) ($options['link']['action'] ?? ''),
+                'open'    => $notice === null || !empty($options['constant']) || $notice['open'],
+            ];
+        }
+    }
+
+    return $notice;
 };
 
 // =============================================================================
@@ -1123,10 +1259,13 @@ try {
     ]]))->getMessage();
     $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT', $order['line_ids'][0], $item);
 
+    // A static method of the transition: the order's stock single reports through it.
     (new \ReflectionMethod(Transition::class, 'reportStockDeferred'))->invokeArgs(
-        Transition::for(orderId: $orderId),
+        null,
         [
+            'orderId'     => $orderId,
             'oldStatusId' => 1,
+            'toStatusId'  => 0,
             'reason'      => $reason,
             'refused'     => true,
             'notice'      => $operatorReason,
@@ -1157,7 +1296,7 @@ try {
         (string) ($link->url_access ?? ''),
         (string) ($link->view_access ?? ''),
         InventoryEffectOutbox::noticeOptions(message: 'm')['url'],
-    ], [true, 'core.admin', 'alfa.tools', 'index.php?option=com_alfa&view=tools#dbsync']);
+    ], [true, 'core.admin', 'alfa.tools', 'index.php?option=com_alfa&view=tasks']);
 
     $activity = $db->setQuery(
         "SELECT summary, context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}"
@@ -1172,14 +1311,19 @@ try {
         $context['refused'] ?? null,
     ], [true, true]);
 
-    // The transition's own drain takes the refused branch when the summary names the order.
+    // The transition's own drain takes the refused branch when the summary names the order. It runs in
+    // the order's stock single (Transition::drainFor()), which hands its outcome to the transition that
+    // wrote the single (deliverStockOutcome()); a stock plugin's own refusal takes its own notice text.
     $save = $squash($methodCode(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/Transition.php', 'save'));
+    $drainFor = $squash($methodCode(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/Transition.php', 'drainFor'));
+    $deliver = $squash($methodCode(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/Transition.php', 'deliverStockOutcome'));
 
-    $check('[E4] Transition::save reports a refusal named for its order with refused: true, the operator\'s reason and the refused notice text', [
-        str_contains($save, "isset(\$drained['refusals'][\$this->orderId])"),
-        str_contains($save, "\$this->stockRefusal=(string)\$drained['refusalReasons'][\$this->orderId];"),
-        str_contains($save, "reason:(string)\$drained['refusals'][\$this->orderId],refused:true,notice:\$this->stockRefusal,noticeKey:'COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG',"),
-    ], [true, true, true]);
+    $check('[E4] the transition\'s drain reports a refusal named for its order with refused: true, the operator\'s reason and the refused notice text, and the transition keeps it', [
+        str_contains($drainFor, "isset(\$drained['refusals'][\$orderId])"),
+        str_contains($drainFor, "\$outcome['refusal']=(string)\$drained['refusalReasons'][\$orderId];"),
+        str_contains($drainFor, "reason:(string)\$drained['refusals'][\$orderId],refused:true,notice:\$drained['refusalNotices'][\$orderId]??\$outcome['refusal'],noticeKey:\$byListener?'COM_ALFA_NOTIFY_STOCK_ORDER_LISTENER_REFUSED_MSG':'COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG',"),
+        str_contains($deliver, "\$transition->stockRefusal=\$outcome['refusal'];"),
+    ], [true, true, true, true]);
 
     // The admin status change reads it, so it can say the effect was refused rather
     // than promise that it will be applied.
@@ -1193,17 +1337,20 @@ try {
         str_contains($save, '$this->stockRefusal=null;'),
     ], [true, null, true, true]);
 
-    // The admin status change tells a refusal apart from a deferred movement.
+    // The admin status change tells a refusal apart from a deferred movement, in the report it
+    // gives once the transition ran (OrderModel::reportStockOutcome()).
     $statusChange = $squash($methodCode(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php', 'applyStatusChange'));
+    $stockOutcome = $squash($methodCode(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php', 'reportStockOutcome'));
 
     $check('[E4] OrderModel::applyStatusChange reports a refused effect with COM_ALFA_ORDER_STOCK_REFUSED (a resolved string), a deferred one as before', [
-        str_contains($statusChange, '$refusal=$transition->getStockRefusal();'),
+        str_contains($statusChange, 'if($moved){$this->reportStockOutcome(transition:$transition);'),
+        str_contains($stockOutcome, '$refusal=$transition->getStockRefusal();'),
         // Re-authored 2026-10-09 (FROZEN-STACK fix pass, review F6): the refusal is escaped once, as its
         // two siblings are.
-        str_contains($statusChange, "\$refusal!==null=>Text::sprintf('COM_ALFA_ORDER_STOCK_REFUSED',htmlspecialchars(string:\$refusal,flags:ENT_QUOTES,encoding:'UTF-8'),),"),
-        str_contains($statusChange, "default=>Text::_('COM_ALFA_ORDER_STOCK_DEFERRED'),"),
+        str_contains($stockOutcome, "\$refusal!==null=>Text::sprintf('COM_ALFA_ORDER_STOCK_REFUSED',htmlspecialchars(string:\$refusal,flags:ENT_QUOTES,encoding:'UTF-8'),),"),
+        str_contains($stockOutcome, "default=>Text::_('COM_ALFA_ORDER_STOCK_DEFERRED'),"),
         Text::_('COM_ALFA_ORDER_STOCK_REFUSED') !== 'COM_ALFA_ORDER_STOCK_REFUSED',
-    ], [true, true, true, true]);
+    ], [true, true, true, true, true]);
 } catch (\Throwable $e) {
     $armFailed('E4', $e);
 }
@@ -1235,9 +1382,13 @@ try {
     ], [true, true, true]);
 
     // A chunk whose rows were all refused settled them for good, so the run goes on
-    // to the rows no chunk has tried yet instead of reporting them as failed.
-    $check('[E5] applyStockEffects continues after a chunk that applied or refused anything',
-        str_contains($squash($tool), "if((\$stats['applied']+\$stats['refused'])>0&&\$remaining>0){"), true);
+    // to the rows no chunk has tried yet instead of reporting them as failed. The action
+    // steps the stock drain job, whose chunk decides when the run ends.
+    $drainChunk = $squash($methodCode(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Task/Job/StockEffectsDrainJob.php', 'chunk'));
+    $check('[E5] applyStockEffects continues after a chunk that applied or refused anything', [
+        str_contains($squash($tool), '$this->stepJob(event:$event,scope:StockEffectsDrainJob::NAME,'),
+        str_contains($drainChunk, "\$finished=(\$stats['applied']+\$stats['refused'])===0||InventoryEffectOutbox::outstandingCount()===0;"),
+    ], [true, true]);
 } catch (\Throwable $e) {
     $armFailed('E5', $e);
 }
@@ -1298,15 +1449,14 @@ try {
         $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $sold['line'], $sold['combination']);
         $orderKey = InventoryEffectOutbox::orderNoticeKey(orderId: $sold['order']);
         $raisedKeys[] = $orderKey;
-        $orderNotice = $db->setQuery(
-            "SELECT title, message, dismissed FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($orderKey),
-        )->loadObject();
+        // Raised inside the arm's transaction, the notice is read with the writes it journaled.
+        $orderNotice = $noticeOf(key: $orderKey);
 
         $check('[E6] the summary gives the refusal as the operator reads it, and the order\'s notice stands with it', [
             $first['refusalReasons'][$sold['order']] ?? null,
-            $orderNotice !== null && $orderNotice->dismissed === null,
-            (string) ($orderNotice->title ?? ''),
-            (string) ($orderNotice->message ?? ''),
+            $orderNotice['open'] ?? false,
+            (string) ($orderNotice['title'] ?? ''),
+            (string) ($orderNotice['message'] ?? ''),
         ], [
             $operatorReason,
             true,
@@ -1372,14 +1522,13 @@ try {
             ],
         );
 
-        $documentNotice = $db->setQuery(
-            "SELECT title, message, dismissed FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($documentKey),
-        )->loadObject();
+        // Raised inside the arm's transaction, the notice is read with the writes it journaled.
+        $documentNotice = $noticeOf(key: $documentKey);
 
         $check('[E6b] the document\'s notice stands with the refused text, a resolved string', [
-            $documentNotice !== null && $documentNotice->dismissed === null,
-            (string) ($documentNotice->title ?? ''),
-            (string) ($documentNotice->message ?? ''),
+            $documentNotice['open'] ?? false,
+            (string) ($documentNotice['title'] ?? ''),
+            (string) ($documentNotice['message'] ?? ''),
             Text::_('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG') !== 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG',
         ], [
             true,
@@ -1397,7 +1546,7 @@ try {
 // =============================================================================
 // [E6c] Issuing keeps the notice its own drain raised
 // =============================================================================
-echo "\n[E6c] a document whose own drain refused its effect, or met stock other claims reserve, keeps the notice that drain raised; only another retryable failure is sent to Tools\n";
+echo "\n[E6c] a document whose own drain refused its effect, or met stock other claims reserve, keeps the notice that drain raised; only another retryable failure is sent to the Background screen\n";
 
 try {
     $fx->begin();
@@ -1413,9 +1562,8 @@ try {
         $raisedKeys[] = $documentKey;
         $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', 7, 11);
         $serviceMessage = 'Order line #7 refers to combination #11, which no longer exists.';
-        $noticeText = static fn (): string => (string) $db->setQuery(
-            "SELECT message FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($documentKey),
-        )->loadResult();
+        // Raised inside the arm's transaction, the notice is read with the writes it journaled.
+        $noticeText = static fn (): string => (string) ($noticeOf(key: $documentKey)['message'] ?? '');
 
         (new \ReflectionMethod(InventoryEffectOutbox::class, 'announceRefusal'))->invokeArgs(
             null,
@@ -1486,12 +1634,13 @@ try {
         ]);
     }
 
-    // So issue() raises its deferral only when its own drain raised no notice
+    // So issuing raises its deferral only when its own drain raised no notice
     // for the document: neither a refusal nor stock other claims reserve. Any
-    // other retryable failure and an unreachable outbox still report.
-    $issue = $squash($methodCode(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/DocumentIssuer.php', 'issue'));
+    // other retryable failure and an unreachable outbox still report. issue()
+    // checks who issues and hands the draft to issueDraft(), which does the work.
+    $issue = $squash($methodCode(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/DocumentIssuer.php', 'issueDraft'));
 
-    $check('[E6c] DocumentIssuer::issue skips its deferral when its drain refused the document or met stock other claims reserve, and keeps it for another failure and an unreachable outbox', [
+    $check('[E6c] DocumentIssuer::issueDraft skips its deferral when its drain refused the document or met stock other claims reserve, and keeps it for another failure and an unreachable outbox', [
         str_contains($issue, "if((\$drained['failed']??0)>0&&!isset(\$drained['refusals'][\$documentId])&&!isset(\$drained['reservedFloor'][\$documentId])){self::reportStockDeferred(documentId:\$documentId,"),
         str_contains($issue, "reason:(string)(\$drained['errors'][\$documentId]??'unknown'),"),
         str_contains($issue, "catch(\\Throwable\$e){self::reportStockDeferred(documentId:\$documentId,"),
@@ -1949,6 +2098,9 @@ try {
             $first['last_error'] ?? null,
         ], [true, InventoryEffectOutbox::STATUS_FAILED, 1, mb_substr($notCurrent->getMessage(), 0, 500)]);
 
+        // A failed movement is claimable again once the first wait of the task engine's
+        // ladder has passed since its last try: that try is moved back by the wait.
+        $waitPassed($rowId);
         $drained = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
 
         $check('[E13] the next drain claims it again and applies it, with no refusal and no error', [
@@ -2992,14 +3144,17 @@ try {
             ->silent()
             ->note(note: InventoryFixtures::MARKER . ' ' . $token . ' E19a');
         $moved = $transition->save();
+        // The change's stock single, run as the change's commit runs it.
+        $ranSingle = $runStockSingle(orderId: $orderId);
 
-        $check(label: '[E19a] the status change is saved; its stock effect is neither applied nor refused for good, and the transition keeps the refusal for its caller as the operator reads it', got: [
+        $check(label: '[E19a] the status change is saved and owes its stock single; its stock effect is neither applied nor refused for good, and the transition keeps the refusal for its caller as the operator reads it', got: [
             $moved,
+            $ranSingle,
             (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
             $transition->getStockResult(),
             $transition->getStockRefusal(),
             $transition->getStockReservedFloor(),
-        ], want: [true, $deducting, null, null, $sentence]);
+        ], want: [true, true, $deducting, null, null, $sentence]);
 
         $settled = $obligation(sourceType: 'order_claim', sourceId: $orderId);
 
@@ -3019,12 +3174,12 @@ try {
 
         $notice = $noticeOf(key: $orderKey);
 
-        $check(label: '[E19a] the order\'s notice stands with that sentence, as it is, inside the text that says the stock is reserved (a resolved string), and sends the operator to Tools', got: [
+        $check(label: '[E19a] the order\'s notice stands with that sentence, as it is, inside the text that says the stock is reserved (a resolved string), and sends the operator to the Background screen', got: [
             $notice['open'] ?? null,
             $notice['title'] ?? null,
             $notice['message'] ?? null,
             str_contains(haystack: $noticeText, needle: $sentence),
-            str_contains(haystack: (string) ($notice['url'] ?? ''), needle: 'view=tools'),
+            str_contains(haystack: (string) ($notice['url'] ?? ''), needle: 'view=tasks'),
             $notice['access'] ?? null,
         ], want: [true, Text::sprintf('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $orderId), $noticeText, true, true, 'alfa.tools']);
 
@@ -3042,9 +3197,11 @@ try {
             $activity !== null && str_contains(haystack: (string) $activity->summary, needle: 'the order still owes it'),
         ], want: [$refusal->getMessage(), false, true]);
 
-        // The same refusal met by a drain alone, as the Tools action meets it.
-        // The notice is removed first, so what stands afterwards is the drain's own.
+        // The same refusal met by a drain alone, as the stock drain job meets it once
+        // the wait of the obligation's first failed try has passed. The notice is
+        // removed first, so what stands afterwards is the drain's own.
         NotificationHelper::clear(dedupKey: $orderKey, hard: true);
+        $claimWaitPassed($orderId);
         $again = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
         $renotice = $noticeOf(key: $orderKey);
 
@@ -3072,6 +3229,8 @@ try {
             $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
         ], want: [1, 0.0, [5.0, 0.0]]);
 
+        // The next drain comes once the wait of the obligation's second failed try has passed.
+        $claimWaitPassed($orderId);
         $applied = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
 
         $check(label: '[E19b] the order\'s movement is applied: 3 deducted on its line, 2 left on the record, the obligation settled and the notice retired', got: [
@@ -3103,9 +3262,19 @@ try {
         path: JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php',
         method: 'applyStatusChange',
     ));
+    // What the screen says once the move is made: reportStockOutcome(), which applyStatusChange() calls.
+    $stockOutcome = $squash(code: $methodCode(
+        path: JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php',
+        method: 'reportStockOutcome',
+    ));
 
-    $check(label: '[E19c] OrderModel::applyStatusChange reads why the movement waits and words stock other claims reserve with COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE (a resolved string) around the escaped reason, after a refusal for good and before the plain deferral', got: [
+    $check(label: '[E19c] OrderModel::applyStatusChange moves the order with a forced transition and, once it moved, has reportStockOutcome() read why the movement waits and word stock other claims reserve with COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE (a resolved string) around the escaped reason, after a refusal for good and before the plain deferral', got: [
         $inOrder(code: $statusChange, needles: [
+            '$transition=Transition::for($orderId)->to($target)->force();',
+            '$moved=$transition->save();',
+            'if($moved){$this->reportStockOutcome(transition:$transition);return;}',
+        ]),
+        $inOrder(code: $stockOutcome, needles: [
             '$refusal=$transition->getStockRefusal();',
             '$reserved=$transition->getStockReservedFloor();',
             // Re-authored 2026-10-09 (FROZEN-STACK fix pass, review F6): the refusal escaped once too.
@@ -3114,7 +3283,7 @@ try {
             "default=>Text::_('COM_ALFA_ORDER_STOCK_DEFERRED'),",
         ]),
         Text::_('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE') !== 'COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE',
-    ], want: [true, true]);
+    ], want: [true, true, true]);
 
     // The admin status change cannot be made silent, so the status sends no mail.
     $quiet = $plainDeducting(sendsNoMail: true);
@@ -3151,23 +3320,7 @@ try {
 
         // The order screen's own step after it saved the order: move it, then
         // say what is true afterwards.
-        $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
-            ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
-        $app->getMessageQueue(clear: true);
-        (new \ReflectionMethod($model, 'applyStatusChange'))->invokeArgs(
-            $model,
-            ['orderId' => $orderId, 'from' => $cancelling, 'target' => $quiet],
-        );
-        $warnings = [];
-        $errors = [];
-
-        foreach ($app->getMessageQueue(clear: true) as $message) {
-            if (($message['type'] ?? '') === 'warning') {
-                $warnings[] = (string) $message['message'];
-            } elseif (($message['type'] ?? '') === 'error') {
-                $errors[] = (string) $message['message'];
-            }
-        }
+        ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $quiet);
 
         $check(label: '[E19c] the order is moved and exactly one warning is queued, the refusal inside COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE; no error', got: [
             (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
@@ -3356,12 +3509,12 @@ try {
             [],
             [5.0, 3.0],
         ]);
-        $check(label: '[E19d] the document\'s notice stands with that sentence inside the text that says the stock is reserved (a resolved string), and sends the operator to Tools', got: [
+        $check(label: '[E19d] the document\'s notice stands with that sentence inside the text that says the stock is reserved (a resolved string), and sends the operator to the Background screen', got: [
             $notice['open'] ?? null,
             $notice['title'] ?? null,
             $notice['message'] ?? null,
             str_contains(haystack: $noticeText, needle: $sentence),
-            str_contains(haystack: (string) ($notice['url'] ?? ''), needle: 'view=tools'),
+            str_contains(haystack: (string) ($notice['url'] ?? ''), needle: 'view=tasks'),
         ], want: [true, Text::sprintf('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', '#' . $documentId), $noticeText, true, true]);
     }
 } catch (\Throwable $e) {
@@ -3593,7 +3746,11 @@ try {
         'drain'            => $squash(code: $methodCode(path: $sources . 'Service/Inventory/InventoryEffectOutbox.php', method: 'drain')),
         'announceRefusal'  => $squash(code: $methodCode(path: $sources . 'Service/Inventory/InventoryEffectOutbox.php', method: 'announceRefusal')),
         'save'             => $squash(code: $methodCode(path: $sources . 'Service/Order/Transition.php', method: 'save')),
-        'issue'            => $squash(code: $methodCode(path: $sources . 'Service/Document/DocumentIssuer.php', method: 'issue')),
+        // A status change's stock drain is its stock single's work, handed back to the transition that wrote it.
+        'drainFor'         => $squash(code: $methodCode(path: $sources . 'Service/Order/Transition.php', method: 'drainFor')),
+        'deliverStockOutcome' => $squash(code: $methodCode(path: $sources . 'Service/Order/Transition.php', method: 'deliverStockOutcome')),
+        // The issuer's own work, after its permission check.
+        'issueDraft'       => $squash(code: $methodCode(path: $sources . 'Service/Document/DocumentIssuer.php', method: 'issueDraft')),
         'validateForIssue' => $squash(code: $methodCode(path: $sources . 'Service/Document/StockBridge.php', method: 'validateForIssue')),
         'claimRefusal'     => $squash(code: $methodCode(path: $sources . 'Service/Order/InventoryBridge.php', method: 'claimRefusal')),
         'saveOrderItem'    => $squash(code: $methodCode(path: $sources . 'Model/OrderModel.php', method: 'saveOrderItem')),
@@ -3601,28 +3758,37 @@ try {
 
     /** What the code of each path must say, judged on the given method bodies. */
     $stated = static fn (array $code): array => [
+        // Three refusals for good: a stock plugin's own refusal, a line whose stock identity is not resolved, and a
+        // unit whose identity is gone. Stock other claims reserve is none of them.
         'outbox, status' => !str_contains(haystack: $code['classify'], needle: 'InventoryReservedFloorException')
-            && substr_count(haystack: $code['classify'], needle: 'self::STATUS_REFUSED') === 2,
+            && substr_count(haystack: $code['classify'], needle: 'self::STATUS_REFUSED') === 3,
+        // The notices take the same refusal as language keys and their values, so each reader reads it in one language.
         'outbox, drain' => $inOrder(code: $code['drain'], needles: [
             "'reservedFloor'=>[],",
             '}elseif($einstanceofInventoryReservedFloorException){',
             '$sentence=$e->operatorMessage();',
+            '$notice=$e->noticeText();',
             "\$summary['reservedFloor'][(int)\$row->source_id]=\$sentence;",
-            "self::announceRefusal(row:\$row,reason:\$sentence,orderMessage:'COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG',documentMessage:'COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG',terminal:false,);",
+            "\$summary['reservedFloorNotices'][(int)\$row->source_id]=\$notice;",
+            "self::announceRefusal(row:\$row,reason:\$notice,orderMessage:'COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG',documentMessage:'COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG',terminal:false,);",
         ]) && $inOrder(code: $code['announceRefusal'], needles: [
-            'message:Text::sprintf($documentMessage,$reason),refused:$terminal,',
-            'message:Text::sprintf($orderMessage,$reason),refused:$terminal,',
+            'message:NotificationText::of($documentMessage,$reason),refused:$terminal,',
+            'message:NotificationText::of($orderMessage,$reason),refused:$terminal,',
         ]),
-        'transition' => $inOrder(code: $code['save'], needles: [
-            '$this->stockReservedFloor=null;',
-            "if(isset(\$drained['refusals'][\$this->orderId])){",
-            "}elseif(isset(\$drained['reservedFloor'][\$this->orderId])){",
-            "\$this->stockReservedFloor=(string)\$drained['reservedFloor'][\$this->orderId];",
-            "reason:(string)(\$drained['errors'][\$this->orderId]??'unknown'),refused:false,notice:\$this->stockReservedFloor,noticeKey:'COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG',",
-            "}elseif((\$drained['failed']??0)>0){",
-        ]),
+        // save() clears what an earlier save read; the change's stock single drains and reads the outcome, and hands
+        // it to the transition, whose getter answers with it.
+        'transition' => str_contains(haystack: $code['save'], needle: '$this->stockReservedFloor=null;')
+            && $inOrder(code: $code['drainFor'], needles: [
+                "if(isset(\$drained['refusals'][\$orderId])){",
+                "}elseif(isset(\$drained['reservedFloor'][\$orderId])){",
+                "\$outcome['reservedFloor']=(string)\$drained['reservedFloor'][\$orderId];",
+                "reason:(string)(\$drained['errors'][\$orderId]??'unknown'),refused:false,notice:\$drained['reservedFloorNotices'][\$orderId]??\$outcome['reservedFloor'],",
+                "noticeKey:isset(\$drained['exhausted'][\$orderId])?'COM_ALFA_NOTIFY_STOCK_ORDER_EXHAUSTED_MSG':'COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG',",
+                "}elseif((\$drained['failed']??0)>0){",
+            ])
+            && str_contains(haystack: $code['deliverStockOutcome'], needle: "\$transition->stockReservedFloor=\$outcome['reservedFloor'];"),
         'issuer' => str_contains(
-            haystack: $code['issue'],
+            haystack: $code['issueDraft'],
             needle: "if((\$drained['failed']??0)>0&&!isset(\$drained['refusals'][\$documentId])&&!isset(\$drained['reservedFloor'][\$documentId])){self::reportStockDeferred(documentId:\$documentId,",
         ),
         'document bridge' => !str_contains(haystack: $code['validateForIssue'], needle: '->validateCommitment(')
@@ -3673,14 +3839,14 @@ try {
             replace: '$sentence=$e->getMessage();',
             subject: $code['drain'],
         )],
-        'transition' => ['save' => strtr($code['save'], [
-            "}elseif(isset(\$drained['reservedFloor'][\$this->orderId])){" => "}elseif((\$drained['failed']??0)>0){",
-            "}elseif((\$drained['failed']??0)>0){" => "}elseif(isset(\$drained['reservedFloor'][\$this->orderId])){",
+        'transition' => ['drainFor' => strtr($code['drainFor'], [
+            "}elseif(isset(\$drained['reservedFloor'][\$orderId])){" => "}elseif((\$drained['failed']??0)>0){",
+            "}elseif((\$drained['failed']??0)>0){" => "}elseif(isset(\$drained['reservedFloor'][\$orderId])){",
         ])],
-        'issuer' => ['issue' => str_replace(
+        'issuer' => ['issueDraft' => str_replace(
             search: "&&!isset(\$drained['reservedFloor'][\$documentId])",
             replace: '',
-            subject: $code['issue'],
+            subject: $code['issueDraft'],
         )],
         'document bridge' => ['validateForIssue' => str_replace(
             search: "throw\$reserved[0]['refusal'];",
@@ -3839,26 +4005,9 @@ try {
         // The order screen's own step after it saved the order: move it, then say
         // what is true afterwards.
         try {
-            $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
-                ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
-            $app->getMessageQueue(clear: true);
-            (new \ReflectionMethod($model, 'applyStatusChange'))->invokeArgs(
-                $model,
-                ['orderId' => $orderId, 'from' => $cancelling, 'target' => $quiet],
-            );
+            ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $quiet);
         } finally {
             $dispatcher->removeListener('onInventoryBeforeCommit', $veto);
-        }
-
-        $warnings = [];
-        $errors = [];
-
-        foreach ($app->getMessageQueue(clear: true) as $message) {
-            if (($message['type'] ?? '') === 'warning') {
-                $warnings[] = (string) $message['message'];
-            } elseif (($message['type'] ?? '') === 'error') {
-                $errors[] = (string) $message['message'];
-            }
         }
 
         $owed = $obligation(sourceType: 'order_claim', sourceId: $orderId);
@@ -3884,15 +4033,17 @@ try {
             str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
         ], want: [1, false, false, false]);
         // Added 2026-10-09 (FROZEN-STACK fix pass, review F1): the sentence keeps what the deferral said before
-        // B8: the movement is still owed, a drain under Tools applies it, and stock is not adjusted by hand.
-        $check(label: '[E19h] that warning says the movement stays owed, names Apply outstanding stock movements under Tools → Database Sync, and says not to adjust the stock by hand', got: [
+        // B8: the movement is still owed, Apply outstanding stock movements applies it, and stock is not adjusted by hand.
+        $check(label: '[E19h] that warning says the movement stays owed, names Apply outstanding stock movements in Background, and says not to adjust the stock by hand', got: [
             str_contains(haystack: $warnings[0] ?? '', needle: 'The movement stays owed'),
-            // Re-authored (copy-clean 2026-10-12, owner ruling): the warning names 'Tools -> Database Sync'.
-            str_contains(haystack: $warnings[0] ?? '', needle: 'Apply outstanding stock movements under Tools -> Database Sync'),
+            // The warning names the action and the Background screen it runs on.
+            str_contains(haystack: $warnings[0] ?? '', needle: 'Apply outstanding stock movements in Background'),
             str_contains(haystack: $warnings[0] ?? '', needle: 'do not adjust the stock by hand'),
         ], want: [true, true, true]);
 
-        // Control: with the veto gone, the next attempt applies the owed movement.
+        // Control: with the veto gone, the next attempt applies the owed movement. It comes
+        // once the wait of the failed try has passed.
+        $claimWaitPassed($orderId);
         $retried = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
 
         $check(label: '[E19h] control: once nothing vetoes it, the next drain applies the owed movement and the line is deducted', got: [
@@ -3959,26 +4110,9 @@ try {
         // The order screen's own step after it saved the order: move it, then say
         // what is true afterwards.
         try {
-            $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
-                ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
-            $app->getMessageQueue(clear: true);
-            (new \ReflectionMethod($model, 'applyStatusChange'))->invokeArgs(
-                $model,
-                ['orderId' => $orderId, 'from' => $cancelling, 'target' => $quiet],
-            );
+            ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $quiet);
         } finally {
             $dispatcher->removeListener('onInventoryBeforeCommit', $veto);
-        }
-
-        $warnings = [];
-        $errors = [];
-
-        foreach ($app->getMessageQueue(clear: true) as $message) {
-            if (($message['type'] ?? '') === 'warning') {
-                $warnings[] = (string) $message['message'];
-            } elseif (($message['type'] ?? '') === 'error') {
-                $errors[] = (string) $message['message'];
-            }
         }
 
         $settled = $obligation(sourceType: 'order_claim', sourceId: $orderId);
@@ -4077,26 +4211,9 @@ try {
         $db->setMonitor($injector);
 
         try {
-            $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
-                ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
-            $app->getMessageQueue(clear: true);
-            (new \ReflectionMethod($model, 'applyStatusChange'))->invokeArgs(
-                $model,
-                ['orderId' => $orderId, 'from' => $cancelling, 'target' => $quiet],
-            );
+            ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $quiet);
         } finally {
             $db->setMonitor(null);
-        }
-
-        $warnings = [];
-        $errors = [];
-
-        foreach ($app->getMessageQueue(clear: true) as $message) {
-            if (($message['type'] ?? '') === 'warning') {
-                $warnings[] = (string) $message['message'];
-            } elseif (($message['type'] ?? '') === 'error') {
-                $errors[] = (string) $message['message'];
-            }
         }
 
         $shown = Text::sprintf(
@@ -4245,6 +4362,8 @@ try {
 
         $noted = $noteEffect(lineId: $freeLine, itemId: $free, combinationId: null, quantity: 1.0, bound: 1.0);
         $k()->release(sourceType: 'order', sourceId: $holder['order_id'], context: $ctx);
+        // The next drain comes once the wait of the failed try has passed.
+        $claimWaitPassed($owing['order_id']);
         $owedApplied = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $owing['order_id'], onlySourceType: 'order_claim');
 
         $check(label: '[E20c] the delivery note ships the free line; once the other order lets go, the owed claim is applied: the noted line stays at its 1, the blocked line is deducted', got: [
@@ -4467,6 +4586,8 @@ try {
         // A status that deducts is still allowed: the line deducts as it was placed.
         $ship = $transition(orderId: $s['order'], statusId: $deducting);
         $shipped = $ship->save();
+        // The change's stock single, run as the change's commit runs it.
+        $runStockSingle(orderId: $s['order']);
 
         $check(label: '[E21] a deducting status is still allowed, and the line deducts as it was placed', got: [
             Transition::refusalReason(orderId: $s['order'], toStatusId: $deducting),
@@ -4495,6 +4616,7 @@ try {
         $k()->changeTracking(itemId: $s['item'], combinationId: $s['variant'], value: 1, openingTargets: [$defaultLocation => 3.0], context: $ctx);
         $accept = $transition(orderId: $s['order'], statusId: $holding);
         $accepted = $accept->save();
+        $runStockSingle(orderId: $s['order']);
 
         $check(label: '[E21] once the variant tracks stock again the same move is accepted: the status is saved, the order\'s 2 come back and the line holds them reserved', got: [
             $accepted,
@@ -4563,6 +4685,8 @@ try {
         ]);
 
         $fx->setManageStock(itemId: $raced['item'], combinationId: $raced['variant'], value: 1);
+        // The next drain comes once the wait of the failed try has passed.
+        $claimWaitPassed($raced['order']);
         $retried = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $raced['order'], onlySourceType: 'order_claim');
 
         $check(label: '[E21] once the variant tracks stock again, the next drain applies that claim and the line is reserved', got: [
@@ -5226,7 +5350,7 @@ $owedNote = static function (string $docType, int $orderId, int $lineId, int $it
     return $documentId;
 };
 
-/** Drain one document's obligation, as the issuing request or the Tools action does; [claimed, applied, failed]. */
+/** Drain one document's obligation, as the issuing request or Apply outstanding stock movements in Background does; [claimed, applied, failed]. */
 $drainNote = static function (int $documentId): array {
     $drained = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $documentId, onlySourceType: 'document');
 
@@ -5528,6 +5652,8 @@ try {
         ], want: [0, true, [1, 1, 0, ''], [['document', 'deduct', -2.0, 0]], InventoryEffectOutbox::STATUS_FAILED]);
 
         $k()->release(sourceType: 'order', sourceId: $keeper['order_id'], context: $ctx);
+        // The next drain comes once the wait of the failed try has passed.
+        $claimWaitPassed($owing['order_id']);
         $owedClaim = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $owing['order_id'], onlySourceType: 'order_claim');
 
         $check(label: '[E25r] once the other order lets go, the owed claim deducts the 1 the note left: 3 out for 3', got: [
@@ -6401,6 +6527,8 @@ try {
         }
 
         $afterFirst = [$record(itemId: $item, combinationId: 0, locationId: $defaultLocation), $lineOut(lineId: $line), $obligation(sourceType: 'document', sourceId: $credit)['status'] ?? null];
+        // The next drain comes once the wait of the failed try has passed.
+        $waitPassed((int) $scalar("SELECT id FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id = {$credit}"));
         $secondDrain = $drainNote(documentId: $credit);
         $afterSecond = [$record(itemId: $item, combinationId: 0, locationId: $defaultLocation), $lineOut(lineId: $line), $obligation(sourceType: 'document', sourceId: $credit)['status'] ?? null];
 

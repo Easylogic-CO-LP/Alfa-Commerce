@@ -14,7 +14,7 @@
  *     and retires the warnings once nothing is.
  *
  * Driven for real: fixture obligations are inserted, the notice check and the tool run
- * exactly as the bell and the Tools screen run them, and the outcome is read back.
+ * through the paths the bell and a tool caller use (its plan, then its steps), and the outcome is read back.
  * The outbox and the notifications are this process's own copies
  * (tests/harness/ProcessSeam.php), and every obligation the shop owes is taken out of
  * the copy before the first fixture: the tool can drain only what this run made, and
@@ -280,9 +280,10 @@ try {
         Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2));
     check('D3. only users who may open Tools see it', (string) ($stranded->view_access ?? ''), 'alfa.tools');
     check('D4. or use its link', (string) ($stranded->url_access ?? ''), 'alfa.tools');
-    check('D5. which opens the Database Sync tab', (string) ($stranded->url ?? ''), 'index.php?option=com_alfa&view=tools#dbsync');
+    check('D5. which opens the Background screen', (string) ($stranded->url ?? ''), 'index.php?option=com_alfa&view=tasks');
 
-    // ── E. THE TOOL, RUN THE WAY THE TOOLS SCREEN RUNS IT ────────────────────
+    // ── E. THE TOOL, RUN THROUGH ITS PLAN AND ITS STEPS ──────────────────────
+    // The plan queues the stock drain job (or joins the one waiting); each step works that job.
     $plan = ToolRegistry::execute(actionId: 'inventory.effects', planning: true);
     check('E1. the plan counts what is owed', [$plan->getError(), $plan->getTotal()], ['', 2]);
 
@@ -313,7 +314,9 @@ try {
     check('E6. and the tool says what is still owed', $chunk->getMessage(),
         Text::sprintf('COM_ALFA_TOOLS_STOCK_EFFECTS_REMAINING', 1)
         . ($refused > 0 ? ' ' . Text::sprintf('COM_ALFA_TOOLS_STOCK_EFFECTS_REFUSED', $refused) : ''));
-    check('E7. owed is now exactly that one', InventoryEffectOutbox::outstandingCount(), 1);
+    // The movement that just failed waits for its next try, so a drain would not take it now
+    // (outstandingCount()); it is still owed, and owedCount() is what staff are told.
+    check('E7. owed is now exactly that one', InventoryEffectOutbox::owedCount(), 1);
 
     // ── F. THE NOTICE FOLLOWS THE CONDITION ─────────────────────────────────
     $stranded = $notice(InventoryEffectOutbox::NOTICE_STRANDED);
@@ -364,13 +367,13 @@ try {
 
     // ── I. WHERE THE MERCHANT FINDS IT, AND WHERE THE CHECK RUNS ─────────────
     $options = InventoryEffectOutbox::noticeOptions('m');
-    check('I1. every stock notice is gated on Tools, links to Database Sync, and re-opens on a new failure',
+    check('I1. every stock notice is gated on Tools, links to the Background screen, and re-opens on a new failure',
         [$options['view']['action'], $options['link']['action'], $options['url'], $options['severity'], $options['constant'] ?? false],
-        ['alfa.tools', 'alfa.tools', 'index.php?option=com_alfa&view=tools#dbsync', 'warning', true]);
+        ['alfa.tools', 'alfa.tools', 'index.php?option=com_alfa&view=tasks', 'warning', true]);
 
     $provider = SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Tools/CoreToolProvider.php');
-    check('I2. the tool sits on Database Sync, writes, and runs in chunks',
-        (bool) preg_match("/add\\('inventory\\.effects'[\\s\\S]{0,300}?->mutating\\(\\)[\\s\\S]{0,200}?meta\\('surface', 'dbsync'\\)[\\s\\S]{0,80}?meta\\('chunked', true\\)/", $provider), true);
+    check('I2. the tool sits on the Background screen, writes, and runs in chunks',
+        (bool) preg_match("/add\\(self::ID, 'inventory\\.effects'[\\s\\S]{0,300}?->mutating\\(\\)[\\s\\S]{0,200}?meta\\('surface', 'background'\\)[\\s\\S]{0,80}?meta\\('chunked', true\\)/", $provider), true);
 
     check('I3. the bell fetch is what checks — no scheduler',
         str_contains(SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/NotificationsController.php'),

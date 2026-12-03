@@ -9,8 +9,8 @@
  * (`ordered`). Only the quantity was the document's own. The stock effect of an
  * issued document is not always applied in the request that issued it: it is a
  * durable obligation in `#__alfa_inventory_effect_outbox`, and a worker that
- * died, a movement that failed, or a merchant finishing it from Tools drains it
- * later. Between the issue and the drain the order line can be re-configured to
+ * died, a movement that failed, or a merchant finishing it from the Background
+ * screen drains it later. Between the issue and the drain the order line can be re-configured to
  * a different variant — a supported admin action — and the document then moved
  * goods it never named. A fiscal document that has taken a number is a frozen
  * statement of what left the shelf; it cannot be re-pointed by a later edit.
@@ -82,6 +82,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
+use Alfa\Component\Alfa\Administrator\Service\Document\SystemActor;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
@@ -114,9 +115,13 @@ define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
-// DocumentIssuer sits BELOW the controller's permission gate, so this suite
-// drives it as the guest identity the auto-issue listener runs under.
+// DocumentIssuer asks the one who issues for the Sales Documents: Create
+// permission, and refuses a request with no identity. The automatic issue on a
+// status change names the shop's own policy instead (SystemActor), and so does
+// every issue below: this suite's subject is what a document freezes, not who
+// may issue it. The request itself runs as the guest identity.
 $app->loadIdentity(new User(0));
+$issuer = new SystemActor(policy: 'document identity suite fixture');
 
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
@@ -745,10 +750,10 @@ try {
     $received = [];
 
     foreach ([$comboA, $comboB] as $combinationId) {
-        $result = $service->receive(
+        $result = $service->adjust(
             itemId:        $itemId,
             combinationId: $combinationId,
-            quantity:      20.0,
+            quantityDelta: 20.0,
             sourceType:    'manual',
             sourceId:      0,
         );
@@ -974,7 +979,7 @@ try {
                 'quantity'  => 1,
             ],
         ]),
-    ]);
+    ], actor: $issuer);
 
     $documentA = (int) $noteA->id;
     $created['documents'][] = $documentA;
@@ -1013,8 +1018,8 @@ try {
     // The obligation is the document's, and it outlives the request that issued
     // it. What is reproduced here is a drain that happens LATER: a worker that
     // died mid-claim, a movement that failed and is retried, a merchant
-    // finishing it from Tools → Database Sync. In every one of those the order
-    // line can have moved in between.
+    // finishing it with Apply outstanding stock movements on the Background
+    // screen. In every one of those the order line can have moved in between.
     echo "\n[B] A deferred obligation moves what the document froze\n";
 
     $orderB = $makeOrder('Deferred', 2, $comboA);
@@ -1042,6 +1047,7 @@ try {
             ),
         ],
         applyStockEffect: false,
+        actor:            $issuer,
     );
 
     $documentB = (int) $noteB->id;
@@ -1134,7 +1140,7 @@ try {
             picks:    [$orderC['line'] => ['selected' => 1, 'quantity' => 2]],
             language: $language,
         ),
-    ]);
+    ], actor: $issuer);
 
     $documentC = (int) $noteC->id;
     $created['documents'][] = $documentC;
@@ -1222,7 +1228,7 @@ try {
             picks:    [$orderF['line'] => ['selected' => 1, 'quantity' => 2]],
             language: $language,
         ),
-    ]);
+    ], actor: $issuer);
 
     $documentF = (int) $invoiceF->id;
     $created['documents'][] = $documentF;
@@ -1272,7 +1278,7 @@ try {
     // about what is frozen, not what moves.
     echo "\n[G] A credit takes its inventory identity only from the document it corrects\n";
 
-    $invoiceFor = static function (array $order) use ($seriesIds, $language, $run, &$created): int {
+    $invoiceFor = static function (array $order) use ($seriesIds, $language, $run, &$created, $issuer): int {
         $invoice = DocumentIssuer::issue([
             'doc_type'   => DocumentHelper::TYPE_INVOICE,
             'id_order'   => $order['order'],
@@ -1285,13 +1291,13 @@ try {
                 picks:    [$order['line'] => ['selected' => 1, 'quantity' => 2]],
                 language: $language,
             ),
-        ]);
+        ], actor: $issuer);
         $created['documents'][] = (int) $invoice->id;
 
         return (int) $invoice->id;
     };
 
-    $creditOf = static function (array $order, int $invoiceId) use ($observer, $p, $seriesIds, &$created): array {
+    $creditOf = static function (array $order, int $invoiceId) use ($observer, $p, $seriesIds, &$created, $issuer): array {
         $row = $observer->setQuery(
             'SELECT name, sku, unit_price_tax_excl, unit_price_tax_incl, tax_rate'
             . " FROM `{$p}alfa_document_items` WHERE id_document = {$invoiceId} AND line_type = 'item'",
@@ -1317,7 +1323,7 @@ try {
                 'total_tax_incl'      => (float) $row->unit_price_tax_incl,
                 'tax_rate'            => (float) $row->tax_rate,
             ]],
-        ] + DocumentIssuer::frozenBuyer(DocumentHelper::getById($invoiceId)), applyStockEffect: false);
+        ] + DocumentIssuer::frozenBuyer(DocumentHelper::getById($invoiceId)), applyStockEffect: false, actor: $issuer);
         $created['documents'][] = (int) $credit->id;
 
         $line = array_values(array_filter(

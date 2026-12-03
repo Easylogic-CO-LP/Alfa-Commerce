@@ -839,9 +839,11 @@ $runTask = static function (string $task, array $body) use ($app, $mvc, $superId
 };
 
 /**
- * The sentence naming the open order lines that still rely on one stock identity,
- * built from the language strings: the identity's label, how many lines, and each
- * order, line and quantity still to deduct.
+ * The sentence naming the open order lines that still rely on one stock identity, as the
+ * variant grid's refusal shows it, built from the language strings: the identity's label,
+ * how many lines, and each order, line and quantity still to deduct. The grid shows it as
+ * markup, so the label and each line are escaped and every line is a link to its order,
+ * opened in a new tab.
  *
  * @param int   $itemId        The product.
  * @param int   $combinationId The combination, 0 for the product itself.
@@ -851,10 +853,12 @@ $runTask = static function (string $task, array $body) use ($app, $mvc, $superId
  */
 $openLinesSentence = static fn (int $itemId, int $combinationId, array $lines): string => Text::sprintf(
     'COM_ALFA_INVENTORY_UNIT_OPEN_LINES',
-    InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId),
+    htmlspecialchars(InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId), ENT_QUOTES, 'UTF-8'),
     \count($lines),
     implode(', ', array_map(
-        static fn (array $line): string => Text::sprintf('COM_ALFA_INVENTORY_AUDIT_OPEN_LINE_ITEM', $line[0], $line[1], $line[2]),
+        static fn (array $line): string => '<a href="index.php?option=com_alfa&amp;task=order.edit&amp;id=' . (int) $line[0] . '" target="_blank" rel="noopener">'
+            . htmlspecialchars(Text::sprintf('COM_ALFA_INVENTORY_AUDIT_OPEN_LINE_ITEM', $line[0], $line[1], $line[2]), ENT_QUOTES, 'UTF-8')
+            . '</a>',
         $lines,
     )),
 );
@@ -1622,9 +1626,10 @@ $arm('H9', 'a product with order history is archived, not deleted, once its stoc
     $fx->corruptProjection(itemId: $item, combinationId: null, stock: 9.0, available: 9.0);
     $before = $ledger(itemId: $item);
 
+    // The model's error is the refusal's sentence as the back office prints it, escaped for HTML.
     check('H9 with its stock at zero but figures that disagree, it is refused for the figures; nothing changed', [
         $refusedDelete(result: $deleteItem(itemId: $item)), $itemState(itemId: $item), $archiveCommands(itemId: $item), $ledger(itemId: $item) === $before,
-    ], [[false, Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE')], 0, [], true]);
+    ], [[false, htmlspecialchars(Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE'), ENT_QUOTES, 'UTF-8')], 0, [], true]);
 
     // The audited repair; then nothing holds it any more.
     $fx->reconcile(itemId: $item);

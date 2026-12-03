@@ -118,12 +118,14 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
+use Alfa\Component\Alfa\Administrator\Service\Document\SystemActor;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\ReconciliationIntent;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
+use Joomla\CMS\Access\Access;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -152,8 +154,10 @@ define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
-// DocumentIssuer sits BELOW the controller's permission gate, so this suite
-// drives it as the guest identity the auto-issue listener runs under.
+// The suite runs as the guest identity. DocumentIssuer judges who issues and
+// who voids itself, so a document is issued as the shop's own policy, the way
+// the automatic issue on a status change issues it (SystemActor), and voided
+// by a Super User of the site, the actor a void asks for (see [fixtures]).
 $app->loadIdentity(new User(0));
 
 $db = $container->get('DatabaseDriver');
@@ -649,10 +653,10 @@ try {
     $received = [];
 
     foreach ([$comboA, $comboB, $comboC] as $combinationId) {
-        $received[$combinationId] = $service->receive(
+        $received[$combinationId] = $service->adjust(
             itemId:        $itemId,
             combinationId: $combinationId,
-            quantity:      40.0,
+            quantityDelta: 40.0,
             sourceType:    'manual',
             sourceId:      0,
         ) !== null;
@@ -696,6 +700,27 @@ try {
         [true, DocumentHelper::STOCK_EFFECT_DEDUCT]);
 
     $language = DocumentHelper::defaultLanguageTag();
+
+    // WHO VOIDS. DocumentIssuer::void() asks the actor for Sales Documents:
+    // Change State, and a guest holds no permission, so [V] and [P9] void as
+    // the first active Super User of the site. Only the user's id is read; the
+    // user is never changed, and the void records it on this suite's own
+    // document, which the teardown removes.
+    $voidActor = 0;
+
+    foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id ASC")->loadColumn() ?: [] as $candidate) {
+        if (Access::check((int) $candidate, 'core.admin')) {
+            $voidActor = (int) $candidate;
+
+            break;
+        }
+    }
+
+    if ($voidActor <= 0) {
+        throw new RuntimeException(
+            'no active Super User on this site to void a document as: the fixture cannot be built.',
+        );
+    }
 
     /**
      * One order of this suite's own, carrying one line of the fixture product.
@@ -794,6 +819,7 @@ try {
                 ),
             ],
             applyStockEffect: $apply,
+            actor:            new SystemActor(policy: 'edit intent suite fixture'),
         );
 
         $created['documents'][] = (int) $document->id;
@@ -1214,6 +1240,7 @@ try {
     $voided = DocumentIssuer::void(
         documentId: (int) $noteV->id,
         reason:     'edit intent suite: voided to prove a delivery note returns nothing',
+        actorId:    $voidActor,
     );
 
     // NON-VACUITY FIRST. "Nothing was restored" is true of a void that never
@@ -1368,16 +1395,16 @@ try {
     // and these arms hold several lines open at once — so a shelf that merely
     // happens to be deep enough today would turn an ordinary edit upstairs
     // into a red down here, with a message about backorders and nothing to do
-    // with the arithmetic under test. The top-up is receive()d through the
+    // with the arithmetic under test. The top-up is added with adjust() through the
     // same production service the fixture uses, BEFORE the first watermark, so
     // no arm's movement census can see it.
     $toppedUp = [];
 
     foreach ([$comboA, $comboB] as $combinationId) {
-        $toppedUp[$combinationId] = $service->receive(
+        $toppedUp[$combinationId] = $service->adjust(
             itemId:        $itemId,
             combinationId: $combinationId,
-            quantity:      60.0,
+            quantityDelta: 60.0,
             sourceType:    'manual',
             sourceId:      0,
         ) !== null;
@@ -1864,6 +1891,7 @@ try {
     $voidedP9 = DocumentIssuer::void(
         documentId: (int) $noteP9->id,
         reason:     'edit intent suite: voided to prove no reservation capacity is manufactured',
+        actorId:    $voidActor,
     );
 
     // NON-VACUITY FIRST: "the reconcile held nothing" is true of a void that
