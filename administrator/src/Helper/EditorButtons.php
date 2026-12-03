@@ -130,9 +130,11 @@ final class EditorButtons
                 'icon' => 'cube',
                 'iconSVG' => self::SVG,
                 'name' => self::NAME,
-                // Joomla fills these for its own modal action only.
-                'options' => ['popupType' => 'iframe', 'textHeader' => $text, 'iconHeader' => 'icon-cube'],
             ],
+            // The dialog's options are the Button's own (getOptions()), not one of its properties: Joomla's editors
+            // read them from there, and fill them in only for its own modal action. Without popupType the dialog
+            // opens inline, as an empty box, instead of loading the window's page.
+            options: ['popupType' => 'iframe', 'textHeader' => $text, 'iconHeader' => 'icon-cube'],
         );
     }
 }
