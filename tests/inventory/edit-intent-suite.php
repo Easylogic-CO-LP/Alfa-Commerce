@@ -114,6 +114,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
@@ -224,6 +225,10 @@ $census = static function () use ($db, $p, $touched): array {
 };
 
 $before = $census();
+// When the run began: a committed write of an order's facts (here a document issued or voided) owes the shop's
+// reconciliation check a delayed run that no id of the run names, and the teardown withdraws those owed since then
+// (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
 // ── teardown, registered BEFORE the first fixture row ───────────────────────
 // Issuance, the outbox drain and every kernel command COMMIT, so there is no
@@ -237,7 +242,7 @@ $created = [
 $seriesCode = 'DN' . strtoupper($run);
 $torn = false;
 
-$teardown = static function () use (&$db, &$p, &$created, &$seriesCode, &$torn): void {
+$teardown = static function () use (&$db, &$p, &$created, &$seriesCode, &$torn, $since): void {
     if ($torn) {
         return;
     }
@@ -425,6 +430,12 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCode, &$torn):
             $db->setQuery("DELETE FROM `{$p}alfa_item_combinations` WHERE item_id IN (" . $ids($created['items']) . ')')->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id IN (" . $ids($created['items']) . ')')->execute();
         }
+    });
+
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last, after
+    // every DELETE above.
+    $sweep(static function () use ($db, $since): void {
+        DelayedRuns::withdraw(db: $db, since: $since);
     });
 
     // Only a sweep that ran to the end may stop the shutdown re-entry from
@@ -1967,6 +1978,7 @@ try {
 
     $check('[T-destroyed] the suite destroyed nothing that was there before it', $destroyed, []);
     $check('[T-clean] the suite left nothing of its own behind', $leftBehind, []);
+    $check('[T-clean] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
 
 echo "\nedit intent: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";

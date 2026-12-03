@@ -66,6 +66,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -205,8 +206,11 @@ $census = static function () use ($oracle, $censusTables): array {
     return $counts;
 };
 $censusBefore = $census();
+// When the run began: a committed write can owe one of the shop's checks a delayed run that no id of the run names, and
+// the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use ($db, $p, &$typeIds, &$torn, $nameTables): void {
+$teardown = static function () use ($db, $p, $since, &$typeIds, &$torn, $nameTables): void {
     if ($torn) {
         return;
     }
@@ -227,15 +231,17 @@ $teardown = static function () use ($db, $p, &$typeIds, &$torn, $nameTables): vo
     // Only the positive ids this run recorded; an empty list runs no statement.
     $list = implode(',', array_unique(array_filter(array_map('intval', $typeIds), static fn (int $id): bool => $id > 0)));
 
-    if ($list === '') {
-        return;
+    if ($list !== '') {
+        foreach ($nameTables as $table) {
+            $guarded(static fn () => $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_document_type IN ({$list})")->execute());
+        }
+
+        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE id IN ({$list})")->execute());
     }
 
-    foreach ($nameTables as $table) {
-        $guarded(static fn () => $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_document_type IN ({$list})")->execute());
-    }
-
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE id IN ({$list})")->execute());
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last, after
+    // every write above, and also when no type was made.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
@@ -407,6 +413,7 @@ try {
             )->loadResult(),
         ],
         ['same', 0]);
+    $check('[DTC0] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
 
 echo "\ndocumenttype corrects: {$pass} passed, {$fail} failed\n";
