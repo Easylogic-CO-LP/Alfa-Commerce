@@ -899,8 +899,9 @@ class ItemsModel extends UrlListModel
      */
     private function applyMenuPresets(): void
     {
-        // The request carries an explicit filter state: it IS the state.
-        if ($this->app->getInput()->get('filter') !== null) {
+        // The address carries an explicit filter state, the request's or one a caller hands (filterAs()): it IS the
+        // state.
+        if ($this->addressFilters !== null || $this->app->getInput()->get('filter') !== null) {
             return;
         }
 
@@ -1298,18 +1299,31 @@ class ItemsModel extends UrlListModel
      * category's products in that category's order ({@see self::orderTerms()}), equal ones the newest first, and the
      * first $count of each are kept. One statement for every category asked, never a read per category.
      *
+     * Category 0 asked alone is the whole shop: the first products of the shop's listing with no category, in the
+     * Options' order (the listing options given for it, an order= of a text's, first). The filters this model holds
+     * narrow every category's products as they narrow its page: the filters of a page's address handed to the model
+     * ({@see self::filterAs()}) give each category's first products a shopper sees with them ticked.
+     *
      * This model's state is set for the read: call it on a model kept for it.
      *
-     * @param array<int, array<string, mixed>> $listOptions Category id => its listing options, decoded (list_options).
+     * @param array<int, array<string, mixed>> $listOptions Category id => its listing options, decoded (list_options);
+     *                                                       [0 => options] for the whole shop.
      * @param int $count How many products of each category at most.
      *
      * @return array<int, list<int>> Category id => its product ids in its order; a category with none is absent.
+     *
+     * @throws \InvalidArgumentException When the whole shop (0) is asked with categories.
      *
      * @since  2.3.0
      */
     public function firstOfCategories(array $listOptions, int $count): array
     {
-        $categoryIds = array_values(array_filter(array_map('intval', array_keys($listOptions)), static fn (int $id): bool => $id > 0));
+        $categoryIds = array_values(array_filter(array_map('intval', array_keys($listOptions)), static fn (int $id): bool => $id >= 0));
+        $whole = \in_array(0, $categoryIds, true);
+
+        if ($whole && \count($categoryIds) > 1) {
+            throw new \InvalidArgumentException('The whole shop (category 0) is read alone.');
+        }
 
         if ($categoryIds === [] || $count <= 0) {
             return [];
@@ -1318,10 +1332,11 @@ class ItemsModel extends UrlListModel
         $db = $this->getDatabase();
 
         // Each category asked with the categories its page lists products from: itself, and its subcategories when the
-        // shop includes them, as the listing expands its category filter.
+        // shop includes them, as the listing expands its category filter. The whole shop asks every product the base
+        // lists.
         $pairs = [];
 
-        foreach ($categoryIds as $categoryId) {
+        foreach ($whole ? [] : $categoryIds as $categoryId) {
             $members = $this->includesSubcategories() ? array_merge([$categoryId], CategoryHelper::getDescendantIds($categoryId)) : [$categoryId];
 
             foreach (array_unique(array_map('intval', $members)) as $member) {
@@ -1333,7 +1348,7 @@ class ItemsModel extends UrlListModel
         // price figures exist where the listing joins the price index, which it does while the shop sells online.
         $priced = ShopMode::sellsOnline();
         $this->setCategoryContext(categoryId: 0);
-        $this->setState('filter.category', $categoryIds);
+        $this->setState('filter.category', $whole ? null : $categoryIds);
         $this->setState('list.select', implode(', ', array_merge(
             [$db->quoteName('a.id'), $db->quoteName('a.ordering'), $db->quoteName('a.featured'), $db->quoteName('a.sku'), $db->quoteName('a.stock')],
             $priced ? [
@@ -1373,26 +1388,37 @@ class ItemsModel extends UrlListModel
 
         foreach ($orders as $order) {
             foreach ($order['terms'] as [$expression, $direction]) {
-                $window[] = 'CASE WHEN ' . $db->quoteName('m.asked') . ' IN (' . implode(', ', $order['ids']) . ') THEN ' . $expression . ' END ' . $direction;
+                $window[] = ($whole ? $expression : 'CASE WHEN ' . $db->quoteName('m.asked') . ' IN (' . implode(', ', $order['ids']) . ') THEN ' . $expression . ' END') . ' ' . $direction;
             }
         }
 
         $window[] = $db->quoteName('b.id') . ' DESC';
 
-        // Every product of the categories asked, once for each category asked that holds it.
-        $membership = '(SELECT DISTINCT ' . $db->quoteName('pm.asked') . ', ' . $db->quoteName('ic.item_id')
-            . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'ic')
-            . ' INNER JOIN (' . implode(' UNION ALL ', $pairs) . ') AS ' . $db->quoteName('pm')
-            . ' ON ' . $db->quoteName('pm.member') . ' = ' . $db->quoteName('ic.category_id') . ')';
+        if ($whole) {
+            // Every product the base lists, numbered in the shop's order.
+            $ranked = $db->getQuery(true)
+                ->select([
+                    '0 AS ' . $db->quoteName('asked'),
+                    $db->quoteName('b.id'),
+                    'ROW_NUMBER() OVER (ORDER BY ' . implode(', ', $window) . ') AS ' . $db->quoteName('rn'),
+                ])
+                ->from('(' . $base . ') AS ' . $db->quoteName('b'));
+        } else {
+            // Every product of the categories asked, once for each category asked that holds it.
+            $membership = '(SELECT DISTINCT ' . $db->quoteName('pm.asked') . ', ' . $db->quoteName('ic.item_id')
+                . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'ic')
+                . ' INNER JOIN (' . implode(' UNION ALL ', $pairs) . ') AS ' . $db->quoteName('pm')
+                . ' ON ' . $db->quoteName('pm.member') . ' = ' . $db->quoteName('ic.category_id') . ')';
 
-        $ranked = $db->getQuery(true)
-            ->select([
-                $db->quoteName('m.asked'),
-                $db->quoteName('b.id'),
-                'ROW_NUMBER() OVER (PARTITION BY ' . $db->quoteName('m.asked') . ' ORDER BY ' . implode(', ', $window) . ') AS ' . $db->quoteName('rn'),
-            ])
-            ->from('(' . $base . ') AS ' . $db->quoteName('b'))
-            ->join('INNER', $membership . ' AS ' . $db->quoteName('m'), $db->quoteName('m.item_id') . ' = ' . $db->quoteName('b.id'));
+            $ranked = $db->getQuery(true)
+                ->select([
+                    $db->quoteName('m.asked'),
+                    $db->quoteName('b.id'),
+                    'ROW_NUMBER() OVER (PARTITION BY ' . $db->quoteName('m.asked') . ' ORDER BY ' . implode(', ', $window) . ') AS ' . $db->quoteName('rn'),
+                ])
+                ->from('(' . $base . ') AS ' . $db->quoteName('b'))
+                ->join('INNER', $membership . ' AS ' . $db->quoteName('m'), $db->quoteName('m.item_id') . ' = ' . $db->quoteName('b.id'));
+        }
 
         $query = $db->getQuery(true)
             ->select([$db->quoteName('r.asked'), $db->quoteName('r.id')])
@@ -4390,10 +4416,11 @@ class ItemsModel extends UrlListModel
      */
     private function resolveFacetShowon(): array
     {
-        // A facet sub-model is handed the parent's already-effective state; only the
-        // request-driven model resolves, which is also what stops the recursion
-        // (buildFacetValues runs sub-model queries).
-        if ($this->ignoreRequest) {
+        // A facet sub-model is handed the parent's already-effective state; only a model read
+        // from an address resolves, the request's or one a caller hands (filterAs()) read as
+        // the page reads it, which is also what stops the recursion (buildFacetValues runs
+        // sub-model queries, and a sub-model is handed no address).
+        if ($this->ignoreRequest && $this->addressFilters === null) {
             return [];
         }
 
