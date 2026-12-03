@@ -93,7 +93,9 @@
  *          column but not both is named (com_checkin passes it over)
  *   [SP24] ★ two checkout fields named alike, the name ending in a number (Field <run> 2026), made by POST: the first
  *          has the column field-<run>-2026, the second field-<run>-2026-2 after it, never field-<run>-2027; both
- *          columns are in the customers' table
+ *          columns are in the customers' table. ★ A field whose column name is left empty takes it from its name, cut
+ *          to the column's 64 characters, never refused; the same long name typed as the column name is refused, the
+ *          sentence naming 64
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and the run's columns are gone from the customers' table
@@ -142,6 +144,7 @@ use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
+use Alfa\Component\Alfa\Administrator\Model\FormfieldModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\User\User;
@@ -1082,6 +1085,39 @@ try {
     check('[SP24] ★ two checkout fields named "Field <run> 2026": the second\'s column takes -2 after the name, never the next year; both columns made', [
         $firstNumbered, $secondNumbered, array_values(array_intersect([$numberedStem . '2026', $numberedStem . '2026-2', $numberedStem . '2027'], $userInfoColumns())),
     ], [[201, [], $numberedStem . '2026'], [201, [], $numberedStem . '2026-2'], [$numberedStem . '2026', $numberedStem . '2026-2']]);
+
+    // [SP24] A field whose name box is left empty takes its column from its name: a long name is cut to the column's
+    // length, never refused; a long name typed in the box is refused, the sentence naming the length.
+    $longLabel = 'Field ' . $run . ' ' . trim(str_repeat('delivery note ', 8));
+    $longColumn = rtrim(substr($numberedStem . trim(str_repeat('delivery-note-', 8), '-'), 0, FormfieldModel::COLUMN_NAME_MAX), '-');
+    $fromLabel = $ask('POST', 'v1/alfa/formfields', [
+        'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
+        'type' => 'text', 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+    ]);
+    $fromLabelId = (int) ($fromLabel['json']['data']['id'] ?? 0);
+
+    if ($fromLabelId > 0) {
+        $owned['fields'][] = $fromLabelId;
+    }
+
+    $typedLong = $ask('POST', 'v1/alfa/formfields', [
+        'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
+        'type' => 'text', 'field_name' => $longLabel, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+    ]);
+    $typedLongId = (int) ($typedLong['json']['data']['id'] ?? 0);
+
+    if ($typedLongId > 0) {
+        $owned['fields'][] = $typedLongId;
+    }
+
+    check('[SP24] ★ a field of a ' . mb_strlen($longLabel) . '-character name and no column name: made, its column the name cut to ' . FormfieldModel::COLUMN_NAME_MAX . '; the same name typed as the column name is refused, the sentence naming ' . FormfieldModel::COLUMN_NAME_MAX, [
+        $fromLabel['status'], $errors($fromLabel), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$fromLabelId}")->loadResult(),
+        \in_array($longColumn, $userInfoColumns(), true), $typedLongId, str_contains(ApiCall::errorTitle($typedLong), (string) FormfieldModel::COLUMN_NAME_MAX),
+    ], [201, [], $longColumn, true, 0, true]);
+
+    if ($typedLongId > 0 || $typedLong['status'] === 201) {
+        echo '  note [SP24] the typed long name: ' . $typedLong['status'] . ' ' . ApiCall::errorTitle($typedLong) . "\n";
+    }
 
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
     $want = [
