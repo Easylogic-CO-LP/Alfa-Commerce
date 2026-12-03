@@ -12,6 +12,7 @@ namespace Easy\Module\EasyArticles\Site\Helper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Closure;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Categories\Categories;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\PageCache\IsExcludedEvent;
@@ -444,16 +445,18 @@ final class EasyArticlesHelper
      */
     private static function createModel(): ArticlesModel
     {
-        $app = WebApp::of(Factory::getApplication());
+        $app = Factory::getApplication();
 
         $model = Models::create(ArticlesModel::class, ['ignore_request' => true]);
 
         // Under ignore_request populateState() never runs: the state is exactly
-        // what is set here and by the caller.
+        // what is set here and by the caller. The page's language is the site's
+        // language filter (the Language Filter plugin turns it on); no other
+        // application has one, so there every language shows.
         $model->setState('params', clone ComponentHelper::getParams('com_content'));
         $model->setState('filter.published', 1);
         $model->setState('filter.access', true);
-        $model->setState('filter.language', $app->getLanguageFilter());
+        $model->setState('filter.language', $app instanceof SiteApplication && $app->getLanguageFilter());
         $model->setState('load_tags', false);
 
         return $model;

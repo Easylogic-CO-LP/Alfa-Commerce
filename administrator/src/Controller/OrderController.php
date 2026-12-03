@@ -561,7 +561,7 @@ class OrderController extends FormController
     public function savePayment()
     {
         $app = WebApp::of(Factory::getApplication());
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -619,7 +619,7 @@ class OrderController extends FormController
     public function cancelPayment()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $paymentID = RequestScalar::int($input, 'id');
         $orderID = RequestScalar::int($input, 'id_order');
@@ -650,7 +650,7 @@ class OrderController extends FormController
     public function deletePayment()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -696,7 +696,7 @@ class OrderController extends FormController
     public function saveShipment()
     {
         $app = WebApp::of(Factory::getApplication());
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -765,7 +765,7 @@ class OrderController extends FormController
     public function cancelShipment()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $shipmentID = RequestScalar::int($input, 'id');
         $orderID = RequestScalar::int($input, 'id_order');
@@ -796,7 +796,7 @@ class OrderController extends FormController
     public function deleteShipment()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -951,7 +951,7 @@ class OrderController extends FormController
     public function saveOrderItem()
     {
         $app = WebApp::of(Factory::getApplication());
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -1365,7 +1365,7 @@ class OrderController extends FormController
     public function cancelOrderItem()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $itemID = RequestScalar::int($input, 'id');
         $orderID = RequestScalar::int($input, 'id_order');
@@ -1396,7 +1396,7 @@ class OrderController extends FormController
     public function deleteOrderItem()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -1528,7 +1528,7 @@ class OrderController extends FormController
         $this->assertCanEdit();
 
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $query = RequestScalar::string($input, 'q');
         $orderId = RequestScalar::int($input, 'id_order');

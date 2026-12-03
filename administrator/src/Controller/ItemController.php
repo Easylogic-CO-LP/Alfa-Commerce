@@ -1098,7 +1098,7 @@ class ItemController extends FormController
 
             echo new JsonResponse(['html' => $row->getInput('variant')]);
         } catch (Throwable $e) {
-            $app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (int) $e->getCode() : 500, true);
+            $app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (string) $e->getCode() : '500', true);
             echo new JsonResponse($e);
         }
 
@@ -1202,7 +1202,7 @@ class ItemController extends FormController
 
         // Admin only. A script READ, but gated exactly like the studio it powers.
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            $app->setHeader('status', 403, true)->sendHeaders();
+            $app->setHeader('status', '403', true)->sendHeaders();
             echo '/* forbidden */';
             $app->close();
         }
@@ -1215,7 +1215,7 @@ class ItemController extends FormController
             : false;
 
         if ($path === false || strpos($path, realpath($base) . DIRECTORY_SEPARATOR) !== 0 || !is_file($path)) {
-            $app->setHeader('status', 404, true)->sendHeaders();
+            $app->setHeader('status', '404', true)->sendHeaders();
             echo '/* not found */';
             $app->close();
         }

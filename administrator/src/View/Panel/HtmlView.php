@@ -210,7 +210,7 @@ class HtmlView extends BaseHtmlView
             $data['filterForm'] = $this->filterForm;
             $data['activeFilters'] = $this->activeFilters;
 
-            $this->total = (int) ($data['pagination']->total ?? 0);
+            $this->total = $data['pagination']->total;
 
             return $data;
         }

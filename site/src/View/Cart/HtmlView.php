@@ -585,7 +585,7 @@ class HtmlView extends BaseHtmlView
             $this->loginUrl = Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()));
         }
 
-        $this->app->setHeader('status', 404, true);
+        $this->app->setHeader('status', '404', true);
         $this->getDocument()->setMetaData('robots', 'noindex, nofollow');
         $this->_prepareDocument();
 

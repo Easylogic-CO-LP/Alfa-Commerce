@@ -110,7 +110,7 @@ class JsonView extends BaseJsonView
         // from 1, and no-store when the handle belongs to this response alone.
         $attribution = $itemsModel->getResultAttribution();
         $hasHandle = $attribution !== null && $attribution->hasHandle();
-        $offset = (int) ($this->pagination->limitstart ?? 0);
+        $offset = $this->pagination->limitstart;
 
         if ($hasHandle && \is_array($this->items)) {
             foreach (array_values($this->items) as $index => $item) {

@@ -308,7 +308,7 @@ class HtmlView extends BaseHtmlView
             $this->builderSnapshot = Models::of($this->getModel(), CartModel::class)->getBuilderSnapshot(
                 cartId: $this->builderCartId,
                 actor: $actor,
-                page: $this->getDocument(),
+                page: $this->htmlDocument(),
                 settle: $this->canOperate,
             );
         }

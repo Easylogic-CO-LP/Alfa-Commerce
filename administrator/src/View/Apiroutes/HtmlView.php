@@ -135,7 +135,7 @@ class HtmlView extends BaseHtmlView
 
         // The user's last filters, as a Joomla list keeps them: the request's when it sends them, else the stored ones.
         $app = WebApp::of(Factory::getApplication());
-        $filters = (array) $app->getUserStateFromRequest(self::FILTER_STATE, 'filter', [], 'array');
+        $filters = (array) $app->getUserStateFromRequest(self::FILTER_STATE, 'filter', null, 'array');
 
         try {
             $chosen = [

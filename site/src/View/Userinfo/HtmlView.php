@@ -69,7 +69,7 @@ class HtmlView extends BaseHtmlView
         $model = Models::of($this->getModel(), UserinfoModel::class);
         $this->rows = $model->getRows();
         $this->form = $model->getForm();
-        $this->editId = RequestScalar::int($app->input, 'id', 0);
+        $this->editId = RequestScalar::int($app->getInput(), 'id', 0);
 
         $this->setDocumentTitle(Text::_('COM_ALFA_USERINFO_PAGE_TITLE'));
 

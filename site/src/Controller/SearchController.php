@@ -286,7 +286,7 @@ class SearchController extends BaseController
             AlfaLog::register();
             Log::add('Search endpoint failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.search');
 
-            $app->setHeader('status', 400, true);
+            $app->setHeader('status', '400', true);
             $response = new JsonResponse(null, Text::_('COM_ALFA_SEARCH_FAILED'), true);
         }
 

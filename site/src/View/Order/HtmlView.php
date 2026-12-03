@@ -116,7 +116,7 @@ class HtmlView extends BaseHtmlView
 
         if ($this->confirmation === null) {
             // Rendered, not thrown: the page's one line and status 404, nothing of the order.
-            $app->setHeader('status', 404, true);
+            $app->setHeader('status', '404', true);
             $this->setDocumentTitle(Text::_('COM_ALFA_ORDER_NOT_AVAILABLE_HEADING'));
 
             parent::display($tpl);
