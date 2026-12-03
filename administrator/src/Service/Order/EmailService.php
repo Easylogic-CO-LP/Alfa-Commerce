@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\SiteAddress;
 use Alfa\Component\Alfa\Administrator\Model\FormfieldsModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
@@ -40,7 +41,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Mail\Mail;
 use Joomla\CMS\Mail\MailerFactoryInterface;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Database\ParameterType;
 use RuntimeException;
 use stdClass;
@@ -1122,7 +1122,7 @@ class EmailService
         $sent = false;
 
         try {
-            $link = rtrim(Uri::root(), '/') . '/administrator/index.php?option=com_alfa&task=order.edit&id=' . $orderId;
+            $link = SiteAddress::root() . 'administrator/index.php?option=com_alfa&task=order.edit&id=' . $orderId;
             $html = '<p>' . nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8')) . '</p>'
                 . '<p><a href="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '</a></p>';
             $mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
@@ -1746,7 +1746,7 @@ class EmailService
 
             // Site
             '{site_name}' => (string) $config->get('sitename', ''),
-            '{site_url}' => Uri::root(),
+            '{site_url}' => SiteAddress::root(),
         ];
 
         // Customer (Joomla user): always-present empty-string fallbacks

@@ -11,9 +11,9 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\SiteAddress;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Uri\Uri;
 
 /**
  * The web cron's secret: 32 random bytes from a cryptographically secure generator, encoded for a URL. Only its
@@ -90,7 +90,7 @@ final class RunnerCronKey
      */
     public static function addressPrefix(): string
     {
-        return rtrim(Uri::root(), '/') . '/index.php?option=com_alfa&task=runner.cron&key=';
+        return SiteAddress::root() . 'index.php?option=com_alfa&task=runner.cron&key=';
     }
 
     /**

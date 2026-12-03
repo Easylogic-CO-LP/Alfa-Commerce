@@ -33,7 +33,6 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Image\Image;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Filesystem\File;
 use Joomla\Filesystem\Folder;
 use Joomla\String\StringHelper;
@@ -423,8 +422,8 @@ class MediaHelper
      *
      * Storage stays relative + portable (the `path` column, which the admin save
      * round-trips and the server uses as JPATH_ROOT . '/' . path for file ops);
-     * this builds the absolute URL by prefixing the live site base (Uri::root(),
-     * which honours root / subfolder / subdomain installs). Values that are
+     * this builds the absolute URL by prefixing the site's root (SiteAddress::root(),
+     * which honours root / subfolder / subdomain installs, and the command line). Values that are
      * already absolute (external `type=url` media (http/https), protocol-relative
      * URLs, or data URIs) are returned untouched.
      *
@@ -447,7 +446,7 @@ class MediaHelper
             return $path;
         }
 
-        return rtrim(Uri::root(), '/') . '/' . ltrim($path, '/');
+        return SiteAddress::root() . ltrim($path, '/');
     }
 
     /**
@@ -469,7 +468,7 @@ class MediaHelper
     public static function displayUrl(?string $url): string
     {
         $url = trim((string) $url);
-        $root = rtrim(Uri::root(), '/') . '/';
+        $root = SiteAddress::root();
 
         if (!str_starts_with($url, $root)) {
             return $url;

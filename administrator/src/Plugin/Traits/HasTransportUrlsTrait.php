@@ -12,6 +12,7 @@
 namespace Alfa\Component\Alfa\Administrator\Plugin\Traits;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\SiteAddress;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLanguage;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentEnvironment;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
@@ -112,9 +113,9 @@ trait HasTransportUrlsTrait
      * the plain form, its language named by lang while the language filter
      * is on.
      *
-     * The root is the site's ({@see Uri::root()}); on the command line Joomla
-     * takes it from the Website URL of the Global Configuration (live_site)
-     * or the --live-site option.
+     * The root is the site's ({@see SiteAddress::root()}): on the command line
+     * the Website URL of the Global Configuration (live_site) or the
+     * --live-site option, never the path of the script that runs.
      *
      * @param string $element The plugin element the address names.
      * @param array $extra Query params appended in their order, each encoded; one whose value is '' is left out.
@@ -128,7 +129,7 @@ trait HasTransportUrlsTrait
     public static function returnUrlFor(string $element, array $extra = [], ?string $language = null): string
     {
         $app = Factory::getApplication();
-        $url = (string) preg_replace('#^http://#i', 'https://', rtrim(Uri::root(), '/') . '/');
+        $url = (string) preg_replace('#^http://#i', 'https://', SiteAddress::root());
         $named = self::languageOfAddress(language: $language);
 
         if ((bool) $app->get('sef', true)) {
@@ -245,7 +246,7 @@ trait HasTransportUrlsTrait
             $query[PaymentEnvironment::ADDRESS_PARAM] = PaymentEnvironment::assert(environment: $environment);
         }
 
-        $url = new Uri(Uri::root() . 'index.php');
+        $url = new Uri(SiteAddress::root() . 'index.php');
         $url->setScheme('https');
         $url->setQuery($query);
 
