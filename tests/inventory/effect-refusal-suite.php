@@ -307,12 +307,14 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\StockBridge;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CommitmentRequest;
@@ -337,6 +339,7 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseDriver;
@@ -421,6 +424,9 @@ $superId = $superGroups === [] ? 0 : (int) $db->setQuery(
 $app->loadIdentity(new User($superId));
 
 // ── fixtures, teardown registered by the helper before any write ────────────
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
+// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $token = bin2hex(random_bytes(4));
 $fx = new InventoryFixtures(db: $db, token: $token);
 
@@ -471,7 +477,8 @@ $dropStagedDocuments = static function () use (&$stagedDocuments, $db, $p, $toke
 
 // A run that ends before [T] removes them at shutdown, after the helper's own
 // teardown, which is then repeated for the order a document row held back.
-register_shutdown_function(static function () use ($dropStagedDocuments, $fx): void {
+// Last, it withdraws the delayed runs the run's committed writes owed.
+register_shutdown_function(static function () use ($dropStagedDocuments, $fx, $db, $since): void {
     try {
         if ($dropStagedDocuments() > 0) {
             $fx->teardown();
@@ -479,6 +486,10 @@ register_shutdown_function(static function () use ($dropStagedDocuments, $fx): v
     } catch (\Throwable $e) {
         fwrite(stream: \STDERR, data: 'effect refusal: a staged document row could not be removed at shutdown: ' . $e->getMessage() . "\n");
     }
+
+    // After every write of the teardown: the delayed runs of the shop's checks that the run's committed writes owed
+    // and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
 });
 
 // ── what the outbox and the kernel logged, read back from their category ────
@@ -775,35 +786,65 @@ $runStockSingle = static function (int $orderId) use ($db, $p): bool {
 
 /**
  * Inside the fixture transaction: the order screen's status change of one of this run's orders after it saved the
- * order, as OrderModel::applyStatusChange() makes it when no note and no e-mail choice came with it: a forced
- * transition, then, once it moved, reportStockOutcome() says what is true afterwards. In a request the change's stock
- * single runs at the transition's commit, before the screen reads the outcome; inside the arm's transaction it would
- * wait for a commit that never comes, so it runs in between here ($runStockSingle). [E19c] pins applyStatusChange()
- * to these steps.
+ * order, made by the order model's own OrderModel::applyStatusChange(), with no note and no e-mail choice, as the
+ * screen's save calls it when none came with the save. What the operator is shown is read from the application's
+ * message queue, where the model put it.
+ *
+ * In a request the transition's save() opens the transaction, and its commit runs the change's stock single before
+ * save() returns, so the model reports an outcome that is known. Inside the arm's transaction that commit only releases
+ * a savepoint, and the single would wait for a commit that never comes. So the model is the order model with one step
+ * put where that commit is: its report first runs the change's stock single ($runStockSingle), then reports as the
+ * order model does. Nothing else of the model is replaced.
  *
  * @param int $orderId One of this run's orders.
  * @param int $target  The status it moves to.
  *
- * @return array{warnings: list<string>, errors: list<string>} What the screen queued for the operator.
+ * @return array{reports: list<bool>, warnings: list<string>, errors: list<string>, others: list<string>} For each
+ *         report the model made, whether a stock single of the change ran before it; then what the model queued for
+ *         the operator, by type, any type other than a warning or an error as "type: text".
  */
-$adminStatusChange = static function (int $orderId, int $target) use ($app, $runStockSingle): array {
-    $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
-        ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
+$adminStatusChange = static function (int $orderId, int $target) use ($app, $db, $runStockSingle): array {
+    $reports = [];
+    $model = new class ($app->bootComponent(component: 'com_alfa')->getMVCFactory(), static function () use ($runStockSingle, $orderId, &$reports): void {
+        $reports[] = $runStockSingle(orderId: $orderId);
+    }) extends OrderModel {
+        /**
+         * @param MVCFactoryInterface $factory  The component's MVC factory, which the order model is made with.
+         * @param \Closure            $atCommit What the change's commit runs in a request before the model reports.
+         */
+        public function __construct(MVCFactoryInterface $factory, private readonly \Closure $atCommit)
+        {
+            parent::__construct(config: ['ignore_request' => true, 'name' => 'order'], factory: $factory);
+        }
+
+        /**
+         * The change's stock single first, where the change's commit runs it in a request, then the order model's own
+         * report.
+         */
+        protected function reportStockOutcome(Transition $transition): void
+        {
+            ($this->atCommit)();
+            parent::reportStockOutcome(transition: $transition);
+        }
+    };
+    // The database and the dispatcher, as the MVC factory sets them on a model it makes.
+    $model->setDatabase($db);
+    $model->setDispatcher($app->getDispatcher());
+
     $app->getMessageQueue(clear: true);
-    $transition = Transition::for(orderId: $orderId)->to(statusId: $target)->force();
+    (new \ReflectionMethod($model, 'applyStatusChange'))->invoke($model, $orderId, OrderModel::persistedStatus(orderId: $orderId), $target);
 
-    if ($transition->save()) {
-        $runStockSingle(orderId: $orderId);
-        (new \ReflectionMethod($model, 'reportStockOutcome'))->invoke($model, $transition);
-    }
-
-    $queued = ['warnings' => [], 'errors' => []];
+    $queued = ['reports' => $reports, 'warnings' => [], 'errors' => [], 'others' => []];
 
     foreach ($app->getMessageQueue(clear: true) as $message) {
-        if (($message['type'] ?? '') === 'warning') {
+        $type = (string) ($message['type'] ?? '');
+
+        if ($type === 'warning') {
             $queued['warnings'][] = (string) $message['message'];
-        } elseif (($message['type'] ?? '') === 'error') {
+        } elseif ($type === 'error') {
             $queued['errors'][] = (string) $message['message'];
+        } else {
+            $queued['others'][] = $type . ': ' . (string) $message['message'];
         }
     }
 
@@ -3258,33 +3299,6 @@ try {
 echo "\n[E19c] the admin status change shows that refusal to the operator once, escaped once\n";
 
 try {
-    $statusChange = $squash(code: $methodCode(
-        path: JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php',
-        method: 'applyStatusChange',
-    ));
-    // What the screen says once the move is made: reportStockOutcome(), which applyStatusChange() calls.
-    $stockOutcome = $squash(code: $methodCode(
-        path: JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php',
-        method: 'reportStockOutcome',
-    ));
-
-    $check(label: '[E19c] OrderModel::applyStatusChange moves the order with a forced transition and, once it moved, has reportStockOutcome() read why the movement waits and word stock other claims reserve with COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE (a resolved string) around the escaped reason, after a refusal for good and before the plain deferral', got: [
-        $inOrder(code: $statusChange, needles: [
-            '$transition=Transition::for($orderId)->to($target)->force();',
-            '$moved=$transition->save();',
-            'if($moved){$this->reportStockOutcome(transition:$transition);return;}',
-        ]),
-        $inOrder(code: $stockOutcome, needles: [
-            '$refusal=$transition->getStockRefusal();',
-            '$reserved=$transition->getStockReservedFloor();',
-            // Re-authored 2026-10-09 (FROZEN-STACK fix pass, review F6): the refusal escaped once too.
-            "\$refusal!==null=>Text::sprintf('COM_ALFA_ORDER_STOCK_REFUSED',htmlspecialchars(string:\$refusal,flags:ENT_QUOTES,encoding:'UTF-8'),),",
-            "\$reserved!==null=>Text::sprintf('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE',htmlspecialchars(string:\$reserved,flags:ENT_QUOTES,encoding:'UTF-8'),),",
-            "default=>Text::_('COM_ALFA_ORDER_STOCK_DEFERRED'),",
-        ]),
-        Text::_('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE') !== 'COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE',
-    ], want: [true, true, true]);
-
     // The admin status change cannot be made silent, so the status sends no mail.
     $quiet = $plainDeducting(sendsNoMail: true);
     $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
@@ -3313,27 +3327,29 @@ try {
             reserved: 3.0,
             wanted: 3.0,
         )->operatorMessage();
-        $shown = Text::sprintf(
-            'COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE',
-            htmlspecialchars(string: $sentence, flags: ENT_QUOTES, encoding: 'UTF-8'),
-        );
+        $escapedSentence = htmlspecialchars(string: $sentence, flags: ENT_QUOTES, encoding: 'UTF-8');
+        $shown = Text::sprintf('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE', $escapedSentence);
 
-        // The order screen's own step after it saved the order: move it, then
-        // say what is true afterwards.
-        ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $quiet);
+        // The order model's own step after it saved the order: it moves the order, the change's stock single runs
+        // where the change's commit runs it, and the model says what is true afterwards.
+        ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $quiet);
 
-        $check(label: '[E19c] the order is moved and exactly one warning is queued, the refusal inside COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE; no error', got: [
+        $check(label: '[E19c] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the refusal inside COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE (a resolved string), and nothing else; nothing moved', got: [
             (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+            $reports,
             $warnings,
             $errors,
+            $others,
             $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
-        ], want: [$quiet, [$shown], [], [5.0, 3.0]]);
-        $check(label: '[E19c] the unit\'s name, which carries markup, is in that warning escaped exactly once: no raw tag and no second escape', got: [
+            Text::_('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE') !== 'COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE',
+        ], want: [$quiet, [true], [$shown], [], [], [5.0, 3.0], true]);
+        $check(label: '[E19c] the operator reads the refusal\'s sentence once in the whole queue, and the unit\'s name, which carries markup, is in it escaped exactly once: no raw tag and no second escape', got: [
+            substr_count(haystack: implode("\n", [...$warnings, ...$errors, ...$others]), needle: $escapedSentence),
             substr_count(haystack: $warnings[0] ?? '', needle: 'E19 &lt;i&gt;held&lt;/i&gt; &amp; co'),
             str_contains(haystack: $warnings[0] ?? '', needle: '<i>held</i>'),
             str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
             str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
-        ], want: [1, false, false, false]);
+        ], want: [1, 1, false, false, false]);
     }
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19c', e: $e);
@@ -4002,10 +4018,10 @@ try {
         $dispatcher = $app->getDispatcher();
         $dispatcher->addListener('onInventoryBeforeCommit', $veto);
 
-        // The order screen's own step after it saved the order: move it, then say
-        // what is true afterwards.
+        // The order model's own step after it saved the order: it moves the order, the change's stock single runs
+        // where the change's commit runs it, and the model says what is true afterwards.
         try {
-            ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $quiet);
+            ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $quiet);
         } finally {
             $dispatcher->removeListener('onInventoryBeforeCommit', $veto);
         }
@@ -4016,16 +4032,18 @@ try {
             htmlspecialchars(string: $vetoWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
         );
 
-        $check(label: '[E19h] the order is moved; exactly one warning is queued, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED (a resolved string); no error; nothing moved; the stock claim stays owed, failed and claimable again, with the failure', got: [
+        $check(label: '[E19h] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED (a resolved string), and nothing else; nothing moved; the stock claim stays owed, failed and claimable again, with the failure', got: [
             (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+            $reports,
             $warnings,
             $errors,
+            $others,
             $lineMoves(lineId: $lineId),
             $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
             $owed['status'] ?? null,
             $owed['last_error'] ?? null,
             Text::_('COM_ALFA_ORDER_STOCK_NOT_MOVED') !== 'COM_ALFA_ORDER_STOCK_NOT_MOVED',
-        ], want: [$quiet, [$shown], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_FAILED, $vetoWords, true]);
+        ], want: [$quiet, [true], [$shown], [], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_FAILED, $vetoWords, true]);
         $check(label: '[E19h] the failure\'s markup is in that warning escaped exactly once: no raw tag and no second escape', got: [
             substr_count(haystack: $warnings[0] ?? '', needle: 'E19h &lt;b&gt;vetoed&lt;/b&gt; &amp; held'),
             str_contains(haystack: $warnings[0] ?? '', needle: '<b>vetoed</b>'),
@@ -4107,10 +4125,10 @@ try {
         $dispatcher = $app->getDispatcher();
         $dispatcher->addListener('onInventoryBeforeCommit', $veto);
 
-        // The order screen's own step after it saved the order: move it, then say
-        // what is true afterwards.
+        // The order model's own step after it saved the order: it moves the order, the change's stock single runs
+        // where the change's commit runs it, and the model says what is true afterwards.
         try {
-            ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $quiet);
+            ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $quiet);
         } finally {
             $dispatcher->removeListener('onInventoryBeforeCommit', $veto);
         }
@@ -4121,16 +4139,18 @@ try {
             htmlspecialchars(string: $refusedWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
         );
 
-        $check(label: '[E19i] the order is moved; exactly one warning is queued, the refusal inside COM_ALFA_ORDER_STOCK_REFUSED (a resolved string); no error; nothing moved; the stock claim is refused for good, with the refusal', got: [
+        $check(label: '[E19i] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the refusal inside COM_ALFA_ORDER_STOCK_REFUSED (a resolved string), and nothing else; nothing moved; the stock claim is refused for good, with the refusal', got: [
             (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+            $reports,
             $warnings,
             $errors,
+            $others,
             $lineMoves(lineId: $lineId),
             $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
             $settled['status'] ?? null,
             $settled['last_error'] ?? null,
             Text::_('COM_ALFA_ORDER_STOCK_REFUSED') !== 'COM_ALFA_ORDER_STOCK_REFUSED',
-        ], want: [$quiet, [$shown], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_REFUSED, $refusedWords, true]);
+        ], want: [$quiet, [true], [$shown], [], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_REFUSED, $refusedWords, true]);
         $check(label: '[E19i] the refusal\'s markup is in that warning escaped exactly once: no raw tag and no second escape', got: [
             substr_count(haystack: $warnings[0] ?? '', needle: 'E19i &lt;b&gt;refused&lt;/b&gt; &amp; gone'),
             str_contains(haystack: $warnings[0] ?? '', needle: '<b>refused</b>'),
@@ -4206,12 +4226,12 @@ try {
             }
         };
 
-        // The order screen's own step after it saved the order: move it, then say
-        // what is true afterwards.
+        // The order model's own step after it saved the order: it moves the order, the change's stock single runs
+        // where the change's commit runs it, and the model says what is true afterwards.
         $db->setMonitor($injector);
 
         try {
-            ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $quiet);
+            ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $quiet);
         } finally {
             $db->setMonitor(null);
         }
@@ -4221,14 +4241,16 @@ try {
             htmlspecialchars(string: $drainWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
         );
 
-        $check(label: '[E19j] the drain\'s claim fails once after the status committed: the order is moved; exactly one warning is queued, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED; no error; nothing moved', got: [
+        $check(label: '[E19j] the drain\'s claim fails once after the status committed: the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED, and nothing else; nothing moved', got: [
             $injector->thrown,
             (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+            $reports,
             $warnings,
             $errors,
+            $others,
             $lineMoves(lineId: $lineId),
             $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
-        ], want: [1, $quiet, [$shown], [], [], [5.0, 0.0]]);
+        ], want: [1, $quiet, [true], [$shown], [], [], [], [5.0, 0.0]]);
         $check(label: '[E19j] the failure\'s markup and quote are in that warning escaped exactly once: no raw tag and no second escape', got: [
             substr_count(haystack: $warnings[0] ?? '', needle: 'E19j &lt;i&gt;claim&lt;/i&gt; failed &amp; &#039;q&#039;'),
             str_contains(haystack: $warnings[0] ?? '', needle: '<i>claim</i>'),
@@ -6570,6 +6592,10 @@ try {
         NotificationHelper::clear(dedupKey: $key, hard: true);
     }
 
+    // Last, after every write of the teardown and outside any transaction: the delayed runs of the shop's checks that
+    // the run's committed writes owed and that have not started.
+    DelayedRuns::withdraw(db: $db, since: $since);
+
     $check('[T-residue] nothing of this run is left (read after every transaction closed)', $fx->residue(), []);
 
     $runMarker = $db->quote(text: InventoryFixtures::MARKER . ' ' . $token . ' %');
@@ -6582,6 +6608,7 @@ try {
             "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
             . implode(',', array_map([$db, 'quote'], $raisedKeys)) . ')',
         ), 0);
+    $check('[T-delayed] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 } catch (\Throwable $e) {
     $armFailed('T-residue', $e);
 }
