@@ -15,9 +15,16 @@
      */
     class AlfaSearchModule {
         /**
-         * Constructor
+         * One search box: the module's root (.alfasearch-wrapper), so two search modules on a page each drive
+         * their own box and popup.
+         *
+         * @param {HTMLElement} root The module's root
+         * @param {boolean} shortcut Whether this box answers the "/" key (the page's first box only)
          */
-        constructor() {
+        constructor(root, shortcut) {
+            this.root = root;
+            this.shortcut = shortcut;
+
             // Configuration
             this.config = {
                 typingDelay: 300,
@@ -76,9 +83,9 @@
          * @returns {boolean} Success status
          */
         getDOMElements() {
-            this.elements.searchInput = document.querySelector('#search-container-input');
-            this.elements.searchPopup = document.querySelector('#search-container-popup');
-            this.elements.searchLoading = document.querySelector('#search-container-loading-img');
+            this.elements.searchInput = this.root.querySelector('.searchbar');
+            this.elements.searchPopup = this.root.querySelector('.searchbar-popup');
+            this.elements.searchLoading = this.root.querySelector('.loading-img');
 
             if (!this.elements.searchInput || !this.elements.searchPopup) {
                 return false;
@@ -162,9 +169,8 @@
          * @param {Event} event Click event
          */
         handleOutsideClick(event) {
-            const isInsideSearch = event.target.closest(
-                '#search-container-input, #search-container-popup'
-            );
+            const isInsideSearch = this.elements.searchInput.contains(event.target)
+                || this.elements.searchPopup.contains(event.target);
 
             if (!isInsideSearch) {
                 this.state.isPopupFocused = false;
@@ -232,8 +238,8 @@
          * @param {KeyboardEvent} event Keyboard event
          */
         handleKeyboard(event) {
-            // "/" key to focus search
-            if (event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+            // "/" key to focus search: the page's first box only, so two boxes do not both take it
+            if (this.shortcut && event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey) {
                 const activeElement = document.activeElement;
 
                 // Don't trigger if already in an input
@@ -477,11 +483,14 @@
      * Initialize module when DOM is ready
      */
     function initialize() {
-        const searchModule = new AlfaSearchModule();
-        if (searchModule.init()) {
-            // Expose to the window for debugging (optional)
-            window.alfaSearch = searchModule;
-        }
+        document.querySelectorAll('.alfasearch-wrapper').forEach((root, index) => {
+            const searchModule = new AlfaSearchModule(root, index === 0);
+
+            if (searchModule.init() && index === 0) {
+                // The page's first box, exposed for debugging (optional)
+                window.alfaSearch = searchModule;
+            }
+        });
     }
 
     // Initialize on DOM ready
