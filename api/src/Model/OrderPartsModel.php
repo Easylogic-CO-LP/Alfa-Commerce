@@ -16,7 +16,7 @@ use Joomla\CMS\MVC\Model\ListModel;
 
 /**
  * One part of an order (its payments, its shipments) as a list: the rows the order read gives under that name, in its
- * own projection ({@see OrderModel::getItem()}), so GET v1/alfa/orders/:id and GET v1/alfa/orders/:id/<part> answer the
+ * own projection ({@see OrderModel::getApiItem()}), so GET v1/alfa/orders/:id and GET v1/alfa/orders/:id/<part> answer the
  * same values. The order is the state's filter.order_id; the page is the request's page[offset] and page[limit].
  *
  * @since  2.3.0
@@ -94,7 +94,7 @@ abstract class OrderPartsModel extends ListModel
         $model = $this->getMVCFactory()->createModel('Order', 'Api', ['ignore_request' => true]);
 
         try {
-            $order = $model->getItem($orderId);
+            $order = $model->getApiItem($orderId);
         } catch (OrderCurrencyException $e) {
             $order = $model->getItemWithoutCurrency(orderId: $e->orderId());
         }

@@ -158,7 +158,7 @@ class JsonApiView extends BaseApiView
             $model = $this->getModel();
 
             try {
-                $item = $this->prepareItem($model->getItem());
+                $item = $this->prepareItem($model->getApiItem());
             } catch (OrderCurrencyException $e) {
                 $item = $this->prepareItem($model->getItemWithoutCurrency(orderId: $e->orderId()));
             }
