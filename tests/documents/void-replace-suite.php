@@ -199,6 +199,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNoti
 // 2026-10-06 (SUITE-HAZARD-3): its order lines name a product of the run's own
 // (tests/harness/OwnProduct.php), never a shop product.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
@@ -403,8 +404,11 @@ $state = [
     'refunds' => [],
 ];
 $torn = false;
+// When the run began: a document issued or voided and a payment row owe the shop's reconciliation check a delayed run
+// that no id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
-$sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
+$sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
     if ($torn) {
         return;
     }
@@ -546,6 +550,10 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
     }
 
     Access::clearStatics();
+
+    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
+    // started.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
@@ -8251,6 +8259,7 @@ CHILD;
     }
 
     $check('[TS] no table the sweep names holds a row keyed by an id this run recorded', [$unswept, $orderIds !== [] && $documentIds !== [] && $state['users'] !== [] && $state['profiles'] !== [] && $state['series'] !== [] && $state['groups'] !== []], [[], true]);
+    $check('[TS] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 } catch (\Throwable $unexpected) {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),

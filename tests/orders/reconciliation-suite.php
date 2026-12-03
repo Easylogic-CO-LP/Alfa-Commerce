@@ -51,6 +51,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
@@ -143,6 +144,9 @@ $census = static function () use ($oracle, $reached): array {
     return $counts;
 };
 $before = $census();
+// When the run began: a delayed run of the shop's checks that a write of the run committed would owe is withdrawn from
+// then (DelayedRuns). The run's writes are all rolled back, so none is expected.
+$since = DelayedRuns::since(db: $db);
 
 /** The orders list, as the screen asks it, with these filters on: its order ids. */
 $listed = static function (array $filters) use ($mvc): array {
@@ -339,10 +343,15 @@ try {
     $check('RC10 ★ with neither filter the answer says nothing of the check', \array_key_exists('reconciliation', $restMeta([])), false);
 } finally {
     $db->transactionRollback();
+    // After the rollback, never inside the transaction: the jobs the arms ask for and judge (RC6, RC7) live only in it
+    // and are gone with it, and the delete of the check's jobs above is part of what RC2 to RC6 judge. What is left to
+    // withdraw is only a delayed run owed by a committed write since the run began.
+    DelayedRuns::withdraw(db: $db, since: $since);
 }
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
+$check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nreconciliation: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

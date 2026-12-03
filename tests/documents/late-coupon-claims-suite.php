@@ -22,7 +22,8 @@
  *         quantity over the line's, rounded once) is named; the next invoice claims the rest of the line's share and the
  *         other line's share, and the part named stays named.
  *   [T1]-[T3] every row the run wrote is gone and every table it can reach holds the rows it held; of the task queue
- *        and the bells, which the shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left.
+ *        and the bells, which the shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left,
+ *        nor a delayed run of the shop's checks that its writes owed (DelayedRuns), which the teardown withdraws.
  *
  * SEEDED, and why. Two products of the run's own (unpublished, no stock), orders placed by OrderCreator with their
  * prices given (a book 10.00 at 6%, a lamp 50.00 at 24%), invoice series of the run's own, and a coupon of the run's
@@ -56,6 +57,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
@@ -181,6 +183,9 @@ $census = static function () use ($oracle, $censusTables): array {
     return $counts;
 };
 $openingCensus = $census();
+// When the run began: the delayed runs of the shop's checks its writes owe (a document issued, a coupon added) are
+// withdrawn from then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 $userInfoMark = (int) $oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$op}alfa_user_info`")->loadResult();
 $seriesCode = 'LCCI' . strtoupper($run);
 $code = 'LATE' . strtoupper($run);
@@ -188,7 +193,7 @@ $code = 'LATE' . strtoupper($run);
 // Teardown, registered before the first fixture.
 $state = ['torn' => false, 'orders' => [], 'items' => [], 'userinfo' => [], 'series' => [], 'documents' => [], 'rules' => []];
 
-$sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTables, $userInfoMark, $seriesCode, $code): void {
+$sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTables, $userInfoMark, $seriesCode, $code, $since): void {
     try {
         while ($db->getConnection() && (int) $db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
             $db->transactionRollback();
@@ -331,12 +336,16 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTab
         $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE code = " . $db->quote($seriesCode))->execute();
     });
 
+    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
+    // started.
+    DelayedRuns::withdraw(db: $db, since: $since);
+
     $state['torn'] = !$failed;
 };
 
 $verified = false;
 
-$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus): void {
+$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus, $db, $since): void {
     if ($verified) {
         return;
     }
@@ -392,6 +401,7 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
     }
 
     lcc_check('[T3] every table the run can reach holds exactly the rows it held (' . \count($openingCensus) . ' tables)', $moved, []);
+    lcc_check('[T3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
     echo "\nlate coupon claims: {$GLOBALS['pass']} passed, {$GLOBALS['fail']} failed\n";
 };
 

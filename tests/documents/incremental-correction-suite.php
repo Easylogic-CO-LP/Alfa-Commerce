@@ -80,6 +80,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 // (tests/harness/OwnProduct.php), never a shop product.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
@@ -173,8 +174,11 @@ $state = ['orders' => [], 'userinfo' => [], 'documents' => [], 'series' => [], '
 // of the two fixture types every other arm issues on (2026-09-28, HYGIENE).
 $seriesCodes = ['ICI' . strtoupper($run), 'ICN' . strtoupper($run), 'ICS' . strtoupper($run), 'ICC' . strtoupper($run)];
 $torn = false;
+// When the run began: an issued document owes the shop's reconciliation check a delayed run that no id of the run
+// names, and the teardown withdraws those owed since then (DelayedRuns).
+$since = DelayedRuns::since(db: $db);
 
-$sweep = static function () use ($db, $p, &$state, &$torn, $seriesCodes): void {
+$sweep = static function () use ($db, $p, &$state, &$torn, $seriesCodes, $since): void {
     if ($torn) {
         return;
     }
@@ -246,6 +250,10 @@ $sweep = static function () use ($db, $p, &$state, &$torn, $seriesCodes): void {
     foreach ($state['types'] as $alias) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote($alias))->execute());
     }
+
+    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
+    // started.
+    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
@@ -2962,6 +2970,7 @@ try {
             'activity_log' => 0, 'userinfo' => 0, 'inventory' => 0, 'effect_outbox' => 0, 'parcels' => 0, 'fees' => 0,
             'rules' => 0, 'downloads' => 0, 'line_fields' => 0, 'payments' => 0, 'series' => 0, 'types' => 0,
         ]);
+    $check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 } catch (\Throwable $unexpected) {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),
