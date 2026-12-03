@@ -240,9 +240,7 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMar
             }
 
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = {$orderId}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_movements` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_reservations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}")->execute();
             $db->setQuery(
@@ -266,6 +264,12 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMar
     if ($items !== []) {
         $group(static function () use ($db, $p, $items, $itemNameTables): void {
             $list = implode(',', $items);
+
+            // The stock ledger of the run's products, with the stock records it moved: by product, never by order or
+            // document, so a movement of the run's on a product that is not the run's is left for the census to name.
+            foreach (['alfa_inventory_reservations', 'alfa_inventory_movements', 'alfa_inventory_stock'] as $table) {
+                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})")->execute();
+            }
 
             foreach ($itemNameTables as $table) {
                 $db->setQuery('DELETE FROM `' . $table . '` WHERE id_item IN (' . $list . ')')->execute();
