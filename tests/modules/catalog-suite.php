@@ -40,9 +40,11 @@
  *         category's best sellers holds its number of them though the shop's overall best sellers are others;
  *         products that never sold are not best sellers; a stored ranking is one tab's and one audience's, and one
  *         that names a product gone from the listing is ranked again at once.
- *   [CT11] a tab's label in the page's language: a label kept per language is that language's, a language key in
- *         it is translated, a language left empty names the tab after what it shows, and a label written as one
- *         text before the labels were kept per language stands for every language.
+ *   [CT11] a tab's label in the page's language, read by the component's reader of a text kept per language with
+ *         English the site's default language: a label kept per language is that language's, a language key in it
+ *         is translated, a language left empty takes the default language's label, else another language's, a tab
+ *         with no label in any language is named after what it shows, and a label written as one text before the
+ *         labels were kept per language stands for every language.
  *   [CT12] featured: a tab of each kind may show the featured ones only, each kind by its own setting; a products tab
  *         hands the listing model the featured filter beside its source, its best sellers are ranked among the
  *         featured products and stored apart, its View all link keeps to them and a tab of the whole catalogue is
@@ -114,6 +116,18 @@ namespace {
             break;
         }
     }
+
+    // The component's reader of a text kept per language, the one the module reads a tab's label with, its default
+    // language set to English as a site's configuration would set it, so that it never asks the database.
+    foreach ([\dirname(__DIR__, 2) . '/administrator/src/Helper/MultilingualHelper.php', $docroot . '/administrator/components/com_alfa/src/Helper/MultilingualHelper.php'] as $helper) {
+        if (is_file($helper)) {
+            require_once $helper;
+
+            break;
+        }
+    }
+
+    (new ReflectionProperty(\Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::class, 'defaultLanguage'))->setValue(null, ['configured' => 'en_gb', 'used' => 'en_gb', 'valid' => true, 'read' => true, 'published' => true]);
 
     /**
      * A file or folder of the module wherever it lives. In the repository everything is beside the module. On a
@@ -1196,7 +1210,8 @@ namespace {
     $perLanguage = ['en_gb' => 'Fresh', 'el_gr' => 'Φρέσκα'];
     is_same('[CT11] a label kept per language is the page\'s language\'s', [$named('el-GR', $perLanguage), $named('en-GB', $perLanguage)], ['Φρέσκα', 'Fresh']);
     is_same('[CT11] a language key in it is translated', $named('el-GR', ['el_gr' => 'MOD_ALFA_CATALOG_KIND_PRODUCTS']), \Joomla\CMS\Language\Text::_('MOD_ALFA_CATALOG_KIND_PRODUCTS'));
-    is_same('[CT11] a language left empty names the tab after what it shows', [$named('el-GR', ['en_gb' => 'Fresh', 'el_gr' => ' ']), $named('el-GR', ['en_gb' => 'Fresh'])], ['Boots, Backpacks', 'Boots, Backpacks']);
+    is_same('[CT11] a language left empty takes the default language\'s label, else another language\'s', [$named('el-GR', ['en_gb' => 'Fresh', 'el_gr' => '']), $named('el-GR', ['en_gb' => 'Fresh']), $named('en-GB', ['en_gb' => '', 'el_gr' => 'Φρέσκα'])], ['Fresh', 'Fresh', 'Φρέσκα']);
+    is_same('[CT11] a tab with no label in any language is named after what it shows', [$named('el-GR', ['en_gb' => '', 'el_gr' => '']), $named('el-GR', [])], ['Boots, Backpacks', 'Boots, Backpacks']);
     is_same('[CT11] a label written as one text before stands for every language', [$named('el-GR', 'Fresh'), $named('en-GB', 'Fresh')], ['Fresh', 'Fresh']);
     is_same('[CT11] a row with one tab per subject still names each after its own', array_column(AlfaCatalogHelper::definitions(module_params(['kind' => 'products', 'auto' => 'label', 'labels' => [2, 1], 'label' => $perLanguage])), 'label'), ['Eco', 'Black Friday']);
     Shop::$language = 'en-GB';

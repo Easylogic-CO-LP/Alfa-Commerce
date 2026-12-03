@@ -7,7 +7,9 @@
  * {language: text} map kept in the module's params, no table). Its dispatcher puts the page's language's title on the
  * module before the module is drawn, and Joomla's chrome prints it. A language left empty keeps Joomla's own title,
  * which stays the module's name in the list of modules and is the field's hint. A module with tabs keeps each tab's
- * label the same way.
+ * label per language too, and reads it as Alfa reads every text kept per language (MultilingualHelper::resolveLangMap()):
+ * the page's language's, else the default language's, else another language's; a tab with no label in any language
+ * shows what it shows.
  *
  * The suite reads the modules' files and runs the code that reads the texts, each module's own, on stand-ins of the
  * page's language. Joomla is not booted (its Registry and form fields come from the docroot's vendor folder and
@@ -21,9 +23,11 @@
  *   [MT4] the reading, as each dispatcher has it, run on its own: the page's language's title; Joomla's title where
  *         that language is empty, where the module was saved before the field existed and where the value is no map;
  *         spaces around a title are not kept.
- *   [MT5] a tab's label, read by each module that has tabs: the page's language's; nothing where that language is
- *         empty (the tab then shows what it shows); a label written as one text, before the labels were kept per
- *         language, stands for every language.
+ *   [MT5] a tab's label, read by each module that has tabs through Alfa's reader, the module keeping no reader of its
+ *         own; that reader, run on the stand-ins with English the site's default language: the page's language's
+ *         label; where that language is empty the default language's, else another language's; nothing where no
+ *         language has one (the tab then shows what it shows); a label written as one text, before the labels were
+ *         kept per language, stands for every language.
  *
  * Which modules: the ones the component's manifest installs whose name starts with mod_alfa_, from the repository's
  * modules folder or, on a site, the site's. module=<folder>[,<folder>...] names the module folders to check instead. A
@@ -64,6 +68,7 @@ namespace Joomla\CMS\Language {
 }
 
 namespace {
+    use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
     use Joomla\CMS\Factory;
 
     PHP_SAPI === 'cli' or exit;
@@ -159,6 +164,7 @@ namespace {
 
     $pass = 0;
     $fail = 0;
+    $tabbed = 0;
 
     function is_same(string $label, mixed $got, mixed $want): void
     {
@@ -321,51 +327,52 @@ namespace {
 
         is_same("[MT5] {$name}: a tab's label is Alfa's field in JSON mode", [(string) $tabLabel['type'], isset($tabLabel['multilingual_table'])], ['MultilingualText', false]);
 
-        // The module's classes, by the namespace its manifest declares.
-        $namespace = trim((string) $manifest->namespace) . '\\Site\\';
-        spl_autoload_register(static function (string $class) use ($namespace, $folder): void {
-            if (str_starts_with($class, $namespace)) {
-                $file = $folder . '/src/' . str_replace('\\', '/', substr($class, \strlen($namespace))) . '.php';
-
-                if (is_file($file)) {
-                    require_once $file;
-                }
-            }
-        });
-
+        $tabbed++;
         $readers = [];
+        $ownReaders = [];
 
         foreach (glob($folder . '/src/Helper/*.php') ?: [] as $file) {
             $source = (string) file_get_contents($file);
 
-            if (str_contains($source, 'private static function inLanguage(')) {
-                $readers[$namespace . 'Helper\\' . basename($file, '.php')] = $source;
+            if (str_contains($source, "MultilingualHelper::resolveLangMap(map: \$row['label'] ?? '')")) {
+                $readers[] = basename($file);
+            }
+
+            if (str_contains($source, 'function inLanguage(') || preg_match("/\\(string\\) \\(\\\$row\\['label'\\]/", $source)) {
+                $ownReaders[] = basename($file);
             }
         }
 
-        is_same("[MT5] {$name}: one helper reads the tabs' labels in the page's language", \count($readers), 1);
+        is_same("[MT5] {$name}: one helper reads the tabs' labels, through Alfa's reader of a text kept per language", \count($readers), 1);
+        is_same("[MT5] {$name}: the module keeps no reader of its own", $ownReaders, []);
+    }
 
-        foreach ($readers as $helper => $source) {
-            is_true("[MT5] {$name}: every tab's label is read so", str_contains($source, "inLanguage(\$row['label'] ?? '')") && !preg_match("/\\(string\\) \\(\\\$row\\['label'\\]/", $source));
-            $inLanguage = new ReflectionMethod($helper, 'inLanguage');
-            $labelled = static function (string $tag, mixed $value) use ($inLanguage): string {
-                Factory::$language = $tag;
+    // [MT5] The reader the tabs' labels go through, run on the stand-ins of the page's language, with English the
+    // site's default language (the language the helper would read from the site's configuration).
+    if ($tabbed > 0) {
+        (new ReflectionProperty(MultilingualHelper::class, 'defaultLanguage'))->setValue(null, ['configured' => 'en_gb', 'used' => 'en_gb', 'valid' => true, 'read' => true, 'published' => true]);
+        $labelled = static function (string $tag, mixed $value): string {
+            Factory::$language = $tag;
 
-                return (string) $inLanguage->invoke(null, $value);
-            };
-            $kept = (object) ['en_gb' => 'New', 'el_gr' => 'Νέα'];
-            is_same(
-                "[MT5] {$name}: the page's language's label, from the params' object or an array",
-                [$labelled('el-GR', $kept), $labelled('en-GB', $kept), $labelled('el-GR', (array) $kept)],
-                ['Νέα', 'New', 'Νέα'],
-            );
-            is_same(
-                "[MT5] {$name}: nothing where that language is empty or holds no text",
-                [$labelled('el-GR', ['en_gb' => 'New', 'el_gr' => ' ']), $labelled('el-GR', ['en_gb' => 'New']), $labelled('el-GR', ['el_gr' => ['New']]), $labelled('el-GR', null)],
-                ['', '', '', ''],
-            );
-            is_same("[MT5] {$name}: a label written as one text before stands for every language", [$labelled('el-GR', ' New '), $labelled('en-GB', 'New')], ['New', 'New']);
-        }
+            return trim(MultilingualHelper::resolveLangMap(map: $value));
+        };
+        $kept = (object) ['en_gb' => 'New', 'el_gr' => 'Νέα'];
+        is_same(
+            "[MT5] the page's language's label, from the params' object or an array",
+            [$labelled('el-GR', $kept), $labelled('en-GB', $kept), $labelled('el-GR', (array) $kept)],
+            ['Νέα', 'New', 'Νέα'],
+        );
+        is_same(
+            "[MT5] where that language is empty, the default language's label, else another language's",
+            [$labelled('el-GR', ['en_gb' => 'New', 'el_gr' => '']), $labelled('el-GR', ['en_gb' => 'New']), $labelled('en-GB', ['en_gb' => '', 'el_gr' => 'Νέα'])],
+            ['New', 'New', 'Νέα'],
+        );
+        is_same(
+            "[MT5] nothing where no language has a label, so the tab shows what it shows",
+            [$labelled('el-GR', ['en_gb' => '', 'el_gr' => '']), $labelled('el-GR', []), $labelled('el-GR', null), $labelled('el-GR', '')],
+            ['', '', '', ''],
+        );
+        is_same("[MT5] a label written as one text before stands for every language", [$labelled('el-GR', ' New '), $labelled('en-GB', 'New')], ['New', 'New']);
     }
 
     Factory::$language = 'en-GB';
