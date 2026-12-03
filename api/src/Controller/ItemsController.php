@@ -54,6 +54,7 @@ class ItemsController extends ApiController
         displayItem as private guardedDisplayItem;
         add as private guardedAdd;
         edit as private guardedEdit;
+        save as private guardedSave;
     }
     use ReadsCatalogBodies;
 
@@ -384,7 +385,7 @@ class ItemsController extends ApiController
     protected function save($recordKey = null)
     {
         try {
-            return parent::save($recordKey);
+            return $this->guardedSave($recordKey);
         } catch (PricesStateChanged $e) {
             // The write checked the product out before its save; a refused write gives it back as it found it.
             $model = $this->getModel('item', '', ['ignore_request' => true]);

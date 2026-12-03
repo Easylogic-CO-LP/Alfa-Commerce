@@ -253,10 +253,6 @@ class PaymentModel extends AlfaAdminModel
         $rawData = $input->post->get('jform', [], 'array');
         $data = MultilingualHelper::mergeValidatedFormData($data, $rawData, $this->getForm($data, false));
 
-        // A new method that leaves a colour out takes the one its form offers: the edit form always posts
-        // both, a REST create need not, and neither column has a default of its own.
-        $data = $this->withFormDefaults(data: $data, fields: ['color', 'bg_color']);
-
         // The plugin of an order's method cannot change.
         if (!$this->methodTypeChangeAllowed(data: $data)) {
             return false;

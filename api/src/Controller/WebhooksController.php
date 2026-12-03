@@ -67,13 +67,6 @@ class WebhooksController extends ApiController
     private const SECRET_KEYS = ['secret', 'previous_secret', 'new_secret', 'rotation', 'end_overlap'];
 
     /**
-     * The fields a create leaves out that take their form's default, as the screen offers them.
-     *
-     * @since  2.3.0
-     */
-    private const DEFAULTED = ['state', 'batch_size'];
-
-    /**
      * The content type of the item.
      *
      * @var string
@@ -334,8 +327,8 @@ class WebhooksController extends ApiController
 
     /**
      * The write as the screen posts it: the topics a list (a PATCH that leaves them out keeps the stored ones, which
-     * core lays back as their stored text), and a create's status and changes per request the form's defaults when
-     * it leaves them out.
+     * core lays back as their stored text). A create's status and changes per request left out take the form's
+     * defaults, as every create does ({@see HasApiGuards::withScreenDefaults()}).
      *
      * @param array $data The save data after core's PATCH backfill.
      *
@@ -345,16 +338,6 @@ class WebhooksController extends ApiController
     {
         if (\is_string($data['topics'] ?? null)) {
             $data['topics'] = OutboundTopics::parse(topics: $data['topics']);
-        }
-
-        if ((int) ($data['id'] ?? 0) === 0) {
-            $form = $this->webhookForm(model: $this->getModel('webhook'), data: []);
-
-            foreach (self::DEFAULTED as $field) {
-                if (($data[$field] ?? '') === '') {
-                    $data[$field] = (string) $form->getFieldAttribute($field, 'default');
-                }
-            }
         }
 
         return $this->guardedPreprocessSaveData(data: $data);

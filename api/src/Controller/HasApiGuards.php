@@ -462,6 +462,68 @@ trait HasApiGuards
     }
 
     /**
+     * Core's save of a create or an update (ApiController::save()), its refusal answered with the model's sentence.
+     *
+     * Core answers a model that refused the save with the error the model set ("Save failed with the following error:
+     * ..."). A model that told its refusal as its edit screen shows one, an error message queued for the page, set
+     * none, and the answer gave no reason: it is answered with the sentences the model queued during the save
+     * ({@see self::queuedRefusal()}).
+     *
+     * @param mixed $recordKey The record's key, null for a create.
+     *
+     * @return mixed The saved record's key.
+     *
+     * @throws Save When the model refused the save.
+     * @throws RuntimeException What core's save and the model raise besides (no model, table or form; a write the
+     *                          model gave up).
+     *
+     * @since  2.3.0
+     */
+    protected function save($recordKey = null)
+    {
+        $told = \count($this->app->getMessageQueue());
+
+        try {
+            return parent::save($recordKey);
+        } catch (Save $refused) {
+            $queued = $this->queuedRefusal(told: $told);
+
+            // Core's sentence names the model's error at its end; with no error set, it ends there.
+            if ($queued === '' || $refused->getMessage() !== Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', '')) {
+                throw $refused;
+            }
+
+            throw new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', $queued), (int) $refused->getCode(), $refused);
+        }
+    }
+
+    /**
+     * The error messages queued after the first $told of the queue, in plain words, one sentence after another; ''
+     * when none was queued.
+     *
+     * An administrator model may tell a refusal as its edit screen shows one, an error message queued for the page, and
+     * set no error of its own. The REST API shows no queue, so where it reads a model's refusal it reads these too.
+     *
+     * @param int $told How many messages the queue held before the model ran.
+     *
+     * @since  2.3.0
+     */
+    protected function queuedRefusal(int $told): string
+    {
+        $sentences = [];
+
+        foreach (\array_slice($this->app->getMessageQueue(), $told) as $message) {
+            $sentence = (string) ($message['type'] ?? '') === 'error' ? self::plain(text: (string) ($message['message'] ?? '')) : '';
+
+            if ($sentence !== '') {
+                $sentences[] = preg_match('/[.!?]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
+            }
+        }
+
+        return implode(' ', $sentences);
+    }
+
+    /**
      * Answer 422, naming them, when the body carries keys of {@see self::unwrittenKeys()}, or on an update of
      * {@see self::unwrittenOnUpdate()}.
      *
@@ -588,6 +650,7 @@ trait HasApiGuards
 
         // The ids the model reports deleted come back in $pks.
         $pks = [(int) $id];
+        $told = \count($this->app->getMessageQueue());
 
         if (!$model->delete($pks)) {
             // Core's fallback handler would answer a bare 500 and hide the sentence.
@@ -599,6 +662,13 @@ trait HasApiGuards
 
             if ($model->getError() !== false) {
                 throw new RuntimeException($model->getError(), 500);
+            }
+
+            // A refusal the model told only as its list shows one, a queued error message.
+            $queued = $this->queuedRefusal(told: $told);
+
+            if ($queued !== '') {
+                throw new Save($queued . ' Nothing was deleted.', 409);
             }
 
             if ($this->app->getSession()->get('http_status_code_409', false)) {
@@ -709,9 +779,9 @@ trait HasApiGuards
     }
 
     /**
-     * Preserve omitted relations, merge partly named maps and keep the stored
-     * translations of an omitted required field, then bridge the body to the
-     * jform POST var.
+     * Preserve omitted relations, merge partly named maps, give a create the
+     * defaults its edit screen shows and keep the stored translations of an
+     * omitted required field, then bridge the body to the jform POST var.
      *
      * The bridge is what makes multilingual writes work at all: the admin
      * models recover per-language keys (name_el_gr, ...) from
@@ -726,6 +796,7 @@ trait HasApiGuards
     {
         $data = $this->preserveAbsentRelations($data);
         $data = $this->mergePatchedMaps($data);
+        $data = $this->withScreenDefaults($data);
         $data = $this->flattenTranslations($data);
         $data = $this->keepStoredRequiredTranslations($data);
         $data = $this->normaliseMediaPayload($data);
@@ -778,7 +849,7 @@ trait HasApiGuards
             $normalised = [];
 
             foreach ($rows as $rowKey => $row) {
-                $normalised[$rowKey] = $this->normaliseMediaRow((array) $row) + ['pointer' => '/' . $sentAs . '/' . $rowKey . '/url'];
+                $normalised[$rowKey] = $this->normaliseMediaRow(row: (array) $row, at: '/' . $sentAs . '/' . $rowKey) + ['pointer' => '/' . $sentAs . '/' . $rowKey . '/url'];
             }
 
             $data['media'] = $this->fetchedMedia(rows: $normalised, recordId: (int) ($data['id'] ?? 0));
@@ -804,7 +875,7 @@ trait HasApiGuards
             $rowId = (int) ($row['id'] ?? 0);
             $rowKey = $rowId > 0 ? (string) $rowId : 'new-' . $index . '-' . bin2hex(random_bytes(4));
 
-            $normalised[$rowKey] = $this->normaliseMediaRow($row) + ['pointer' => '/' . $sentAs . '/' . $row['__sent'] . '/url'];
+            $normalised[$rowKey] = $this->normaliseMediaRow(row: $row, at: '/' . $sentAs . '/' . $row['__sent']) + ['pointer' => '/' . $sentAs . '/' . $row['__sent'] . '/url'];
         }
 
         $data['media'] = $this->fetchedMedia(rows: $normalised, recordId: (int) ($data['id'] ?? 0));
@@ -874,14 +945,30 @@ trait HasApiGuards
     /**
      * Normalise one media row to the keys saveMedia reads unconditionally.
      *
-     * @param array $row Client-supplied media row.
+     * A row's type is one of the types a media row is written as ({@see MediaHelper::TYPES}), image when it names
+     * none; any other is refused before anything is saved, as the tile offers no other: stored as sent, it was then
+     * taken for a file of the site.
      *
+     * @param array $row Client-supplied media row.
+     * @param string $at The row's JSON pointer in the request (/media/0).
+     *
+     * @throws Save When the row's type is not one a media row is written as (422), or its description is too long
+     *              (400).
      *
      * @since  2.0.0
      */
-    protected function normaliseMediaRow(array $row): array
+    protected function normaliseMediaRow(array $row, string $at): array
     {
-        $type = (string) ($row['type'] ?? 'image');
+        $type = $row['type'] ?? 'image';
+
+        if (!\in_array($type, MediaHelper::TYPES, true)) {
+            throw new Save(
+                ltrim($at, '/') . '/type: send image (a picture: a file of the site in path, or one the shop fetches and'
+                . ' stores from url) or url (an outside address in url, shown from there); '
+                . (\is_string($type) ? '"' . $type . '" is not a type of media' : 'the type is one of these words') . '. Nothing was saved.',
+                422,
+            );
+        }
 
         // An image given by its address (type image with url, no path): the shop fetches it and stores it as an upload
         // (MediaUrls). type url keeps meaning an outside link shown from its address.
@@ -1079,6 +1166,71 @@ trait HasApiGuards
         $form = $model->getForm($data, false);
 
         return $form instanceof Form ? $form : null;
+    }
+
+    /**
+     * A create's data with the value its edit screen shows for each column the body leaves out.
+     *
+     * The edit screen posts every field it shows, a field the operator did not touch at its form's declared default; a
+     * REST create sends what it names. Core fills a PATCH from the stored record (ApiController::save()) and a create
+     * from nothing, so a column left out stored the table's own default where it has one, which may not be the
+     * screen's, and failed on the database where it has none (a discount's behavior, a currency's separators). Each
+     * column of the record's table that the body leaves out now takes the default its form field declares, when that
+     * field is one the screen shows the operator: of the form's top level (no group, not inside a subform), neither
+     * hidden nor read only nor disabled nor unset by its filter. The values are the form's: nothing here states one.
+     * They go through the form's validation and filters as the screen's post does. A column whose field declares no
+     * default is left out as before: the table's own default applies, and one the record cannot do without is the
+     * form's required rule's to refuse, naming the field. An update keeps what is stored.
+     *
+     * @param array $data The incoming save data.
+     *
+     * @since  2.3.0
+     */
+    protected function withScreenDefaults(array $data): array
+    {
+        $model = $this->getModel(InflectorFactory::create()->build()->singularize($this->contentType));
+
+        if (!$model instanceof AdminModel) {
+            return $data;
+        }
+
+        $table = $model->getTable();
+
+        if ((int) ($data[$table->getKeyName()] ?? 0) > 0) {
+            return $data;
+        }
+
+        $form = $this->adminFormOf(model: $model, data: $data);
+
+        if ($form === null) {
+            return $data;
+        }
+
+        $set = static fn (\SimpleXMLElement $field, string $attribute): bool => \in_array((string) $field[$attribute], ['true', $attribute, '1'], true);
+
+        foreach (array_keys($table->getFields()) as $column) {
+            // A column's name goes into the path only as a plain word (letters, digits, underscores).
+            if (\array_key_exists($column, $data) || preg_match('/^\w+$/D', $column) !== 1) {
+                continue;
+            }
+
+            $field = $form->getXml()->xpath('//field[@name="' . $column . '" and not(ancestor::fields[@name]) and not(ancestor::field)]')[0] ?? null;
+
+            if (
+                !$field instanceof \SimpleXMLElement
+                || !isset($field['default'])
+                || (string) $field['type'] === 'hidden'
+                || (string) $field['filter'] === 'unset'
+                || $set($field, 'readonly')
+                || $set($field, 'disabled')
+            ) {
+                continue;
+            }
+
+            $data[$column] = (string) $field['default'];
+        }
+
+        return $data;
     }
 
     /**

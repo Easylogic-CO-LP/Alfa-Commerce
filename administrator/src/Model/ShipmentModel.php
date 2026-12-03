@@ -282,11 +282,6 @@ class ShipmentModel extends AlfaAdminModel
             return false;
         }
 
-        // A new method that leaves a colour or its Shipping tax out takes the one its form offers: the edit form
-        // always posts them, a REST create need not, and the colours have no default of their own. A method that
-        // exists keeps its stored Shipping tax when a REST PATCH leaves it out.
-        $data = $this->withFormDefaults(data: $data, fields: ['color', 'bg_color', 'shipping_tax_mode']);
-
         // The plugin of an order's method cannot change.
         if (!$this->methodTypeChangeAllowed(data: $data)) {
             return false;
