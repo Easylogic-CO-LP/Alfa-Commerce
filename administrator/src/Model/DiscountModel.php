@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
@@ -270,6 +271,10 @@ class DiscountModel extends AlfaAdminModel
         // product.
         $priceIndexSyncService = new PriceIndexSyncService();
         $previousScope = '';
+        // What the price index is made from of the rule (its row but the badge, the filter switch and the housekeeping,
+        // and its eight scopes), as it is before the save: the prices are worked out again below only when the save
+        // changes it (CatalogueFacts). A new rule has none.
+        $factsBefore = (int) ($data['id'] ?? 0) > 0 ? CatalogueFacts::discount(db: $this->getDatabase(), id: (int) $data['id']) : null;
 
         // Only an EXISTING discount has a pre-save footprint to preserve. A brand
         // new record has no scope pivots yet, which reads as "global" (zero rows)
@@ -347,6 +352,14 @@ class DiscountModel extends AlfaAdminModel
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
             throw $e;
+        }
+
+        // A save of what the price index never reads (the badge's places, colours or corner, the filter switch, the
+        // names) changes no price: nothing is worked out again and no background work is queued.
+        if ($factsBefore !== null && $factsBefore === CatalogueFacts::discount(db: $this->getDatabase(), id: (int) $currentId)) {
+            $this->sayScopeClash(data: $data);
+
+            return true;
         }
 
         // Step 3: update the price index. Re-index the NEW scope AND the products

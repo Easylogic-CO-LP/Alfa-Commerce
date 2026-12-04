@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
@@ -187,6 +188,10 @@ class ManufacturerModel extends AlfaAdminModel
             return false;
         }
 
+        // What the products' catalogue data hold of the manufacturer (its state, its name and alias in each language),
+        // as it is before the save: they are rebuilt below only when the save changes it (CatalogueFacts).
+        $factsBefore = $isNew ? null : CatalogueFacts::linked(db: $this->getDatabase(), table: '#__alfa_manufacturers', languageKey: 'id_manufacturer', id: (int) $pk);
+
         if (!parent::save($data)) {
             return false;
         }
@@ -223,7 +228,11 @@ class ManufacturerModel extends AlfaAdminModel
             );
         }
 
-        $this->resyncLinkedItems($currentId);
+        // Its products' catalogue data, rebuilt when the save changed what they hold of it: a description, a picture or a
+        // meta text is read live by the pages that show it, so a save of those alone queues nothing.
+        if ($factsBefore === null || $factsBefore !== CatalogueFacts::linked(db: $this->getDatabase(), table: '#__alfa_manufacturers', languageKey: 'id_manufacturer', id: (int) $currentId)) {
+            $this->resyncLinkedItems($currentId);
+        }
 
         // AFTER the per-language rows are written (saveMultilingualData above): a
         // listener materialising this manufacturer re-reads names/descriptions, so
@@ -237,7 +246,8 @@ class ManufacturerModel extends AlfaAdminModel
      * Re-sync the search documents of every item carrying this manufacturer.
      *
      * The brand's name and publication state are both copied into each linked item's
-     * stored document, so one edit here changes many documents. Run unconditionally,
+     * stored document, so one edit here changes many documents. A save asks it only when it
+     * changed one of those (CatalogueFacts::linked()). Run whatever the search setting,
      * not only when brand names are searchable: with the setting off the projected
      * text is identical and the indexer's hash comparison makes the sweep write-free,
      * whereas skipping it would leave a stale index the day the setting is enabled.
