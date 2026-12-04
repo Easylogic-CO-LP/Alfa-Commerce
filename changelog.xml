@@ -215,6 +215,7 @@
             <item>Saving a checkout field saves it with its column in the customers' details, or not at all. When the column cannot be made or renamed, nothing is saved: a new field is not made, a renamed one keeps its name, and the refusal says why (409 over the REST API). The column's change waits for the customers' details a few seconds at most, while other requests use them, instead of holding the shop's checkout up. A saved field's type does not change: another type is refused, and its column's type stays the one it has.</item>
             <item>REST API: a save a model refuses with a status of its own is answered with that status and its sentence, not core's 400.</item>
             <item>The tax form's Name has its help: the tax's name, in each language, shows with its rate beside a product's prices and on an order's invoices and other documents.</item>
+            <item>A checkout field saved with a column type it cannot have is refused in plain words, nothing written (409 over the REST API), instead of an error page. A renamed field's column keeps its type, its collation and its comment. A place field's column is keyed in the table its field is saved to.</item>
         </fix>
 
         <addition>

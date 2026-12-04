@@ -42,16 +42,25 @@ final class AddressPlaces
     private const KEY_NAME_MAX = 64;
 
     /**
-     * The #__alfa_user_info columns that hold a place: those of the checkout fields of the place type that the table
-     * has.
+     * The addresses' table: the customers' details.
+     *
+     * @since  2.3.0
+     */
+    public const TABLE = '#__alfa_user_info';
+
+    /**
+     * The columns of the customers' details that hold a place: those of the checkout fields of the place type that the
+     * table has.
      *
      * @param DatabaseInterface $db The connection.
+     * @param string $table The customers' details, with the #__ prefix: the shop's, or the table a checkout field's
+     *                      model works on ({@see \Alfa\Component\Alfa\Administrator\Model\FormfieldModel}).
      *
      * @return list<string> The column names, as the table has them.
      *
      * @since  2.3.0
      */
-    public static function columns(DatabaseInterface $db): array
+    public static function columns(DatabaseInterface $db, string $table = self::TABLE): array
     {
         $fields = array_map(static fn ($name): string => strtolower((string) $name), $db->setQuery(
             $db->getQuery(true)
@@ -61,7 +70,7 @@ final class AddressPlaces
         )->loadColumn() ?: []);
 
         return array_values(array_filter(
-            array_map('strval', array_keys($db->getTableColumns('#__alfa_user_info'))),
+            array_map('strval', array_keys($db->getTableColumns($table))),
             static fn (string $column): bool => \in_array(strtolower($column), $fields, true),
         ));
     }
@@ -73,14 +82,17 @@ final class AddressPlaces
      * key.
      *
      * @param DatabaseInterface $db The connection.
+     * @param string $table The customers' details, with the #__ prefix: the shop's, or the table a checkout field's
+     *                      model works on, whose columns alone it keys.
      *
      * @return array<string, string> Column => why it has no key; empty when every place column has one.
      *
      * @since  2.3.0
      */
-    public static function ensureKeys(DatabaseInterface $db): array
+    public static function ensureKeys(DatabaseInterface $db, string $table = self::TABLE): array
     {
-        $table = $db->quoteName('#__alfa_user_info');
+        $columns = self::columns(db: $db, table: $table);
+        $table = $db->quoteName($table);
         $keyNames = [];
         $keyed = [];
 
@@ -94,7 +106,7 @@ final class AddressPlaces
 
         $failed = [];
 
-        foreach (self::columns(db: $db) as $column) {
+        foreach ($columns as $column) {
             if (isset($keyed[strtolower($column)])) {
                 continue;
             }
