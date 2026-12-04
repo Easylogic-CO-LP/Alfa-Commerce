@@ -69,6 +69,17 @@ $app->createExtensionNamespaceMap();
 $app->loadIdentity(new User(0));
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
+// The layouts ask the application for its template, and a command line run has none: one installed under the docroot
+// the suite runs from is pinned, as the other live suites do (from the site's root that is a site template, so the
+// administrator's atum is not one Joomla can find there).
+$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
+
+if ($installedTemplates !== []) {
+    (new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
+        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '', 'inheritable' => 0]);
+    $app->set('themeInherits', '');
+}
+
 $db = $container->get('DatabaseDriver');
 $config = $app->getConfig();
 $oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
