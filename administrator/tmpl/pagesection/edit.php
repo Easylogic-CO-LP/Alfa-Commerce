@@ -226,8 +226,9 @@ document.addEventListener('DOMContentLoaded', () => {
 </form>
 
 <?php // Try on a product's popup, after the form as the order status e-mail's Preview is: the product's picker opens
-      // over it, and its product and visitor are posted by its script, never by a save. ?>
+      // over it, and its product, visitor and language (no list on a shop of one language) are posted by its script,
+      // never by a save. ?>
 <?php echo LayoutHelper::render('pagesection.try', [
     'popup' => SectiontrialField::POPUP,
-    'fields' => $this->form->renderField('trial_item') . $this->form->renderField('trial_visitor'),
+    'fields' => $this->form->renderField('trial_item') . $this->form->renderField('trial_visitor') . $this->form->renderField('trial_language'),
 ], null, ['component' => 'com_alfa', 'client' => 1]); ?>

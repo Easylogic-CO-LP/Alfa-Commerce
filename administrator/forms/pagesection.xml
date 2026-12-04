@@ -62,9 +62,10 @@
         <field name="reach" type="sectionreach" filter="unset" label="COM_ALFA_FORM_LBL_PAGESECTION_REACH"/>
 
         <!-- Try on a product: the button above the editor (SectiontrialField) opens a popup (the layout pagesection.try,
-             drawn by edit.php after the form) with a product and a visitor, and asks whether the product's page shows
-             them the section as the form holds it (the task pagesection.trial), in the language of the editor tab
-             that was open. Neither of the two is saved. -->
+             drawn by edit.php after the form) with a product, a visitor and a language, and asks whether the product's
+             page shows them the section as the form holds it (the task pagesection.trial). The language starts on the
+             editor tab open when the popup is opened; a shop of one language has no list. None of the three is
+             saved. -->
         <field name="trial_item" type="Modal_Item" filter="unset"
                select="true" new="false" edit="false" clear="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_ITEM" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_ITEM"/>
@@ -73,6 +74,9 @@
                label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_VISITOR" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_VISITOR">
             <option value="0">COM_ALFA_PAGESECTION_TRIAL_GUEST</option>
         </field>
+
+        <field name="trial_language" type="sectiontriallanguage" filter="unset"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_LANGUAGE" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE"/>
 
         <field name="trial" type="sectiontrial" editor_field="body" filter="unset" label="COM_ALFA_PAGESECTION_TRIAL"/>
 

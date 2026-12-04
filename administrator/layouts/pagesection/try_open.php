@@ -9,8 +9,8 @@
 
 /**
  * A page section's Try on a product button, above its editor (SectiontrialField): it opens the trial's popup (the
- * layout pagesection.try) and carries what the popup's script asks with. The language tried is the editor tab's open
- * when it is pressed.
+ * layout pagesection.try) and carries what the popup's script asks with. The popup's Language starts on the editor
+ * tab open when it is pressed.
  * Overridable as html/layouts/com_alfa/pagesection/try_open.php.
  *
  * @var array{popup: string, editor: string, address: string, token: string} $displayData

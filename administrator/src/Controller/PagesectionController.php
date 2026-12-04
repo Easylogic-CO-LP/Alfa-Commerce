@@ -116,7 +116,7 @@ class PagesectionController extends FormController
         $posted = (array) $this->input->post->get('jform', [], 'array');
         $itemId = (int) ($posted['trial_item'] ?? 0);
         $groupId = (int) ($posted['trial_visitor'] ?? 0);
-        $language = SectionTrial::language(posted: $this->input->post->getString('trial_language', ''));
+        $language = SectionTrial::language(posted: (string) ($posted['trial_language'] ?? ''));
 
         if ($itemId <= 0) {
             echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_TRIAL_PICK_PRODUCT'), true);

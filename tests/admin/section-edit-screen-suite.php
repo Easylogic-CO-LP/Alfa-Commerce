@@ -18,14 +18,15 @@
  *        and the Variables panel beside it, nothing else in the tab.
  *   [E5] ★ the trial is a popup, as the order status e-mail's Preview: one button (an eye, Try on a product) opens it;
  *        the edit screen draws it after its form, so the product's picker opens over it; it holds the product, the
- *        visitor, Try it and the answer, in a form of its own; the answer draws the section as the page does under
- *        the result.
- *   [E6] ★ no language box: the button notes the language of the editor tab open when it is pressed, the script posts
- *        it, the task tries it (the default when none is posted, a shop of one language), the answer names it on a
- *        line of its own (Language: English).
+ *        visitor, the language, Try it and the answer, in a form of its own; the answer draws the section as the page
+ *        does under the result.
+ *   [E6] ★ the language tried is the popup's Language list, after the product and the visitor (the owner's later
+ *        ruling, G54: G43 had no list, the trial read the editor tab's): the button chooses in it the editor tab open
+ *        when it is pressed, Try it posts the list, the task tries it (the default when none is posted, a shop of one
+ *        language, which has no list), the answer names it on a line of its own (Language: English).
  *   [E7] ★ every help text on the screen is plain, with one worked example: the five the owner quoted as written
  *        (Title, Key, Categories, With subcategories, Except in), and Placement, Access, Content, the Variables
- *        panel's intro, Start from, the count's note and the trial's.
+ *        panel's intro, Start from, the count's note and the trial's, its Language list's among them.
  *   [E8] the minified script is made from its source; the words are in the language file.
  *
  * Reads files only: nothing is written.
@@ -138,12 +139,12 @@ $check('[E5] ★ the button: an eye, Try on a product, opening the popup', [
     str_contains($field, "LayoutHelper::render('pagesection.try_open', ["),
     str_contains($field, "'popup' => self::POPUP,"),
 ], [true, true, true, true]);
-$check('[E5] ★ the popup is drawn after the form, with the product and the visitor', [
+$check('[E5] ★ the popup is drawn after the form, with the product, the visitor and the language', [
     str_contains($afterForm, "LayoutHelper::render('pagesection.try', ["),
     str_contains($afterForm, "'popup' => SectiontrialField::POPUP,"),
-    str_contains($afterForm, "'fields' => \$this->form->renderField('trial_item') . \$this->form->renderField('trial_visitor'),"),
-    substr_count($screen, "renderField('trial_item')") + substr_count($screen, "renderField('trial_visitor')"),
-], [true, true, true, 2]);
+    str_contains($afterForm, "'fields' => \$this->form->renderField('trial_item') . \$this->form->renderField('trial_visitor') . \$this->form->renderField('trial_language'),"),
+    substr_count($screen, "renderField('trial_item')") + substr_count($screen, "renderField('trial_visitor')") + substr_count($screen, "renderField('trial_language')"),
+], [true, true, true, 3]);
 $check('[E5] ★ the popup: Joomla\'s Bootstrap modal, a form of its own with the help, the fields, Try it and the answer', [
     str_contains($popup, "HTMLHelper::_('bootstrap.renderModal', \$displayData['popup'], ['title' => Text::_('COM_ALFA_PAGESECTION_TRIAL')], \$body);"),
     (bool) preg_match('/<form class="alfa-section-trial form-vertical p-3" data-section-trial onsubmit="return false">.*COM_ALFA_PAGESECTION_TRIAL_HELP.*\$displayData\[\'fields\'\].*data-section-trial-run.*data-section-trial-answer.*<\/form>/s', $popup),
@@ -154,19 +155,21 @@ $check('[E5] the script posts the popup\'s product and visitor with the section 
     str_contains($script, "new FormData(trial).forEach((value, name) => {\n                data.set(name, value);"),
 ], [true, true]);
 
-echo "\nE6 the language tried is the editor tab's\n";
-$check('[E6] ★ no language box: not in the form, no field, no words', [
-    str_contains($form, 'trial_language'),
+echo "\nE6 the language tried: the popup's list, starting on the editor tab\n";
+$check('[E6] ★ a Language list in the popup, after the product and the visitor, with its words', [
+    str_contains($form, '<field name="trial_language" type="sectiontriallanguage" filter="unset"'),
     is_file($admin . '/src/Field/SectiontriallanguageField.php'),
-    isset($words['COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_LANGUAGE']) || isset($words['COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE']),
-], [false, false, false]);
-$check('[E6] ★ the button notes the open editor tab\'s language when pressed, Try it posts it', [
-    (bool) preg_match("/opener\\.addEventListener\\('click', \\(\\) => \\{\\s*language = openLanguage\\(\\);/", $script),
+    str_contains($screen, "\$this->form->renderField('trial_item') . \$this->form->renderField('trial_visitor') . \$this->form->renderField('trial_language')"),
+    $words['COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_LANGUAGE'] ?? null,
+], [true, true, true, 'Language']);
+$check('[E6] ★ the button chooses the open editor tab\'s language in the list when pressed; Try it posts the list, nothing of its own', [
+    (bool) preg_match("/opener\\.addEventListener\\('click', \\(\\) => \\{\\s*const open = openLanguage\\(\\);/", $script),
     str_contains($script, "return areas.length === 1 || (tab !== null && tab.hasAttribute('active') && tab.id.endsWith(area.id));"),
-    str_contains($script, "data.set('trial_language', language);"),
-], [true, true, true]);
+    str_contains($script, 'languages.value = open;'),
+    str_contains($script, "data.set('trial_language'"),
+], [true, true, true, false]);
 $check('[E6] ★ the task tries it, the default when none is posted', [
-    str_contains($controller, "\$language = SectionTrial::language(posted: \$this->input->post->getString('trial_language', ''));"),
+    str_contains($controller, "\$language = SectionTrial::language(posted: (string) (\$posted['trial_language'] ?? ''));"),
     str_contains($trial, ': MultilingualHelper::getDefaultLanguageTag();'),
     str_contains($trial, 'getLanguage()->getTag()'),
 ], [true, true, false]);
@@ -190,6 +193,7 @@ $helps = [
     'COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES', 'COM_ALFA_FORM_DESC_PAGESECTION_WITH_SUBCATEGORIES', 'COM_ALFA_FORM_DESC_PAGESECTION_EXCLUDED_CATEGORIES',
     'COM_ALFA_PAGESECTION_REACH_NOTE', 'COM_ALFA_FORM_DESC_PAGESECTION_ACCESS', 'COM_ALFA_FORM_DESC_PAGESECTION_BODY', 'COM_ALFA_PAGESECTION_VARIABLES_HELP',
     'COM_ALFA_PAGESECTION_START_HELP', 'COM_ALFA_PAGESECTION_TRIAL_HELP', 'COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_ITEM', 'COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_VISITOR',
+    'COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE',
     'COM_ALFA_FORM_DESC_PAGESECTION_PUBLISH_UP', 'COM_ALFA_FORM_DESC_PAGESECTION_PUBLISH_DOWN',
 ];
 $examples = [];
@@ -207,7 +211,10 @@ foreach ($helps as $key) {
 
 $check('[E7] ★ every help text on the screen has one worked example', array_filter($examples, static fn (int $count): bool => $count !== 1), []);
 $check('[E7] ★ and is short: none over 330 characters', $long, []);
-$check('[E7] the trial\'s help names the editor tab\'s language, not a box', str_contains((string) ($words['COM_ALFA_PAGESECTION_TRIAL_HELP'] ?? ''), 'the language of the editor tab you were on'), true);
+$check('[E7] the trial\'s help no longer names the editor tab; the Language list says it starts there', [
+    str_contains((string) ($words['COM_ALFA_PAGESECTION_TRIAL_HELP'] ?? ''), 'editor tab'),
+    str_contains((string) ($words['COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE'] ?? ''), 'It starts on the editor tab you were on.'),
+], [false, true]);
 
 echo "\nE8 the build\n";
 $check('[E8] the minified script is made from its source', [$minified !== '', str_contains($minified, 'trial_language'), str_contains($minified, 'data-section-trial-open')], [true, true, true]);
