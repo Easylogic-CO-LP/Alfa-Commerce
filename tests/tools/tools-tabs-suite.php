@@ -164,24 +164,29 @@ $check('[TT2] the API routes page names Joomla\'s permission as Joomla names it'
 // [TT3]
 echo "\nthe Development tab\n";
 
-/** A method's body in a source: from its signature to the next method's, or to the end. */
-$body = static function (string $source, string $signature): string {
-    $start = strpos($source, $signature);
-
-    if ($start === false) {
-        return '';
+/**
+ * A method of a source, found by its name whatever its parameters and return type (a guard that gains a parameter is
+ * still found): from its declaration to the next method's, or to the end; null when the source declares no method of
+ * that name, which the check says as such, never as an empty body that passes or fails by accident.
+ */
+$declared = '~\n    (?:(?:public|protected|private|static|final|abstract) )*function ';
+$body = static function (string $source, string $name) use ($declared): ?string {
+    if (preg_match($declared . preg_quote($name, '~') . '\(~', $source, $found, PREG_OFFSET_CAPTURE) !== 1) {
+        return null;
     }
 
-    $next = preg_match('~\n    (?:public|protected|private) (?:static )?function ~', $source, $match, PREG_OFFSET_CAPTURE, $start + \strlen($signature))
+    $start = $found[0][1];
+    $next = preg_match($declared . '~', $source, $match, PREG_OFFSET_CAPTURE, $start + \strlen($found[0][0]))
         ? $match[0][1] : \strlen($source);
 
     return substr($source, $start, $next - $start);
 };
 $asksTools = "authorise('alfa.tools', 'com_alfa')";
+$asks = static fn (?string $method, string $name): bool|string => $method === null ? "{$name}(): not found" : str_contains($method, $asksTools);
 $toolsView = (string) file_get_contents($component . '/src/View/Tools/HtmlView.php');
 $toolsController = (string) file_get_contents($component . '/src/Controller/ToolsController.php');
 $toolsAjax = (string) file_get_contents($component . '/src/Controller/Traits/HasToolsAjaxTrait.php');
-$exportPackage = $body($toolsController, 'public function exportPackage(): void');
+$exportPackage = $body($toolsController, 'exportPackage');
 preg_match("~add\\(self::ID, 'tours\\.export'.*?->meta\\('surface', '([a-z]+)'\\)~s", $provider, $toursExport);
 
 $check('[TT3] ★ the page draws the Development tab with no check of its own',
@@ -189,9 +194,9 @@ $check('[TT3] ★ the page draws the Development tab with no check of its own',
     [true, false, false]);
 $check('[TT3] ★ the page, the package export and the tool actions each ask the Tools permission, and the export asks nothing else',
     [
-        str_contains($body($toolsView, 'public function display($tpl = null): void'), $asksTools),
-        str_contains($exportPackage, $asksTools) && !str_contains($exportPackage, 'core.admin'),
-        str_contains($body($toolsAjax, 'private function ajaxGuard(): void'), $asksTools),
+        $asks($body($toolsView, 'display'), 'display'),
+        $exportPackage === null ? 'exportPackage(): not found' : str_contains($exportPackage, $asksTools) && !str_contains($exportPackage, 'core.admin'),
+        $asks($body($toolsAjax, 'ajaxGuard'), 'ajaxGuard'),
         $toursExport[1] ?? null,
     ],
     [true, true, true, 'development']);
