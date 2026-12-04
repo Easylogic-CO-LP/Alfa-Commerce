@@ -210,10 +210,33 @@ $check('[O0] a named callback is read from its declaration', $judge("function ag
 $check('[O0] a write made through a function of the script the callback calls is found', $judge("const show = (card) => {\n    card.classList.add('x');\n};\nnew MutationObserver(() => {\n    show(first());\n}).observe(grid, { subtree: true, attributes: true });"), ['MutationObserver 1: watches attributes and writes one from its callback']);
 $check('[O0] a watcher that only schedules a later scan is not found', $judge("function schedule() { if (busy) { return; } busy = true; window.setTimeout(function () { el.classList.add('x'); }, 0); }\nvar w = new MutationObserver(schedule);\nw.observe(el, { attributes: true });"), []);
 
-// Every shipped script, by the media folders the package's manifests install.
+// Every shipped script, by the media folders the package's manifests install: the component's, and each module's and
+// plugin's alfa.xml bundles, as its own manifest names it. A folder by name alone would take in another package's
+// extensions installed beside it (mod_alfa_catalog_pro, plg_alfa_analytics), whose scripts are not this package's.
+$component = JPATH_ADMINISTRATOR . '/components/com_alfa';
+$package = simplexml_load_file(is_file($component . '/alfa.xml') ? $component . '/alfa.xml' : \dirname((string) realpath($component)) . '/alfa.xml') ?: null;
+$mediaFolders = ['com_alfa' => true];
+
+foreach ($package?->xpath('plugins/plugin') ?: [] as $plugin) {
+    $manifests[] = JPATH_PLUGINS . '/' . $plugin['group'] . '/' . $plugin['plugin'] . '/' . $plugin['plugin'] . '.xml';
+}
+
+foreach ($package?->xpath('modules/module') ?: [] as $module) {
+    $manifests[] = JPATH_SITE . '/modules/' . $module['module'] . '/' . $module['module'] . '.xml';
+    $manifests[] = JPATH_ADMINISTRATOR . '/modules/' . $module['module'] . '/' . $module['module'] . '.xml';
+}
+
+foreach ($manifests ?? [] as $manifest) {
+    $media = is_file($manifest) ? (string) (simplexml_load_file($manifest)?->media['destination'] ?? '') : '';
+
+    if ($media !== '') {
+        $mediaFolders[$media] = true;
+    }
+}
+
 $scripts = [];
 
-foreach (glob(JPATH_ROOT . '/media/{com_alfa,mod_alfa_*,mod_easy_articles,plg_alfa*}', GLOB_BRACE | GLOB_ONLYDIR) ?: [] as $folder) {
+foreach (array_filter(array_map(static fn (string $media): string => JPATH_ROOT . '/media/' . $media, array_keys($mediaFolders)), 'is_dir') as $folder) {
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
         if ($file->getExtension() === 'js' && !str_ends_with($file->getFilename(), '.min.js')) {
             $scripts[substr($file->getPathname(), \strlen(JPATH_ROOT . '/media/'))] = (string) file_get_contents($file->getPathname());
