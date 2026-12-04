@@ -23,7 +23,8 @@
  *         product is among them and in no slot.
  *   [SP3] ★ a product's section that replaces a placed section is drawn at that place with its own title and content;
  *         one that hides a placed section leaves its place empty; one of its own is with the sections under the
- *         product.
+ *         product; one of its own placed under the price is drawn there, after the page section's place, and is not
+ *         among the sections under the product.
  *   [SP4] ★ the dates: a section is shown within them only; the request's read, asked again at a later moment, shows
  *         a section once it has begun and not after it has ended; the page names the next moment a section begins or
  *         ends, and a copy of it stored now is not kept when the page cache would serve it past that moment (a cache
@@ -330,7 +331,15 @@ try {
         ['id' => 0, 'page_section_id' => $placed['price']['id'], 'title' => array_fill_keys($tags, 'SP our note ' . $run), 'body' => array_fill_keys($tags, '<p>SP our body ' . $run . '</p>')],
         ['id' => 0, 'page_section_id' => $placed['title']['id'], 'hidden' => 1],
         ['id' => 0, 'page_section_id' => 0, 'title' => array_fill_keys($tags, 'SP story ' . $run), 'body' => array_fill_keys($tags, '<p>SP made here ' . $run . '</p>')],
+        ['id' => 0, 'page_section_id' => 0, 'placement' => 'price', 'title' => array_fill_keys($tags, 'SP gift wrapping ' . $run), 'body' => array_fill_keys($tags, '<p>SP wrapped for free ' . $run . '</p>')],
     ]));
+    $giftId = (int) $db->setQuery(
+        $db->getQuery(true)
+            ->select($db->quoteName('id'))
+            ->from($db->quoteName(ItemSections::TABLE))
+            ->where($db->quoteName('item_id') . ' = ' . (int) $itemId)
+            ->where($db->quoteName(ItemSections::PLACEMENT) . ' = ' . $db->quote('price')),
+    )->loadResult();
     $item = $page($guest);
     $price = Surface::render($item, ItemSurface::Price);
     $collected = PageSections::collect($item);
@@ -343,6 +352,15 @@ try {
     check('[SP3] ★ one that hides the section under the title leaves that place empty of it', $whereIs($item, (string) $placed['title']['id']), []);
     $ownTitles = array_column(array_filter($collected, static fn (array $section): bool => str_starts_with($section['key'], 'own-')), 'title');
     check('[SP3] one of its own is with the sections under the product', \in_array('SP story ' . $run, $ownTitles, true), true);
+    $giftAt = strpos($price, 'id="section-own-' . $giftId . '"');
+    $replacedAt = strpos($price, 'id="section-' . $placed['price']['id'] . '"');
+    check('[SP3] ★ one of its own placed under the price is drawn there, after the page section\'s place, its title and content, and not under the product', [
+        $giftId > 0,
+        $giftAt !== false && $replacedAt !== false && $giftAt > $replacedAt,
+        str_contains($price, 'SP gift wrapping ' . $run),
+        str_contains($price, 'SP wrapped for free ' . $run),
+        $whereIs($item, 'own-' . $giftId),
+    ], [true, true, true, true, ['price']]);
     ItemSections::replace(db: $db, itemId: $itemId, rows: []);
 
     // [SP4] the dates.

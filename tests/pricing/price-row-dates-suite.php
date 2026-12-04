@@ -28,7 +28,8 @@
  *         price, a pinned final price and an adjust row are not.
  *   [SA2] the editor draws the sale on one line, the cycle button and the amount typed in, and shows the share the
  *         sale takes off the price as the figure after it; the percent input (shown while the percent is typed)
- *         holds the same share, its name and the figure's tip name that price, and the figure warns above half.
+ *         holds the same share, its name and the figure's tip name that price, and the figure warns above half; the
+ *         figures shown as text in the shop's number format (the default currency's separators), the input with a dot.
  *   [SA3] prices.js keeps that percent and the figure live from the row's own figures, and prices.css shows only the
  *         input typed in.
  *   [PF1] ★ a price comes down to zero, never below: a price or a sale below zero (a sale 150% off) is refused,
@@ -416,11 +417,14 @@ $saleShare = static function (array $row): array {
 };
 
 $saleLine = ['sale-by-cycle', 'override', 'sale-percent'];
-$named = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', '65.00');
+// The figures the row shows as text are written as the shop writes the row currency's amounts (a product not saved yet:
+// the shop's default currency's separators, AlfapricesField::figureFormat()); the percent input keeps the dot it posts.
+['decimalSeparator' => $decimalMark, 'thousandSeparator' => $thousandsMark] = AlfapricesField::figureFormat(currency: null);
+$named = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', number_format(65, 2, $decimalMark, $thousandsMark));
 check('[SA2] the editor shows the share a sale takes off the price after the amount, names that price, and warns above half',
     $saleShare(['id' => 0, 'value' => '65.00000000', 'override_value' => '26.97500000', 'override_type' => 'start', 'state' => 1]),
-    ['line' => $saleLine, 'percent' => '58.5', 'named' => $named, 'figure' => '= 58.5%', 'tip' => $named, 'warns' => true, 'hidden' => false]);
-$named = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', '100.00');
+    ['line' => $saleLine, 'percent' => '58.5', 'named' => $named, 'figure' => '= 58' . $decimalMark . '5%', 'tip' => $named, 'warns' => true, 'hidden' => false]);
+$named = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', number_format(100, 2, $decimalMark, $thousandsMark));
 check('[SA2] a share under half is shown without the warning',
     $saleShare(['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'start', 'state' => 1]),
     ['line' => $saleLine, 'percent' => '20', 'named' => $named, 'figure' => '= 20%', 'tip' => $named, 'warns' => false, 'hidden' => false]);

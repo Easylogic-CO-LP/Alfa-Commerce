@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTexts;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
@@ -46,7 +47,7 @@ class PagesectionsField extends ListField
     /**
      * The sections read in this request: the field draws once per row of the product's list.
      *
-     * @var list<array{id: int, key: string, state: int, title: string}>|null
+     * @var list<array{id: int, key: string, state: int, title: string, placement: PageSectionPlacement}>|null
      * @since  2.3.0
      */
     private static ?array $sections = null;
@@ -86,9 +87,23 @@ class PagesectionsField extends ListField
     }
 
     /**
-     * Every page section in its order: id, key, state and the title it is named by. Read once per request.
+     * The place on the product page of each page section, by its id: where a product's section that replaces it is
+     * shown ({@see SectionplaceField} says it on the row). Read with the choices, once per request.
      *
-     * @return list<array{id: int, key: string, state: int, title: string}>
+     * @return array<int, PageSectionPlacement>
+     *
+     * @since  2.3.0
+     */
+    public static function placements(): array
+    {
+        return array_column(self::sections(), 'placement', 'id');
+    }
+
+    /**
+     * Every page section in its order: id, key, state, the title it is named by and its place on the product page.
+     * Read once per request.
+     *
+     * @return list<array{id: int, key: string, state: int, title: string, placement: PageSectionPlacement}>
      *
      * @since  2.3.0
      */
@@ -100,7 +115,7 @@ class PagesectionsField extends ListField
 
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.section_key', 'a.state']))
+            ->select($db->quoteName(['a.id', 'a.section_key', 'a.state', 'a.placement']))
             ->from($db->quoteName(PageSectionRecords::TABLE, 'a'))
             ->order($db->quoteName('a.ordering') . ' ASC, ' . $db->quoteName('a.id') . ' ASC');
 
@@ -133,6 +148,7 @@ class PagesectionsField extends ListField
                 'key' => (string) $row->section_key,
                 'state' => (int) $row->state,
                 'title' => $title,
+                'placement' => PageSectionPlacement::of((string) $row->placement),
             ];
         }
 

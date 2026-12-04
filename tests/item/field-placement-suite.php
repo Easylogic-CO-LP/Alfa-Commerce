@@ -28,8 +28,8 @@
  *   [FP6] ★ in catalogue-only mode its read-only list is a row of the Specifications section, whatever place its
  *         definition stores, and the buy form holds none of it; the page's Specifications section shows the row with
  *         the field's values, which it does not list while the shop sells; the same field marked informational, a
- *         variation still drawn to be chosen, is listed read only on the page and on the card, no selector left in
- *         either buy form; an informational field beside add to
+ *         variation still drawn to be chosen, is listed read only on the page and on the card (shown on listings, as
+ *         a card draws only those), no selector left in either buy form; an informational field beside add to
  *         cart, or not shown automatically, keeps what its plugin drew there.
  *   [FP7] ★ the placements are the product page places in the form's order, each an ItemSurface slot; a save refuses a
  *         placement that is none of them (the section placement of an earlier build included), and an empty one is
@@ -451,20 +451,29 @@ try {
 
     // [FP6] the size field, a variation of the product, marked informational: its plugin still draws it to be chosen
     // (the product's variants are made of it), so in catalogue-only mode it is listed read only like any field the
-    // customer chooses, on the page and on the card, and no selector is left in the buy form.
-    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 1 WHERE ' . $db->quoteName('id') . ' = ' . $sizeId)->execute();
+    // customer chooses, on the page and on the card, and no selector is left in the buy form. A card draws only the
+    // fields its product shows on listings, so for this part the field is one of them (the fixture's choice field is
+    // not): while selling, the card draws its selector, which catalogue-only mode replaces with the list.
+    $sizeFlags = static fn (int $on) => $db->setQuery(
+        'UPDATE ' . $db->quoteName('#__alfa_item_fields')
+        . ' SET ' . $db->quoteName('informational') . ' = ' . $on . ', ' . $db->quoteName('show_on_listing') . ' = ' . $on
+        . ' WHERE ' . $db->quoteName('id') . ' = ' . $sizeId,
+    )->execute();
+    $sizeFlags(1);
     $params = ComponentHelper::getParams('com_alfa');
     $wasCatalogue = $params->get('catalogue_only', 0);
 
     try {
         $infoSelling = $sized(FieldPlacement::Title->value, false);
         $infoPage = $sized(FieldPlacement::Title->value, true);
+        ItemFieldsHelper::clearCache();
+        $infoCardSelling = $factory->createModel('Items', 'Site', ['ignore_request' => true])->getItem($variantItemId);
         $params->set('catalogue_only', 1);
         ItemFieldsHelper::clearCache();
         $infoCard = $factory->createModel('Items', 'Site', ['ignore_request' => true])->getItem($variantItemId);
     } finally {
         $params->set('catalogue_only', $wasCatalogue);
-        $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 0 WHERE ' . $db->quoteName('id') . ' = ' . $sizeId)->execute();
+        $sizeFlags(0);
         ItemFieldsHelper::clearCache();
     }
 
@@ -482,6 +491,7 @@ try {
     check('[FP6] fixture: the size field, marked informational, is still a variation the page draws to be chosen while selling', [\in_array($sizeId, $infoSelling->variant?->variantFieldIds ?? [], true), $selects($infoSelling, ItemSurface::BuyForm->value)], [true, true]);
     check('[FP6] ★ in catalogue-only mode the page\'s buy form holds no selector of it', $selects($infoPage, ItemSurface::BuyForm->value), false);
     check('[FP6] ★ its read-only list is a row of the Specifications section', $slotsOf($infoPage, $sizeId), [ItemSurface::SpecificationsSection->value . ':' . ReadOnlyFields::LAYOUT]);
+    check('[FP6] fixture: shown on listings, the card draws its selector in the buy slot while selling', [$infoCardSelling !== null, (bool) ($infoCardSelling->sellsOnline ?? false), $selects($infoCardSelling, ItemListSurface::BuyForm->value)], [true, true, true]);
     check('[FP6] ★ on the card the buy slot holds no selector of it, its read-only list instead', [
         $infoCard !== null,
         $selects($infoCard, ItemListSurface::BuyForm->value),

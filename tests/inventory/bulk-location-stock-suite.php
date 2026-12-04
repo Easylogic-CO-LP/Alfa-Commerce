@@ -20,6 +20,9 @@
  *   [BS4] no figure typed: nothing moves, and the answer says no figure was typed.
  *   [BS5] ★ refused whole, nothing written: a figure that is not a number, and a location that is not enabled.
  *   [BS6] a variant of another product among the ids is not touched.
+ *   [BS8] ★ the writer, under the product's stock lock, returns a variant that keeps no stock there (one that stopped
+ *         while the save waited for the lock) by its number with its sentence, writes nothing for it, and sets the
+ *         others; the bulk Set stock's answer carries those sentences (notApplied, empty when every variant was set).
  *   [BS7] the controller's task and the script: item.bulkStock answers the counts and the words; the window has a box
  *         per enabled location, the rows that keep stock are marked, and nothing is passed over unsaid.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
@@ -170,12 +173,9 @@ $reservedOf = static fn (int $item): array => array_map($num, $db->setQuery(
 $variantRows = static fn (int $item): array => $db->setQuery(
     "SELECT id, sku, state, default_on, ordering, manage_stock FROM `{$p}alfa_item_combinations` WHERE item_id = {$item} ORDER BY id",
 )->loadAssocList() ?: [];
-// A variant as the answers name it: its label, else its number.
-$label = static function (int $combination) use ($db, $p): string {
-    $text = (string) $db->setQuery("SELECT label FROM `{$p}alfa_item_combinations` WHERE id = {$combination}")->loadResult();
-
-    return $text !== '' ? $text : '#' . $combination;
-};
+// A variant as the answers name it: the variants grid's label, made of its values' names (a variant holds no label
+// column), else its number (ItemFieldsAdminHelper::combinationLabels(), which every message naming a variant reads).
+$label = static fn (int $item, int $combination): string => (string) ((new ReflectionMethod(ItemFieldsAdminHelper::class, 'combinationLabels'))->invoke(null, $item)[$combination] ?? '#' . $combination);
 
 try {
     $super = (int) $db->setQuery(
@@ -205,7 +205,7 @@ try {
     // [BS1] 8 at the first location, 6 at the second, for A, B and U.
     $mark = $lastMove($item);
     $first = ItemFieldsAdminHelper::bulkLocationStock(itemId: $item, combinationIds: [$vA, $vB, $vU], figures: [$locA => '8', $locB => '6']);
-    check('[BS1] ★ 2 variants at 2 locations; U passed over and named', $first, ['variants' => 2, 'locations' => 2, 'figures' => 2, 'untracked' => [$label($vU)]]);
+    check('[BS1] ★ 2 variants at 2 locations; U passed over and named', $first, ['variants' => 2, 'locations' => 2, 'notApplied' => [], 'figures' => 2, 'untracked' => [$label($item, $vU)]]);
     check('[BS1] ★ one adjustment line per changed figure, by the product (catalog_edit)', $movesAt($item, $mark), [
         [$vA, $locA, -2.0, 'adjust', 'catalog_edit', $item], [$vA, $locB, 3.0, 'adjust', 'catalog_edit', $item],
         [$vB, $locA, 4.0, 'adjust', 'catalog_edit', $item], [$vB, $locB, 6.0, 'adjust', 'catalog_edit', $item],
@@ -252,6 +252,20 @@ try {
     $mark = $lastMove($other);
     ItemFieldsAdminHelper::bulkLocationStock(itemId: $item, combinationIds: [$vA, $vX], figures: [$locA => '3']);
     check('[BS6] another product\'s variant is not touched', [$movesAt($other, $mark), $total($other, $vX), $atLocation($item, $vA, $locA)], [[], 9.0, 3.0]);
+
+    // [BS8] the writer handed a variant that keeps no stock, as a variant that stopped keeping it while the save waited
+    // for the product's stock lock reaches it.
+    $app->getMessageQueue(true);
+    $mark = $lastMove($item);
+    $notApplied = ItemFieldsAdminHelper::saveLocationStockCells(itemId: $item, cells: [
+        $vA => ['stock' => [$locA => '7'], 'stock_baseline' => [$locA => '3']],
+        $vU => ['stock' => [$locA => '7'], 'stock_baseline' => [$locA => '0']],
+    ]);
+    check('[BS8] ★ the writer returns the variant it did not apply, by its number, with its sentence', $notApplied, [
+        $vU => Text::sprintf('COM_ALFA_COMBI_STOCK_NOT_APPLIED', htmlspecialchars($label($item, $vU), ENT_QUOTES, 'UTF-8'), Text::_('COM_ALFA_COMBI_STOCK_REASON_UNTRACKED')),
+    ]);
+    check('[BS8] ★ and sets the other alone', [$movesAt($item, $mark), $atLocation($item, $vA, $locA), $total($item, $vU)], [[[$vA, $locA, 4.0, 'adjust', 'catalog_edit', $item]], 7.0, 0.0]);
+    check('[BS8] nothing of it is left for another screen to say', $app->getMessageQueue(true), []);
 } catch (\Throwable $e) {
     check('no unexpected failure', \get_class($e) . ': ' . $e->getMessage(), '');
 } finally {

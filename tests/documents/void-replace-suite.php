@@ -2373,14 +2373,19 @@ try {
     // A toolbar Delete is held the same way (order.deletePayment with Amount
     // cleared posted nothing, F-21), so every toolbar delete/remove task is
     // asked too. The gate has ONE exemption test: a second would be unread here.
+    // A form's Close is drawn by CloseButton::add() (G38: Cancel on a new record, Close on a saved one), which hands
+    // its task to the toolbar's cancel(): its tasks are read from those calls too, once the helper is seen to do so.
     $engineCode = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/site/validate/validate-engine.js');
     $cancelRule = preg_match_all('~if \((/\\\\\.[^\n]*?/)\.test\(task\)\)~', $engineCode, $ruleMatch) === 1 ? $ruleMatch[1][0] . 'D' : '';
     $cancelTasks = [];
     $deleteTasks = [];
+    $closeIsCancel = str_contains(SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Toolbar/CloseButton.php'), 'return $toolbar->cancel($task, self::label($isNew));');
 
     foreach (glob(JPATH_ADMINISTRATOR . '/components/com_alfa/src/View/*/HtmlView.php') ?: [] as $viewFile) {
         $viewCode = SourceFile::code($viewFile);
         preg_match_all("/->cancel\\('([a-z]+\\.[A-Za-z]+)'/", $viewCode, $cancels);
+        preg_match_all("/CloseButton::add\\([^;]*?task:\\s*'([a-z]+\\.[A-Za-z]+)'/s", $viewCode, $closes);
+        $cancels[1] = array_merge($cancels[1], $closeIsCancel ? $closes[1] : []);
         preg_match_all("/->delete\\('([a-z]+\\.[A-Za-z]+)'/", $viewCode, $deletes);
         $cancelTasks = array_merge($cancelTasks, $cancels[1]);
         $deleteTasks = array_merge($deleteTasks, $deletes[1]);

@@ -220,7 +220,12 @@ class HtmlView extends FormView
 
         // Overridable-field descriptors derived from forms/item.xml: labels,
         // types, options and multilingual-ness come from the form definitions.
-        $this->combinationOverrideFields = \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::getCombinationOverrideDescriptors();
+        // A virtual product's variants are offered no weight or sizes: the
+        // Edit window draws these fields, and what a variant holds of its own
+        // is counted from them (the window's tab badges, the table's tags).
+        $this->combinationOverrideFields = \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::getCombinationOverrideDescriptors(
+            virtual: !empty($this->item->is_virtual),
+        );
 
         // Downloadable files for the Downloads tab (empty for new items; the
         // tab asks to save first, uploads need the item id).

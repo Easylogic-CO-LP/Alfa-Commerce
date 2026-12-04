@@ -16,6 +16,8 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AudienceTags;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
@@ -487,6 +489,19 @@ class ItemsModel extends AlfaListModel
             $query->where($db->quoteName('a.featured') . ' = ' . ((int) $featured === 1 ? 1 : 0));
         }
 
+        // Who sees it: everyone, only some, or one user group, by the catalogue's own rule (a product without lists of
+        // its own follows its main category's), so the list gives exactly the products its tags name.
+        $audience = CatalogAccessPolicy::audienceCondition(
+            db:     $db,
+            record: CatalogAccessPolicy::RECORD_ITEM,
+            alias:  'a',
+            value:  (string) $this->getState('filter.audience', ''),
+        );
+
+        if ($audience !== null) {
+            $query->where($audience);
+        }
+
         // Stock: in, running low, out. The dashboard's stock tiles link here with these
         // filters and must count by the same definitions (see applyStockFilter).
         $stock = (string) $this->getState('filter.stock', '');
@@ -712,6 +727,15 @@ class ItemsModel extends AlfaListModel
 
         foreach ($items as $item) {
             $item->label_chips = $chips[(int) $item->id] ?? [];
+        }
+
+        // Who sees each product, for the tag under its name when not everyone does: read for the page at once.
+        if (!Factory::getApplication()->isClient('api')) {
+            $audiences = AudienceTags::read(db: $db, record: CatalogAccessPolicy::RECORD_ITEM, ids: array_column($items, 'id'));
+
+            foreach ($items as $item) {
+                $item->audience = $audiences[(int) $item->id] ?? null;
+            }
         }
 
         // Derive the inline-editability of the stock cell from the counts the

@@ -10,13 +10,18 @@
  * a drift is found on the shop it is on and cannot come back unseen.
  *
  *   [S1] ★ every table the install SQL makes is on the shop; the shop holds no Alfa table the install SQL does not make
- *        (the per-language tables a language adds are left out of both).
+ *        (left out of both: the per-language tables a language of the shop adds, by its code, such as _en_gb; and
+ *        left out of the shop's: the tables an installed Alfa plugin's own SQL makes, and the log table the plugin
+ *        base makes for an installed payment or shipment plugin, #__alfa_payments_<plugin>_logs).
  *   [S2] ★ every column has the install SQL's type, nullability, default and extra (auto increment, on update).
  *   [S3] ★ every key has the install SQL's columns, order, uniqueness and prefix lengths.
  *   [S4] the variants' weight, width, height and depth are NULL by default; a new variant written by the generator
  *        holds NULL in every override in the statement itself, whatever the column's default.
  *
- * Writes only the scratch tables, removed at the end whatever happens. Run on a shop after an update (the demo):
+ * The scratch tables are made through a second connection whose table prefix is the scratch one, so every #__ of a
+ * statement, its REFERENCES too, names a scratch table; a named foreign key takes the scratch prefix as well, since its
+ * name is unique in the whole database. Writes only the scratch tables, removed at the end whatever happens. Run on a
+ * shop after an update (the demo):
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/schema-parity-suite.php
  *
@@ -41,7 +46,9 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 
 $pass = 0;
 $fail = 0;
@@ -72,8 +79,44 @@ if ($install === '') {
 $shopPrefix = $db->getPrefix();
 $scratch = 'zzparity' . substr(bin2hex(random_bytes(3)), 0, 5) . '_';
 $schema = (string) $db->setQuery('SELECT DATABASE()')->loadResult();
-// A language's own copy of a table (#__alfa_items_en_gb) is made when the language is added, not by the install SQL.
-$perLanguage = '/_[a-z]{2,3}_[a-z]{2,4}$/';
+// The install SQL's statements run through a connection of their own whose prefix is the scratch one: the shop's
+// connection would put the shop's prefix in place of every #__ when the statement runs, whatever was done to it before.
+$config = new JConfig();
+$scratchDb = (new DatabaseFactory())->getDriver((string) $config->dbtype, [
+    'host' => $config->host, 'user' => $config->user, 'password' => $config->password,
+    'database' => $config->db, 'prefix' => $scratch,
+]);
+// A language's own copy of a table (#__alfa_items_en_gb) is made when the language is added, not by the install SQL:
+// known by the codes of the shop's languages, content and installed (a name such as alfa_api_keys is not one).
+$languageCodes = array_merge(
+    $db->setQuery($db->getQuery(true)->select($db->quoteName('lang_code'))->from($db->quoteName('#__languages')))->loadColumn() ?: [],
+    array_map('basename', glob(JPATH_SITE . '/language/*', GLOB_ONLYDIR) ?: []),
+    array_map('basename', glob(JPATH_ADMINISTRATOR . '/language/*', GLOB_ONLYDIR) ?: []),
+);
+$suffixes = array_values(array_unique(array_filter(array_map(
+    static fn (string $code): string => strtolower(str_replace('-', '_', trim($code))),
+    $languageCodes,
+), static fn (string $suffix): bool => preg_match('/^[a-z]{2,3}(_[a-z0-9]{2,8})+$/', $suffix) === 1)));
+$perLanguage = $suffixes === [] ? '/(?!)/' : '/_(' . implode('|', array_map(static fn (string $suffix): string => preg_quote($suffix, '/'), $suffixes)) . ')$/';
+
+// The Alfa tables of other extensions on the shop: those an installed Alfa plugin's own SQL makes, and the log table
+// the plugin base (Plugin::getLogTableName()) makes for each installed payment or shipment plugin.
+$othersTables = [];
+
+foreach (glob(JPATH_PLUGINS . '/alfa-*/*/sql/{*.sql,*/*.sql}', GLOB_BRACE) ?: [] as $file) {
+    preg_match_all('/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?#__(alfa_\w+)`?/i', (string) file_get_contents($file), $made);
+    array_push($othersTables, ...$made[1]);
+}
+
+foreach ($db->setQuery(
+    $db->getQuery(true)
+        ->select($db->quoteName(['folder', 'element']))
+        ->from($db->quoteName('#__extensions'))
+        ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
+        ->whereIn($db->quoteName('folder'), ['alfa-payments', 'alfa-shipments'], ParameterType::STRING),
+)->loadAssocList() ?: [] as $plugin) {
+    $othersTables[] = str_replace('-', '_', $plugin['folder']) . '_' . $plugin['element'] . '_logs';
+}
 
 /** The Alfa tables under a prefix, their names without it. */
 $tablesOf = static function (string $prefix) use ($db, $schema, $perLanguage): array {
@@ -140,15 +183,22 @@ $drift = ['tables' => [], 'columns' => [], 'keys' => []];
 try {
     // The install SQL's tables, and only its tables, under the scratch prefix: its rows and its statements on Joomla's
     // own tables are left out.
+    $made = 0;
+
     foreach ($db->splitSql($install) as $statement) {
         if (preg_match('/^\s*CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?`#__alfa_/i', $statement) === 1) {
-            $db->setQuery($db->replacePrefix($statement, $scratch))->execute();
+            $scratchDb->setQuery(preg_replace('/\bCONSTRAINT\s+`([^`]+)`/i', 'CONSTRAINT `' . $scratch . '$1`', $statement))->execute();
+            $made++;
         }
     }
 
+    $scratchMade = \count($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\_', $scratch) . '%'))->loadColumn() ?: []);
     $fresh = $tablesOf($scratch);
     $shop = $tablesOf($shopPrefix);
-    $drift['tables'] = ['missing on the shop' => array_values(array_diff($fresh, $shop)), 'only on the shop' => array_values(array_diff($shop, $fresh))];
+    $drift['tables'] = [
+        'missing on the shop' => array_values(array_diff($fresh, $shop)),
+        'only on the shop' => array_values(array_diff($shop, $fresh, $othersTables)),
+    ];
 
     foreach (array_intersect($fresh, $shop) as $table) {
         $want = $columnsOf($scratch . $table);
@@ -171,6 +221,7 @@ try {
     }
 
     echo "S1 the tables\n";
+    $check('[S1] every table the install SQL makes is made under the scratch prefix, none under the shop\'s', [$made > 100, $scratchMade], [true, $made]);
     $check('[S1] ★ every table the install SQL makes is on the shop, and no other Alfa table', $drift['tables'], ['missing on the shop' => [], 'only on the shop' => []]);
     echo "\nS2 the columns\n";
     $check('[S2] ★ every column as a fresh install makes it', $drift['columns'], []);
@@ -183,12 +234,16 @@ try {
     $writer = (string) file_get_contents($admin . 'src/Helper/ItemFieldsAdminHelper.php');
     $check('[S4] a new variant holds NULL in every override in the statement itself', str_contains($writer, "...array_fill(0, \\count(\$overrides), 'NULL'),") && str_contains($writer, '$overrides = array_keys(self::COMBINATION_OVERRIDE_CASTS);'), true);
 } finally {
-    foreach ($tablesOf($scratch) as $table) {
-        $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($scratch . $table))->execute();
-    }
+    $scratchDb->disconnect();
+    // A scratch table another one's foreign key names drops only with the checks off, on this connection alone.
+    $db->setQuery('SET FOREIGN_KEY_CHECKS = 0')->execute();
 
-    foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\_', $scratch) . '%'))->loadColumn() ?: [] as $left) {
-        $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($left))->execute();
+    try {
+        foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\_', $scratch) . '%'))->loadColumn() ?: [] as $left) {
+            $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($left))->execute();
+        }
+    } finally {
+        $db->setQuery('SET FOREIGN_KEY_CHECKS = 1')->execute();
     }
 }
 

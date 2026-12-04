@@ -1025,9 +1025,12 @@ class ItemController extends FormController
      * The variants grid's bulk Set stock (AJAX, a POST with the form token, for staff who may edit products): the
      * figure typed for each enabled stock location, set for each selected variant that keeps stock, through the stock
      * ledger by the variant's Edit window's own writer (ItemFieldsAdminHelper::bulkLocationStock()). Answered as JSON
-     * {figures, variants, locations, untracked, said, passed}: the counts, what changed in words (else why nothing
-     * did), and the variants passed over as keeping no stock; a refusal as the dialog's markup, nothing written. The
-     * page is then drawn again through item.reload, so unsaved product changes survive.
+     * {figures, variants, locations, untracked, notApplied, said, passed}: the counts of the variants set, what changed
+     * in words (else why nothing did), the variants passed over as keeping no stock, and the sentences of those the
+     * writer did not apply (markup: a variant that stopped keeping stock while the save waited for its lock); a refusal
+     * as the dialog's markup, nothing written. A database failure, or any other, is answered as JSON too, with a plain
+     * sentence, its detail in the log (com_alfa.items) and never in the answer. The page is then drawn again through
+     * item.reload, so unsaved product changes survive.
      *
      * @return void Emits JSON and closes the application.
      *
@@ -1060,7 +1063,7 @@ class ItemController extends FormController
             $said = match (true) {
                 $result['variants'] > 0  => Text::plural('COM_ALFA_COMBI_BULK_STOCK_DONE', $result['variants'], Text::plural('COM_ALFA_COMBI_BULK_STOCK_AT', $result['locations'])),
                 $result['figures'] === 0 => Text::_('COM_ALFA_COMBI_BULK_STOCK_EMPTY'),
-                $result['untracked'] === [] => Text::_('COM_ALFA_COMBI_BULK_STOCK_SAME'),
+                $result['untracked'] === [] && $result['notApplied'] === [] => Text::_('COM_ALFA_COMBI_BULK_STOCK_SAME'),
                 default                  => '',
             };
 
@@ -1068,11 +1071,22 @@ class ItemController extends FormController
                 'said' => $said,
                 'passed' => $result['untracked'] === [] ? '' : Text::sprintf('COM_ALFA_COMBI_BULK_STOCK_UNTRACKED', implode(', ', $result['untracked'])),
             ]);
-        } catch (ExecutionFailureException | ConnectionFailureException $e) {
+        } catch (ExecutionFailureException | ConnectionFailureException | \mysqli_sql_exception | \PDOException $e) {
+            // The driver's own exceptions are runtime ones too: caught first, so their text never reaches the answer.
             echo $this->databaseRefused(endpoint: 'bulkStock', itemId: $itemId, failure: $e);
         } catch (RuntimeException $e) {
             // A figure refused, each naming its variant: the dialog shows it as markup, nothing was written.
             echo new \Joomla\CMS\Response\JsonResponse(['markup' => true], $e->getMessage(), true);
+        } catch (Throwable $e) {
+            // Anything else still answers JSON, with a plain sentence; the detail goes to the log alone.
+            try {
+                AlfaLog::register();
+                Log::add(sprintf('bulkStock of item #%d failed: %s: %s', $itemId, $e::class, ErrorText::of($e)), Log::ERROR, 'com_alfa.items');
+            } catch (Throwable) {
+                // The answer below holds whether or not the log can be written.
+            }
+
+            echo new \Joomla\CMS\Response\JsonResponse(new RuntimeException(Text::_('COM_ALFA_COMBI_BULK_STOCK_FAILED')));
         }
 
         $app->close();

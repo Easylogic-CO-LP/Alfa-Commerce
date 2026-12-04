@@ -31,7 +31,7 @@ defined('_JEXEC') or die;
  * SpecificationsSection surface as a label and value table), then the page sections placed with the sections under the
  * product that the visitor is shown on it now, in the order of the Page sections list (the item's pageSections,
  * PageSectionRecords::forItem(): the product's categories, the visitor's access levels, the sections' publishing
- * dates), then the product's own sections of their own in the order of its Sections tab, then the sections plugins
+ * dates), then the product's own sections of their own placed there in the order of its Sections tab, then the sections plugins
  * contribute (the Sections surface) in contribution order. A product's section that replaces a page section stands in
  * its place; the row's switch alone hides the page section on the product's page.
  *
@@ -55,7 +55,10 @@ defined('_JEXEC') or die;
  * ({@see self::contribute()}), in the order of the list among the sections placed there, after what the fields and the
  * plugins contributed to it. A product's section that replaces it is drawn there in its stead, by the same rules; it is
  * shown while the section it replaces is, so outside that section's dates, or to a visitor its access level does not
- * admit, neither is. The presentations, tabs and accordion, are those of the sections under the product only.
+ * admit, neither is. A product's section of its own placed elsewhere (its Place on the page) is drawn the same way at
+ * its place, after the page sections placed there, in the order of the product's Sections tab: an own Gift wrapping
+ * placed Under the price is a small block under the price. The presentations, tabs and accordion, are those of the
+ * sections under the product only.
  *
  * The texts the shop writes, the description and the bodies of the sections, run Joomla's content plugins once per text
  * in a request. What a field or a plugin draws in a section is markup already and is left as it is.
@@ -127,14 +130,13 @@ final class PageSections
             }
         }
 
-        // The product's sections of their own, in the order of its tab: each text in the page's language, else in the
-        // default language (the body as the Options say for a missing translation).
-        $fallsBack = MultilingualHelper::contentTextFallsBack();
-
+        // The product's sections of their own placed here, in the order of its tab; one placed elsewhere is drawn at its
+        // place (contribute()).
         foreach ($own as $row) {
-            $title = self::firstText([(string) ($row->title ?? ''), (string) ($row->default_title ?? '')]);
-            $body = self::firstBody($fallsBack ? [(string) ($row->body ?? ''), (string) ($row->default_body ?? '')] : [(string) ($row->body ?? '')]);
-            self::put($sections, 'own-' . (int) ($row->id ?? 0), $title, $body === null ? '' : ContentPrepare::text($body), 'product');
+            if (PageSectionPlacement::of((string) ($row->{ItemSections::PLACEMENT} ?? ''))->surface() === null) {
+                $section = self::ownSection(row: $row);
+                $sections[$section['key']] = $section;
+            }
         }
 
         // The Sections surface: what plugins contribute, in contribution order.
@@ -184,8 +186,11 @@ final class PageSections
 
     /**
      * The page sections placed elsewhere than under the product, by the slot of their place, each in the list's order
-     * among those placed there: what {@see self::contribute()} draws. A section the product hides, or one with nothing
-     * inside or without a title, is not among them.
+     * among those placed there, then the product's sections of their own placed there, in the order of its Sections
+     * tab: what {@see self::contribute()} draws. A section the product hides, or one with nothing inside or without a
+     * title, is not among them.
+     *
+     *   page section Delivery under the price, own Gift wrapping under the price  -> price: Delivery, Gift wrapping
      *
      * @param object $item The product (pageSections, sections, fields, surfaces).
      *
@@ -195,7 +200,7 @@ final class PageSections
      */
     public static function placed(object $item): array
     {
-        [$replacing] = self::productRows($item);
+        [$replacing, $own] = self::productRows($item);
         $placed = [];
 
         foreach ((array) ($item->pageSections ?? []) as $general) {
@@ -209,6 +214,20 @@ final class PageSections
             $section = self::shown($item, $general, $replacing);
 
             if ($section !== null && self::shows($section['title'], $section['body'])) {
+                $placed[$surface->value][] = $section;
+            }
+        }
+
+        foreach ($own as $row) {
+            $surface = PageSectionPlacement::of((string) ($row->{ItemSections::PLACEMENT} ?? ''))->surface();
+
+            if ($surface === null) {
+                continue;
+            }
+
+            $section = self::ownSection(row: $row);
+
+            if (self::shows($section['title'], $section['body'])) {
                 $placed[$surface->value][] = $section;
             }
         }
@@ -445,6 +464,27 @@ final class PageSections
         }
 
         return '';
+    }
+
+    /**
+     * A product's section of its own as the page draws it, under the product or at its place: its title in the page's
+     * language, else in the default language, and its body likewise as the Options say for a missing translation,
+     * through the content plugins; keyed own-<id>.
+     *
+     * @param object $row The section (ItemSections::forDisplay()).
+     *
+     * @return array{key: string, title: string, body: string, source: string}
+     *
+     * @since  2.3.0
+     */
+    private static function ownSection(object $row): array
+    {
+        $title = self::firstText([(string) ($row->title ?? ''), (string) ($row->default_title ?? '')]);
+        $body = self::firstBody(MultilingualHelper::contentTextFallsBack()
+            ? [(string) ($row->body ?? ''), (string) ($row->default_body ?? '')]
+            : [(string) ($row->body ?? '')]);
+
+        return ['key' => 'own-' . (int) ($row->id ?? 0), 'title' => $title, 'body' => $body === null ? '' : ContentPrepare::text($body), 'source' => 'product'];
     }
 
     /**

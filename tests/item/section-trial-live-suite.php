@@ -13,7 +13,9 @@
  *         body draws the block, and by name lists the published methods the product can use, an unpublished one left
  *         out and told why.
  *   [TL2] ★ a section of one category, except in another: shown on a product of the category; not shown on a product
- *         outside it, nor on one also in the excepted category, each with its reason naming the category.
+ *         outside it, nor on one also in the excepted category, each with its reason naming the category; shown, the
+ *         answer holds the section as it stands and the popup draws its card; not shown, nothing under the reasons
+ *         (no title, body, method or note, no card).
  *   [TL3] ★ a shipping method of one user group: tried as Not logged in and as that group, the methods the answer
  *         shows are those the storefront's product model offers that visitor, and differ; the guest is told the
  *         method is for that group.
@@ -28,7 +30,7 @@
  *         catalogue's own (CatalogAccessPolicy::itemAudience() admits him exactly when canSeeItem() does).
  *   [TL7] ★ the language tried (a shop of two languages or more): a section with a text in the default language only,
  *         tried in another, is left out with "no text in" that language and why the default's does not stand in when
- *         the Options leave a missing translation empty, shown with the default's text when they show it, shown in the
+ *         the Options leave a missing translation empty, its bare title not drawn (section 164), shown with the default's text when they show it, shown in the
  *         default language; a text of variables that show nothing is the only one blamed on its variables; the answer
  *         names the language; the storefront's reading is put back after; the editor tab's language posted is
  *         tried, one the site has not, or none, is the shop's default.
@@ -78,6 +80,7 @@ use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Database\DatabaseFactory;
@@ -294,14 +297,25 @@ try {
     $nameA = (string) (CategoryPickerPolicy::names([$catA])[$catA] ?? '');
     $nameE = (string) (CategoryPickerPolicy::names([$catE])[$catE] ?? '');
     check('fixture: the run\'s categories are named', [str_contains($nameA, $fx->token()), str_contains($nameE, $fx->token())], [true, true]);
+    $reached = array_map(static fn (int $itemId): array => $try($reach, $itemId, 0), [$inA, $inB, $inAE]);
     check('[TL2] ★ shown on a product of the category; not on one outside it, nor on one also in Except in, each with its reason', array_map(
-        static fn (int $itemId): array => array_intersect_key($try($reach, $itemId, 0), ['shown' => 0, 'reasons' => 0]),
-        [$inA, $inB, $inAE],
+        static fn (array $answer): array => array_intersect_key($answer, ['shown' => 0, 'reasons' => 0]),
+        $reached,
     ), [
         ['shown' => true, 'reasons' => []],
         ['shown' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NOT_IN_BELOW', $nameA)]],
         ['shown' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_EXCLUDED', $nameE)]],
     ]);
+    check('[TL2] ★ shown: the section as it stands; not shown: nothing under the reasons, no title, body, method or note', array_map(
+        static fn (array $answer): array => [$answer['title'], trim($answer['body']) !== '', $answer['methods'], $answer['notes']],
+        $reached,
+    ), [['TL reach ' . $run, true, [], []], ['', false, [], []], ['', false, [], []]]);
+    $drawnAnswer = static fn (array $answer): string => LayoutHelper::render('pagesection.trial', $answer, null, ['component' => 'com_alfa', 'client' => 1]);
+    check('[TL2] ★ the popup draws the section\'s card when the page shows it, and nothing under the reasons when it does not', [
+        str_contains($drawnAnswer($reached[0]), 'TL reach body'),
+        str_contains($drawnAnswer($reached[1]), 'class="card'),
+        str_contains($drawnAnswer($reached[1]), 'TL reach ' . $run),
+    ], [true, false, false]);
 
     // [TL3] a method of one group.
     $storefront = static function (int $groupId) use ($db, $factory, $inA, $run): array {
@@ -420,6 +434,9 @@ try {
             Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT', MultilingualHelper::languageName(langCode: $other)),
             Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT_OPTION', MultilingualHelper::languageName(langCode: $default), Text::_('COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_EMPTY')),
         ], MultilingualHelper::languageName(langCode: $other)]);
+        check('[TL7] ★ and the popup does not draw its bare title as if the page showed it (section 164 in English)', [
+            $empty['title'], $empty['body'], str_contains($drawnAnswer($empty), 'TL language ' . $run),
+        ], ['', '', false]);
         check('[TL7] ★ the Options showing the default language: shown with its text; tried in the default language: shown', [
             $fallen['shown'], str_contains($fallen['body'], 'TL default text ' . $run), $inDefault['shown'], $inDefault['language'],
         ], [true, true, true, MultilingualHelper::languageName(langCode: $default)]);

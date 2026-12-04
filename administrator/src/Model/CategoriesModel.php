@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AudienceTags;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\Database\QueryInterface;
@@ -183,6 +185,19 @@ class CategoriesModel extends AlfaListModel
             $query->where($db->quoteName('a.featured') . ' = ' . ((int) $featured === 1 ? 1 : 0));
         }
 
+        // Who sees it: everyone, only some, or one user group, by the category's own lists (a category follows none of
+        // its parent's), so the list gives exactly the categories its tags name.
+        $audience = CatalogAccessPolicy::audienceCondition(
+            db:     $db,
+            record: CatalogAccessPolicy::RECORD_CATEGORY,
+            alias:  'a',
+            value:  (string) $this->getState('filter.audience', ''),
+        );
+
+        if ($audience !== null) {
+            $query->where($audience);
+        }
+
         // Filter by search in title
         $search = $this->getState('filter.search');
 
@@ -235,6 +250,13 @@ class CategoriesModel extends AlfaListModel
         // the rows as they are.
         if (!Factory::getApplication()->isClient('api')) {
             $items = AlfaHelper::stampTreeRows($items, '#__alfa_categories', 'name', '#__alfa_categories', 'id_category');
+
+            // Who sees each category, for the tag under its name when not everyone does: read for the page at once.
+            $audiences = AudienceTags::read(db: $this->getDatabase(), record: CatalogAccessPolicy::RECORD_CATEGORY, ids: array_column($items, 'id'));
+
+            foreach ($items as $item) {
+                $item->audience = $audiences[(int) $item->id] ?? null;
+            }
         }
 
         return $this->alfaEnriched = $items;

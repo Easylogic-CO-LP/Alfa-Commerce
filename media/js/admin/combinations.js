@@ -1667,8 +1667,9 @@
     );
 
     // What the bulk Set stock said, shown once the page is drawn again: its counts as a success, the variants passed
-    // over as a warning.
+    // over and those the save did not apply as warnings.
     const bulkStockKey = () => 'alfaBulkStock:' + (new URLSearchParams(window.location.search).get('id') || '0');
+    const escapeText = (text) => { const span = document.createElement('span'); span.textContent = text; return span.innerHTML; };
 
     document.addEventListener('DOMContentLoaded', () => {
         const kept = sessionStorage.getItem(bulkStockKey());
@@ -1679,16 +1680,17 @@
 
         sessionStorage.removeItem(bulkStockKey());
 
-        const { said, passed } = JSON.parse(kept);
-        const escape = (text) => { const span = document.createElement('span'); span.textContent = text; return span.innerHTML; };
+        const { said, passed, notApplied } = JSON.parse(kept);
         const messages = {};
+        // The not applied sentences come as markup, their variant's name escaped by the server.
+        const warnings = (passed ? [escapeText(passed)] : []).concat(Array.isArray(notApplied) ? notApplied : []);
 
         if (said) {
-            messages.message = [escape(said)];
+            messages.message = [escapeText(said)];
         }
 
-        if (passed) {
-            messages.warning = [escape(passed)];
+        if (warnings.length > 0) {
+            messages.warning = warnings;
         }
 
         Joomla.renderMessages(messages);
@@ -1751,15 +1753,16 @@
             }
 
             const answer = json.data || {};
+            const notApplied = Array.isArray(answer.notApplied) ? answer.notApplied : [];
 
-            // Nothing moved: said here, and the page stays as it is.
+            // Nothing set: said here, with why, and the page stays as it is.
             if (!(answer.variants > 0)) {
-                Alfa.alert([answer.said, answer.passed], { title });
+                Alfa.alert([answer.said ? escapeText(answer.said) : '', answer.passed ? escapeText(answer.passed) : ''].concat(notApplied), { title, html: true });
 
                 return;
             }
 
-            sessionStorage.setItem(bulkStockKey(), JSON.stringify({ said: answer.said, passed: answer.passed }));
+            sessionStorage.setItem(bulkStockKey(), JSON.stringify({ said: answer.said, passed: answer.passed, notApplied }));
             reloadItemPage();
         } catch (error) {
             Alfa.alert(error.message || 'Request failed', { title });

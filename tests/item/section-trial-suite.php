@@ -52,6 +52,9 @@
  *         does not stand in, when the Options leave a missing translation empty), never blamed on its variables; no
  *         title names the languages weighed; only a text of variables that show nothing is blamed on them; the task
  *         reads the language beside the visitor, the answer names it, and a shop of one language is not asked it.
+ *   [ST11] ★ an answer of not shown has nothing under its reasons: the trial decides first and returns the reasons
+ *         alone, no title, body, method or note; the popup draws the section's card only when the page shows it, so
+ *         a section without English text tried in English (section 164) no longer shows its bare Greek title.
  *
  *   php tests/item/section-trial-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/section-trial-suite.php
@@ -422,13 +425,13 @@ namespace {
     $refusals = new \ReflectionMethod(SectionTrial::class, 'audienceRefusals');
     $list = static fn (string $from, array $ids, bool $admits): array => ['from' => $from, 'ids' => $ids, 'admits' => $admits];
     $open = $list('none', [], true);
-    is_same('[ST9] ★ its own user groups, by title, and the visitor not in them (the owner\'s Super Users product)', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('item', [8], false)], 'Not logged in'), [
+    is_same('[ST9] ★ its own user groups, by title, and the visitor not in them (the owner\'s Super Users product)', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('own', [8], false)], 'Not logged in'), [
         'COM_ALFA_PAGESECTION_TRIAL_OWN_GROUPS:Super Users|Not logged in',
     ]);
     is_same('[ST9] ★ its main category\'s user groups, the category by name', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('category', [9, 8], false)], 'Registered'), [
         'COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS:Clothes|Super Users, Wholesale|Registered',
     ]);
-    is_same('[ST9] ★ its own customers by name, in name order, three then how many more; one with no name by its number', $refusals->invoke(null, $people, ['category' => 3, 'users' => $list('item', [41, 42, 43, 44, 45, 77], false), 'groups' => $open], 'Wholesale'), [
+    is_same('[ST9] ★ its own customers by name, in name order, three then how many more; one with no name by its number', $refusals->invoke(null, $people, ['category' => 3, 'users' => $list('own', [41, 42, 43, 44, 45, 77], false), 'groups' => $open], 'Wholesale'), [
         'COM_ALFA_PAGESECTION_TRIAL_OWN_USERS:COM_ALFA_PAGESECTION_TRIAL_MORE:#77, anna, Bill|3|Wholesale',
     ]);
     is_same('[ST9] both lists refusing: the groups first, then the customers, of the main category', $refusals->invoke(null, $people, ['category' => 20, 'users' => $list('category', [43], false), 'groups' => $list('category', [9], false)], 'Not logged in'), [
@@ -436,7 +439,7 @@ namespace {
         'COM_ALFA_PAGESECTION_TRIAL_CATEGORY_USERS:Gift cards|Maria|Not logged in',
     ]);
     is_same('[ST9] lists that admit him, or a product that does not exist, say nothing', [
-        $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('item', [8], true)], 'Super Users'),
+        $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('own', [8], true)], 'Super Users'),
         $refusals->invoke(null, $people, null, 'Not logged in'),
     ], [[], []]);
     $policySource = (string) file_get_contents(\dirname((new \ReflectionClass(SectionTrial::class))->getFileName()) . '/CatalogAccessPolicy.php');
@@ -482,6 +485,40 @@ namespace {
         str_contains($trialSource, 'getLanguage()->getTag()'),
         is_file(\dirname(__DIR__, 2) . '/administrator/src/Field/SectiontriallanguageField.php'),
     ], [true, true, false, false]);
+
+    // [ST11] Nothing under the reasons of a section not shown.
+    $judgeAt = strpos($trialSource, 'private static function judge(');
+    $judgeBody = $judgeAt === false ? '' : substr($trialSource, $judgeAt, (int) strpos($trialSource, "\n    }\n", $judgeAt) - $judgeAt);
+    $decided = strpos($judgeBody, "\$answer['reasons'] = \$reasons;\n\n        if (!\$answer['shown']) {\n            return \$answer;\n        }");
+    $after = static fn (string $needle): bool => $decided !== false && ($at = strpos($judgeBody, $needle)) !== false && $at > $decided;
+    is_same('[ST11] ★ the trial decides first and returns the reasons alone: the title, the body, the methods and the notes only for a section shown', [
+        $decided !== false,
+        $after("\$answer['title'] = \$standing['title'];"),
+        $after("\$answer['body'] = \$body;"),
+        $after('self::methods(db: $db'),
+        $after("Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_TEXT')"),
+        $after("Text::_('COM_ALFA_PAGESECTION_TRIAL_PLUGIN_TAGS')"),
+    ], [true, true, true, true, true, true]);
+    $layoutFile = is_file(\dirname(__DIR__, 2) . '/administrator/layouts/pagesection/trial.php') ? \dirname(__DIR__, 2) . '/administrator/layouts/pagesection/trial.php' : $docroot . '/administrator/components/com_alfa/layouts/pagesection/trial.php';
+    $drawAnswer = static function (array $displayData) use ($layoutFile): string {
+        ob_start();
+        include $layoutFile;
+
+        return (string) ob_get_clean();
+    };
+    $answerOf = static fn (bool $shown, string $title, string $body): array => [
+        'product' => 'Mug', 'visitor' => 'Not logged in', 'language' => 'English', 'opened' => true, 'shown' => $shown,
+        'reasons' => $shown ? [] : ['COM_ALFA_PAGESECTION_TRIAL_NO_TEXT:English'], 'title' => $title, 'body' => $body, 'methods' => [], 'notes' => [],
+    ];
+    $notShown = $drawAnswer($answerOf(false, 'κειμενο ενοτητα', ''));
+    $shown = $drawAnswer($answerOf(true, 'Delivery', '<p>In 2 days.</p>'));
+    is_same('[ST11] ★ the popup draws the card only when the page shows the section: not shown, nothing under the reasons, its bare title never (section 164)', [
+        str_contains($notShown, 'κειμενο ενοτητα'),
+        str_contains($notShown, 'class="card'),
+        // Under the alert, which holds the verdict and the reasons and closes at its first </div>: nothing.
+        trim(substr($notShown, (int) strpos($notShown, '</div>') + \strlen('</div>'))),
+        str_contains($shown, 'class="card card-body small mb-2"') && str_contains($shown, 'Delivery') && str_contains($shown, '<p>In 2 days.</p>'),
+    ], [false, false, '', true]);
 
     // The suite's site is taken away: only the files it wrote.
     foreach ([$child . 'default.php', $child . 'default_buy.php', $parent . 'default.php', $parent . 'default_extra.php', $parent . 'compact.php', $parent . 'compact_side.php'] as $file) {

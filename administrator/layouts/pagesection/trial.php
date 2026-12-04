@@ -9,9 +9,10 @@
 
 /**
  * The answer of a page section's Try on a product (the task pagesection.trial, SectionTrial): whether the product's
- * page, in the language tried, shows the section to the visitor, every reason it does not, the section as it stands there (its title and its
- * body as the page draws the shop's variables), each method its text names with whether the page shows it and why
- * not, and what the administrator does not draw.
+ * page, in the language tried, shows the section to the visitor and every reason it does not; and, only when it shows
+ * it, the section as it stands there (its title and its body as the page draws the shop's variables), each method its
+ * text names with whether the page shows it and why not, and what the administrator does not draw. A section the page
+ * does not show has nothing under its reasons.
  * Overridable as html/layouts/com_alfa/pagesection/trial.php.
  *
  * @var array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>} $displayData
@@ -22,10 +23,11 @@
  *      opened   Whether the visitor can open the product's page at all.
  *      shown    Whether the page shows the section to him.
  *      reasons  Why not, each in a sentence; empty when it is shown.
- *      title    The section's title on the page.
- *      body     Its body as the page draws the shop's variables, HTML.
- *      methods  The methods its text names: kind (payment or shipment), name, shown, reasons.
- *      notes    What the administrator does not draw, and a product's own text in the section's place.
+ *      title    The section's title on the page; '' when it is not shown.
+ *      body     Its body as the page draws the shop's variables, HTML; '' when it is not shown.
+ *      methods  The methods its text names: kind (payment or shipment), name, shown, reasons; none when it is not shown.
+ *      notes    What the administrator does not draw, and a product's own text in the section's place; none when it is
+ *               not shown.
  */
 
 \defined('_JEXEC') or die;
@@ -52,7 +54,7 @@ $who = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_WHO', $esc($displayData['produc
     <?php endif; ?>
 </div>
 
-<?php if ($displayData['opened'] && ($displayData['title'] !== '' || trim($displayData['body']) !== '')) : ?>
+<?php if ($displayData['shown']) : ?>
     <div class="card card-body small mb-2">
         <?php if ($displayData['title'] !== '') : ?>
             <h4 class="h6"><?php echo $esc($displayData['title']); ?></h4>

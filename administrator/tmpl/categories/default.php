@@ -176,6 +176,10 @@
                                     'canEdit'  => $canEdit,
                                 ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 </div>
+                                <?php // Who sees it, only when not everyone does, read once for the page (CategoriesModel::getItems()). ?>
+                                <?php echo LayoutHelper::render('audience.tag', [
+                                    'audience' => $item->audience ?? null,
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
 
                             <td class="text-center d-none d-md-table-cell">

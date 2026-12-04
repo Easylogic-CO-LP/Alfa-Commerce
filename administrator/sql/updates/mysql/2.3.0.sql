@@ -654,6 +654,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   `page_section_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own',
   `ordering` int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order',
   `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own',
+  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows a section of its own (PageSectionPlacement): sections (with the sections under the product, after the page sections there), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), as a small block after the page sections placed there; a row that replaces a page section is shown in that section''s place and keeps sections',
   PRIMARY KEY (`id`),
   KEY `idx_item_ordering` (`item_id`, `ordering`),
   KEY `idx_page_section_id` (`page_section_id`)
@@ -814,21 +815,6 @@ ALTER TABLE `#__alfa_order_items` ADD COLUMN `exact_base_unit_tax_incl` decimal(
 ALTER TABLE `#__alfa_order_items` ADD COLUMN `exact_reference_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'The gross of one piece the ordinary pricing charges, exact to 8 decimals: what a manual discount is taken off and cleared back to on a line without a custom price. NULL and filled as exact_base_unit_tax_incl, from reference_total_tax_incl' AFTER `exact_base_unit_tax_incl` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_order_items` ADD COLUMN `exact_final_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'The gross charged for one piece after every discount, exact to 8 decimals (a custom price of 0.125 is 0.125, where 3 pieces are charged 0.38): what the saving percent measures. NULL and filled as exact_base_unit_tax_incl, from total_price_tax_incl' AFTER `exact_reference_unit_tax_incl` /** CAN FAIL **/;
 
--- A variant's weight and sizes inherit the product's
-
--- A variant's weight, width, height and depth are NULL until the merchant gives the variant its own: NULL is "as the
--- product", as the install SQL has declared since 2.0.0. A shop installed before then kept a default of 0, so every
--- variant made there took four values of 0 of its own: a weight of 0 in place of the product's (shipping by weight
--- went wrong) and four overrides the variants list counted. The columns take the install SQL's definition, and a
--- variant whose four are all exactly 0 inherits them again: no shop means a parcel of no weight and no size. A
--- variant with some of them 0 and others not keeps them, as the merchant may have set them so; the update lists them
--- (script.php). The statements run again harmlessly.
-
-ALTER TABLE `#__alfa_item_combinations`
-    MODIFY `weight` decimal(24,8) DEFAULT NULL COMMENT 'NULL = inherit item',
-    MODIFY `width` decimal(24,8) DEFAULT NULL,
-    MODIFY `height` decimal(24,8) DEFAULT NULL,
-    MODIFY `depth` decimal(24,8) DEFAULT NULL;
-
-UPDATE `#__alfa_item_combinations` SET `weight` = NULL, `width` = NULL, `height` = NULL, `depth` = NULL
-    WHERE `weight` = 0 AND `width` = 0 AND `height` = 0 AND `depth` = 0;
+-- A variant's weight and sizes inherit the product's: script.php makes it (inheritVariantSizes()), on a shop already
+-- at 2.3.0 too, which never runs this file again, and only where the columns still hold the default of 0 of a shop made
+-- before 2.0.0.

@@ -483,8 +483,10 @@
     </fieldset>
 
     <!-- The product's own page sections (ItemSections): each replaces a page section (the Page sections screen) in its
-         place on this product's page, or is a section of its own, shown after the page sections; the rows in their
-         order, moved by drag, with a title and a body per language. A replacing row hides the page section on this
+         place on this product's page, or is a section of its own, shown where its Place on the page says (with the
+         sections under the product, after the page sections there, by default; or at a place a page section can take,
+         as a small block after the page sections there); the rows in their order, moved by drag, with a title and a
+         body per language. A replacing row shows the replaced section's place as text (SectionplaceField). A replacing row hides the page section on this
          product only by its switch: its empty title or body is the page section's own, so a text not translated into
          a language never hides it there. Rows of #__alfa_item_sections; texts in its language tables. A row of its own
          with a body needs a title in the shop's default language, and a row may replace only a page section that
@@ -512,6 +514,23 @@
                 >
                     <option value="0">COM_ALFA_ITEM_SECTION_REPLACES_NONE</option>
                 </field>
+                <field
+                        name="placement"
+                        type="pagesectionplacement"
+                        default="sections"
+                        showon="page_section_id:0"
+                        label="COM_ALFA_FORM_LBL_ITEM_SECTION_PLACEMENT"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT"
+                />
+                <field
+                        name="replaced_place"
+                        type="sectionplace"
+                        picker="page_section_id"
+                        filter="unset"
+                        showon="page_section_id!:0[AND]hidden:0"
+                        label="COM_ALFA_FORM_LBL_ITEM_SECTION_PLACEMENT"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_PLACE_REPLACED"
+                />
                 <field
                         name="hidden"
                         type="radio"

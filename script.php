@@ -393,6 +393,7 @@ class com_alfaInstallerScript extends InstallerScript
             'page_section_id' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own'", 'item_id'],
             'ordering' => ["int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order'", 'page_section_id'],
             'hidden' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own'", 'ordering'],
+            'placement' => ["varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows a section of its own (PageSectionPlacement): sections (with the sections under the product, after the page sections there), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), as a small block after the page sections placed there; a row that replaces a page section is shown in that section''s place and keeps sections'", 'hidden'],
         ],
         '#__alfa_shipments' => [
             'shipping_tax_mode' => ["enum('fixed','proportional','highest') NOT NULL DEFAULT 'proportional' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed'", 'price_entry_mode'],
@@ -416,6 +417,21 @@ class com_alfaInstallerScript extends InstallerScript
             'path' => "varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'The image: its file from the site''s root (images/commerce/photo.jpg), or for type url the outside address whole'",
             'thumbnail' => "varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'The thumbnail file from the site''s root; empty or NULL for none'",
         ],
+    ];
+
+    /**
+     * A variant's weight, width, height and depth: column => its definition, exactly as the install SQL's CREATE of
+     * #__alfa_item_combinations has it since 2.0.0. NULL is "as the product". A shop made before 2.0.0 holds them with a
+     * default of 0; the installation gives them this definition ({@see self::inheritVariantSizes()}).
+     *
+     * @var array<string, string>
+     * @since 2.3.0
+     */
+    private const VARIANT_SIZES = [
+        'weight' => "decimal(24,8) DEFAULT NULL COMMENT 'NULL = inherit item'",
+        'width' => 'decimal(24,8) DEFAULT NULL',
+        'height' => 'decimal(24,8) DEFAULT NULL',
+        'depth' => 'decimal(24,8) DEFAULT NULL',
     ];
 
     /**
@@ -1033,11 +1049,133 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * Name the products whose variants hold some of their weight, width, height and depth at 0 and others not, after the
-     * update gave back to the product the variants whose four were all 0 (a default of 0 on shops installed before 2.0.0,
-     * 2.3.0.sql). Such a variant may have been set so by the merchant, so it is kept and said once, the products by id,
-     * the first twenty, with how many there are: the merchant opens each and clears a size meant to follow the product
-     * with its Same as the product button. Nothing is said when there is none, or when the table cannot be read.
+     * Give a variant's weight, width, height and depth the install SQL's definition ({@see self::VARIANT_SIZES}) where a
+     * shop made before 2.0.0 holds them with a default of 0, and give back to the product the variants that took that
+     * default. The default read from the database's catalogue decides, never the version recorded, so it runs on a shop
+     * already at this schema version too (a build of it that had not this step), and a fresh install, or an update run
+     * again, changes nothing.
+     *
+     * Where the four had a default of 0, a variant made without sizes took four 0 of its own: a weight of 0 in place of
+     * the product's (shipping by weight charged nothing for it) and four overrides the variants list counted. Such a
+     * variant, all four exactly 0, follows the product again; one with some 0 and others not keeps them and its product
+     * is named ({@see self::namePartialZeroSizes()}). Where the default is NULL already (every shop made from 2.0.0 on)
+     * nothing changes: a variant of 0, 0, 0, 0 there was typed so, a gift card of a 1.5 kg product, and keeps it.
+     *
+     *   defaults 0, 0, 0, 0, 19 of 40 variants all 0  -> the columns DEFAULT NULL, the 19 follow the product, said once
+     *   defaults NULL                                 -> nothing
+     *
+     * The variants are given back before the columns change when the four may already hold NULL, so a failure between
+     * the two leaves the defaults at 0 and the next installation does both again.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    private function inheritVariantSizes(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $table = $db->replacePrefix('#__alfa_item_combinations');
+        $zeroDefault = [];
+        $tookDefault = false;
+        $given = 0;
+        $failed = false;
+
+        try {
+            $columns = [];
+
+            foreach ($db->setQuery(
+                'SELECT ' . implode(', ', $db->quoteName(['COLUMN_NAME', 'COLUMN_DEFAULT', 'IS_NULLABLE']))
+                . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table),
+            )->loadAssocList() ?: [] as $row) {
+                $columns[(string) $row['COLUMN_NAME']] = $row;
+            }
+
+            // A default of 0 as MySQL or MariaDB states it (0.00000000, '0'); NULL is absent, or the word NULL in MariaDB.
+            $zeroDefault = array_keys(array_filter(
+                array_intersect_key($columns, self::VARIANT_SIZES),
+                static function (array $row): bool {
+                    $default = $row['COLUMN_DEFAULT'] === null ? null : trim((string) $row['COLUMN_DEFAULT'], "'");
+
+                    return $default !== null && is_numeric($default) && (float) $default === 0.0;
+                },
+            ));
+
+            if ($zeroDefault === []) {
+                return;
+            }
+
+            // Only where all four had the default could a variant take 0 for all four without anyone typing them.
+            $tookDefault = \count($zeroDefault) === \count(self::VARIANT_SIZES);
+            $nullable = array_filter(
+                array_intersect_key($columns, self::VARIANT_SIZES),
+                static fn (array $row): bool => strtoupper((string) $row['IS_NULLABLE']) === 'YES',
+            );
+            $zero = static fn (string $column): string => $db->quoteName($column) . ' = 0';
+            $giveBack = static function () use ($db, $zero): int {
+                $db->setQuery(
+                    'UPDATE ' . $db->quoteName('#__alfa_item_combinations') . ' SET '
+                    . implode(', ', array_map(static fn (string $column): string => $db->quoteName($column) . ' = NULL', array_keys(self::VARIANT_SIZES)))
+                    . ' WHERE ' . implode(' AND ', array_map($zero, array_keys(self::VARIANT_SIZES))),
+                )->execute();
+
+                return (int) $db->getAffectedRows();
+            };
+
+            if ($tookDefault && \count($nullable) === \count(self::VARIANT_SIZES)) {
+                $given = $giveBack();
+            }
+
+            $db->setQuery(
+                'ALTER TABLE ' . $db->quoteName($table) . ' '
+                . implode(', ', array_map(static fn (string $column): string => 'MODIFY ' . $db->quoteName($column) . ' ' . self::VARIANT_SIZES[$column], $zeroDefault)),
+            )->execute();
+
+            if ($tookDefault && \count($nullable) !== \count(self::VARIANT_SIZES)) {
+                $given = $giveBack();
+            }
+        } catch (\Throwable $e) {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_VARIANT_SIZES_FAILED',
+                fallback: 'Alfa Commerce %1$s could not let the variants\' weight and sizes follow their product: %2$s. Install the package again; until then a variant made without a weight weighs 0.',
+                values:   [$this->packageVersion, $table . ' (' . $e->getMessage() . ')'],
+            );
+            Factory::getApplication()->enqueueMessage($message, 'error');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
+            $failed = true;
+        }
+
+        if (!$failed) {
+            self::maintenanceLog(
+                line: sprintf('Update to %s: %s holds %s with no default (as the product); %d variants of 0 for all four follow their product.', self::SCHEMA_VERSION, $table, implode(', ', $zeroDefault), $given),
+                priority: \Joomla\CMS\Log\Log::INFO,
+            );
+        }
+
+        if ($given > 0) {
+            Factory::getApplication()->enqueueMessage(
+                $this->installerText(
+                    key:      'COM_ALFA_INSTALL_ZERO_SIZES_RESET',
+                    fallback: 'Variants that follow their product\'s weight and sizes again: %d. Each held 0 for its weight, width, height and depth, the default of shops made before Alfa Commerce 2.0.0, so shipping by weight charged nothing for it; now it is charged as its product. A variant takes sizes of its own again in the product\'s Variants tab.',
+                    values:   [(string) $given],
+                ),
+                'message',
+            );
+        }
+
+        if ($tookDefault) {
+            $this->namePartialZeroSizes();
+        }
+    }
+
+    /**
+     * Name the products whose variants hold some of their weight, width, height and depth at 0 and others not, after
+     * {@see self::inheritVariantSizes()} gave back to the product the variants whose four were all 0 (a default of 0 on
+     * shops made before 2.0.0). Such a variant may have been set so by the merchant, so it is kept and said once, the
+     * products by id, the first twenty, with how many there are: the merchant opens each and clears a size meant to
+     * follow the product with its Same as the product button. Nothing is said when there is none, or when the table
+     * cannot be read.
      *
      * @return void
      *
@@ -2329,13 +2467,6 @@ class com_alfaInstallerScript extends InstallerScript
             $this->uncacheModules();
         }
 
-        // On update, the variants left with some of their weight and sizes 0 and others not are named: the update gave
-        // back to the product only the variants whose four were all 0 (2.3.0.sql).
-        if ($type === 'update')
-        {
-            $this->namePartialZeroSizes();
-        }
-
         // File integrity is verified online against the signed canonical checksums on the
         // CDN (single source of truth: IntegrityHelper::verifyAgainstOfficial), so there
         // is no local baseline to capture. The verdict is cached for 24h, though, and an
@@ -2419,6 +2550,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->createMissingTables();
         $this->addMissingColumns();
         $this->widenColumns();
+        $this->inheritVariantSizes();
         $this->keyDiscountUnits();
         $this->addMissingKeys();
         $this->keyPlaceColumns();

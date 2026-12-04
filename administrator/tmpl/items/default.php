@@ -204,6 +204,10 @@
                                 <?php echo LayoutHelper::render('item.labels', [
                                     'labels' => $item->label_chips ?? [],
                                 ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                <?php // Who sees it, only when not everyone does, read once for the page (ItemsModel::getItems()). ?>
+                                <?php echo LayoutHelper::render('audience.tag', [
+                                    'audience' => $item->audience ?? null,
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php echo !empty($item->categories)

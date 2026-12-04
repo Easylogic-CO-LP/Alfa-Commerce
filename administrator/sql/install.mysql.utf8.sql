@@ -1473,6 +1473,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   `page_section_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own',
   `ordering` int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order',
   `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own',
+  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows a section of its own (PageSectionPlacement): sections (with the sections under the product, after the page sections there), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), as a small block after the page sections placed there; a row that replaces a page section is shown in that section''s place and keeps sections',
   PRIMARY KEY (`id`),
   KEY `idx_item_ordering` (`item_id`, `ordering`),
   KEY `idx_page_section_id` (`page_section_id`)

@@ -182,6 +182,55 @@ final class CatalogAccessPolicy
     public const CATEGORIES_NOT_ASKED = 'none';
 
     /**
+     * A product, whose audience is its own list on each dimension, else its main category's
+     * ({@see self::audiences()}).
+     *
+     * @since  2.3.0
+     */
+    public const RECORD_ITEM = 'item';
+
+    /**
+     * A category, whose audience is its own lists only: categories do not inherit from their parents.
+     *
+     * @since  2.3.0
+     */
+    public const RECORD_CATEGORY = 'category';
+
+    /**
+     * The administrator lists' filter Who sees it: the records whose audience is everyone.
+     *
+     * @since  2.3.0
+     */
+    public const AUDIENCE_EVERYONE = 'everyone';
+
+    /**
+     * The administrator lists' filter Who sees it: the records only some customers or user groups see.
+     *
+     * @since  2.3.0
+     */
+    public const AUDIENCE_RESTRICTED = 'restricted';
+
+    /**
+     * The access lists of each kind of record, per dimension: the table, the column naming the record and the column
+     * naming whom it holds. A list names someone when it holds a row above 0 (an empty list keeps a sentinel row 0,
+     * `AlfaHelper::setAssocsToDb()`).
+     *
+     * @var array<string, array<string, array{0: string, 1: string, 2: string}>>
+     *
+     * @since  2.3.0
+     */
+    private const LISTS = [
+        self::RECORD_ITEM => [
+            'users' => ['#__alfa_items_users', 'item_id', 'user_id'],
+            'groups' => ['#__alfa_items_usergroups', 'item_id', 'usergroup_id'],
+        ],
+        self::RECORD_CATEGORY => [
+            'users' => ['#__alfa_categories_users', 'category_id', 'user_id'],
+            'groups' => ['#__alfa_categories_usergroups', 'category_id', 'usergroup_id'],
+        ],
+    ];
+
+    /**
      * @since  2.0.0
      */
     private readonly DatabaseInterface $db;
@@ -324,19 +373,20 @@ final class CatalogAccessPolicy
 
     /**
      * Who may see one product, as the rule decides it for this visitor, per dimension: the list that holds on it (the
-     * product's own where it names anyone, else its default category's), where that list comes from, and whether it
-     * admits the visitor, read with the very conditions the catalogue's queries ask ({@see self::itemDimensions()}).
-     * What a refusal is explained with (a page section's Try on a product), so the words never tell another rule than
-     * the one applied. The categories' states are not asked here ({@see self::canSeeItem()} asks them).
+     * product's own where it names anyone, else its default category's, {@see self::audiences()}), where that list
+     * comes from, and whether it admits the visitor, read with the very conditions the catalogue's queries ask
+     * ({@see self::itemDimensions()}). What a refusal is explained with (a page section's Try on a product), so the
+     * words never tell another rule than the one applied. The categories' states are not asked here
+     * ({@see self::canSeeItem()} asks them).
      *
-     *   own user groups Super Users, a guest     -> groups: item, [8], admits no; users: none, [], admits yes
+     *   own user groups Super Users, a guest     -> groups: own, [8], admits no; users: none, [], admits yes
      *   no lists of its own, its default
      *   category Wholesale for the group Trade   -> groups: category, [Trade], admits as the visitor holds Trade
      *
      * @param int $itemId The product.
      *
      * @return array{category: int, users: array{from: string, ids: list<int>, admits: bool}, groups: array{from: string, ids: list<int>, admits: bool}}|null
-     *         from is item, category or none; category is the default category, 0 for none. Null for a product that
+     *         from is own, category or none; category is the default category, 0 for none. Null for a product that
      *         does not exist.
      *
      * @since  2.3.0
@@ -365,19 +415,157 @@ final class CatalogAccessPolicy
             return null;
         }
 
-        $category = (int) $row->category;
-        $own = $this->audienceOf(id: $itemId, usersTable: '#__alfa_items_users', groupsTable: '#__alfa_items_usergroups', foreignKey: 'item_id');
-        $inherited = $this->audienceOfCategory($category);
-        $audience = ['category' => $category];
+        $lists = self::audiences(db: $this->db, record: self::RECORD_ITEM, ids: [$itemId])[$itemId];
+        $audience = ['category' => (int) $row->category];
 
         foreach (['users', 'groups'] as $dimension) {
-            $from = $own[$dimension] !== [] ? 'item' : ($inherited[$dimension] !== [] ? 'category' : 'none');
-            $ids = $from === 'item' ? $own[$dimension] : ($from === 'category' ? $inherited[$dimension] : []);
-            sort($ids);
-            $audience[$dimension] = ['from' => $from, 'ids' => array_values(array_unique($ids)), 'admits' => (bool) $row->{$dimension}];
+            $audience[$dimension] = $lists[$dimension] + ['admits' => (bool) $row->{$dimension}];
         }
 
         return $audience;
+    }
+
+    /**
+     * Whom each record's access lists hold, read for a whole page at once (one query): per dimension, the list that
+     * holds on the record and where it comes from. A product's own list holds on a dimension when it names anyone,
+     * else its main (default) category's, the rule the catalogue's queries apply ({@see self::itemDimensions()}); a
+     * category's own lists hold, categories inheriting nothing. What the administrator lists tag a record with, and
+     * what a page section's trial explains a refusal with.
+     *
+     *   product 149763, own user groups Super Users              -> groups: own, [8]; users: none, []
+     *   a product with no lists, its main category Clothes for
+     *   the group Wholesale (10)                                -> groups: category, [10], category 12
+     *   a product for everyone                                   -> both none
+     *
+     * @param DatabaseInterface $db The database.
+     * @param string $record {@see self::RECORD_ITEM} or {@see self::RECORD_CATEGORY}.
+     * @param int[] $ids The records.
+     *
+     * @return array<int, array{category: int, users: array{from: string, ids: list<int>}, groups: array{from: string, ids: list<int>}}>
+     *         By record; from is own, category or none, ids ascending; category is the main category a list comes
+     *         from, 0 when none does. Every record asked has an entry.
+     *
+     * @since  2.3.0
+     */
+    public static function audiences(DatabaseInterface $db, string $record, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        $none = ['from' => 'none', 'ids' => []];
+        $out = array_fill_keys($ids, ['category' => 0, 'users' => $none, 'groups' => $none]);
+
+        if ($ids === []) {
+            return $out;
+        }
+
+        $in = implode(',', $ids);
+        $parts = [];
+
+        foreach (self::LISTS[$record] as $dimension => [$table, $fk, $column]) {
+            $parts[] = 'SELECT p.' . $db->quoteName($fk) . ' AS ' . $db->quoteName('record') . ', 0 AS ' . $db->quoteName('category')
+                . ', ' . $db->quote('own') . ' AS ' . $db->quoteName('source') . ', ' . $db->quote($dimension) . ' AS ' . $db->quoteName('dimension')
+                . ', p.' . $db->quoteName($column) . ' AS ' . $db->quoteName('principal')
+                . ' FROM ' . $db->quoteName($table) . ' p'
+                . ' WHERE p.' . $db->quoteName($fk) . ' IN (' . $in . ') AND p.' . $db->quoteName($column) . ' > 0';
+        }
+
+        if ($record === self::RECORD_ITEM) {
+            foreach (self::LISTS[self::RECORD_CATEGORY] as $dimension => [$table, $fk, $column]) {
+                $parts[] = 'SELECT i.' . $db->quoteName('id') . ', i.' . $db->quoteName('id_category_default')
+                    . ', ' . $db->quote('category') . ', ' . $db->quote($dimension) . ', p.' . $db->quoteName($column)
+                    . ' FROM ' . $db->quoteName('#__alfa_items') . ' i'
+                    . ' INNER JOIN ' . $db->quoteName($table) . ' p ON p.' . $db->quoteName($fk) . ' = i.' . $db->quoteName('id_category_default')
+                    . ' WHERE i.' . $db->quoteName('id') . ' IN (' . $in . ') AND p.' . $db->quoteName($column) . ' > 0';
+            }
+        }
+
+        $found = [];
+
+        foreach ((array) $db->setQuery(implode(' UNION ALL ', $parts))->loadObjectList() as $row) {
+            $found[(int) $row->record][(string) $row->dimension][(string) $row->source][] = (int) $row->principal;
+
+            if ((string) $row->source === 'category') {
+                $found[(int) $row->record]['category'] = (int) $row->category;
+            }
+        }
+
+        foreach ($found as $id => $lists) {
+            foreach (['users', 'groups'] as $dimension) {
+                // The record's own list wins on a dimension when it names anyone; only then is the main category's read.
+                $from = isset($lists[$dimension]['own']) ? 'own' : (isset($lists[$dimension]['category']) ? 'category' : 'none');
+
+                if ($from === 'none') {
+                    continue;
+                }
+
+                $principals = array_values(array_unique($lists[$dimension][$from]));
+                sort($principals);
+                $out[$id][$dimension] = ['from' => $from, 'ids' => $principals];
+
+                if ($from === 'category') {
+                    $out[$id]['category'] = (int) ($lists['category'] ?? 0);
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The condition of the administrator lists' filter Who sees it, on the records under an alias: everyone (no list
+     * holds on either dimension), restricted (one does), or one user group (the list of user groups that holds names
+     * it). The same rule as {@see self::audiences()}, so the filter gives exactly the records the lists tag: a product
+     * with no lists of its own whose main category is for Wholesale is restricted, and found under Wholesale.
+     *
+     *   everyone      -> no product or category list names anyone, the main category's neither for a product
+     *   restricted    -> one does
+     *   8             -> the user groups that hold on it name group 8 (Super Users)
+     *
+     * @param DatabaseInterface $db The database.
+     * @param string $record {@see self::RECORD_ITEM} or {@see self::RECORD_CATEGORY}.
+     * @param string $alias The alias the records' table is joined under.
+     * @param string $value The filter's value: {@see self::AUDIENCE_EVERYONE}, {@see self::AUDIENCE_RESTRICTED} or a
+     *                      user group's id.
+     *
+     * @return string|null The condition; null when the value asks nothing.
+     *
+     * @since  2.3.0
+     */
+    public static function audienceCondition(DatabaseInterface $db, string $record, string $alias, string $value): ?string
+    {
+        $key = $db->quoteName($alias . '.id');
+        $main = $db->quoteName($alias . '.id_category_default');
+        $lists = self::LISTS[$record];
+        $inherits = $record === self::RECORD_ITEM;
+        // A list of the record (its own), or of its main category, holding anyone, or holding these principals.
+        $holds = static function (string $dimension, bool $own, ?int $principal = null) use ($db, $lists, $key, $main): string {
+            [$table, $fk, $column] = $own ? $lists[$dimension] : self::LISTS[self::RECORD_CATEGORY][$dimension];
+
+            return 'EXISTS (SELECT 1 FROM ' . $db->quoteName($table) . ' w WHERE w.' . $db->quoteName($fk) . ' = ' . ($own ? $key : $main)
+                . ' AND w.' . $db->quoteName($column) . ($principal === null ? ' > 0' : ' = ' . $principal) . ')';
+        };
+        $restricted = static fn (string $dimension): string => $inherits
+            ? '(' . $holds($dimension, true) . ' OR ' . $holds($dimension, false) . ')'
+            : $holds($dimension, true);
+        $either = '(' . $restricted('users') . ' OR ' . $restricted('groups') . ')';
+
+        if ($value === self::AUDIENCE_EVERYONE) {
+            return 'NOT ' . $either;
+        }
+
+        if ($value === self::AUDIENCE_RESTRICTED) {
+            return $either;
+        }
+
+        $group = ctype_digit($value) ? (int) $value : 0;
+
+        if ($group <= 0) {
+            return null;
+        }
+
+        return $inherits
+            ? '((' . $holds('groups', true) . ' AND ' . $holds('groups', true, $group) . ')'
+              . ' OR (NOT ' . $holds('groups', true) . ' AND ' . $holds('groups', false, $group) . '))'
+            : $holds('groups', true, $group);
     }
 
     /**

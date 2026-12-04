@@ -22,7 +22,8 @@
  *         fixtures.
  *   [KF4] ★ a page section: its form offers the key once saved; a save that sends another key saves it; one that sends
  *         none keeps the stored key, whatever the title becomes; another section's key is given -2 and the save says so.
- *   [KF5] the section's key is described in words; the words of an item field's key are gone from the language.
+ *   [KF5] the section's key is described in words, as a name to find the section by in its list and no link (the
+ *         product page does not use it, the owner's ruling of G43); the words of an item field's key are gone.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -347,10 +348,10 @@ try {
     // [KF5] The descriptions in words.
     $sectionDescription = Text::_('COM_ALFA_FORM_DESC_PAGESECTION_KEY');
     check(
-        '[KF5] the section\'s key is described in words, naming the link by number; the words of an item field\'s key are gone',
+        '[KF5] the section\'s key is described in words, naming no link; the words of an item field\'s key are gone',
         [
             $sectionDescription !== 'COM_ALFA_FORM_DESC_PAGESECTION_KEY',
-            str_contains($sectionDescription, '#section-12'),
+            !str_contains($sectionDescription, '#section-'),
             Text::_('COM_ALFA_FORM_DESC_ITEMFIELD_FIELD_NAME'),
             Text::_('COM_ALFA_ITEMFIELDS_FIELD_NAME'),
             Text::_('COM_ALFA_ITEMFIELD_NAME_REQUIRED'),
