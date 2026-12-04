@@ -1851,8 +1851,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders_statuses` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   -- Translatable field (name) lives ONLY in the per-language tables
   -- #__alfa_orders_statuses_<langtag>. No main-table copy.
-  `color` varchar(50) NOT NULL,
-  `bg_color` varchar(50) NOT NULL,
+  `color` varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it',
+  `bg_color` varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it',
   `stock_operation` tinyint(1) DEFAULT 1 COMMENT '0 removes from stock,\r\n1 keep in stock',
   `is_initial` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: brand-new-order status. Exactly one row should hold this; OrderstatusModel enforces single-row uniqueness.',
   `is_cancelled` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Multi-row family: cancellation states (Returned, Refunded, Cancelled, ...). Drives stock-release and refund logic.',
@@ -2438,10 +2438,10 @@ CREATE TABLE IF NOT EXISTS `#__alfa_payment_references` (
 CREATE TABLE IF NOT EXISTS `#__alfa_payments` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `type` varchar(50) NOT NULL DEFAULT 'standard',
-  `color` varchar(50) NOT NULL,
-  `bg_color` varchar(50) NOT NULL,
+  `color` varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it',
+  `bg_color` varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it',
   `params` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT ('{}'),
-  `show_on_product` tinyint(4) NOT NULL,
+  `show_on_product` tinyint(4) NOT NULL DEFAULT 1 COMMENT '1 = the product page lists it; 0 = not',
   -- THE METHOD'S FEE: a fixed amount and a percentage of the order total before
   -- the fee, summed, both 0 for none; read through fee_entry_mode and taxed with
   -- the rules #__alfa_payment_fee_taxes names. Charged on the order as a frozen
@@ -2627,10 +2627,10 @@ CREATE TABLE IF NOT EXISTS `#__alfa_places_tree` (
 CREATE TABLE IF NOT EXISTS `#__alfa_shipments` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `type` text NOT NULL,
-  `color` varchar(50) NOT NULL,
-  `bg_color` varchar(50) NOT NULL,
-  `params` longtext NOT NULL,
-  `show_on_product` tinyint(4) NOT NULL,
+  `color` varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it',
+  `bg_color` varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it',
+  `params` longtext NOT NULL DEFAULT ('{}'),
+  `show_on_product` tinyint(4) NOT NULL DEFAULT 1 COMMENT '1 = the product page lists it; 0 = not',
   `price_entry_mode` enum('tax_included','tax_excluded') NOT NULL DEFAULT 'tax_included' COMMENT 'What a price entered for this method means: tax_included (the customer pays it, the tax is inside) or tax_excluded (the tax is added on top). Set on each method; there is no shop default',
   `shipping_tax_mode` enum('fixed','proportional','highest') NOT NULL DEFAULT 'proportional' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed',
   -- Translatable fields (name, description) live ONLY in the per-language
