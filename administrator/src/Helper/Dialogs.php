@@ -25,13 +25,13 @@ use Throwable;
 final class Dialogs
 {
     /**
-     * The words the popup reads: its titles, its action and its two buttons.
+     * The words the popup reads: its titles, its action, its two buttons and its refusal of a number it cannot read.
      *
      * @var string[]
      *
      * @since  2.3.0
      */
-    public const STRINGS = ['COM_ALFA_DIALOG_CONFIRM_TITLE', 'COM_ALFA_DIALOG_CONFIRM_GO', 'COM_ALFA_DIALOG_ALERT_TITLE', 'JCANCEL', 'JCLOSE'];
+    public const STRINGS = ['COM_ALFA_DIALOG_CONFIRM_TITLE', 'COM_ALFA_DIALOG_CONFIRM_GO', 'COM_ALFA_DIALOG_ALERT_TITLE', 'COM_ALFA_DIALOG_PROMPT_NOT_NUMBER', 'COM_ALFA_DIALOG_PROMPT_NOT_NUMBER_ONE', 'JCANCEL', 'JCLOSE'];
 
     /**
      * The popup's words for the page's scripts. Every Alfa administrator page has them (the dispatcher asks it), so a

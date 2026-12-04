@@ -19,6 +19,9 @@
  *   [D5] the minified popup script is made from its source.
  *   [D6] a prompt can ask several things at once (the variants' bulk Set stock: a box per stock location), each box
  *        labelled above it, the answer each box's value by its key.
+ *   [D7] ★ a number box the browser cannot read is refused where it stands: it answers such a box as empty, so the
+ *        bulk Set stock passed that location over and said "at 1 location". The popup stays open (Set and Enter alike),
+ *        names the box by its label under the boxes, marks it and puts the cursor in it; the words are the page's.
  *
  * Reads files only: nothing is written.
  *
@@ -191,6 +194,25 @@ $check('[D6] each box labelled above it and tied to it, the answer each box\'s v
     str_contains($open, 'label.htmlFor = box.id;'),
     str_contains($open, ': (boxes[0][0] === null ? input.value : Object.fromEntries(boxes.map(([key, box]) => [key, box.value])));'),
 ], [true, true, true]);
+
+echo "\nD7 a number the browser cannot read\n";
+$check('[D7] ★ Set refuses a number box the browser could not read, before any answer, and the popup stays open', [
+    str_contains($open, "const bad = boxes.filter(([, box]) => box.type === 'number' && box.validity && box.validity.badInput);"),
+    (bool) preg_match("/go\.addEventListener\('click', \(\) => \{\s*if \(kind === 'prompt' && unreadable\(\)\) \{\s*return;\s*\}\s*answer = /", $open),
+    str_contains($open, "go.click();"),
+], [true, true, true]);
+$check('[D7] ★ it names the box by its label, marks it, and puts the cursor in it', [
+    str_contains($open, "boxes.push([field ? String(field.key) : null, box, field ? String(field.label) : '']);"),
+    str_contains($open, "text('COM_ALFA_DIALOG_PROMPT_NOT_NUMBER', 'Not a number: %s. Write it with digits and a point, for example 5 or 5.5.').replace('%s', named.join(', '))"),
+    str_contains($open, "box.classList.toggle('is-invalid', bad.some(([, other]) => other === box))"),
+    str_contains($open, 'bad[0][1].focus();'),
+], [true, true, true, true]);
+$dialogs = $read($admin . '/src/Helper/Dialogs.php');
+$check('[D7] the words are in the language file and every page\'s scripts have them', [
+    $english['COM_ALFA_DIALOG_PROMPT_NOT_NUMBER'] ?? '',
+    $english['COM_ALFA_DIALOG_PROMPT_NOT_NUMBER_ONE'] ?? '',
+    str_contains($dialogs, "'COM_ALFA_DIALOG_PROMPT_NOT_NUMBER', 'COM_ALFA_DIALOG_PROMPT_NOT_NUMBER_ONE'"),
+], ['Not a number: %s. Write it with digits and a point, for example 5 or 5.5.', 'Not a number. Write it with digits and a point, for example 5 or 5.5.', true]);
 
 echo "\nD5 built\n";
 $check('[D5] the minified popup has no heading in its body', [str_contains($read($media . '/js/admin/dialogs.min.js'), 'textHeader'), (bool) preg_match('/\(\s*"h4"|\(\s*\'h4\'/', $read($media . '/js/admin/dialogs.min.js'))], [true, false]);

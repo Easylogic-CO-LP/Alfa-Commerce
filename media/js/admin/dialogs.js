@@ -18,6 +18,9 @@
  *   fields   a prompt's boxes when it asks more than one thing, each {key, label}, labelled above its box, all of the
  *            prompt's type: [{key: '1', label: 'Default location'}, {key: '2', label: 'Store A'}] answers
  *            {1: '10', 2: ''} (a box left empty answers '').
+ *            A number box the browser cannot read (5,5 where it reads 5.5) is refused where it stands: the popup stays
+ *            open and names the box, "Not a number: Store A", since the browser answers such a box as empty and the
+ *            caller would take it for one left empty.
  *
  * An inline handler reaches it as any script does:
  *   onclick="Alfa.confirm('...').then(function (yes) { if (yes) { ... } }); return false;"
@@ -119,7 +122,8 @@
                 }
 
                 words.appendChild(box);
-                boxes.push([field ? String(field.key) : null, box]);
+                boxes.push([field ? String(field.key) : null, box, field ? String(field.label) : '']);
+                box.addEventListener('input', () => box.classList.remove('is-invalid'));
             });
 
             input = boxes[0][1];
@@ -171,8 +175,42 @@
 
         cancel.addEventListener('click', () => dialog.close());
 
+        // The number boxes the browser could not read, named under the boxes; the popup stays open.
+        const refusal = node('div', 'alert alert-danger mt-3 mb-0');
+
+        refusal.setAttribute('role', 'alert');
+        refusal.hidden = true;
+
+        if (kind === 'prompt') {
+            words.appendChild(refusal);
+        }
+
+        const unreadable = () => {
+            const bad = boxes.filter(([, box]) => box.type === 'number' && box.validity && box.validity.badInput);
+
+            boxes.forEach(([, box]) => box.classList.toggle('is-invalid', bad.some(([, other]) => other === box)));
+            refusal.hidden = bad.length === 0;
+
+            if (bad.length === 0) {
+                return false;
+            }
+
+            const named = bad.map(([, , label]) => label).filter((label) => label !== '');
+
+            refusal.textContent = named.length > 0
+                ? text('COM_ALFA_DIALOG_PROMPT_NOT_NUMBER', 'Not a number: %s. Write it with digits and a point, for example 5 or 5.5.').replace('%s', named.join(', '))
+                : text('COM_ALFA_DIALOG_PROMPT_NOT_NUMBER_ONE', 'Not a number. Write it with digits and a point, for example 5 or 5.5.');
+            bad[0][1].focus();
+
+            return true;
+        };
+
         if (go) {
             go.addEventListener('click', () => {
+                if (kind === 'prompt' && unreadable()) {
+                    return;
+                }
+
                 answer = kind !== 'prompt' ? true
                     : (boxes[0][0] === null ? input.value : Object.fromEntries(boxes.map(([key, box]) => [key, box.value])));
                 dialog.close();
