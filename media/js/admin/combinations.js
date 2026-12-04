@@ -1832,8 +1832,8 @@
     // A row's state as its published button draws it (Joomla's green check or grey cross, its tip naming what a click
     // does) over the field the row posts; the change is announced as a typed one is, so the form knows it.
     const setRowState = (row, published) => {
-        const field = row?.querySelector('[data-state-value]');
-        const button = row?.querySelector('[data-state-toggle]');
+        const field = row?.querySelector('[data-published-value]');
+        const button = row?.querySelector('[data-published-toggle]');
 
         if (!field || !button) {
             return;
@@ -1957,7 +1957,7 @@
         }
 
         // A variant's published button turns its state; the bulk menu sets the selected variants'.
-        const stateToggle = event.target.closest('[data-state-toggle]');
+        const stateToggle = event.target.closest('[data-published-toggle]');
 
         if (stateToggle) {
             setRowState(stateToggle.closest('tr'), stateToggle.getAttribute('aria-pressed') !== 'true');
