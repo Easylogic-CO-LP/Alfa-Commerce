@@ -32,8 +32,8 @@ use Joomla\Database\DatabaseInterface;
  * Every answer is read from the product's own row: its choice, its date, its own date and the days of its categories
  * are columns of it, and the shop's days and Counted from are the Options, so a list asks no query of its own for it.
  *
- * A product made before the day it was made began to be kept has no date and is new only when it chose to be or has a
- * date of its own. Every date is UTC, as it is stored, and the clock is the pricing engine's (ActiveDateCondition::now()).
+ * A product with no day stored to count from (no day it was made, and, counted from the day it was published, no
+ * publish-up date either) has no date, and is new only when it chose to be or has a date of its own. Every date is UTC, as it is stored, and the clock is the pricing engine's (ActiveDateCondition::now()).
  *
  * @since  2.3.0
  */
