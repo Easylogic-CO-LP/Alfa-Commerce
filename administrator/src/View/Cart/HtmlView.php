@@ -142,6 +142,13 @@ class HtmlView extends BaseHtmlView
     protected int $builderCartId = 0;
 
     /**
+     * @var bool Whether the operator may enter a custom price on this cart (CartTakeover::mayPriceCustomCart()): the
+     *           item window's quote says a line with no price waits for one, or has no price for this customer.
+     * @since  2.3.0
+     */
+    protected bool $builderCustomPrice = false;
+
+    /**
      * @var \Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot|null The priced,
      *                                                               settled reading the Items section renders its lines and totals from.
      * @since  2.0.0
@@ -358,6 +365,7 @@ class HtmlView extends BaseHtmlView
             throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_EDIT_DENIED'), 403);
         }
 
+        $this->builderCustomPrice = CartTakeover::mayPriceCustomCart(actor: $actor, cartId: $this->builderCartId);
         $lineId = (int) RequestScalar::int($input, 'line_id');
 
         // The return page reports an outcome; it configures nothing.

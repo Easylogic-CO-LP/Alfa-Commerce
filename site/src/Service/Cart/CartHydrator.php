@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
+use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\Service\Pricing\ChargeableQuantity;
@@ -359,6 +360,8 @@ final class CartHydrator
         $context = $this->terms(subject: $subject);
         $calculator = new PriceCalculator();
         $cartItems = [];
+        // Whether the operator may enter a custom price on this cart, read at the first line with no price.
+        $customPrice = null;
 
         foreach ($lines as $line) {
             $base = $byId[(int) $line->id_item] ?? null;
@@ -451,12 +454,15 @@ final class CartHydrator
 
             // A LINE WITH NO PRICE. No price row applies to its product at its quantity for this cart's terms,
             // and it carries no custom price: its price is null, its money is in no total, and placement refuses it by
-            // name. In the order builder it waits for its custom price; elsewhere the product lost its price, or the
-            // quantity is under the first one priced.
+            // name. On a cart the operator may price (an administrator-created one, with the right) it waits for its
+            // custom price; on a customer's cart taken over no custom price can be entered, so it has no price for this
+            // customer until a price row covers it; elsewhere the product lost its price, or the quantity is under the
+            // first one priced.
             if ($item->price === null) {
                 $cartItem->unavailable = true;
                 $cartItem->unavailable_reason = match (true) {
-                    $subject->isOperatorPlacement() => Text::_('COM_ALFA_CART_LINE_ENTER_PRICE'),
+                    $subject->isOperatorPlacement() => Text::_(($customPrice ??= CartTakeover::mayPriceCustomCart(actor: $subject->actor(), cartId: $cartId))
+                        ? 'COM_ALFA_CART_LINE_ENTER_PRICE' : 'COM_ALFA_CART_LINE_NO_PRICE_FOR_CUSTOMER'),
                     ($item->pricedFrom ?? null) !== null => Text::sprintf('COM_ALFA_CART_LINE_QUANTITY_NOT_PRICED', (int) $item->pricedFrom),
                     default => Text::_('COM_ALFA_CART_LINE_NOT_PRICED'),
                 };

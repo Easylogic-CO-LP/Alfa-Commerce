@@ -625,9 +625,10 @@ class CartController extends BaseController
         $this->guardRead();
 
         try {
+            $cartId = (int) RequestScalar::int($this->input, 'cart_id');
             $priced = Models::of($this->getModel('Cart'), CartModel::class)->priceLineConfig(
                 itemId: (int) RequestScalar::int($this->input, 'item_id'),
-                cartId: (int) RequestScalar::int($this->input, 'cart_id'),
+                cartId: $cartId,
                 lineId: (int) RequestScalar::int($this->input, 'line_id'),
                 // As typed: a box below 1 is refused by the quote, never quoted as 1.
                 quantity: (int) RequestScalar::int($this->input, 'quantity'),
@@ -639,10 +640,14 @@ class CartController extends BaseController
                 return;
             }
 
-            // A line with no price applying is quoted as waiting for its custom price: the layout reads null so.
+            // A line with no price applying is quoted as waiting for its custom price where one may be entered, else as
+            // having no price for this customer: the layout reads null so.
             $this->emit(['html' => LayoutHelper::render(
                 'cart.builder_quote',
-                ['price' => $priced->isPriced() ? $priced : null],
+                [
+                    'price' => $priced->isPriced() ? $priced : null,
+                    'customPrice' => CartTakeover::mayPriceCustomCart(actor: Factory::getApplication()->getIdentity() ?? new User(0), cartId: $cartId),
+                ],
                 null,
                 ['component' => 'com_alfa', 'client' => 1],
             )]);

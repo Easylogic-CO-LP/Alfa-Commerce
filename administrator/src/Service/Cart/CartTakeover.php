@@ -331,6 +331,26 @@ final class CartTakeover
     }
 
     /**
+     * May this operator enter a custom price on this cart, its source read from the cart itself: the one answer the
+     * custom price write (NamedCartEditor::setCustomPrice()), a line with no price and the item window's quote all
+     * take. False for a cart that does not exist.
+     *
+     *   an administrator-created cart, with Carts: Set custom prices   -> true: "Enter a custom price for this line."
+     *   a customer's cart, taken over                                 -> false: the line has no price for this customer
+     *
+     * @param User $actor The operator.
+     * @param int $cartId The cart.
+     *
+     * @since  2.3.0
+     */
+    public static function mayPriceCustomCart(User $actor, int $cartId): bool
+    {
+        $source = self::sourceOf($cartId);
+
+        return $source !== null && self::mayPriceCustom(actor: $actor, cartId: $cartId, source: $source);
+    }
+
+    /**
      * THE RECORD, WHATEVER THE CART'S SOURCE.
      *
      * record() returns TRUE without inserting when the cart is a builder cart,
