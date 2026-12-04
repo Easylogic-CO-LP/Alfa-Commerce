@@ -25,8 +25,7 @@
  *   [A5] the lists draw it and filter by it: the models apply the condition and read the tags once for the page, the
  *        templates draw the tag under the name, the filter forms hold Who sees it with its three choices and the
  *        user groups, the words are in the language file, the style (the users icon's too, no lock's) in the stylesheet
- *        and its minified copy; the
- *        trial's explanation reads the same lists.
+ *        and its minified copy; the trial's explanation reads the same lists.
  *
  * Builds its own catalogue in an SQLite database in memory: nothing is written anywhere else.
  *
