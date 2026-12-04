@@ -21,6 +21,10 @@
  *   [NP5] ★ the 2.3.0 notes say what the core changed with no premium plugin's name or codes, and no code asks
  *         Joomla whether a premium plugin is installed or enabled: every plugin a check names is Joomla's or ours.
  *
+ * The changelog travels in the package beside the manifest; Joomla's installer copies the files the manifest declares,
+ * the manifest and its installer script, and not the changelog. NP2's changelog and NP5's notes are therefore read in
+ * the repository, and on an installed site that has no copy of it they are left out with that reason, as NP3 is.
+ *
  * Nothing is run: the files are read.
  *
  *   php tests/admin/no-premium-names-suite.php
@@ -208,10 +212,19 @@ foreach (array_keys($shipped) as $path) {
     $kinds[strtolower(pathinfo($path, PATHINFO_EXTENSION))] = true;
 }
 
-$check('[NP2] among them the language files, PHP, JS, CSS and XML, the changelog and the installer script', [
+$check('[NP2] among them the language files, PHP, JS, CSS and XML, the manifest and the installer script', [
     isset($kinds['ini'], $kinds['php'], $kinds['js'], $kinds['css'], $kinds['xml']),
-    isset($shipped['changelog.xml'], $shipped['script.php'], $shipped['alfa.xml']),
+    isset($shipped['script.php'], $shipped['alfa.xml']),
 ], [true, true]);
+
+/** The changelog is the package's: an installed site holds it only where someone put a copy. */
+$noChangelog = $installed && !isset($shipped['changelog.xml']);
+
+if ($noChangelog) {
+    echo "  --    the changelog stays in the package, Joomla's installer does not copy it: it is read in the repository\n";
+} else {
+    $check('[NP2] and the changelog', isset($shipped['changelog.xml']), true);
+}
 $check('[NP2] ★ no shipped file names a premium plugin', $sweep($shipped), []);
 
 // NP3
@@ -286,16 +299,20 @@ foreach (PREMIUM_CODES as $code => $pattern) {
     }
 }
 
-$check('[NP5] the first notes are 2.3.0\'s', str_contains($current, '<version>2.3.0</version>'), true);
-$check('[NP5] ★ they name no premium plugin, nor its codes, its button or a premium plugin at all', [
-    $namesIn($current),
-    $notes,
-    preg_match('/premium plugin/i', $current),
-], [[], [], 0]);
-$check('[NP5] ★ they say what the core does: no button or window of its own on the editors, and a code it does not draw prints as typed', [
-    str_contains($current, 'Alfa Commerce puts no button or window of its own on the editors of the administrator'),
-    str_contains($current, 'prints as typed unless an installed extension draws it'),
-], [true, true]);
+if ($noChangelog) {
+    echo "  --    the 2.3.0 notes are the package's changelog, which this installed site has not: they are read in the repository\n";
+} else {
+    $check('[NP5] the first notes are 2.3.0\'s', str_contains($current, '<version>2.3.0</version>'), true);
+    $check('[NP5] ★ they name no premium plugin, nor its codes, its button or a premium plugin at all', [
+        $namesIn($current),
+        $notes,
+        preg_match('/premium plugin/i', $current),
+    ], [[], [], 0]);
+    $check('[NP5] ★ they say what the core does: no button or window of its own on the editors, and a code it does not draw prints as typed', [
+        str_contains($current, 'Alfa Commerce puts no button or window of its own on the editors of the administrator'),
+        str_contains($current, 'prints as typed unless an installed extension draws it'),
+    ], [true, true]);
+}
 
 // Every plugin the core's code names in a check of Joomla's (installed, enabled, its settings, its import), against
 // Joomla's own and the package's: plugins/<group>/<element>/ among the shipped files, and the component itself.
