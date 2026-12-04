@@ -54,6 +54,10 @@
 
 	// Compute thumbnail preview
 	$thumbnailHtml = $preview((string) ($media->thumbnail ?? ''), 'media-thumbnail-img');
+
+	// The card's type in the administrator's language (MediaHelper::TYPES): a picture from an address elsewhere is a
+	// Link, every other one (a file of the site's, an older one stored with no type) a Picture.
+	$typeName = Text::_($type === 'url' ? 'COM_ALFA_MEDIA_TYPE_URL' : 'COM_ALFA_MEDIA_TYPE_IMAGE');
 ?>
 
 <div class="media-card"
@@ -67,7 +71,7 @@
     <!-- Header: type tag + action buttons -->
     <div class="media-header">
         <div class="media-type-tag <?= $type; ?>">
-            <span class="badge <?= $type === 'url' ? 'text-bg-danger' : 'text-bg-secondary'; ?>"><?= strtoupper($type); ?></span>
+            <span class="badge <?= $type === 'url' ? 'text-bg-danger' : 'text-bg-secondary'; ?>"><?= htmlspecialchars($typeName, ENT_QUOTES, 'UTF-8'); ?></span>
         </div>
 
         <div class="media-actions">
@@ -138,6 +142,7 @@
                    name="jform[media][<?= $mediaId; ?>][source]"
                    value="<?= $source; ?>"
                    class="form-control media-source-input"
+                   title="<?= $source; ?>"
                    placeholder="<?= Text::_('COM_ALFA_MEDIA_PATH_INPUT_PLACEHOLDER'); ?>"
 				<?= $type !== 'url' ? 'readonly' : ''; ?>>
         </div>
