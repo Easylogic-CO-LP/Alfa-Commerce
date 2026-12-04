@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 
 //use \Joomla\CMS\Object\CMSObject;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use DateTimeZone;
 use Exception;
@@ -647,13 +648,17 @@ class AlfaHelper
             }
         }
 
-        $paramsFile = JPATH_ROOT . '/plugins/' . $pluginGroup . '/' . $pluginName . '/params/params.xml';
+        // The type is posted with the form: only a plugin of the group, by its folder, names a file to load and
+        // language strings to read ({@see self::pluginFolder()}). Any other type gets no settings of a plugin.
+        $folder = self::pluginFolder(group: $pluginGroup, element: (string) $pluginName);
 
-        self::loadPluginLanguage(group: $pluginGroup, element: $pluginName);
+        if ($folder !== null) {
+            self::loadPluginLanguage(group: $pluginGroup, element: (string) $pluginName);
 
-        if (file_exists($paramsFile)) {
-            // Load the XML file into the form.
-            $form->loadFile($paramsFile, false);
+            if (is_file($folder . '/params/params.xml')) {
+                // Load the XML file into the form.
+                $form->loadFile($folder . '/params/params.xml', false);
+            }
         }
 
         // The plugin's group: paymentsparams, shipmentsparams, ...
@@ -675,6 +680,9 @@ class AlfaHelper
      * installed copy WINS over the one still sitting in the plugin folder; keep
      * that in mind when editing strings, or the edit renders nowhere.
      *
+     * The group and the element make a file name and a folder: names that are
+     * not a plugin's ({@see PluginId}: no path, no dot) load nothing.
+     *
      * @param string $group The plugin group, e.g. 'alfa-shipments'.
      * @param string $element The plugin element, e.g. 'standard'.
      *
@@ -684,11 +692,46 @@ class AlfaHelper
      */
     public static function loadPluginLanguage(string $group, string $element): bool
     {
+        try {
+            PluginId::from($group, $element);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
         $language = Factory::getApplication()->getLanguage();
         $file = 'plg_' . $group . '_' . $element;
 
         return $language->load($file, JPATH_ADMINISTRATOR)
             || $language->load($file, JPATH_PLUGINS . '/' . $group . '/' . $element);
+    }
+
+    /**
+     * A plugin's folder, plugins/<group>/<element>, when both are a plugin's names ({@see PluginId}: no path, no dot)
+     * and the folder is there; null otherwise. A plugin type posted with a form or kept on a record is checked here
+     * before it names a file.
+     *
+     *   alfa-payments, standard        -> /path/to/site/plugins/alfa-payments/standard
+     *   alfa-payments, ../../../tmp    -> null
+     *   alfa-payments, nosuchplugin    -> null
+     *
+     * @param string $group The plugin group, e.g. 'alfa-payments'.
+     * @param string $element The plugin element, e.g. 'standard'.
+     *
+     * @return string|null The folder; null when there is no such plugin.
+     *
+     * @since  2.3.0
+     */
+    public static function pluginFolder(string $group, string $element): ?string
+    {
+        try {
+            $id = PluginId::from($group, $element);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+
+        $folder = JPATH_ROOT . '/plugins/' . $id->group . '/' . $id->element;
+
+        return is_dir($folder) ? $folder : null;
     }
 
     /**

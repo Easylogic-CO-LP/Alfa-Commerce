@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 
 defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Joomla\CMS\Factory;
@@ -83,9 +84,15 @@ final class DocumentRenderer
         // document's language lacks, or every string of a language Alfa
         // Commerce has no translation for, stays as the request holds it: the
         // request's own language's once the request has loaded Alfa's
-        // strings, else English's, which Joomla loads first.
+        // strings, else English's, which Joomla loads first. A language that
+        // is not an installed administrator language is never loaded
+        // (InstalledLanguage::tag()): the labels stay as the request holds them.
         $lang = Factory::getApplication()->getLanguage();
-        $lang->load('com_alfa', JPATH_ADMINISTRATOR, (string) $document->language, true);
+        $documentTag = InstalledLanguage::tag(tag: (string) $document->language);
+
+        if ($documentTag !== null) {
+            $lang->load('com_alfa', JPATH_ADMINISTRATOR, $documentTag, true);
+        }
 
         $series = self::loadSeries(db: $db, seriesId: (int) $document->id_series);
         $layoutId = self::layoutId(document: $document, series: $series);
@@ -148,7 +155,8 @@ final class DocumentRenderer
      *
      * Read from Joomla's own file of the document's language in the administrator (joomla.ini, its DECIMALS_SEPARATOR
      * and THOUSANDS_SEPARATOR), apart from the request's language, once per language and request; English's when that
-     * language has no administrator joomla.ini of its own that names both. The labels come from another file, Alfa
+     * language has no administrator joomla.ini of its own that names both, or is not an installed administrator language
+     * ({@see InstalledLanguage::tag()}), which is never loaded. The labels come from another file, Alfa
      * Commerce's own (com_alfa.ini) of that language, and where it is missing or lacks a string the label stays as the
      * request holds it ({@see self::render()}): so a language that Joomla's administrator has and Alfa Commerce's
      * translations do not prints the request's labels with that language's separators (a French document printed from
@@ -168,7 +176,7 @@ final class DocumentRenderer
             return self::separatorsOf(language: Factory::getApplication()->getLanguage());
         }
 
-        $tag = (string) ($document->language ?? '');
+        $tag = InstalledLanguage::tag(tag: (string) ($document->language ?? '')) ?? 'en-GB';
 
         if (!isset(self::$separators[$tag])) {
             self::$separators[$tag] = self::separatorsOf(language: NotificationText::own(tag: $tag));
