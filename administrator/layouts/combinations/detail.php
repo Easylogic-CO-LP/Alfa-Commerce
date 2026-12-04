@@ -75,17 +75,13 @@ foreach ($textFields as $descriptor) {
 $galleryForm = $displayData['galleryForm'] ?? null;
 
 // Split the scalar overrides into the SAME captioned groups the main product
-// uses (Dimensions vs everything-stock), so Logistics reads identically.
-$dimensionNames = ['weight', 'width', 'height', 'depth'];
+// uses (Dimensions vs everything-stock), so Logistics reads identically. A
+// virtual product ships nothing: its descriptors hold no dimensions at all
+// (getCombinationOverrideDescriptors(virtual: true)), so none is drawn here or
+// counted in the tab badges below, and the persist loop leaves the columns
+// alone, as it skips keys the editor never posted.
 $stockOverrides = [];
 $dimensionOverrides = [];
-
-// A virtual product ships nothing, so its variants have no dimensions to
-// override. Decided HERE rather than with a showon rule: this popup emits raw
-// HTML and deliberately ignores showon (core showon.js crashes on missing
-// targets). Not rendering them also leaves the columns alone on save; the
-// persist loop skips keys the editor never posted.
-$itemIsVirtual = !empty($displayData['item']->is_virtual);
 
 // The variant's own discount rules switch sits with its prices, as the product's does, not among the stock overrides.
 $rulesDescriptor = null;
@@ -97,11 +93,7 @@ foreach ($scalarFields as $descriptor) {
         continue;
     }
 
-    if (in_array($descriptor->name, $dimensionNames, true)) {
-        if ($itemIsVirtual) {
-            continue;
-        }
-
+    if (in_array($descriptor->name, \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::COMBINATION_DIMENSION_FIELDS, true)) {
         $dimensionOverrides[] = $descriptor;
     } else {
         $stockOverrides[] = $descriptor;
