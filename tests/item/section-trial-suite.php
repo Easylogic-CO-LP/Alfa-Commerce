@@ -393,8 +393,21 @@ namespace {
 
     // [ST8] The task and the page, read as text.
     $controller = $read['PagesectionController'];
-    $trialTask = substr($controller, (int) strpos($controller, 'public function trial()'));
-    is_same('[ST8] ★ the task filters the posted section as a save does, then the texts per language, under its token and the section rights', [
+    // A method found by its name, from its declaration to the next one: a method renamed or gone is a failure here,
+    // never the whole file read in its place (which other methods could make pass).
+    $declared = '~\n    (?:(?:public|protected|private|static|final|abstract) )*function ';
+    $methodBody = static function (string $source, string $name) use ($declared): ?string {
+        if (preg_match($declared . preg_quote($name, '~') . '\(~', $source, $found, PREG_OFFSET_CAPTURE) !== 1) {
+            return null;
+        }
+
+        $start = $found[0][1];
+        $next = preg_match($declared . '~', $source, $match, PREG_OFFSET_CAPTURE, $start + \strlen($found[0][0])) === 1 ? $match[0][1] : \strlen($source);
+
+        return substr($source, $start, $next - $start);
+    };
+    $trialTask = $methodBody($controller, 'trial');
+    is_same('[ST8] ★ the task filters the posted section as a save does, then the texts per language, under its token and the section rights', $trialTask === null ? 'trial(): not found' : [
         str_contains($trialTask, 'MultilingualHelper::mergeValidatedFormData((array) $form->filter($posted), $posted, $form)'),
         str_contains($trialTask, "\$this->requireToken('post', postOnly: true);"),
         str_contains($trialTask, "AlfaHelper::can(section: 'pagesections', action: 'edit')"),
@@ -470,9 +483,9 @@ namespace {
     $trialSource = (string) @file_get_contents(\dirname(__DIR__, 2) . '/administrator/src/Service/Catalog/SectionTrial.php') ?: (string) @file_get_contents($docroot . '/administrator/components/com_alfa/src/Service/Catalog/SectionTrial.php');
     $trialScript = (string) @file_get_contents(\dirname(__DIR__, 2) . '/media/js/admin/section-trial.js') ?: (string) @file_get_contents($docroot . '/media/com_alfa/js/admin/section-trial.js');
     is_same('[ST10] ★ the task reads the popup\'s Language (the editor tab open when it was opened, chosen at first), the section and the page in it; the answer names it on a line of its own', [
-        str_contains($trialTask, "\$language = SectionTrial::language(posted: (string) (\$posted['trial_language'] ?? ''));"),
-        str_contains($trialTask, 'SectionTrial::sectionOf(data: $data, language: $language)'),
-        str_contains($trialTask, 'visitorName: $visitorName, language: $language)'),
+        str_contains($trialTask ?? '', "\$language = SectionTrial::language(posted: (string) (\$posted['trial_language'] ?? ''));"),
+        str_contains($trialTask ?? '', 'SectionTrial::sectionOf(data: $data, language: $language)'),
+        str_contains($trialTask ?? '', 'visitorName: $visitorName, language: $language)'),
         str_contains($formSource, 'name="trial_language"'),
         str_contains($answerLayout, "Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_WHO', \$esc(\$displayData['product']), \$esc(\$displayData['visitor']))"),
         str_contains($answerLayout, "Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_LANGUAGE_IS', \$esc(\$displayData['language']))"),
