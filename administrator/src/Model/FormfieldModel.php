@@ -19,12 +19,15 @@ use Alfa\Component\Alfa\Administrator\Helper\FreeName;
 use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\SchemaChange;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
-use Exception;
 use Joomla\CMS\Event\Model;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
@@ -74,7 +77,8 @@ class FormfieldModel extends AlfaAdminModel
      *   BeforeSave / AfterSave bracket fires only for saves that actually reach the
      *   table; those aborts also happen before any #__alfa_user_info DDL.
      * - delete() always routes through parent::delete(), so the contract's delete
-     *   bracket fires on every batch; the forensic column-drop pass runs after it.
+     *   bracket fires on every batch; the columns are removed after it, inside the
+     *   same transaction's reach (see delete()).
      */
 
     /**
@@ -653,12 +657,27 @@ class FormfieldModel extends AlfaAdminModel
     }
 
     /**
-     * Delete the selected form fields, dropping their backing columns from the
-     * #__alfa_user_info table and removing their per-language translation rows.
+     * Delete the selected checkout fields, all or nothing: their rows, their visibility and their texts in every
+     * language, and their columns in the customers' details (#__alfa_user_info).
      *
-     * @param array &$pks The ids of the fields to delete.
+     * A column holding a value of a placed order's address is kept, its field deleted, and a notice names it: the
+     * orders keep what was typed. A column already missing is not removed again.
      *
-     * @return bool True when the fields were deleted, false when the deletion was refused or failed.
+     * The rows are deleted in a transaction, and the columns are removed on a connection of their own
+     * ({@see SchemaChange::apart()}): MySQL commits a transaction before a schema change on the same connection, so a
+     * column removed there committed the rows first, and a removal that then failed left the field deleted and its
+     * column behind. Now a removal that fails rolls the rows back, and the refusal says why in plain words: the fields
+     * and their columns are as they were. The customers' details are read before the transaction, so that the removal
+     * never waits for it. Only the fields Joomla's delete deleted have their columns removed: a field it left out (no
+     * permission on it) keeps its column.
+     *
+     * Called inside a transaction already open, a field whose column would be removed is refused: no rollback of that
+     * transaction could put the column back.
+     *
+     * @param array &$pks The ids of the fields to delete; on return, those deleted (none when refused).
+     *
+     * @return bool True when the fields were deleted, false when the deletion was refused or failed (the model's error
+     *              says why).
      *
      * @since  1.0.0
      */
@@ -679,67 +698,123 @@ class FormfieldModel extends AlfaAdminModel
             return false;
         }
 
-        $db = $this->getDatabase();
-        $fieldNames = self::getFieldNames($pks);
+        $db = $this->alfaDriver();
+        $names = $this->fieldNamesById(pks: $pks);
+        $present = array_values(array_intersect($names, array_keys($db->getTableColumns($this->orderUserInfoTableName))));
+        $kept = $this->columnsOfPlacedOrders(columns: $present);
+        $outer = TransactionState::isOpen($db);
 
-        // FORENSIC GUARD: a field column holding data referenced by placed
-        // orders is part of the historical record: the field row goes, the
-        // COLUMN stays (dormant, recoverable); only truly unused columns
-        // are dropped. Orders reference user_info rows by id, so the check
-        // is: any non-empty value on a row an order points at.
-        $droppable = [];
-        $preserved = [];
-
-        foreach ($fieldNames as $columnName) {
-            $inOrders = (int) $db->setQuery(
-                'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_user_info') . ' AS ui'
-                . ' WHERE TRIM(COALESCE(ui.' . $db->quoteName($columnName) . ", '')) != ''"
-                . ' AND EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_orders') . ' AS o'
-                . ' WHERE o.' . $db->quoteName('id_address_delivery') . ' = ui.' . $db->quoteName('id')
-                . ' OR o.' . $db->quoteName('id_address_invoice') . ' = ui.' . $db->quoteName('id') . ')',
-            )->loadResult();
-
-            if ($inOrders > 0) {
-                $preserved[] = $columnName;
-            } else {
-                $droppable[] = $columnName;
-            }
+        if ($outer && array_diff($present, $kept) !== []) {
+            return $this->refuseDelete(pks: $pks, sentence: Text::sprintf('COM_ALFA_FORMFIELD_DELETE_IN_TRANSACTION', implode(', ', array_diff($present, $kept))));
         }
 
-        // The rows, ACL, checked-out state and content events belong to the
-        // standard pipeline.
-        if (!parent::delete($pks)) {
+        // Every delete veto, Alfa's and Joomla's, before the transaction: no plugin code runs inside it.
+        if (!$this->alfaAskBeforeDelete(pks: $pks)) {
+            $pks = [];
+
             return false;
         }
 
-        // Visibility pivots of the deleted fields.
-        foreach (['#__alfa_form_fields_usergroups', '#__alfa_form_fields_users'] as $pivotTable) {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName($pivotTable))
-                    ->whereIn($db->quoteName('field_id'), $pks),
-            )->execute();
+        $removing = [];
+        $removed = false;
+        $db->transactionStart(true);
+
+        try {
+            // The rows, ACL, checked-out state and content events belong to the standard pipeline, its after-events
+            // heard once the transaction commits. It leaves out of $pks a field the user may not delete.
+            $this->alfaDeleteAsked = true;
+
+            if (!parent::delete($pks)) {
+                TransactionState::rollBackLevel(db: $db);
+                $pks = [];
+
+                return false;
+            }
+
+            $pks = array_values(array_map('intval', (array) $pks));
+
+            if ($pks !== []) {
+                // Visibility pivots of the deleted fields.
+                foreach (['#__alfa_form_fields_usergroups', '#__alfa_form_fields_users'] as $pivotTable) {
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->delete($db->quoteName($pivotTable))
+                            ->whereIn($db->quoteName('field_id'), $pks),
+                    )->execute();
+                }
+
+                // MULTILINGUAL: remove the per-language rows for the deleted fields.
+                MultilingualHelper::deleteMultilingualData(
+                    ids:               $pks,
+                    primaryColumnName: 'id_formfield',
+                    tableName:         '#__alfa_form_fields',
+                );
+            }
+
+            $removing = array_values(array_diff(
+                array_intersect(array_values(array_intersect_key($names, array_flip($pks))), $present),
+                $kept,
+            ));
+
+            if ($removing !== []) {
+                SchemaChange::apart(
+                    statement: 'ALTER TABLE ' . $db->quoteName($this->orderUserInfoTableName) . ' '
+                        . implode(', ', array_map(static fn (string $column): string => 'DROP COLUMN ' . $db->quoteName($column), $removing)),
+                );
+                $removed = true;
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            if (TransactionState::rollBackLevel(db: $db, failure: $e) && $outer) {
+                // The caller's transaction ended with ours: its work is gone too, and it hears the failure itself.
+                throw $e;
+            }
+
+            $reason = MysqlError::number($e) === 1205
+                ? Text::sprintf('COM_ALFA_FORMFIELD_DELETE_TABLE_BUSY', SchemaChange::LOCK_WAIT)
+                : ErrorText::of($e);
+
+            if ($removed) {
+                $sentence = Text::sprintf('COM_ALFA_FORMFIELD_DELETE_NOT_COMMITTED', implode(', ', $removing), $reason);
+            } elseif ($removing !== []) {
+                $sentence = Text::plural('COM_ALFA_FORMFIELD_DELETE_COLUMNS_FAILED', \count($removing), implode(', ', $removing), $reason);
+            } else {
+                $sentence = Text::sprintf('COM_ALFA_FORMFIELD_DELETE_FAILED', $reason);
+            }
+
+            return $this->refuseDelete(pks: $pks, sentence: $sentence);
         }
 
-        // MULTILINGUAL: remove the per-language rows for the deleted fields.
-        MultilingualHelper::deleteMultilingualData(
-            ids:               $pks,
-            primaryColumnName: 'id_formfield',
-            tableName:         '#__alfa_form_fields',
-        );
+        $keptOfDeleted = array_values(array_intersect($kept, array_values(array_intersect_key($names, array_flip($pks)))));
 
-        if ($droppable) {
-            self::dropUserInfoColumns($droppable);
-        }
-
-        if ($preserved) {
+        if ($keptOfDeleted !== []) {
             Factory::getApplication()->enqueueMessage(
-                Text::sprintf('COM_ALFA_FORMFIELD_COLUMNS_PRESERVED', implode(', ', $preserved)),
+                Text::sprintf('COM_ALFA_FORMFIELD_COLUMNS_PRESERVED', implode(', ', $keptOfDeleted)),
                 'notice',
             );
         }
 
         return true;
+    }
+
+    /**
+     * A delete refused with its sentence: the model's error, which the back office prints and the REST API answers
+     * with 409; nothing was deleted.
+     *
+     * @param array &$pks The ids asked for, emptied.
+     * @param string $sentence The refusal, as text.
+     *
+     * @return bool False.
+     *
+     * @since  2.3.0
+     */
+    private function refuseDelete(array &$pks, string $sentence): bool
+    {
+        $pks = [];
+        $this->setError(new DeleteRefusedException(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8'), $sentence));
+
+        return false;
     }
 
     /**
@@ -1108,54 +1183,59 @@ class FormfieldModel extends AlfaAdminModel
         return !empty($columns[$field]) ? $columns[$field] : null;
     }
 
-    protected function getFieldNames($pks)
+    /**
+     * The fields' names, which are their columns in the customers' details.
+     *
+     * @param list<int> $pks The fields.
+     *
+     * @return array<int, string> Field id => its name, for the fields found.
+     *
+     * @since  2.3.0
+     */
+    private function fieldNamesById(array $pks): array
     {
         $db = $this->getDatabase();
-        $query = $db->getQuery(true);
 
-        $query
-            ->select($db->quoteName('field_name'))
-            ->from($db->quoteName('#__alfa_form_fields'))
-            ->whereIn($db->quoteName('id'), $pks);
-        $db->setQuery($query);
-
-        return $db->loadColumn();
+        return array_map('strval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'field_name']))
+                ->from($db->quoteName('#__alfa_form_fields'))
+                ->whereIn($db->quoteName('id'), $pks),
+        )->loadAssocList('id', 'field_name') ?: []);
     }
 
     /**
-     * Drop the given columns from the #__alfa_user_info table in a single
-     * ALTER TABLE statement. Errors are caught and surfaced as messages.
+     * FORENSIC GUARD: the columns holding a value of a placed order's address. They are part of the orders' record:
+     * their field may go, the column stays (dormant, recoverable); only the others are removed. Orders name their
+     * addresses by their row in the customers' details, so a column is kept when any row an order names holds a value
+     * in it.
      *
-     * @param array $columnNames Column names to drop.
+     * @param list<string> $columns Columns of the customers' details.
      *
-     * @return void
+     * @return list<string> Those of them to keep.
      *
-     * @since  1.0.0
+     * @since  2.3.0
      */
-    protected function dropUserInfoColumns($columnNames = [])
+    private function columnsOfPlacedOrders(array $columns): array
     {
-        if (empty($columnNames)) {
-            return;
-        }
-
         $db = $this->getDatabase();
-        $query = $db->getQuery(true);
+        $kept = [];
 
-        $query = 'ALTER TABLE ' . $db->quoteName($this->orderUserInfoTableName) . ' ';
-        $query .= 'DROP COLUMN ' . $db->quoteName($columnNames[0]);
-        unset($columnNames[0]);
+        foreach ($columns as $column) {
+            $inOrders = (int) $db->setQuery(
+                'SELECT COUNT(*) FROM ' . $db->quoteName($this->orderUserInfoTableName) . ' AS ui'
+                . ' WHERE TRIM(COALESCE(ui.' . $db->quoteName($column) . ", '')) != ''"
+                . ' AND EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_orders') . ' AS o'
+                . ' WHERE o.' . $db->quoteName('id_address_delivery') . ' = ui.' . $db->quoteName('id')
+                . ' OR o.' . $db->quoteName('id_address_invoice') . ' = ui.' . $db->quoteName('id') . ')',
+            )->loadResult();
 
-        foreach ($columnNames as $columnName) {
-            $query .= ', DROP COLUMN ' . $db->quoteName($columnName);
+            if ($inOrders > 0) {
+                $kept[] = $column;
+            }
         }
-        $query .= ';';
 
-        try {
-            $db->setQuery($query);
-            $db->execute();
-        } catch (Exception $e) {
-            Factory::getApplication()->enqueueMessage(ErrorText::of($e), 'error');
-        }
+        return $kept;
     }
 
     // Gets the IDs and names of all available form fields.
