@@ -59,6 +59,7 @@ use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
+use Joomla\CMS\Menu\AbstractMenu;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Router\Router;
 use Joomla\CMS\Router\SiteRouter;
@@ -259,8 +260,26 @@ if ($siteApp->getLanguage() === null) {
 $siteRouter = $container->get(SiteRouter::class);
 $sef = (bool) $app->get('sef');
 
+/**
+ * Each build and each read is a request of its own, and a request starts with no active menu item. Joomla's raw route
+ * parse, which runs after the search engine friendly one on every read, makes the home menu item active when an
+ * address names another component (component/alfa/...), and its Nomenu rule reads a component/ address only while none
+ * is active: in one process the second read found the first one's active item, left item/<alias> unread and answered
+ * Page not found (Router.php:166), which no storefront request does. A build prefers an active item of the shop's own
+ * as well. The router's menu is cleared before each.
+ */
+$routerMenu = (new ReflectionProperty(SiteRouter::class, 'menu'))->getValue($siteRouter);
+$activeItem = new ReflectionProperty(AbstractMenu::class, 'active');
+$newRequest = static function () use ($routerMenu, $activeItem): void {
+    $activeItem->setValue($routerMenu, 0);
+};
+
 /** A link as System - SEF routes it on the storefront. */
-$route = static fn (string $uri): string => Route::link(client: 'site', url: $uri, xhtml: false);
+$route = static function (string $uri) use ($newRequest): string {
+    $newRequest();
+
+    return Route::link(client: 'site', url: $uri, xhtml: false);
+};
 
 /**
  * What the site's router reads from an address: its query, with the query of the menu item it lands on, as the
@@ -268,11 +287,12 @@ $route = static fn (string $uri): string => Route::link(client: 'site', url: $ur
  * host, as every request has them; the scheme is https, as on a site that serves its pages only over https (Force
  * HTTPS: Entire Site), where Joomla's router sends any other request to its https copy before reading it. A bare path
  * has no scheme, so on such a site the router answered it with a redirect to https:// with no host, which ends the
- * process.
+ * process. It reads as a new request ($newRequest).
  *
  * @return array<string, mixed>
  */
-$read = static function (string $address) use ($siteRouter, $siteApp): array {
+$read = static function (string $address) use ($siteRouter, $siteApp, $newRequest): array {
+    $newRequest();
     $uri = new Uri($address);
 
     if ($uri->getHost() === null) {
@@ -298,6 +318,15 @@ $names = static function (array $vars): array {
     ];
 };
 
+/** The record an address names, read as the storefront reads it; an address the router does not read is named with its answer. */
+$opens = static function (string $address) use ($read, $names): array {
+    try {
+        return $names($read($address));
+    } catch (Throwable $e) {
+        return [$address, $e::class . ': ' . $e->getMessage()];
+    }
+};
+
 $views = ['Items' => 'item', 'Categories' => 'items', 'Manufacturers' => 'manufacturer'];
 
 foreach ($views as $viewName => $siteView) {
@@ -315,7 +344,7 @@ foreach ($views as $viewName => $siteView) {
 
         foreach ($rows as $row) {
             $address = $route($row['uri']);
-            $got[$row['id']] = [$sef ? !str_contains($address, 'option=com_alfa') : true, $names($read($address))];
+            $got[$row['id']] = [$sef ? !str_contains($address, 'option=com_alfa') : true, $opens($address)];
             $want[$row['id']] = [true, ['com_alfa', $siteView, $row['id']]];
         }
 
@@ -364,7 +393,7 @@ try {
             $again = array_column($modalRows('Items')['rows'], 'uri', 'id');
             $check('[LL3] ★ the product\'s link is the same, drawn again by its tab', $again[$itemId] ?? null, $product['uri']);
             $check('[LL3] ★ routed again, its address carries the new alias' . ($sef ? '' : ' (skipped: the site has search engine friendly addresses off)'), $sef ? [$after !== $before, str_contains($after, $suffix)] : [true, true], [true, true]);
-            $check('[LL3] ★ and the site\'s router still reads it as the same product', $names($read($after)), ['com_alfa', 'item', $itemId]);
+            $check('[LL3] ★ and the site\'s router still reads it as the same product', $opens($after), ['com_alfa', 'item', $itemId]);
         } finally {
             $db->transactionRollback();
             $forget($itemId);
