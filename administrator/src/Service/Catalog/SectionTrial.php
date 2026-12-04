@@ -294,7 +294,7 @@ final class SectionTrial
             $reasons[] = match ($dimension . ' ' . $list['from']) {
                 'groups category' => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS', $categoryName, $names, $visitorName),
                 'users category' => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CATEGORY_USERS', $categoryName, $names, $visitorName),
-                'groups item' => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_OWN_GROUPS', $names, $visitorName),
+                'groups own' => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_OWN_GROUPS', $names, $visitorName),
                 default => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_OWN_USERS', $names, $visitorName),
             };
         }

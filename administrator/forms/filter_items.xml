@@ -27,6 +27,18 @@
             <option value="0">COM_ALFA_FEATURED_NO</option>
         </field>
 
+        <!-- Who sees it: everyone, only some customers or user groups, or one user group, by the catalogue's own rule
+             (CatalogAccessPolicy::audienceCondition()), the very lists the tag under each name names. -->
+        <field name="audience"
+               type="usergrouplist"
+               label="COM_ALFA_FILTER_AUDIENCE"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_AUDIENCE_ANY</option>
+            <option value="everyone">COM_ALFA_FILTER_AUDIENCE_EVERYONE</option>
+            <option value="restricted">COM_ALFA_FILTER_AUDIENCE_RESTRICTED</option>
+        </field>
+
         <!-- Stock position, with the dashboard's definitions (ItemsModel::applyStockFilter):
              its "Running low" and "Out of stock" tiles land here. -->
         <field name="stock"

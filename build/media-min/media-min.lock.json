@@ -2,7 +2,7 @@
   "tools": {"css":"1","terser":"5.51.3"},
   "files": {
     "media/css/admin/action-page.css": ["5b97f89e4687c59ca49f8dc87cabf31e46e2b8ec7c4a5313b6ab7e1d87a9fee8", "127708b97f4f42aaf1546d2560661af6214c7a2da900fa5d9311e7930f9f10ff"],
-    "media/css/admin/admin.css": ["8e06202a43f4ef2b17c808f4138f13e1c1878690572af8da4f0291ced52d6b92", "51f1b460e92923844754b2ffdc35f1c79989656fb3d9443a6139ece7f16a2e5e"],
+    "media/css/admin/admin.css": ["0704f62f1ccacb766b577322af2bad512357efb94de7cac8d5b7271455328b48", "64899ab20ed80ce29a6dd9eed61a167d256e9a4f9052362691982db44e3e54cc"],
     "media/css/admin/charts.css": ["f558eeb00d897cbdc22bf87cd75be36dd894ff3ab83353eefabedc1167090a9e", "68be0ab1f5f8c4b128f3cfa8b2c01034c8ffeb727b469b18605ae0aecbc30870"],
     "media/css/admin/combinations.css": ["3b905e5595ddba6a8cae9635d1a4886b8f47b2ad39efbd699f2fa2672c4dfe09", "d4a9014749e018a18f6ef3c8d1db2f64adaa7d6bbb5fd94deaea25916af347b0"],
     "media/css/admin/email-positions.css": ["d9b581b0a346e48775f9f517dd3b382ba165454711f3b5f04cb670134710777b", "d2fd8a36d774c635c28d5d1cd48cfd80b82ca599d42257f1c9d20e57782483fb"],

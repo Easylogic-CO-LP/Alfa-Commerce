@@ -224,6 +224,30 @@
     opacity: .5;
 }
 
+/* Who sees a product or a category, under its name in the lists, only when not everyone does: a small neutral tag,
+   Joomla's lock icon and the words beside it. It wraps inside the name's column, so the columns keep their widths. */
+:where(.alfa-app) .audience-tag {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .3rem;
+    max-inline-size: 100%;
+    margin-block-start: .25rem;
+    padding: .1rem .4rem;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: .25rem;
+    background: var(--bs-tertiary-bg, #f8f9fa);
+    color: var(--bs-secondary-color, #6c757d);
+    font-size: .75rem;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+:where(.alfa-app) .audience-tag .icon-lock {
+    flex: none;
+    font-size: .7rem;
+}
+
 /* Cart rule condition builder
    Scoped to the builder root so nothing leaks into the rest of the admin.
    The point of the layout is that a condition reads as one sentence:
