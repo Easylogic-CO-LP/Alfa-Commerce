@@ -34,6 +34,11 @@
  *        the install SQL's NULL, and a shop at 2.3.0 kept the 0. Its other differences (the demo, build 57: key names of
  *        before 2.0.0 over the same columns, a default of 0 on decimal columns every writer sets, the coupons tables of
  *        2024 that nothing reads) change nothing it does, and are cleaned on that shop by hand.
+ *        A step script.php makes once, on the update from below a version (addAddressFields(), from below 2.3.0), is
+ *        made on such a shop only by the build's own script.php, on its update from a release: this tree's runs it
+ *        from the version the shop holds, which is not below. A shop made by a build before the step (FIRST_BUILD,
+ *        the demo) lacks the address, city and postcode columns of the addresses, and SD4 names exactly them for it:
+ *        they are added on that shop by hand, by AddressFieldsUpdate run there, as an update from below 2.3.0 does.
  *
  * Not compared: comments, character sets, collations and the order of the columns. A shop installed from a
  * development build before 2.0.0 is not a release and is not rebuilt here: tests/setup/schema-parity-suite.php
@@ -411,10 +416,41 @@ function run(array $tables, string $sql): array
 }
 
 /**
- * The schema steps of script.php on an update to this tree, in the order postflight makes them: those it reads from its
- * constants, as script.php has them now, and those of its own code, each named here with the method that makes it.
+ * Whether a script.php makes addAddressFields() (AddressFieldsUpdate) on an update from $before: read from the
+ * condition script.php puts on it (once, on the update from below a version), on every update when it has none, never
+ * when it has no such step.
  */
-function scriptSteps(array $tables, array $fresh, string $script): array
+function addressStepRuns(string $script, string $before): bool
+{
+    if (!str_contains($script, '$this->addAddressFields();')) {
+        return false;
+    }
+
+    if (preg_match('/version_compare\(\$this->versionBefore, \'([0-9.]+)\', \'<\'\)\)\s*\{\s*\$this->addAddressFields\(\);/', $script, $m) !== 1) {
+        return true;
+    }
+
+    return version_compare($before, $m[1], '<');
+}
+
+/** addAddressFields() (AddressFieldsUpdate): the address, city and postcode columns of the addresses, as installed. */
+function addressStep(array $tables, array $fresh): array
+{
+    foreach (['address', 'city', 'postcode'] as $column) {
+        if (isset($tables['#__alfa_user_info'], $fresh['#__alfa_user_info']['cols'][$column])) {
+            $tables['#__alfa_user_info']['cols'][$column] ??= $fresh['#__alfa_user_info']['cols'][$column];
+        }
+    }
+
+    return $tables;
+}
+
+/**
+ * The schema steps of script.php on an update to this tree from $before (the version the shop holds), in the order
+ * postflight makes them: those it reads from its constants, as script.php has them now, and those of its own code, each
+ * named here with the method that makes it.
+ */
+function scriptSteps(array $tables, array $fresh, string $script, string $before): array
 {
     $constant = static function (string $name) use ($script): array {
         if (preg_match('/private const ' . $name . ' = (\[[^\n]*\]);/', $script, $m) !== 1 && preg_match('/private const ' . $name . ' = (\[.*?\n    \]);/s', $script, $m) !== 1) {
@@ -512,11 +548,9 @@ function scriptSteps(array $tables, array $fresh, string $script): array
 
     unset($tables['#__alfa_price_group_sets']['cols']['prepared_at']);
 
-    // addAddressFields() (AddressFieldsUpdate): the address, city and postcode columns of the addresses.
-    foreach (['address', 'city', 'postcode'] as $column) {
-        if (isset($tables['#__alfa_user_info'], $fresh['#__alfa_user_info']['cols'][$column])) {
-            $tables['#__alfa_user_info']['cols'][$column] ??= $fresh['#__alfa_user_info']['cols'][$column];
-        }
+    // addAddressFields() (AddressFieldsUpdate), only where script.php makes it: once, on the update from below 2.3.0.
+    if (addressStepRuns($script, $before)) {
+        $tables = addressStep($tables, $fresh);
     }
 
     // importPlaces() (PlaceImport): the places' parent key goes where the parent and state key is there, a place's name
@@ -561,9 +595,11 @@ function drift(array $fresh, array $shop): array
 
 /**
  * A shop installed from a release and updated release by release to this tree, as tables. $tree stands for this tree's
- * update files, $from for the release's install SQL (a shop made before it).
+ * update files, $from for the release's install SQL (a shop made before it). $built is the commit of the build of this
+ * tree's version the shop was updated to from its last release (SD4): its script.php made its steps then, those of
+ * them that run once from below a version among them, and this tree's script.php updates it from that version.
  */
-function updatedShop(string $root, string $release, ?string $install = null, ?array $tree = null, ?string $from = null): ?array
+function updatedShop(string $root, string $release, ?string $install = null, ?array $tree = null, ?string $from = null, ?string $built = null): ?array
 {
     $sql = $from ?? readAt($root, RELEASES[$release], INSTALL_SQL);
 
@@ -590,7 +626,14 @@ function updatedShop(string $root, string $release, ?string $install = null, ?ar
         }
     }
 
-    return scriptSteps($tables, run([], $install ?? (string) readAt($root, null, INSTALL_SQL)), (string) readAt($root, null, 'script.php'));
+    $fresh = run([], $install ?? (string) readAt($root, null, INSTALL_SQL));
+    $lastRelease = (string) array_key_last(RELEASES);
+
+    if ($built !== null && addressStepRuns((string) readAt($root, $built, 'script.php'), $lastRelease)) {
+        $tables = addressStep($tables, $fresh);
+    }
+
+    return scriptSteps($tables, $fresh, (string) readAt($root, null, 'script.php'), $built === null ? $lastRelease : $schema);
 }
 
 $pass = 0;
@@ -631,6 +674,20 @@ $check('[SD0] a default the install SQL changes and no update does is found', dr
 $tree = updatesAt($root, null);
 $tree[(string) array_key_last($tree)] .= "\nALTER TABLE `#__alfa_item_combinations` MODIFY `quantity_step` decimal(24,8) DEFAULT 1;\n";
 $check('[SD0] an update that leaves a default other than the install SQL\'s is found', drift($fresh, updatedShop($root, '2.2.1', null, $tree) ?? []), ['#__alfa_item_combinations quantity_step: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'1\'']);
+$script = (string) readAt($root, null, 'script.php');
+$check('[SD0] the address step runs on an update from a release, not on one from this tree\'s version', [addressStepRuns($script, $last), addressStepRuns($script, (string) array_key_last(updatesAt($root, null)))], [true, false]);
+
+// SD4: what a shop made by a build lacks when that build's script.php had no address step (added there by hand).
+$byHand = static function (string $commit) use ($root, $fresh, $last): array {
+    if (addressStepRuns((string) readAt($root, $commit, 'script.php'), $last)) {
+        return [];
+    }
+
+    return array_map(
+        static fn (string $column): string => "#__alfa_user_info {$column}: fresh {$fresh['#__alfa_user_info']['cols'][$column]}, updated (none)",
+        array_values(array_filter(['address', 'city', 'postcode'], static fn (string $column): bool => isset($fresh['#__alfa_user_info']['cols'][$column]))),
+    );
+};
 
 // The shape of a shop made before 2.0.0: 2.0.0's tables, the variants' sizes at a default of 0.
 $before200 = static function () use ($root): ?string {
@@ -676,9 +733,10 @@ if ($atFirstBuild === null) {
 } else {
     foreach ([...array_keys(RELEASES), 'before 2.0.0'] as $start) {
         $shop = $start === 'before 2.0.0'
-            ? updatedShop($root, '2.0.0', null, $atFirstBuild, $before200())
-            : updatedShop($root, $start, null, $atFirstBuild);
-        $check("[SD4] from {$start}: every table, column and key as a fresh install makes it", $shop === null ? ['its commit is not readable'] : drift($fresh, $shop), []);
+            ? updatedShop($root, '2.0.0', null, $atFirstBuild, $before200(), FIRST_BUILD[$version])
+            : updatedShop($root, $start, null, $atFirstBuild, null, FIRST_BUILD[$version]);
+        $lacks = $byHand(FIRST_BUILD[$version]);
+        $check("[SD4] from {$start}: every table, column and key as a fresh install makes it" . ($lacks === [] ? '' : ', but the address columns added there by hand'), $shop === null ? ['its commit is not readable'] : drift($fresh, $shop), $lacks);
     }
 }
 
@@ -696,9 +754,10 @@ foreach (SHOP_BUILDS[$version] ?? [] as $commit => $which) {
 
     foreach ([...array_keys(RELEASES), 'before 2.0.0'] as $start) {
         $shop = $start === 'before 2.0.0'
-            ? updatedShop($root, '2.0.0', null, $atBuild, $before200())
-            : updatedShop($root, $start, null, $atBuild);
-        $check("[SD4] {$which}, from {$start}: every table, column and key as a fresh install makes it", $shop === null ? ['its commit is not readable'] : drift($fresh, $shop), []);
+            ? updatedShop($root, '2.0.0', null, $atBuild, $before200(), $commit)
+            : updatedShop($root, $start, null, $atBuild, null, $commit);
+        $lacks = $byHand($commit);
+        $check("[SD4] {$which}, from {$start}: every table, column and key as a fresh install makes it" . ($lacks === [] ? '' : ', but the address columns added there by hand'), $shop === null ? ['its commit is not readable'] : drift($fresh, $shop), $lacks);
     }
 }
 
