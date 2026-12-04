@@ -14,7 +14,8 @@
  *   - each later release's package, in order, then this tree: Joomla runs the package's update files whose version is
  *     above the shop's schema version, in version order, and the schema version becomes the package's highest;
  *   - this tree's script.php then makes its schema steps: the tables of NEW_TABLES, the columns of NEW_COLUMNS, the
- *     keys of NEW_KEYS, the widths of WIDER_COLUMNS, the discount badge places of DISCOUNT_TAG_SLOTS, the columns of
+ *     keys of NEW_KEYS, the widths of WIDER_COLUMNS, the variants' sizes of VARIANT_SIZES where they hold a default of 0,
+ *     the discount badge places of DISCOUNT_TAG_SLOTS, the columns of
  *     LEFTOVER_COLUMNS and LEFTOVER_STATUS_TEXT_COLUMNS dropped, all read from script.php as it is; and the steps of
  *     its own code, each named in scriptSteps() below: a step added to script.php is named there too, or the gate
  *     reports its tables as a drift.
@@ -24,6 +25,12 @@
  *   SD1  every table the install SQL makes is on the updated shop, and no other Alfa table
  *   SD2  every column has the install SQL's type, nullability, default, auto increment and on update
  *   SD3  every key has the install SQL's columns, order, uniqueness and prefix lengths
+ *   SD4  a shop already at this tree's schema version, made by a build of it before this tree (FIRST_BUILD: its update
+ *        file of that version as the first build had it, which Joomla never runs again), from each release and from a
+ *        shop made before 2.0.0, has the tables of a fresh install: what a version's update file changed after its
+ *        first build is made by script.php too. A shop made before 2.0.0 is 2.0.0's tables with the one difference such
+ *        shops hold, the variants' weight, width, height and depth at a default of 0 (the demo, 4 Dec): the 2.3.0 file
+ *        alone gave them the install SQL's NULL, and a shop at 2.3.0 kept the 0.
  *
  * Not compared: comments, character sets, collations and the order of the columns. A shop installed from a
  * development build before 2.0.0 is not a release and is not rebuilt here: tests/setup/schema-parity-suite.php
@@ -56,11 +63,21 @@ const RELEASES = [
     '2.2.1' => '5f03dca9b650b3fdbd7d67765c68fcdbe5e8bf83',
 ];
 
+/**
+ * The first build of the version this tree makes, by its schema version: the commit that made its update file. A shop
+ * that installed a build of it holds that version in #__schemas, and Joomla runs only the update files above it, so
+ * whatever the file gained after that build reaches such a shop only through script.php (SD4). A new version names its
+ * first build here.
+ */
+const FIRST_BUILD = [
+    '2.3.0' => '6ac595f518b24ed3a20ddd93b2a0c89a9541de3a',
+];
+
 const INSTALL_SQL = 'administrator/sql/install.mysql.utf8.sql';
 const UPDATES = 'administrator/sql/updates/mysql';
 
 if (in_array('--commits', $argv, true)) {
-    echo implode(' ', RELEASES), "\n";
+    echo implode(' ', [...array_values(RELEASES), ...array_values(FIRST_BUILD)]), "\n";
     exit(0);
 }
 
@@ -438,6 +455,13 @@ function scriptSteps(array $tables, array $fresh, string $script): array
         }
     }
 
+    // inheritVariantSizes(): the variants' weight and sizes that hold a default of 0 take the install SQL's definition.
+    foreach ($constant('VARIANT_SIZES') as $column => $definition) {
+        if (preg_match("/ DEFAULT '0'$/", $tables['#__alfa_item_combinations']['cols'][$column] ?? '') === 1) {
+            apply($tables, "ALTER TABLE `#__alfa_item_combinations` MODIFY `{$column}` {$definition}");
+        }
+    }
+
     foreach (['#__alfa_discount_items', '#__alfa_discount_excluded_items'] as $name) {
         if (isset($tables[$name]) && !isset($tables[$name]['cols']['id'])) {
             apply($tables, "ALTER TABLE `{$name}` DROP PRIMARY KEY, ADD COLUMN `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT FIRST, ADD PRIMARY KEY (`id`)");
@@ -479,7 +503,12 @@ function scriptSteps(array $tables, array $fresh, string $script): array
         }
     }
 
-    // importPlaces() (PlaceImport): a place's name moves to the language tables, and the column goes.
+    // importPlaces() (PlaceImport): the places' parent key goes where the parent and state key is there, a place's name
+    // moves to the language tables, and the column goes.
+    if (isset($tables['#__alfa_places']['keys']['idx_parent_id'], $tables['#__alfa_places']['keys']['idx_parent_state'])) {
+        unset($tables['#__alfa_places']['keys']['idx_parent_id']);
+    }
+
     unset($tables['#__alfa_places']['cols']['name']);
 
     return $tables;
@@ -514,10 +543,13 @@ function drift(array $fresh, array $shop): array
     return $lines;
 }
 
-/** A shop installed from a release and updated release by release to this tree, as tables. */
-function updatedShop(string $root, string $release, ?string $install = null, ?array $tree = null): ?array
+/**
+ * A shop installed from a release and updated release by release to this tree, as tables. $tree stands for this tree's
+ * update files, $from for the release's install SQL (a shop made before it).
+ */
+function updatedShop(string $root, string $release, ?string $install = null, ?array $tree = null, ?string $from = null): ?array
 {
-    $sql = readAt($root, RELEASES[$release], INSTALL_SQL);
+    $sql = $from ?? readAt($root, RELEASES[$release], INSTALL_SQL);
 
     if ($sql === null) {
         return null;
@@ -581,8 +613,29 @@ $check('[SD0] a column the install SQL adds and no update does is found', drift(
 $planted = (string) preg_replace('/(`#__alfa_item_combinations` \(.*?`depth` decimal\(24,8\)) DEFAULT NULL/s', '$1 DEFAULT 0.00000000', $install, 1);
 $check('[SD0] a default the install SQL changes and no update does is found', drift(run([], $planted), updatedShop($root, $last, $planted) ?? []), ['#__alfa_item_combinations depth: fresh decimal(24,8) NULL DEFAULT \'0\', updated decimal(24,8) NULL DEFAULT NULL']);
 $tree = updatesAt($root, null);
-$tree['2.3.0'] = str_replace('MODIFY `depth` decimal(24,8) DEFAULT NULL', 'MODIFY `depth` decimal(24,8) DEFAULT 0', $tree['2.3.0'] ?? '');
-$check('[SD0] an update that leaves a default other than the install SQL\'s is found', drift($fresh, updatedShop($root, '2.2.1', null, $tree) ?? []), ['#__alfa_item_combinations depth: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'0\'']);
+$tree[(string) array_key_last($tree)] .= "\nALTER TABLE `#__alfa_item_combinations` MODIFY `quantity_step` decimal(24,8) DEFAULT 1;\n";
+$check('[SD0] an update that leaves a default other than the install SQL\'s is found', drift($fresh, updatedShop($root, '2.2.1', null, $tree) ?? []), ['#__alfa_item_combinations quantity_step: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'1\'']);
+
+// The shape of a shop made before 2.0.0: 2.0.0's tables, the variants' sizes at a default of 0.
+$before200 = static function () use ($root): ?string {
+    $sql = readAt($root, RELEASES['2.0.0'], INSTALL_SQL);
+
+    return $sql === null ? null : (string) preg_replace_callback(
+        '/(CREATE TABLE IF NOT EXISTS `#__alfa_item_combinations` \(.*?\n\) )/s',
+        static fn (array $m): string => (string) preg_replace('/(`(?:weight|width|height|depth)` decimal\(24,8\)) DEFAULT NULL/', '$1 DEFAULT 0.00000000', $m[1]),
+        $sql,
+        1,
+    );
+};
+$version = (string) array_key_last(updatesAt($root, null));
+$firstBuild = isset(FIRST_BUILD[$version]) ? readAt($root, FIRST_BUILD[$version], UPDATES . '/' . $version . '.sql') : null;
+$atFirstBuild = $firstBuild === null ? null : array_replace(updatesAt($root, null), [$version => $firstBuild]);
+$check('[SD0] a shop made before 2.0.0 holds the variants\' sizes at a default of 0, its other tables as 2.0.0', drift(run([], (string) readAt($root, RELEASES['2.0.0'], INSTALL_SQL)), run([], (string) $before200())), [
+    '#__alfa_item_combinations weight: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'0\'',
+    '#__alfa_item_combinations width: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'0\'',
+    '#__alfa_item_combinations height: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'0\'',
+    '#__alfa_item_combinations depth: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'0\'',
+]);
 
 foreach (array_keys(RELEASES) as $release) {
     $shop = updatedShop($root, $release);
@@ -598,6 +651,19 @@ foreach (array_keys(RELEASES) as $release) {
     $check("[SD1] {$release}: every table of a fresh install, no other", array_values(array_filter($lines, static fn (string $line): bool => str_ends_with($line, 'updated shop') || str_ends_with($line, 'shop only'))), []);
     $check("[SD2] {$release}: every column as a fresh install makes it", array_values(array_filter($lines, static fn (string $line): bool => preg_match('/^\S+ (?!key )\S+: fresh/', $line) === 1)), []);
     $check("[SD3] {$release}: every key as a fresh install makes it", array_values(array_filter($lines, static fn (string $line): bool => preg_match('/^\S+ key /', $line) === 1)), []);
+}
+
+echo "\nA shop already at {$version}, made by its first build\n";
+
+if ($atFirstBuild === null) {
+    $check("[SD4] the first build of {$version} is named (FIRST_BUILD) and its commit is readable", false, true);
+} else {
+    foreach ([...array_keys(RELEASES), 'before 2.0.0'] as $start) {
+        $shop = $start === 'before 2.0.0'
+            ? updatedShop($root, '2.0.0', null, $atFirstBuild, $before200())
+            : updatedShop($root, $start, null, $atFirstBuild);
+        $check("[SD4] from {$start}: every table, column and key as a fresh install makes it", $shop === null ? ['its commit is not readable'] : drift($fresh, $shop), []);
+    }
 }
 
 echo "\nschema drift: {$pass} passed, {$fail} failed\n";
