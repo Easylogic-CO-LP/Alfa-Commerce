@@ -21,8 +21,9 @@
  *         the stock window of a product with variants, on the Stock tab (logistics) for one without; the toolbars and
  *         the windows' links use the one address.
  *   [VO8] the grid's locked cells open the variant's Edit window on their tab: stock kept at several locations on the
- *         Stock tab, each location's figure at that location's box (data-open-location, data-stock-location in the
- *         Edit window); several price rows on the Prices tab. The stock window draws none of it.
+ *         Stock tab, each location's line of the stock card (G25) at that location's box (data-open-location,
+ *         data-stock-location in the Edit window), one line per enabled location and nothing else of the card opening
+ *         any other tab; several price rows on the Prices tab. The stock window draws none of it.
  * A delete that answers at once
  *   [VO9] ★ the delete check (item.combinationDeleteCheck) refuses a variant that still holds stock with the item
  *         save's own sentence, a button that opens its stock and what to do, and allows one at zero; the save keeps
@@ -431,9 +432,12 @@ try {
         ]);
         $gridCell = $cell(true);
         $windowCell = $cell(false);
-        check('[VO8] ★ stock kept at two locations: the grid\'s summary opens the Edit window on its Stock tab, each location\'s figure at that location',
+        // The stock card (G25): each location's line is the link, on the Stock tab at that location; the head and the
+        // total line open nothing.
+        preg_match_all('~data-open-tab="([^"]*)"~', $gridCell, $openedTabs);
+        check('[VO8] ★ stock kept at two locations: each line of the grid\'s stock card opens the Edit window on its Stock tab, at that line\'s location',
             [
-                str_contains($gridCell, 'data-open-edit data-open-tab="combo-logistics" role="button"'),
+                $openedTabs[1] === array_fill(0, \count(LocationPolicy::enabledIds(db: $db)), 'combo-logistics'),
                 (bool) preg_match('~data-open-tab="combo-logistics"\s+data-open-location="' . $locA . '"~', $gridCell),
                 (bool) preg_match('~data-open-tab="combo-logistics"\s+data-open-location="' . $locB . '"~', $gridCell),
             ],
