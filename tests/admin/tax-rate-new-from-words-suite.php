@@ -3,8 +3,8 @@
 /**
  * THE TAX RATE'S HELP SAYS HOW A RATE IS TYPED, AND COUNTED FROM SAYS WHICH PRODUCTS HAVE NO DAY TO COUNT FROM.
  *
- * The tax form's Value showed no help: its words were empty in the administrator's file, while the site's file had
- * them. Counted from (Options, General, Products) ended in a sentence that said nothing ("A product made before the day
+ * The tax form's Value and Name showed no help: their words were empty in the administrator's file (the site's file
+ * had Value's). Counted from (Options, General, Products) ended in a sentence that said nothing ("A product made before the day
  * it was made was kept ..."); the code counts a product without the day stored (NewProducts::date()) as new only with
  * its own choice or its own date.
  *
@@ -14,6 +14,8 @@
  *        a New until date; the garbled sentence is gone.
  *   [W3] its number example is the one the owner has (1 March, 10 March, 30 days: 31 March or 9 April).
  *   [W4] NewProducts says the same of a product with no day stored.
+ *   [W5] ★ the tax's Name has its help (it was empty): what the name is for and where it shows, beside a product's
+ *        prices and on an order's invoices and other documents.
  *
  * Reads files only: nothing is written.
  *
@@ -106,6 +108,14 @@ $check(
         str_contains($newProducts, 'began to be kept'),
     ],
     [true, false],
+);
+
+echo "\nW5 the tax's name\n";
+$name = (string) ($admin['COM_ALFA_FORM_DESC_TAX_NAME'] ?? '');
+$check(
+    '[W5] ★ the tax\'s Name has its help: its name in each language, beside a product\'s prices and on an order\'s documents',
+    [$name !== '', str_contains($name, 'in each language'), str_contains($name, 'beside a product\'s prices'), str_contains($name, 'invoices and other documents')],
+    [true, true, true, true],
 );
 
 echo "\ntax rate and counted from words: {$pass} passed, {$fail} failed\n";

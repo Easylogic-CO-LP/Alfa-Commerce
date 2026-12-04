@@ -214,6 +214,7 @@
             <item>The tax form's Value has its help again, as the site's words have it: a rate is typed as the number, without the % sign. The last sentence of Counted from (Options, General, Products) says what the shop does: a product with no such day stored is new only when its New label is Yes or it has a New until date.</item>
             <item>Saving a checkout field saves it with its column in the customers' details, or not at all. When the column cannot be made or renamed, nothing is saved: a new field is not made, a renamed one keeps its name, and the refusal says why (409 over the REST API). The column's change waits for the customers' details a few seconds at most, while other requests use them, instead of holding the shop's checkout up. A saved field's type does not change: another type is refused, and its column's type stays the one it has.</item>
             <item>REST API: a save a model refuses with a status of its own is answered with that status and its sentence, not core's 400.</item>
+            <item>The tax form's Name has its help: the tax's name, in each language, shows with its rate beside a product's prices and on an order's invoices and other documents.</item>
         </fix>
 
         <addition>
