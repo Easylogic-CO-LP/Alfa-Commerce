@@ -37,6 +37,7 @@ namespace Alfa\Plugin\System\Alfasync\Extension;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -50,6 +51,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartOwner;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\OpeningCombination;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
@@ -80,6 +82,7 @@ use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Event\Content\ContentPrepareEvent;
+use Joomla\CMS\Event\Editor\EditorButtonsSetupEvent;
 use Joomla\CMS\Event\ErrorEvent;
 use Joomla\CMS\Event\Menu\PreprocessMenuItemsEvent;
 use Joomla\CMS\Event\Module\AfterModuleListEvent;
@@ -95,6 +98,7 @@ use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
+use Joomla\CMS\User\User;
 use Joomla\Event\Event;
 use Joomla\Event\Priority;
 use Joomla\Event\SubscriberInterface;
@@ -174,6 +178,10 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             // The codes of a product's own texts and of the sections of its page ({afield 3}, {apayment} ...), drawn
             // by Alfa Commerce's layouts.
             'onContentPrepare' => 'onContentPrepare',
+
+            // The shop's products, categories and manufacturers as tabs of the editor's Link window, after Joomla's own
+            // (articles, contacts, menu items), whose buttons' plugins answer at the normal priority.
+            'onEditorButtonsSetup' => ['onEditorButtonsSetup', Priority::LOW],
 
             // A server error of the request: recorded in Alfa Commerce's error log before any other listener changes
             // it, and the page shows its reference only.
@@ -573,6 +581,57 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     public function onContentPrepare(ContentPrepareEvent $event): void
     {
         TextVariables::prepareItem(item: $event->getItem(), context: (string) $event->getContext());
+    }
+
+    /**
+     * The shop's products, categories and manufacturers as tabs of the editor's Link window (TinyMCE's Link, then
+     * Browse), after Joomla's articles, contacts and menu items, as Joomla's article button offers its tab: each tab
+     * lists its records in the list's modal layout, and a click puts the record's link in the window's address box
+     * ({@see EditorLinks}). No editor button is added. Offered in the administrator only, to a user who may manage Alfa
+     * Commerce, each tab to a user who may open its list (an editor who may see the products but not the manufacturers
+     * has the Product tab alone); none while Alfa Commerce is in maintenance, when its screens are shut. A failure leaves
+     * the window without the tabs and is logged; the editor still opens.
+     *
+     * @param EditorButtonsSetupEvent $event The editor's buttons being set up.
+     *
+     * @since  2.3.0
+     */
+    public function onEditorButtonsSetup(EditorButtonsSetupEvent $event): void
+    {
+        try {
+            $app = $this->getApplication();
+
+            if (!$app instanceof CMSWebApplicationInterface || !$app->isClient('administrator') || $this->paused()) {
+                return;
+            }
+
+            $user = $app->getIdentity();
+            $document = $app->getDocument();
+
+            if (!$user instanceof User || !$document instanceof HtmlDocument || !$user->authorise('core.manage', 'com_alfa')) {
+                return;
+            }
+
+            $this->loadLanguage();
+            $providers = [];
+
+            foreach (EditorLinks::SOURCES as $key => $source) {
+                if (AlfaHelper::mayOpenScreen(view: $source['view'], user: $user)) {
+                    $providers[$key] = [
+                        'title' => Text::_($source['title']),
+                        'icon' => $source['icon'],
+                        'src' => EditorLinks::pickerAddress(view: $source['view']),
+                        'select' => 'content',
+                    ];
+                }
+            }
+
+            if ($providers !== []) {
+                $document->addScriptOptions('editor-link-providers', $providers, true);
+            }
+        } catch (Throwable $e) {
+            $this->logError(__FUNCTION__, 'The shop\'s tabs were left out of the editor\'s Link window: ' . ErrorText::of(failure: $e));
+        }
     }
 
     /**
