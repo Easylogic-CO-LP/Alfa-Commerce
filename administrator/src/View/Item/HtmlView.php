@@ -125,11 +125,29 @@ class HtmlView extends FormView
     public array $contentLanguages = [];
 
     /**
+     * Where the outcome of a save made in a variant's Edit window waits for the window drawn after it, in the user
+     * state, one key per variant: {@see self::studioUrl()}.
+     *
+     * @since  2.3.0
+     */
+    public const STUDIO_OUTCOME = 'com_alfa.studio.outcome';
+
+    /**
      * The one combination the Studio popup edits; null on any other layout.
      *
      * @since  2.3.0
      */
     public ?object $studioCombination = null;
+
+    /**
+     * The outcome of the save the Studio popup was drawn after, read once: whether the variant was saved and whether
+     * the window then closes (Save & Close); null when the window was opened, not saved.
+     *
+     * @var array{saved: bool, close: bool}|null
+     *
+     * @since  2.3.0
+     */
+    public ?array $studioOutcome = null;
 
     /**
      * The Studio popup's shipping choice for the combination: the choice, the methods it names and the methods it may name.
@@ -228,6 +246,16 @@ class HtmlView extends FormView
                 combinationId: RequestScalar::int($input, 'combination_id'),
             );
 
+            // The outcome of the save this window is drawn after, read once and cleared: a window opened again, or
+            // drawn again by the browser, reports nothing.
+            $outcomeKey = self::STUDIO_OUTCOME . '.' . RequestScalar::int($input, 'combination_id');
+            $outcome = Factory::getApplication()->getUserState($outcomeKey);
+
+            if (\is_array($outcome)) {
+                $this->studioOutcome = ['saved' => (bool) ($outcome['saved'] ?? false), 'close' => (bool) ($outcome['close'] ?? false)];
+                Factory::getApplication()->setUserState($outcomeKey, null);
+            }
+
             // The variant's own shipping list (none: as the product), the choice the window shows for it, and the
             // methods it may name: the published ones, and the ones its list holds that are not published now,
             // marked, so a save keeps them unless the operator takes them off.
@@ -316,6 +344,29 @@ class HtmlView extends FormView
 
             $this->stockCells['availability'] = ItemListCells::availability(itemId: $itemId);
         }
+    }
+
+    /**
+     * The address of a variant's Edit window (the Studio): the one its row's Edit button opens, its form posts to and
+     * its save comes back to, always the same, so the tab Joomla's tab set remembers for the address (by the address,
+     * joomla-tab's recall) is the tab the window shows again after an Apply. The outcome of a save travels in the user
+     * state ({@see self::STUDIO_OUTCOME}), never in the address.
+     *
+     *   item 12, variant 34 -> index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component&id=12&combination_id=34
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The variant.
+     *
+     * @return string The address, routed.
+     *
+     * @since  2.3.0
+     */
+    public static function studioUrl(int $itemId, int $combinationId): string
+    {
+        return Route::_(
+            'index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component&id=' . $itemId . '&combination_id=' . $combinationId,
+            false,
+        );
     }
 
     /**

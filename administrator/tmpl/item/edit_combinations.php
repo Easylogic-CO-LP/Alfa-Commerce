@@ -18,7 +18,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
-use Joomla\CMS\Router\Route;
 
 // Stock column: every figure comes from the stock records, read once for the
 // whole grid. A combination that tracks stock gets an input only when a single
@@ -387,7 +386,7 @@ $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock',
 $variantLayout = new \Joomla\CMS\Layout\FileLayout('combinations.variant', null, ['component' => 'com_alfa', 'client' => 1]);
 $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['component' => 'com_alfa', 'client' => 1]);
 // A variant's Edit window (the Studio), opened by its row's Edit button and by its label.
-$studioSrc = fn (int $combinationId): string => Route::_('index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component&id=' . (int) $this->item->id . '&combination_id=' . $combinationId, false);
+$studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $this->item->id, combinationId: $combinationId);
 ?>
 
 <div class="row">

@@ -52,6 +52,7 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\PricePreview;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\View\Item\HtmlView as ItemHtmlView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Form\Form;
@@ -1855,8 +1856,10 @@ class ItemController extends FormController
     }
 
     /**
-     * Send the Studio popup back to its own layout, which reports the outcome to
-     * the item screen.
+     * Send the Studio popup back to the address it was opened with ({@see ItemHtmlView::studioUrl()}), the outcome of
+     * the save waiting in the user state for the window drawn after it, which reports it to the item screen and clears
+     * it. One address before and after a save keeps the tab the window showed (Joomla's tab set remembers it by the
+     * address).
      *
      * @param int $itemId The owning item.
      * @param int $combinationId The combination.
@@ -1868,11 +1871,8 @@ class ItemController extends FormController
      */
     private function redirectToStudio(int $itemId, int $combinationId, bool $saved, int $closeAfter): void
     {
-        $this->setRedirect(Route::_(
-            'index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component'
-            . '&id=' . $itemId . '&combination_id=' . $combinationId
-            . '&alfasaved=' . ($saved ? '1' : '0') . '&close_after=' . $closeAfter,
-            false,
-        ));
+        // A refused Save & Close keeps the window open on its refusals; only a save closes it.
+        Factory::getApplication()->setUserState(ItemHtmlView::STUDIO_OUTCOME . '.' . $combinationId, ['saved' => $saved, 'close' => $saved && $closeAfter === 1]);
+        $this->setRedirect(ItemHtmlView::studioUrl(itemId: $itemId, combinationId: $combinationId));
     }
 }
