@@ -31,6 +31,10 @@
  *                              $render('emails.partials.order_items'). Each
  *                              distinct $render also gets a show/hide toggle.
  *    $order, $items, $status, $tokens, $recipient, $langTag - raw data.
+ *    $langTag is the language the e-mail is said in (the order's on a send,
+ *    the one Preview email or Send test asked for), the one its words are
+ *    loaded in: the <html> element's lang, so mail programs and screen
+ *    readers read a Greek e-mail as Greek. An override writes it the same way.
  *
  *  Variables you can drop into any position or subject
  *  Resolved in ONE central pass after the layout composes (so positions,
@@ -85,7 +89,7 @@ use Joomla\CMS\Language\Text;
 extract($displayData);
 ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<html lang="<?php echo htmlspecialchars((string) $langTag, ENT_COMPAT, 'UTF-8'); ?>" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
