@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -431,7 +432,7 @@ class HtmlView extends FormView
 
         $this->addPreviewButton(isNew: $isNew);
 
-        ToolbarHelper::cancel('item.cancel', 'JTOOLBAR_CLOSE');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'item.cancel', isNew: $isNew);
     }
 
     /**

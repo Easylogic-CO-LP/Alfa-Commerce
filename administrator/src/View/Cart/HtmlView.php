@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Model\CartModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartActivity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSource;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -445,7 +446,7 @@ class HtmlView extends BaseHtmlView
                 ->message('JGLOBAL_CONFIRM_DELETE');
         }
 
-        $toolbar->cancel('cart.cancelLine');
+        CloseButton::add(toolbar: $toolbar, task: 'cart.cancelLine', isNew: $isNew);
     }
 
     /**

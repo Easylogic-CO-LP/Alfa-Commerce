@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\View\User;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -95,6 +96,6 @@ class HtmlView extends FormView
         // No Save & New and no Save as Copy: a profile belongs to one Joomla account, so a blank new profile
         // would belong to none and a copy would give the same account a second profile.
 
-        ToolbarHelper::cancel('user.cancel', 'JTOOLBAR_CANCEL');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'user.cancel', isNew: $isNew);
     }
 }

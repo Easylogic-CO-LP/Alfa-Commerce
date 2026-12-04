@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Model\DocumenttypeModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -94,6 +95,6 @@ class HtmlView extends BaseHtmlView
             ToolbarHelper::save('documenttype.save');
         }
 
-        ToolbarHelper::cancel('documenttype.cancel', 'JTOOLBAR_CLOSE');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'documenttype.cancel', isNew: false);
     }
 }

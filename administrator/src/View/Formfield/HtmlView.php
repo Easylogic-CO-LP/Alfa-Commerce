@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\View\Formfield;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -97,6 +98,6 @@ class HtmlView extends FormView
             ToolbarHelper::custom('formfield.save2new', 'save-new.png', 'save-new_f2.png', 'JTOOLBAR_SAVE_AND_NEW', false);
         }
 
-        ToolbarHelper::cancel('formfield.cancel', 'JTOOLBAR_CANCEL');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'formfield.cancel', isNew: $isNew);
     }
 }

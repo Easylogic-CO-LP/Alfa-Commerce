@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Exception;
 use Joomla\CMS\Factory;
@@ -712,7 +713,7 @@ class HtmlView extends BaseHtmlView
 
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_ORDER'), 'generic');
-        ToolbarHelper::cancel('order.cancel', 'JTOOLBAR_CLOSE');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'order.cancel', isNew: false);
 
         $this->setLayout('edit_nocurrency');
 
@@ -752,7 +753,7 @@ class HtmlView extends BaseHtmlView
             ToolbarHelper::save('order.save', 'JTOOLBAR_SAVE');
         }
 
-        ToolbarHelper::cancel('order.cancel', 'JTOOLBAR_CANCEL');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'order.cancel', isNew: $isNew);
     }
 
     /**
@@ -788,7 +789,7 @@ class HtmlView extends BaseHtmlView
         }
 
         // Cancel button
-        $toolbar->cancel('order.cancelPayment');
+        CloseButton::add(toolbar: $toolbar, task: 'order.cancelPayment', isNew: $isNew);
     }
 
     /**
@@ -824,7 +825,7 @@ class HtmlView extends BaseHtmlView
         }
 
         // Cancel button
-        $toolbar->cancel('order.cancelShipment');
+        CloseButton::add(toolbar: $toolbar, task: 'order.cancelShipment', isNew: $isNew);
     }
 
     /**
@@ -969,7 +970,7 @@ class HtmlView extends BaseHtmlView
         }
 
         // Cancel button
-        $toolbar->cancel('order.cancelOrderItem');
+        CloseButton::add(toolbar: $toolbar, task: 'order.cancelOrderItem', isNew: $isNew);
     }
 
     /**
