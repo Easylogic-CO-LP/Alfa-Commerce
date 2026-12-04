@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FreeName;
 use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -1412,12 +1413,15 @@ class FormfieldModel extends AlfaAdminModel
     {
         $db = $this->getDatabase();
 
-        return array_map('strval', $db->setQuery(
-            $db->getQuery(true)
+        return array_map('strval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['id', 'field_name']))
                 ->from($db->quoteName('#__alfa_form_fields'))
                 ->whereIn($db->quoteName('id'), $pks),
-        )->loadAssocList('id', 'field_name') ?: []);
+            key: 'id',
+            column: 'field_name',
+        ));
     }
 
     /**
