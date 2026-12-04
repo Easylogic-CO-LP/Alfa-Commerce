@@ -17,8 +17,10 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ManufacturersModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 
@@ -62,7 +64,10 @@ class HtmlView extends BaseHtmlView
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
 
-        $this->addToolbar();
+        // The modal layout picks a manufacturer for the editor's Link window by its name: no toolbar.
+        if ($this->getLayout() !== 'modal') {
+            $this->addToolbar();
+        }
 
         // Add form control fields
         $this->filterForm
@@ -70,6 +75,16 @@ class HtmlView extends BaseHtmlView
             ->addControlField('boxchecked', '0');
 
         parent::display($tpl);
+    }
+
+    /**
+     * The modal layout's own address, which its search, ordering and pages post to.
+     *
+     * @since  2.3.0
+     */
+    public function pickAddress(): string
+    {
+        return EditorLinks::pickerAddress(view: 'manufacturers') . '&' . Session::getFormToken() . '=1';
     }
 
     /**
