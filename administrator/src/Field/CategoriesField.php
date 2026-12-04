@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasFailClosedOptionsTrait;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
@@ -83,6 +84,11 @@ class CategoriesField extends ListField
 
             return $this->options;
         }
+
+        // In tree order, each category followed by its subcategories, siblings in the list's sort (by name unless the
+        // field asks another): the list gives the rows by parent, so every top category came first, then every second
+        // level one. The walks below (the descendants disabled, the subtree scope) read the rows in this order.
+        $categories = AlfaHelper::treeOrder(rows: $categories);
 
         $currentCategoryId = $disableDescendants
             ? $this->form->getData()->get($currentCategoryIdField)

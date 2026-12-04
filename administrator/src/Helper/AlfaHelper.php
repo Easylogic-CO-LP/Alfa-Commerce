@@ -107,46 +107,70 @@ class AlfaHelper
     }
 
     /**
-     * Flatten a flat parent_id list into a depth-first ordered list, stamping
-     * each row with its 'depth' and a breadcrumb 'path' by recursively walking
-     * children of the given parent. For a WHOLE set only (a form field's choices,
-     * for example): a row whose ancestors are not in the list is left out, so one
-     * page of a paginated list goes through stampTreeRows() instead.
+     * A whole tree's rows in tree order, as Joomla's own category fields list theirs (by lft): each row followed by
+     * its children, each child by its own, down the tree. Siblings keep the order the rows came in (the list's sort,
+     * by name for example), so the sort asked for still holds among siblings. A row whose parent is not among the rows
+     * (left out by a filter, or deleted) starts a branch of its own where it stands; a cycle is cut where it closes,
+     * and every row is given once. The rows are not changed: depth and path come from stampTreeRows().
      *
-     * @param array $items Flat list of rows with id/parent_id
-     * @param string|null $pathField Row property used to build the path, or null
-     * @param string $pathSeparator Separator between path segments
-     * @param string $parentPath Accumulated parent path (recursion)
-     * @param int $parentId Parent id to start from
-     * @param int $depth Current depth level (recursion)
+     *   Fashion, Fashion / Trousers, Fashion / Trousers / Jeans, Shoes, Shoes / Boots
+     *   (never every top category first: Fashion, Shoes, Fashion / Trousers, Shoes / Boots, ...)
      *
-     * @return array Depth-first ordered list with depth/path stamped
+     * One walk for every category select: the categories field (forms, menu items, modules, list filters) and the
+     * batch's parent select.
      *
-     * @since  1.0.0
+     * @param array<int, object> $rows The rows, each with id and parent_id (0 for a top row)
+     *
+     * @return list<object> The same rows in tree order
+     *
+     * @since  2.3.0
      */
-    public static function addHierarchyData($items, $pathField = 'name', $pathSeparator = '/', $parentPath = '', $parentId = 0, $depth = 0)
+    public static function treeOrder(array $rows): array
     {
-        $hierarchyData = [];
-        foreach ($items as $item) {
-            if ($item->parent_id == $parentId) {
-                $item->depth = $depth; // Assign the current depth level
+        $present = [];
 
-                // An item without the path field (or no field named) carries its parent's path, and so do its
-                // children; if parentPath is empty, no leading separator is added.
-                $currentPath = $parentPath;
+        foreach ($rows as $row) {
+            $present[(int) $row->id] = true;
+        }
 
-                if ($pathField && property_exists($item, $pathField)) {
-                    $currentPath = $parentPath ? $parentPath . $pathSeparator . $item->{$pathField} : $item->{$pathField};
-                }
+        $children = [];
+        $tops = [];
 
-                $item->path = $currentPath;
+        foreach ($rows as $row) {
+            $parent = (int) ($row->parent_id ?? 0);
 
-                $hierarchyData[] = $item; // Add the item to the array
-                // Recursively add next items to the array
-                $hierarchyData = array_merge($hierarchyData, self::addHierarchyData($items, $pathField, $pathSeparator, $currentPath, $item->id, $depth + 1));
+            if ($parent > 0 && $parent !== (int) $row->id && isset($present[$parent])) {
+                $children[$parent][] = $row;
+            } else {
+                $tops[] = $row;
             }
         }
-        return $hierarchyData;
+
+        $ordered = [];
+        $placed = [];
+
+        // The tops first, then whatever only a cycle reaches, each where it stands among the rows.
+        foreach (array_merge($tops, $rows) as $start) {
+            $stack = [$start];
+
+            while ($stack !== []) {
+                $row = array_pop($stack);
+                $id = (int) $row->id;
+
+                if (isset($placed[$id])) {
+                    continue;
+                }
+
+                $placed[$id] = true;
+                $ordered[] = $row;
+
+                foreach (array_reverse($children[$id] ?? []) as $child) {
+                    $stack[] = $child;
+                }
+            }
+        }
+
+        return $ordered;
     }
 
     /**

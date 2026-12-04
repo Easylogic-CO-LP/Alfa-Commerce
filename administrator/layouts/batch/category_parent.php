@@ -49,7 +49,9 @@ MultilingualHelper::addMultilingualJoinToQuery(
     fields:            ['name'],
 );
 
-$categories = AlfaHelper::addHierarchyData(items: $db->setQuery($query)->loadObjectList() ?: []);
+// In tree order, as every category select lists them (AlfaHelper::treeOrder()): each category followed by its
+// subcategories, siblings in their ordering; the depth is the category's own in the whole tree.
+$categories = AlfaHelper::treeOrder(rows: AlfaHelper::stampTreeRows($db->setQuery($query)->loadObjectList() ?: [], '#__alfa_categories', 'name', '#__alfa_categories', 'id_category'));
 
 $options   = [];
 // JOPTION_SELECT_CATEGORY, not the bare JOPTION_SELECT the other batch layouts
