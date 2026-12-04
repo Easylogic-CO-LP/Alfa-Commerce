@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasToolsAjaxTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
@@ -42,6 +43,7 @@ use UnexpectedValueException;
 class TasksController extends BaseController
 {
     use HasToolsAjaxTrait;
+    use JsonRefusalTrait;
 
     /**
      * Where every action returns to: the Background screen.
@@ -115,13 +117,7 @@ class TasksController extends BaseController
      */
     public function process(): void
     {
-        $this->ajaxGuard();
-
-        if (strtoupper($this->input->getMethod()) !== 'POST') {
-            $this->ajaxRespond([], false, Text::_('JINVALID_TOKEN_NOTICE'));
-
-            return;
-        }
+        $this->ajaxGuard(postOnly: true);
 
         $id = RequestScalar::int($this->input->post, 'id');
         $job = TaskStaff::job(id: $id);
@@ -211,13 +207,7 @@ class TasksController extends BaseController
      */
     public function backgroundCard(): void
     {
-        $this->ajaxGuard();
-
-        if (strtoupper($this->input->getMethod()) !== 'POST') {
-            $this->ajaxRespond([], false, Text::_('JINVALID_TOKEN_NOTICE'));
-
-            return;
-        }
+        $this->ajaxGuard(postOnly: true);
 
         $this->ajaxRespond([
             'html' => LayoutHelper::render(

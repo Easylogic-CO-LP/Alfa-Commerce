@@ -11,13 +11,12 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\AdminController;
-use RuntimeException;
 
 /**
  * Users list controller class.
@@ -26,6 +25,8 @@ use RuntimeException;
  */
 class UsersController extends AdminController
 {
+    use JsonRefusalTrait;
+
     /**
      * Proxy for getModel.
      *
@@ -56,14 +57,12 @@ class UsersController extends AdminController
      */
     public function search(): void
     {
-        $this->checkToken('get');
+        $this->requireToken('get');
 
         $app = WebApp::of(Factory::getApplication());
         $audience = RequestScalar::cmd($this->input, 'audience', AccountSearch::ALL);
 
-        if (!AccountSearch::permitted(audience: $audience, user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AccountSearch::permitted(audience: $audience, user: $app->getIdentity()));
 
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
         $app->sendHeaders();

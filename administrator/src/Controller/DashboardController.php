@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -25,7 +26,6 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Session\Session;
 use Throwable;
 
 /**
@@ -39,6 +39,8 @@ use Throwable;
  */
 class DashboardController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * The most runs one follow asks after: a work bound of the follow, above the checks a Dashboard reads.
      *
@@ -101,13 +103,9 @@ class DashboardController extends BaseController
      */
     public function follow(): void
     {
+        $this->requireToken('post', postOnly: true);
+
         $app = WebApp::of($this->app);
-
-        if (strtoupper($this->input->getMethod()) !== 'POST' || !Session::checkToken('post')) {
-            $this->respond(data: null, message: Text::_('JINVALID_TOKEN_NOTICE'));
-
-            return;
-        }
 
         $jobs = \array_slice(array_values(array_unique(array_filter(array_map('intval', preg_split('/\s+/', RequestScalar::string($this->input->post, 'jobs')) ?: [])))), 0, self::FOLLOW_JOBS);
 
@@ -167,20 +165,19 @@ class DashboardController extends BaseController
     }
 
     /**
-     * Joomla's JSON envelope ({success, message, data}), and the application closed.
+     * Joomla's JSON envelope ({success, message, data}), and the application closed. A refusal is JsonRefusalTrait's.
      *
-     * @param array|null $data The answer; null for a refusal.
-     * @param string $message The refusal's words.
+     * @param array $data The answer.
      *
      * @since  2.3.0
      */
-    private function respond(?array $data, string $message = ''): void
+    private function respond(array $data): void
     {
         $app = WebApp::of($this->app);
 
         $app->setHeader('Content-Type', 'application/json', true);
         $app->sendHeaders();
-        echo $data === null ? new JsonResponse(null, $message, true) : new JsonResponse($data);
+        echo new JsonResponse($data);
         $app->close();
     }
 }

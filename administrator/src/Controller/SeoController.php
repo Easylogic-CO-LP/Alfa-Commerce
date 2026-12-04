@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -36,6 +37,8 @@ use Joomla\Input\Input;
  */
 class SeoController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * Keep getResultObject() off the task map. It stays public only because the
      * seo.multilingual layout calls it on an instance; it is not a request endpoint.
@@ -63,18 +66,14 @@ class SeoController extends BaseController
      */
     public function getPreview()
     {
+        // Check for request forgeries, then the right to the form the preview belongs to.
+        $this->requireToken();
+        $this->requirePermission($this->mayPreview(itemType: RequestScalar::cmd($this->input, 'itemType')));
+
         // Ensure UTF-8 encoding for JSON response
         header('Content-Type: application/json; charset=utf-8');
 
-        // Check for request forgeries
-        $this->checkToken();
-
         $app = Factory::getApplication();
-
-        if (!$this->mayPreview(itemType: RequestScalar::cmd($app->getInput(), 'itemType'))) {
-            echo new JsonResponse(null, Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), true);
-            $app->close();
-        }
 
         try {
             $input = $app->getInput();

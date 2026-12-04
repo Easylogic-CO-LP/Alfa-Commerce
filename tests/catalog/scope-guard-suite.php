@@ -753,7 +753,7 @@ check('[SG11] ★ no field of the forms lists the accounts by a query', $listing
 // [SG12] the endpoint, and the permissions it asks.
 $searchSource = (string) strstr(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/UsersController.php'), 'public function search(): void');
 $asked = [
-    strpos($searchSource, "\$this->checkToken('get');"),
+    strpos($searchSource, "\$this->requireToken('get');"),
     strpos($searchSource, 'AccountSearch::permitted(audience: $audience, user: $app->getIdentity())'),
     strpos($searchSource, 'AccountSearch::search('),
 ];

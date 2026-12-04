@@ -17,7 +17,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
-use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\ParameterType;
 use RuntimeException;
@@ -28,8 +27,8 @@ defined('_JEXEC') or die;
 /**
  * Shared plumbing for admin list inline quick-edit endpoints (inlineLoad / inlineSave).
  *
- * Provides the JSON envelope, request-body parsing, and the CSRF+ACL gate so each
- * list controller only implements its own field read/write. The response shape
+ * Provides the JSON envelope, request-body parsing, and the CSRF+ACL gate (refused through JsonRefusalTrait, which
+ * the controller uses as well) so each list controller only implements its own field read/write. The response shape
  * mirrors OrderController::updateOrder so the client (inline-edit.js) is uniform:
  *   { success: bool, message: string, data: array|null, messages: array }
  *
@@ -38,24 +37,18 @@ defined('_JEXEC') or die;
 trait HasInlineEditTrait
 {
     /**
-     * CSRF (token rides in the query, like inline-edit.js posts it) + the edit permission of
-     * the controller's own section (items, categories or manufacturers, from `view_item`).
-     * Throws so the caller's try/catch converts it into a JSON error.
+     * The token (it rides in the query, as inline-edit.js posts it) and the edit permission of the controller's own
+     * section (items, categories or manufacturers, from `view_item`), else refused through JsonRefusalTrait, which
+     * every controller using this trait uses too: status 403 and the sentence in JSON, before anything is read.
      *
-     *
-     * @throws RuntimeException When the token is invalid or the user cannot edit.
+     * @return void
      *
      * @since  2.0.0
      */
     protected function assertInlineAuthorised(): void
     {
-        if (!Session::checkToken('request')) {
-            throw new RuntimeException(Text::_('JINVALID_TOKEN'), 403);
-        }
-
-        if (!AlfaHelper::can(section: $this->view_item, action: 'edit', user: Factory::getApplication()->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requireToken('request');
+        $this->requirePermission(AlfaHelper::can(section: $this->view_item, action: 'edit', user: Factory::getApplication()->getIdentity()));
     }
 
     /**

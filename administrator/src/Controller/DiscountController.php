@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -24,7 +25,6 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 use Throwable;
@@ -38,6 +38,7 @@ class DiscountController extends FormController
 {
     use HasFormPermissions;
     use HasFailedCopyRedirect;
+    use JsonRefusalTrait;
 
     protected $view_list = 'discounts';
 
@@ -52,17 +53,10 @@ class DiscountController extends FormController
      */
     public function reach(): void
     {
+        $this->requireToken('post', postOnly: true);
+        $this->requirePermission(AlfaHelper::can(section: 'discounts', action: 'edit'));
+
         $this->app->setHeader('Content-Type', 'application/json', true);
-
-        if (strtoupper($this->input->getMethod()) !== 'POST' || !Session::checkToken('post')) {
-            echo new JsonResponse(null, Text::_('JINVALID_TOKEN_NOTICE'), true);
-            $this->app->close();
-        }
-
-        if (!AlfaHelper::can(section: 'discounts', action: 'edit')) {
-            echo new JsonResponse(null, Text::_('JERROR_ALERTNOAUTHOR'), true);
-            $this->app->close();
-        }
 
         $id = RequestScalar::int($this->input->post, 'id');
         $reach = new DiscountReach(db: Factory::getContainer()->get(DatabaseInterface::class));
@@ -101,17 +95,13 @@ class DiscountController extends FormController
      */
     public function variantCell(): void
     {
+        $this->requireToken('get');
+
+        $user = $this->app->getIdentity();
+
+        $this->requirePermission(AlfaHelper::can(section: 'discounts', action: 'create', user: $user) || AlfaHelper::can(section: 'discounts', action: 'edit', user: $user));
+
         try {
-            if (!Session::checkToken('get')) {
-                throw new RuntimeException(Text::_('JINVALID_TOKEN_NOTICE'), 403);
-            }
-
-            $user = $this->app->getIdentity();
-
-            if (!AlfaHelper::can(section: 'discounts', action: 'create', user: $user) && !AlfaHelper::can(section: 'discounts', action: 'edit', user: $user)) {
-                throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-            }
-
             $control = (string) $this->input->getString('control', '');
 
             if (!preg_match('/^jform\[(items|excluded_items)\]\[\1\d+\]$/', $control)) {
@@ -125,7 +115,7 @@ class DiscountController extends FormController
 
             echo new JsonResponse(['html' => $row->getInput('combination_id')]);
         } catch (Throwable $e) {
-            $this->app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (string) $e->getCode() : '500', true);
+            $this->app->setHeader('status', (int) $e->getCode() === 400 ? '400' : '500', true);
             echo new JsonResponse($e);
         }
 

@@ -396,7 +396,7 @@ namespace {
     $trialTask = substr($controller, (int) strpos($controller, 'public function trial()'));
     is_same('[ST8] ★ the task filters the posted section as a save does, then the texts per language, under its token and the section rights', [
         str_contains($trialTask, 'MultilingualHelper::mergeValidatedFormData((array) $form->filter($posted), $posted, $form)'),
-        str_contains($trialTask, "Session::checkToken('post')"),
+        str_contains($trialTask, "\$this->requireToken('post', postOnly: true);"),
         str_contains($trialTask, "AlfaHelper::can(section: 'pagesections', action: 'edit')"),
     ], [true, true, true]);
     $trialService = (string) file_get_contents((new \ReflectionClass(SectionTrial::class))->getFileName());

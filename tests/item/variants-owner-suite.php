@@ -563,7 +563,7 @@ check('[VO8] the Edit window draws its stock boxes by the stock window\'s layout
 $checkSource = (string) strstr((string) strstr($controller, 'public function combinationDeleteCheck(): void'), '    /**', true);
 check('[VO11] ★ the delete check asks the token and the right to edit products, answers by the helper and writes nothing',
     [
-        str_contains($checkSource, '$this->checkToken();'),
+        str_contains($checkSource, '$this->requireToken();'),
         str_contains($checkSource, "AlfaHelper::can(section: 'items', action: 'edit'"),
         str_contains($checkSource, 'ItemFieldsAdminHelper::combinationDeleteAnswer('),
         (bool) preg_match('/->execute\(|insertObject|updateObject|transactionStart/', $checkSource),

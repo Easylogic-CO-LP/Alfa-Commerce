@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -41,6 +42,7 @@ use Throwable;
 class UserController extends FormController
 {
     use HasFormPermissions;
+    use JsonRefusalTrait;
     use HasFailedCopyRedirect {
         save as private saveWithCopyRedirect;
     }
@@ -244,12 +246,10 @@ class UserController extends FormController
      */
     public function saveUserinfo(): void
     {
-        $this->checkToken();
+        $this->requireToken();
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity()));
 
         $userId = RequestScalar::int($this->input->post, 'user_id');
         $sourceId = RequestScalar::int($this->input->post, 'source_id');
@@ -346,12 +346,10 @@ class UserController extends FormController
      */
     public function deleteUserinfo(): void
     {
-        $this->checkToken();
+        $this->requireToken();
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity()));
 
         $userId = RequestScalar::int($this->input->post, 'user_id');
         $id = RequestScalar::int($this->input->post, 'id');
