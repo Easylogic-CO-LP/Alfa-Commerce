@@ -225,11 +225,13 @@
 }
 
 /* Who sees a product or a category, under its name in the lists, only when not everyone does: a small neutral tag,
-   Joomla's lock icon and the words beside it. It wraps inside the name's column, so the columns keep their widths. */
+   Joomla's lock icon and the words beside it. It wraps inside the name's column, a long name broken where it must
+   (overflow-wrap: anywhere), so the tag never widens a column. */
 :where(.alfa-app) .audience-tag {
-    display: inline-flex;
+    display: flex;
     align-items: baseline;
     gap: .3rem;
+    inline-size: fit-content;
     max-inline-size: 100%;
     margin-block-start: .25rem;
     padding: .1rem .4rem;
@@ -680,7 +682,7 @@
         display: block;
         flex: 1 1 auto;
         min-width: 0;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
     }
 
     :where(.alfa-app) .fold > tbody > tr > .fold-line {
