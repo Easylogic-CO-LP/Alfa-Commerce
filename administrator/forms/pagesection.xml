@@ -3,15 +3,16 @@
      placement on the product page, its body per language with the Variables panel beside it, the categories it applies
      to, whether they reach their subcategories, the categories it is not shown in, how many products that reaches, its
      state, its publishing dates and its access level. The list's order is the order the product page shows the sections
-     in, at each place. The edit screen (tmpl/pagesection/edit.php): the title on top; the tab Section with the
-     placement and the products it shows on, state and access beside them; the tab Content with the editor, the
-     Variables panel and the Try on a product button; the key with the publishing options. -->
+     in, at each place. The edit screen (tmpl/pagesection/edit.php): the title and the key beside it on top, as an
+     article's title and alias; the tab Section with the placement and the products it shows on, state and access
+     beside them; the tab Content with the editor, the Variables panel and the Try on a product button. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset>
         <field name="title" type="MultilingualText"
                multilingual_table="#__alfa_page_sections" multilingual_pk="id_page_section"
                maxlength="255" filter="safehtml" translateLabel="true"
-               label="COM_ALFA_FORM_LBL_PAGESECTION_TITLE" description="COM_ALFA_FORM_DESC_PAGESECTION_TITLE" hint="COM_ALFA_FORM_LBL_PAGESECTION_TITLE"/>
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TITLE" description="COM_ALFA_FORM_DESC_PAGESECTION_TITLE" hint="COM_ALFA_FORM_LBL_PAGESECTION_TITLE"
+               default_hint="COM_ALFA_FORM_HINT_PAGESECTION_TITLE_REQUIRED"/>
 
         <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
 

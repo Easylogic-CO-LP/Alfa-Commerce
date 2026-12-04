@@ -8,7 +8,8 @@
  * state, access, the categories, the subcategories switch, the excluded categories, the count and the whole trial
  * (product, visitor, language, Try it): crowded, and its help texts hard to read.
  *
- *   [E1] ★ the title alone on top; the key, a name for the list only, first in the Publishing options tab.
+ *   [E1] ★ the title on top with the key beside it, as an article's Title and Alias (the owner's later ruling, G53: the
+ *        key had moved to the Publishing options tab, which now starts with the publishing dates).
  *   [E2] ★ the tab Section: the placement (with its checks), the categories, With subcategories, Except in and the count
  *        in the column, state and access alone beside it.
  *   [E3] ★ With subcategories shows only once a category is chosen (showon categories!:): without one the section is
@@ -110,9 +111,9 @@ $sectionTab = $tab('pagesection');
 $contentTab = $tab('content');
 $publishingTab = $tab('publishing');
 
-echo "E1 the title alone on top, the key with the publishing options\n";
-$check('[E1] ★ on top: the title only', $drawn($top), ['title']);
-$check('[E1] ★ the key first in the Publishing options tab', \array_slice($drawn($publishingTab), 0, 2), ['section_key', 'publish_up']);
+echo "E1 the title and the key beside it on top\n";
+$check('[E1] ★ on top: the title and the key', $drawn($top), ['title', 'section_key']);
+$check('[E1] ★ the Publishing options tab starts with the publishing dates', \array_slice($drawn($publishingTab), 0, 2), ['publish_up', 'publish_down']);
 
 echo "\nE2 the tab Section\n";
 $column = substr($sectionTab, (int) strpos($sectionTab, 'col-lg-9'), (int) strpos($sectionTab, 'col-lg-3') - (int) strpos($sectionTab, 'col-lg-9'));
