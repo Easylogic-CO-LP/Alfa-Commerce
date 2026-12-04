@@ -12,10 +12,12 @@
  * page, in the language tried, shows the section to the visitor and every reason it does not; and, only when it shows
  * it, the section as it stands there (its title and its body as the page draws the shop's variables), each method its
  * text names with whether the page shows it and why not, and what the administrator does not draw. A section the page
- * does not show has nothing under its reasons.
+ * does not show has nothing under its reasons. A section placed Not shown automatically is placed by no page: the
+ * answer says whether it applies to the product, says it is not placed by itself, and gives its code and the call for
+ * a template override, each selected whole by a click so it can be copied.
  * Overridable as html/layouts/com_alfa/pagesection/trial.php.
  *
- * @var array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>} $displayData
+ * @var array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>, manual: array{id: int, code: string, call: string}|null} $displayData
  *      product  The product's name.
  *      visitor  The visitor: Not logged in, or the user group's name.
  *      language The language tried, the editor tab's, named for the administrator (Αγγλικά (English) on a Greek
@@ -26,8 +28,10 @@
  *      title    The section's title on the page; '' when it is not shown.
  *      body     Its body as the page draws the shop's variables, HTML; '' when it is not shown.
  *      methods  The methods its text names: kind (payment or shipment), name, shown, reasons; none when it is not shown.
- *      notes    What the administrator does not draw, and a product's own text in the section's place; none when it is
- *               not shown.
+ *      notes    What the administrator does not draw, a product's own text in the section's place, and each section's
+ *               code that prints nothing and why; none when it is not shown.
+ *      manual   For a section placed Not shown automatically: its number (0 before its first save), its code,
+ *               {asection 164}, and the call for a template override; null for any other placement.
  */
 
 \defined('_JEXEC') or die;
@@ -36,13 +40,22 @@ use Joomla\CMS\Language\Text;
 
 $esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 $who = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_WHO', $esc($displayData['product']), $esc($displayData['visitor']));
+$manual = $displayData['manual'] ?? null;
+$copyable = static fn (string $text): string => '<code class="user-select-all">' . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</code>';
 ?>
 <div class="alert <?php echo $displayData['shown'] ? 'alert-success' : 'alert-warning'; ?> small mb-2">
     <p class="mb-1"><strong><?php echo Text::_(match (true) {
         !$displayData['opened'] => 'COM_ALFA_PAGESECTION_TRIAL_NOT_OPENED',
+        $manual !== null && $displayData['shown'] => 'COM_ALFA_PAGESECTION_TRIAL_APPLIES',
+        $manual !== null => 'COM_ALFA_PAGESECTION_TRIAL_NOT_APPLIES',
         $displayData['shown'] => 'COM_ALFA_PAGESECTION_TRIAL_SHOWN',
         default => 'COM_ALFA_PAGESECTION_TRIAL_NOT_SHOWN',
     }); ?></strong></p>
+    <?php if ($manual !== null) : ?>
+        <p class="mb-1"><?php echo (int) $manual['id'] > 0
+            ? Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_MANUAL', $copyable($manual['code']), $copyable($manual['call']))
+            : Text::_('COM_ALFA_PAGESECTION_TRIAL_MANUAL_NEW'); ?></p>
+    <?php endif; ?>
     <p class="mb-1"><?php echo $who; ?></p>
     <p class="mb-1"><?php echo Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_LANGUAGE_IS', $esc($displayData['language'])); ?></p>
     <?php if ($displayData['reasons'] !== []) : ?>

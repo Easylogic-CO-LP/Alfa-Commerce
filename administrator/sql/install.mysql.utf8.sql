@@ -1410,8 +1410,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
 CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   -- Translatable fields (title, body) live ONLY in the per-language tables #__alfa_page_sections_<langtag>. No main-table copy.
-  `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: a label for the Sections screen in lower-case letters, digits and hyphens, which the shop may change; nothing names the section by it (the product page''s element id is section-<id>)',
-  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content',
+  `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: a label for the Sections screen in lower-case letters, digits and hyphens, never digits alone, which the shop may change; a text''s code may name the section by it, {asection delivery}, as by its number, {asection 164} (the product page''s element id is section-<id>)',
+  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content, or manual (nowhere by itself: where a product''s text writes its code, {asection 164}, or a template override prints it)',
   `state` tinyint(1) DEFAULT 1,
   `publish_up` datetime DEFAULT NULL COMMENT 'UTC: the section is shown from this moment; NULL = no start',
   `publish_down` datetime DEFAULT NULL COMMENT 'UTC: the section is shown until this moment and not after it; NULL = no end',
@@ -1473,7 +1473,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
   `page_section_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own',
   `ordering` int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order',
   `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own',
-  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows a section of its own (PageSectionPlacement): sections (with the sections under the product, after the page sections there), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), as a small block after the page sections placed there; a row that replaces a page section is shown in that section''s place and keeps sections',
+  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows a section of its own (PageSectionPlacement): sections (with the sections under the product, after the page sections there), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), as a small block after the page sections placed there, or manual (nowhere by itself: where a product''s text writes its code, {asection own-5}); a row that replaces a page section is shown in that section''s place and keeps sections',
   PRIMARY KEY (`id`),
   KEY `idx_item_ordering` (`item_id`, `ordering`),
   KEY `idx_page_section_id` (`page_section_id`)

@@ -180,8 +180,10 @@ class PagesectionModel extends AlfaAdminModel
         }
 
         // The key: a label of the section the shop may change at any time (a link and a template name the section by
-        // its number): the one given, else the stored one, else made from the title; never another section's.
-        $givenKey = PageSectionRecords::key((string) ($data['section_key'] ?? ''));
+        // its number): the one given, else the stored one, else made from the title; never another section's. Never
+        // digits alone either, which a text's code reads as a number: 164 given is kept as section-164.
+        $typedKey = trim((string) ($data['section_key'] ?? ''));
+        $givenKey = PageSectionRecords::key($typedKey);
         $key = $givenKey !== '' ? $givenKey : ($isNew ? '' : $this->storedKey(id: $pk));
         $data['section_key'] = PageSectionRecords::freeKey(db: $this->alfaDriver(), key: $key !== '' ? $key : $this->keyFromData(data: $data, body: $body), id: $isNew ? 0 : $pk);
 
@@ -255,6 +257,8 @@ class PagesectionModel extends AlfaAdminModel
 
         if ($givenKey !== '' && $givenKey !== $data['section_key']) {
             $app->enqueueMessage(Text::sprintf('COM_ALFA_PAGESECTION_KEY_GIVEN_OTHER', $givenKey, $data['section_key']), 'warning');
+        } elseif (PageSectionRecords::readsAsNumber($typedKey)) {
+            $app->enqueueMessage(Text::sprintf('COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER', $typedKey, $data['section_key']), 'warning');
         }
 
         foreach ($this->variableNotices(data: $data) as $notice) {

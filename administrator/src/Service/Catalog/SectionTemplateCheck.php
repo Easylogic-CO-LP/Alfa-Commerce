@@ -96,7 +96,7 @@ final class SectionTemplateCheck
     }
 
     /**
-     * Whether a product page's text prints a place.
+     * Whether a product page's text prints a place. Not shown automatically is no place: no page prints it by itself.
      *
      * @param string $text The page's text, with its parts.
      * @param PageSectionPlacement $placement The place.
@@ -115,7 +115,9 @@ final class SectionTemplateCheck
     }
 
     /**
-     * The site template's product pages that leave out one of these places, each with the places it leaves out.
+     * The site template's product pages that leave out one of these places, each with the places it leaves out. A
+     * section placed Not shown automatically is printed by its code or an override, wherever they stand, so no page
+     * leaves it out and it is not weighed.
      *
      * @param list<PageSectionPlacement> $placements The places.
      *
@@ -126,9 +128,10 @@ final class SectionTemplateCheck
     public static function gaps(array $placements): array
     {
         $gaps = [];
+        $placed = array_filter($placements, static fn (PageSectionPlacement $placement): bool => $placement->drawnByItself());
 
-        foreach (self::pages() as $page) {
-            $missing = array_values(array_filter($placements, static fn (PageSectionPlacement $placement): bool => !self::prints(text: $page['text'], placement: $placement)));
+        foreach ($placed === [] ? [] : self::pages() as $page) {
+            $missing = array_values(array_filter($placed, static fn (PageSectionPlacement $placement): bool => !self::prints(text: $page['text'], placement: $placement)));
 
             if ($missing !== []) {
                 $gaps[] = ['file' => $page['file'], 'places' => $missing];

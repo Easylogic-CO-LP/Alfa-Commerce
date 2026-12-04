@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Site\Helper\Layout;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
+use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
@@ -37,6 +38,11 @@ use Throwable;
  *   {apayment}, {ashipping}   the payment or shipping methods that apply to the product, as its buy box shows them;
  *                             show=label their names; {apayment 2} method 2 only, show=label its name, show=content its
  *                             description
+ *   {asection 164}            a section placed Not shown automatically, as a block of its title and its text, when it
+ *                             applies to the product ({@see PageSections::forCode()}); {asection delivery} by its key,
+ *                             {asection own-5} the product's own section 5. A section printed by its code prints no
+ *                             other section's code: {asection 7} in the text of section 164 is taken out of it before
+ *                             it is drawn, so a code never leads back to itself
  *
  * In a text of any other context (an article, a category's description) there is no product: {afield} and {aproduct}
  * print nothing, and {apayment} and {ashipping} draw the methods that apply to every product and to the visitor, those
@@ -121,8 +127,9 @@ final class TextVariables
             text: $text,
             names: TextTokens::NAMES,
             draw: static fn (TextToken $token): string => TextTokens::namesAnother(token: $token) ? $token->typed : self::token(token: $token, read: $read, page: $page),
-            // A block of methods takes the place of the paragraph it stands alone in.
-            isBlock: static fn (TextToken $token): bool => \in_array($token->name, [TextTokens::PAYMENT, TextTokens::SHIPPING], true) && $token->show() === '',
+            // A block of methods, or a section, takes the place of the paragraph it stands alone in.
+            isBlock: static fn (TextToken $token): bool => $token->name === TextTokens::SECTION
+                || (\in_array($token->name, [TextTokens::PAYMENT, TextTokens::SHIPPING], true) && $token->show() === ''),
         );
     }
 
@@ -183,6 +190,8 @@ final class TextVariables
             match ($token->name) {
                 TextTokens::PAYMENT, TextTokens::SHIPPING => $methods[$token->name] = true,
                 TextTokens::FIELD => $fieldIds[$token->id] = true,
+                // A section is read from the page's product, which holds its sections already.
+                TextTokens::SECTION => null,
                 default => $details = true,
             };
         }
@@ -210,8 +219,26 @@ final class TextVariables
     {
         return match ($token->name) {
             TextTokens::PAYMENT, TextTokens::SHIPPING => self::methods(token: $token, methods: $token->name === TextTokens::PAYMENT ? $read['payment'] : $read['shipment'], page: $page),
+            TextTokens::SECTION => self::section(token: $token, page: $page),
             default => self::productData(token: $token, read: $read),
         };
+    }
+
+    /**
+     * A section's code drawn by the layout tokens/asection: the section placed Not shown automatically that it names,
+     * as a block of its title and its text ({@see PageSections::forCode()}, which takes the section codes out of that
+     * text first); '' on a page of no product, and for a section that is placed elsewhere or does not apply.
+     *
+     * @param TextToken $token The code, {asection 164}.
+     * @param object|null $page The page's product.
+     *
+     * @since  2.3.0
+     */
+    private static function section(TextToken $token, ?object $page): string
+    {
+        $section = $page === null ? null : PageSections::forCode(item: $page, token: $token);
+
+        return $section === null ? '' : self::draw(name: TextTokens::SECTION, displayData: ['section' => $section]);
     }
 
     /**

@@ -13,6 +13,7 @@ use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -154,7 +155,15 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                 <?php endif; ?>
                             </td>
                             <td class="d-none d-md-table-cell">
-                                <?php echo Text::_(PageSectionPlacement::of((string) $item->placement)->text()); ?>
+                                <?php $placement = PageSectionPlacement::of((string) $item->placement); ?>
+                                <?php echo Text::_($placement->text()); ?>
+                                <?php // Placed nowhere by itself: its code, selected whole by a click, to copy into a product's text. ?>
+                                <?php if (!$placement->drawnByItself()) : ?>
+                                    <div class="small">
+                                        <?php echo Text::_('COM_ALFA_PAGESECTIONS_CODE'); ?>:
+                                        <code class="user-select-all"><?php echo $this->escape(TextTokens::sectionCode(section: (int) $item->id)); ?></code>
+                                    </div>
+                                <?php endif; ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php if ((array) $item->categories === []) : ?>

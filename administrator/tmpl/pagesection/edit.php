@@ -11,6 +11,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\SectiontrialField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -105,7 +106,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // The key is made from the default-language title while the key box is empty and nobody typed in it; the save
-  // makes it from the title when it is empty and keeps it unique, so this only shows what the key will be.
+  // makes it from the title when it is empty and keeps it unique, so this only shows what the key will be. Digits
+  // alone name a section by its number in a text's code, {asection 164}, so a title of digits alone, 2026, gives the
+  // key section-2026, as the save makes it (PageSectionRecords::key()).
   if (!keyInput) {
     return;
   }
@@ -116,7 +119,8 @@ document.addEventListener('DOMContentLoaded', () => {
     .toString().toLowerCase().trim()
     .normalize('NFD').replace(/\p{M}/gu, '')
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/^-+|-+$/g, '')
+    .replace(/^(\d+)$/, '<?php echo PageSectionRecords::NUMBER_KEY_PREFIX; ?>$1');
 
   keyInput.addEventListener('input', () => {
     auto = keyInput.value.trim() === '';

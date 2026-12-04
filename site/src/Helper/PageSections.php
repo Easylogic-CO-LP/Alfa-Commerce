@@ -60,6 +60,14 @@ defined('_JEXEC') or die;
  * placed Under the price is a small block under the price. The presentations, tabs and accordion, are those of the
  * sections under the product only.
  *
+ * A section placed Not shown automatically (manual) is drawn nowhere by itself, neither under the product nor at a place:
+ * a product's text prints it where it writes its code, {asection 164} or {asection delivery} by its key, or
+ * {asection own-5} for the product's own section 5 ({@see self::forCode()}), and a template override prints any
+ * section where it wants ({@see self::one()}). A section's code prints only a section placed Not shown automatically:
+ * one placed elsewhere is on the page already, so its code prints nothing rather than show it twice. A section printed
+ * by its code prints no other section's code: those codes are taken out of its text before it is drawn, so a code
+ * never leads back to itself.
+ *
  * The texts the shop writes, the description and the bodies of the sections, run Joomla's content plugins once per text
  * in a request. What a field or a plugin draws in a section is markup already and is left as it is.
  *
@@ -115,11 +123,12 @@ final class PageSections
         [$replacing, $own] = self::productRows($item);
 
         // The page sections placed here, in the list's order; a product's section takes the place of the one it
-        // replaces. One placed elsewhere is drawn at its place (contribute()).
+        // replaces. One placed elsewhere is drawn at its place (contribute()), one placed nowhere by itself where its
+        // code or an override prints it.
         foreach ((array) ($item->pageSections ?? []) as $general) {
             $general = (array) $general;
 
-            if (PageSectionPlacement::of((string) ($general['placement'] ?? ''))->surface() !== null) {
+            if (!self::underProduct(placement: (string) ($general['placement'] ?? ''))) {
                 continue;
             }
 
@@ -131,9 +140,9 @@ final class PageSections
         }
 
         // The product's sections of their own placed here, in the order of its tab; one placed elsewhere is drawn at its
-        // place (contribute()).
+        // place (contribute()), one placed nowhere by itself where its code or an override prints it.
         foreach ($own as $row) {
-            if (PageSectionPlacement::of((string) ($row->{ItemSections::PLACEMENT} ?? ''))->surface() === null) {
+            if (self::underProduct(placement: (string) ($row->{ItemSections::PLACEMENT} ?? ''))) {
                 $section = self::ownSection(row: $row);
                 $sections[$section['key']] = $section;
             }
@@ -162,7 +171,8 @@ final class PageSections
      * shown on it (the item's pageSections) that the product does not hide, whose text standing on the page, the page
      * section's or the product's own in its place, holds {apayment} or {ashipping} without a method's number or show=
      * ({@see TextTokens::holdsBlock()}). The buy form draws that block only while no section holds it; a section that
-     * names only the methods' names, {ashipping show=label}, leaves the block in the buy form.
+     * names only the methods' names, {ashipping show=label}, leaves the block in the buy form, and so does a section
+     * placed Not shown automatically, which the page shows only where a text or an override prints it.
      *
      * @param object $item The product (pageSections, sections).
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
@@ -174,6 +184,10 @@ final class PageSections
         [$replacing] = self::productRows($item);
 
         foreach ((array) ($item->pageSections ?? []) as $general) {
+            if (!PageSectionPlacement::of((string) (((array) $general)['placement'] ?? ''))->drawnByItself()) {
+                continue;
+            }
+
             $chosen = self::chosen(general: (array) $general, replacing: $replacing);
 
             if ($chosen !== null && TextTokens::holdsBlock(text: $chosen['raw'], name: $variable) && self::titleOf(item: $item, chosen: $chosen) !== '') {
@@ -271,6 +285,146 @@ final class PageSections
     }
 
     /**
+     * One section ready for a template override to print where it wants, whatever its placement: its key, its title and
+     * its body drawn as the page draws them. Named by its number or its key (the Sections list shows both), or own-<id>
+     * for the product's own section of that number. Null when it does not apply to this product and this visitor (its
+     * categories, the categories it is not shown in, its dates, its access level), the product hides it, or it has
+     * nothing to show in the page's language. In an override of the product page (html/com_alfa/item/default.php):
+     *
+     *   <?php $section = PageSections::one($this->item, 164); ?>
+     *   <?php if ($section !== null) : ?>
+     *       <h3><?php echo $this->escape($section['title']); ?></h3>
+     *       <?php echo $section['body']; ?>
+     *   <?php endif; ?>
+     *
+     * PageSections::one($this->item, 'delivery') finds the same section by its key; a key may change, its number never
+     * does. A section the page also draws by its placement is then on the page twice: one placed Not shown automatically
+     * is drawn only where the override prints it.
+     *
+     * @param object $item The product as its page read it (pageSections, sections).
+     * @param int|string $section The section's number, its key, or own-<id>.
+     *
+     * @return array{key: string, title: string, body: string, source: string}|null
+     *
+     * @since  2.3.0
+     */
+    public static function one(object $item, int|string $section): ?array
+    {
+        $found = self::find(item: $item, section: $section);
+
+        return $found === null ? null : self::drawn(item: $item, found: $found, printsSections: true);
+    }
+
+    /**
+     * What a section's code in a product's text prints, {asection 164}, {asection delivery} or {asection own-5}: the
+     * section as {@see self::one()} gives it, when it is placed Not shown automatically, with the section codes of its
+     * text taken out before it is drawn, so a code never leads back to itself; null for a section placed anywhere
+     * else, which the page shows by itself already, and for one that does not apply, the product hides or has nothing
+     * to show.
+     *
+     * @param object $item The product as its page read it (pageSections, sections).
+     * @param TextToken $token The code, {@see TextTokens::SECTION}.
+     *
+     * @return array{key: string, title: string, body: string, source: string}|null
+     *
+     * @since  2.3.0
+     */
+    public static function forCode(object $item, TextToken $token): ?array
+    {
+        $named = $token->id > 0 ? $token->id : $token->detail;
+        $found = self::find(item: $item, section: $named);
+
+        if ($found === null || PageSectionPlacement::of($found['placement'])->drawnByItself()) {
+            return null;
+        }
+
+        return self::drawn(item: $item, found: $found, printsSections: false);
+    }
+
+    /**
+     * A section found by {@see self::find()} drawn as the page draws it, null when it shows nothing: the product hides
+     * it, or it has no title or no text in the page's language.
+     *
+     * @param object $item The product.
+     * @param array{placement: string, general: array<string, mixed>|null, own: object|null} $found The section.
+     * @param bool $printsSections Whether the section codes of its text print; false for a section printed by its code.
+     *
+     * @return array{key: string, title: string, body: string, source: string}|null
+     *
+     * @since  2.3.0
+     */
+    private static function drawn(object $item, array $found, bool $printsSections): ?array
+    {
+        $drawn = $found['own'] !== null
+            ? self::ownSection(row: $found['own'], printsSections: $printsSections)
+            : self::shown(item: $item, general: (array) $found['general'], replacing: self::productRows($item)[0], printsSections: $printsSections);
+
+        return $drawn !== null && self::shows($drawn['title'], $drawn['body']) ? $drawn : null;
+    }
+
+    /**
+     * The section a number, a key or own-<id> names among those of the product's page: a page section the page shows
+     * this visitor (the item's pageSections, whatever their placement), or the product's own section of its own. Null
+     * when it names none of them.
+     *
+     *   164        the page section 164
+     *   delivery   the page section whose key is delivery
+     *   own-5      the product's own section 5
+     *
+     * @param object $item The product.
+     * @param int|string $section The number, the key, or own-<id>.
+     *
+     * @return array{placement: string, general: array<string, mixed>|null, own: object|null}|null
+     *
+     * @since  2.3.0
+     */
+    private static function find(object $item, int|string $section): ?array
+    {
+        $named = strtolower(trim((string) $section));
+
+        if ($named === '') {
+            return null;
+        }
+
+        if (preg_match('/^own-(\d+)$/', $named, $own) === 1) {
+            foreach (self::productRows($item)[1] as $row) {
+                if ((int) ($row->id ?? 0) === (int) $own[1]) {
+                    return ['placement' => (string) ($row->{ItemSections::PLACEMENT} ?? ''), 'general' => null, 'own' => $row];
+                }
+            }
+
+            return null;
+        }
+
+        $byNumber = preg_match('/^\d+$/', $named) === 1;
+
+        foreach ((array) ($item->pageSections ?? []) as $general) {
+            $general = (array) $general;
+
+            if ($byNumber ? (int) ($general['id'] ?? 0) === (int) $named : (string) ($general['key'] ?? '') === $named) {
+                return ['placement' => (string) ($general['placement'] ?? ''), 'general' => $general, 'own' => null];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether a section of this placement is drawn among the sections under the product: placed there, not at another
+     * place, and not Not shown automatically.
+     *
+     * @param string $placement The placement, as stored.
+     *
+     * @since  2.3.0
+     */
+    private static function underProduct(string $placement): bool
+    {
+        $placement = PageSectionPlacement::of($placement);
+
+        return $placement->surface() === null && $placement->drawnByItself();
+    }
+
+    /**
      * One page section as the product's page stands it, saved or not (a section's Try on a product gives its form's
      * data), before its body is drawn: its title as the page names it and the body it is drawn from, the product's own
      * section in its place ({@see self::chosen()}). Null for a section the product hides. Whether its categories, its
@@ -327,12 +481,14 @@ final class PageSections
      * @param object $item The product.
      * @param array $general The page section.
      * @param array<int, object> $replacing The product's sections that replace a page section, by its id.
+     * @param bool $printsSections Whether the section codes of its text print; false for a section printed by its code
+     *                             ({@see self::prepared()}).
      *
      * @return array{key: string, title: string, body: string, source: string}|null
      *
      * @since  2.3.0
      */
-    private static function shown(object $item, array $general, array $replacing): ?array
+    private static function shown(object $item, array $general, array $replacing, bool $printsSections = true): ?array
     {
         $chosen = self::chosen(general: $general, replacing: $replacing);
 
@@ -343,7 +499,7 @@ final class PageSections
         return [
             'key' => (string) $chosen['id'],
             'title' => self::titleOf(item: $item, chosen: $chosen),
-            'body' => $chosen['raw'] === '' ? '' : ContentPrepare::text($chosen['raw']),
+            'body' => self::prepared(raw: $chosen['raw'], printsSections: $printsSections),
             'source' => $chosen['source'],
         ];
     }
@@ -472,19 +628,40 @@ final class PageSections
      * through the content plugins; keyed own-<id>.
      *
      * @param object $row The section (ItemSections::forDisplay()).
+     * @param bool $printsSections Whether the section codes of its text print; false for a section printed by its code
+     *                             ({@see self::prepared()}).
      *
      * @return array{key: string, title: string, body: string, source: string}
      *
      * @since  2.3.0
      */
-    private static function ownSection(object $row): array
+    private static function ownSection(object $row, bool $printsSections = true): array
     {
         $title = self::firstText([(string) ($row->title ?? ''), (string) ($row->default_title ?? '')]);
         $body = self::firstBody(MultilingualHelper::contentTextFallsBack()
             ? [(string) ($row->body ?? ''), (string) ($row->default_body ?? '')]
             : [(string) ($row->body ?? '')]);
 
-        return ['key' => 'own-' . (int) ($row->id ?? 0), 'title' => $title, 'body' => $body === null ? '' : ContentPrepare::text($body), 'source' => 'product'];
+        return ['key' => 'own-' . (int) ($row->id ?? 0), 'title' => $title, 'body' => $body === null ? '' : self::prepared(raw: $body, printsSections: $printsSections), 'source' => 'product'];
+    }
+
+    /**
+     * A section's text through the content plugins, '' for none. A section printed by its code prints no other
+     * section's code: its section codes, {asection 7}, are taken out first, with a line they leave empty, so a code
+     * never leads back to itself and the same text drawn elsewhere keeps its own.
+     *
+     *   <p>See also:</p><p>{asection 7}</p>, printed by its code -> <p>See also:</p>
+     *
+     * @param string $raw The text as the shop wrote it.
+     * @param bool $printsSections Whether its section codes print.
+     *
+     * @since  2.3.0
+     */
+    private static function prepared(string $raw, bool $printsSections): string
+    {
+        $raw = $printsSections ? $raw : TextTokens::strip(text: $raw, names: [TextTokens::SECTION]);
+
+        return $raw === '' ? '' : ContentPrepare::text($raw);
     }
 
     /**

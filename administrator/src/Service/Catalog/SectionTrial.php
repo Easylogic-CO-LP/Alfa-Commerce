@@ -58,6 +58,12 @@ use RuntimeException;
  * The administrator draws the shop's own codes only: Joomla's plugin tags ({loadmodule} and the like) and an
  * extension's codes are drawn on the site, and the answer says so when the text holds them.
  *
+ * A section placed Not shown automatically is placed by no page: the answer says so and gives its code,
+ * {asection 164}, and the call for a template override, and still says whether the section applies to the product,
+ * its text drawn as its code draws it (the section codes inside it taken out). Each section's code in the text
+ * tried that prints nothing says why ({@see self::codeNote()}), and a product's text that writes the code of a section
+ * placed anywhere else is told the code prints nothing there, since the page shows that section by itself.
+ *
  * @since  2.3.0
  */
 final class SectionTrial
@@ -122,7 +128,7 @@ final class SectionTrial
      * @param array $data The form's data, filtered, with the texts per language (title_<language>, body_<language>).
      * @param string $language The language tried, lower-snake ({@see self::language()}).
      *
-     * @return array{id: int, placement: string, state: int, access: int, publish_up: ?string, publish_down: ?string, with_subcategories: bool, categories: list<int>, excluded: list<int>, title: string, body: string, default_title: string, default_body: string}
+     * @return array{id: int, key: string, placement: string, state: int, access: int, publish_up: ?string, publish_down: ?string, with_subcategories: bool, categories: list<int>, excluded: list<int>, title: string, body: string, default_title: string, default_body: string}
      *
      * @since  2.3.0
      */
@@ -140,6 +146,7 @@ final class SectionTrial
 
         return [
             'id' => max(0, (int) ($data['id'] ?? 0)),
+            'key' => PageSectionRecords::key((string) ($data['section_key'] ?? '')),
             'placement' => PageSectionPlacement::of((string) ($data['placement'] ?? ''))->value,
             'state' => (int) ($data['state'] ?? 0),
             'access' => $access > 0 ? $access : (int) Factory::getApplication()->get('access', 1),
@@ -163,6 +170,7 @@ final class SectionTrial
      *
      *   shown                    -> reasons [], title, body, methods, notes
      *   not shown (no English)   -> reasons [It has no text in English, ...], title '', body '', methods [], notes []
+     *   placed Not shown automatically -> manual {id, code, call} besides, shown or not: shown says it applies
      *
      * @param DatabaseInterface $db The database.
      * @param array $section The section ({@see self::sectionOf()}).
@@ -171,7 +179,7 @@ final class SectionTrial
      * @param string $visitorName The visitor in words: Not logged in, or the group's name.
      * @param string $language The language tried, lower-snake ({@see self::language()}).
      *
-     * @return array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>}
+     * @return array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>, manual: array{id: int, code: string, call: string}|null}
      *
      * @since  2.3.0
      */
@@ -189,6 +197,7 @@ final class SectionTrial
             'body' => '',
             'methods' => [],
             'notes' => [],
+            'manual' => PageSectionPlacement::of($section['placement'])->drawnByItself() ? null : PageSectionRecords::printedBy(id: $section['id']),
         ];
 
         $closed = self::productClosed(db: $db, itemId: $itemId, groups: $groups, visitorName: $visitorName, now: ActiveDateCondition::now());
@@ -425,7 +434,10 @@ final class SectionTrial
             return $answer;
         }
 
-        $body = $standing['raw'] === '' ? '' : TextVariables::prepare(text: $standing['raw'], context: TextVariables::PRODUCT_CONTEXT);
+        // A section placed Not shown automatically is drawn as its code draws it: the section codes of its text taken out.
+        $manual = !PageSectionPlacement::of($section['placement'])->drawnByItself();
+        $raw = $manual ? TextTokens::strip(text: $standing['raw'], names: [TextTokens::SECTION]) : $standing['raw'];
+        $body = $raw === '' ? '' : TextVariables::prepare(text: $raw, context: TextVariables::PRODUCT_CONTEXT);
 
         $reasons = [...$reasons, ...self::textReasons(
             language: $language,
@@ -443,6 +455,24 @@ final class SectionTrial
 
         if (!$answer['shown']) {
             return $answer;
+        }
+
+        // A product's text that writes the code of this section while it is placed elsewhere: the code prints nothing.
+        if (!$manual) {
+            foreach (self::codesOf(item: $item, section: $section) as $typed) {
+                $answer['notes'][] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CODE_TWICE', $typed, Text::_(PageSectionPlacement::of($section['placement'])->text()));
+            }
+        }
+
+        // Each section's code in the text that prints nothing, and why.
+        foreach (TextTokens::of(text: $standing['raw'], names: [TextTokens::SECTION]) as $token) {
+            $note = $manual
+                ? Text::sprintf('COM_ALFA_PAGESECTION_CODE_NESTED', $token->typed)
+                : self::codeNote(db: $db, item: $item, token: $token);
+
+            if ($note !== '') {
+                $answer['notes'][] = $note;
+            }
         }
 
         if ($standing['source'] === 'product') {
@@ -515,6 +545,107 @@ final class SectionTrial
         }
 
         return $shows ? [] : [Text::_('COM_ALFA_PAGESECTION_TRIAL_EMPTY')];
+    }
+
+    /**
+     * Why a section's code in a section's text prints nothing on this product, '' when it prints the section
+     * ({@see PageSections::forCode()}): no published section has the number or the key it names, or the product no own
+     * section of that number; the section is placed elsewhere, where the page shows it by itself; it does not apply to
+     * the product; the product hides it; or it has nothing to show in the language tried.
+     *
+     *   {asection 12}, section 12 placed Under the price -> {asection 12} prints nothing: that section is placed Under the price, ...
+     *
+     * @param DatabaseInterface $db The database.
+     * @param object $item The product as the page read it.
+     * @param TextToken $token The code.
+     *
+     * @since  2.3.0
+     */
+    private static function codeNote(DatabaseInterface $db, object $item, TextToken $token): string
+    {
+        if (PageSections::forCode(item: $item, token: $token) !== null) {
+            return '';
+        }
+
+        $typed = $token->typed;
+        $named = $token->id > 0 ? (string) $token->id : $token->detail;
+        $placed = static fn (string $placement): string => Text::sprintf('COM_ALFA_PAGESECTION_CODE_PLACED', $typed, Text::_(PageSectionPlacement::of($placement)->text()));
+
+        if (preg_match('/^own-(\d+)$/', $named, $own) === 1) {
+            foreach ((array) ($item->sections ?? []) as $row) {
+                $row = (object) $row;
+
+                if ((int) ($row->{ItemSections::REPLACES} ?? 0) === 0 && (int) ($row->id ?? 0) === (int) $own[1]) {
+                    $placement = (string) ($row->{ItemSections::PLACEMENT} ?? '');
+
+                    return PageSectionPlacement::of($placement)->drawnByItself() ? $placed($placement) : Text::sprintf('COM_ALFA_PAGESECTION_CODE_EMPTY', $typed);
+                }
+            }
+
+            return Text::sprintf('COM_ALFA_PAGESECTION_CODE_UNKNOWN', $typed);
+        }
+
+        foreach (PageSectionRecords::published(db: $db) as $general) {
+            if ($token->id > 0 ? $general['id'] !== $token->id : $general['key'] !== $token->detail) {
+                continue;
+            }
+
+            if (PageSectionPlacement::of($general['placement'])->drawnByItself()) {
+                return $placed($general['placement']);
+            }
+
+            if (!\in_array($general['id'], array_map(static fn (mixed $shown): int => (int) (((array) $shown)['id'] ?? 0), (array) ($item->pageSections ?? [])), true)) {
+                return Text::sprintf('COM_ALFA_PAGESECTION_CODE_NOT_HERE', $typed);
+            }
+
+            foreach ((array) ($item->sections ?? []) as $row) {
+                $row = (object) $row;
+
+                if ((int) ($row->{ItemSections::REPLACES} ?? 0) === $general['id'] && !empty($row->{ItemSections::HIDDEN})) {
+                    return Text::sprintf('COM_ALFA_PAGESECTION_CODE_HIDDEN', $typed);
+                }
+            }
+
+            return Text::sprintf('COM_ALFA_PAGESECTION_CODE_EMPTY', $typed);
+        }
+
+        return Text::sprintf('COM_ALFA_PAGESECTION_CODE_UNKNOWN', $typed);
+    }
+
+    /**
+     * The codes of this section that the product's own texts write, each once as typed: its description, its short
+     * description and the texts of its own sections, by the section's number or its key. None for a section not saved.
+     *
+     * @param object $item The product as the page read it.
+     * @param array $section The section tried ({@see self::sectionOf()}).
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private static function codesOf(object $item, array $section): array
+    {
+        if ($section['id'] <= 0) {
+            return [];
+        }
+
+        $texts = [(string) ($item->full_desc ?? ''), (string) ($item->short_desc ?? '')];
+
+        foreach ((array) ($item->sections ?? []) as $row) {
+            $texts[] = (string) (((object) $row)->body ?? '');
+        }
+
+        $found = [];
+
+        foreach ($texts as $text) {
+            foreach (TextTokens::of(text: $text, names: [TextTokens::SECTION]) as $token) {
+                if ($token->id === $section['id'] || ($token->detail !== '' && $token->detail === $section['key'])) {
+                    $found[$token->typed] = true;
+                }
+            }
+        }
+
+        return array_keys($found);
     }
 
     /**

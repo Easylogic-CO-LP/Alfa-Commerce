@@ -41,8 +41,8 @@
  *         (description, specifications, own-<id>) are reserved for it.
  *   [PS7] the short description under the title runs the content plugins too, through the same helper, in the product
  *         view once the page's meta description was taken from the text as written.
- *   [PS8] a section's placement: the placements are the sections under the product (the default) and the six places of
- *         an informational field, each a product page slot; a section placed elsewhere is not among the sections under
+ *   [PS8] a section's placement: the placements are the sections under the product (the default), the six places of
+ *         an informational field, each a product page slot, and Not shown automatically, no slot; a section placed elsewhere is not among the sections under
  *         the product but a block of its title and its content in its place's slot, after what the slot held, in the
  *         list's order among those placed there; a product's section that replaces it is drawn there in its stead, its
  *         switch hides it there too; {apayment} placed under the price draws the block there and the buy form draws
@@ -337,14 +337,14 @@ namespace {
     is_same('[PS7] a short description is prepared once in a request, in the context com_alfa.item', [\count(\Joomla\CMS\HTML\HTMLHelper::$calls), \Joomla\CMS\HTML\HTMLHelper::$calls[0][2] ?? null, $short], [1, 'com_alfa.item', '<p>Ships today. <div class="module-5">' . "\n" . '</div></p>']);
 
     // [PS8] The placement.
-    is_same('[PS8] ★ the placements: the sections under the product first, the default, then the six places of an informational field, each a slot', [
+    is_same('[PS8] ★ the placements: the sections under the product first, the default, then the six places of an informational field, each a slot, then Not shown automatically, no slot', [
         array_map(static fn (PageSectionPlacement $placement): string => $placement->value, PageSectionPlacement::cases()),
         array_map(static fn (PageSectionPlacement $placement): ?string => $placement->surface()?->value, PageSectionPlacement::cases()),
         PageSectionPlacement::of('')->value,
         PageSectionPlacement::tryOf('sideways'),
     ], [
-        ['sections', 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications'],
-        [null, 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications'],
+        ['sections', 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications', 'manual'],
+        [null, 'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications', null],
         'sections',
         null,
     ]);

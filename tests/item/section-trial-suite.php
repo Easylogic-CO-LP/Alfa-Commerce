@@ -37,8 +37,8 @@
  *         product page come first.
  *   [ST7] the trial's visitor and section: a visitor not logged in is Joomla's guest; a group's customer holds the
  *         group's line and the access levels whose rules hold one of it, Public among them; a group that does not exist
- *         is no visitor; the posted section is read in the language tried and in the default one, its dates as
- *         filtered, its categories as numbers once.
+ *         is no visitor; the posted section is read with its key as the page writes keys, in the language tried and in
+ *         the default one, its dates as filtered, its categories as numbers once.
  *   [ST8] the task and the page read as text: the posted section is filtered as a save filters it, the product model is
  *         the storefront's, read for the visitor without the fields' plugins, in the language tried, its content texts
  *         weighed as the storefront weighs them, both put back after, with the storefront's words under the
@@ -378,11 +378,11 @@ namespace {
     is_same('[ST7] a group that does not exist is no visitor', SectionTrialVisitor::of(db: $levels, groupId: 99), null);
 
     $postedSection = [
-        'id' => '12', 'title_en_gb' => 'Delivery', 'title_el_gr' => 'Αποστολή', 'body_en_gb' => '<p>{ashipping}</p>', 'placement' => 'price', 'state' => '1', 'access' => '2',
+        'id' => '12', 'section_key' => ' Fast Delivery ', 'title_en_gb' => 'Delivery', 'title_el_gr' => 'Αποστολή', 'body_en_gb' => '<p>{ashipping}</p>', 'placement' => 'price', 'state' => '1', 'access' => '2',
         'publish_up' => '2026-12-01 08:00:00', 'publish_down' => '', 'with_subcategories' => '0', 'categories' => ['3', '0', '3'], 'excluded_categories' => ['20'],
     ];
-    is_same('[ST7] ★ the posted section, filtered: its texts in the language tried and in the default one, its dates as filtered (UTC), none for an empty one, its categories as numbers once', SectionTrial::sectionOf(data: $postedSection, language: 'el_gr'), [
-        'id' => 12, 'placement' => 'price', 'state' => 1, 'access' => 2, 'publish_up' => '2026-12-01 08:00:00', 'publish_down' => null,
+    is_same('[ST7] ★ the posted section, filtered: its key as the page writes keys, its texts in the language tried and in the default one, its dates as filtered (UTC), none for an empty one, its categories as numbers once', SectionTrial::sectionOf(data: $postedSection, language: 'el_gr'), [
+        'id' => 12, 'key' => 'fast-delivery', 'placement' => 'price', 'state' => 1, 'access' => 2, 'publish_up' => '2026-12-01 08:00:00', 'publish_down' => null,
         'with_subcategories' => false, 'categories' => [3], 'excluded' => [20], 'title' => 'Αποστολή', 'body' => '',
         'default_title' => 'Delivery', 'default_body' => '<p>{ashipping}</p>',
     ]);
