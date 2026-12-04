@@ -9,14 +9,17 @@
  * The products list in a modal, with the list's own search (a product's name or SKU), filters, ordering and pages,
  * kept apart from the products screen's (modal=1). As on the products screen, published and unpublished products are
  * listed, and archived or trashed ones through the status filter. It serves the field Modal_Item (the product form's
- * Related tab): the name picks the product through Joomla's modal-content-select script, as Joomla's own article picker
- * does.
+ * Related tab) and the Product tab of the editor's Link window ({@see EditorLinks}): the name picks the product through
+ * Joomla's modal-content-select script, as Joomla's own article picker does. The field reads the product's number and
+ * name (data-id, data-title), the Link window its link (data-uri, the product's number and the category it goes
+ * through, EditorLinks::product()).
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Items\HtmlView $this
  */
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -63,6 +66,7 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                         // The name the field shows, by the refusals' rule (ItemModel::nameForStaff()): the product's name
                         // in the staff member's language, else its number.
                         $title = trim((string) ($item->name ?? '')) ?: '#' . (int) $item->id;
+                        $uri = EditorLinks::product(itemId: (int) $item->id, categoryId: EditorLinks::productCategory(row: $item));
                         ?>
                         <tr class="row<?php echo $i % 2; ?>">
                             <td class="text-center">
@@ -72,7 +76,8 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                             </td>
                             <th scope="row">
                                 <a class="select-link" href="javascript:void(0)" data-content-select data-content-type="com_alfa.item"
-                                   data-id="<?php echo (int) $item->id; ?>" data-title="<?php echo $this->escape($title); ?>">
+                                   data-id="<?php echo (int) $item->id; ?>" data-title="<?php echo $this->escape($title); ?>"
+                                   data-uri="<?php echo $this->escape($uri); ?>">
                                     <?php echo $this->escape($title); ?>
                                 </a>
                                 <?php if (!empty($item->categories)) : ?>
