@@ -3571,14 +3571,20 @@ class com_alfaInstallerScript extends InstallerScript
             'administrator/components/com_alfa/layouts/tasks/attention.php' => [
                 '88c024c7ce031991093dfed36bf761d5ea7bfe164ba9f1bcec470f98c65f93f2',
                 '07e8f8bd841aff5c6d0c8475911359f79827cee6139bd89779d532d743b4866e',
+                'f58c7336ac6a01ba4091f968af66ef657e55dde2f30d360e3ab1a21ddfb3bec3',
             ],
             'administrator/components/com_alfa/layouts/tasks/jobs.php' => [
                 'ae9c11b26bc4b91e054e80f6ea15552fc7567668d481e5706ec4f2caab6a92e1',
                 '9b17e19c0c1a02e19735fc3bfdb6b0d4d47f8ea66c548825c3725c60879b36a2',
+                '662662005784e049be801e505b985c6ae7b623d5543a4f34af478f3e5c2e8c2d',
+                'f71e33ac67e3e94bbd742b8b4a73826360c52bfe0b3b4529501476d126b5a33c',
             ],
             // The places a shop was seeded with: the countries and regions come from one list, brought in by the
             // importer (PlaceImport). The copy an earlier release installed (PackageHelper::contentHash()).
-            'administrator/components/com_alfa/src/Service/Place/PlaceSeed.php' => ['2de929fdabdcfd17a5561b12f2d0c4bad52a1a8d96f6861c7d5f9b1f6dc70812'],
+            'administrator/components/com_alfa/src/Service/Place/PlaceSeed.php' => [
+                '2de929fdabdcfd17a5561b12f2d0c4bad52a1a8d96f6861c7d5f9b1f6dc70812',
+                '289a367f6ec3a21502b7b314433989516e594145d4e05cd3078ea5e0db2fa63e',
+            ],
             // The discount's sale tag: it is one of the product's labels, drawn by the labels' layouts (item.label,
             // item.labels). The copies earlier releases installed (PackageHelper::contentHash()).
             'components/com_alfa/layouts/item/sale_tag.php' => ['19706cb2fc7d65b8dab47cbe735ed56cec6ff01f2b83c3cad0c15963b52b17a2'],
@@ -3586,12 +3592,207 @@ class com_alfaInstallerScript extends InstallerScript
                 '440a5a67c30b9d9cb5df0ec1e4fc025569cbf19a08be4025f9c1b6a165e7823e',
                 'e6e044a835daab49d95fa0facbcb1f7d571b5cc48f4e8257b801eeed53bee0ae',
                 '0d486cc355567c87cf9974cb0d4f7a4e23dc5e00e34ce0e7610bfbce7791b288',
+                '2892b2627707874939189683e366bd9046c7842c5908b7b5e68103a4fce8a2c0',
             ],
+            // Files only earlier builds of 2.3.0 installed, on test sites, that the release does not ship. No published
+            // release installed them, so a site updated from one has none of them; where a build left them, the update
+            // removes them while they are as that build installed them. The copies those builds installed
+            // (PackageHelper::contentHash()).
+            //
+            // The editor window, its buttons and the shop's cards in a text ({aitem}, {acategory}, {amanufacturer}):
+            // Alfa Commerce puts no button on the editors, and an extension that draws the shop's cards in a text
+            // loads what a card needs through CardAssets.
+            'administrator/components/com_alfa/layouts/editorwindow/bar.php' => ['de75ecef3c7650a303582bc9e7c91667b1ed2cbcc005933f70f3e5b51ab1c769'],
+            'administrator/components/com_alfa/layouts/editorwindow/choices.php' => [
+                '65c6e24cbce1307c67cc3e1bbc1384213c4ff03857a7a260d8d53a992d9ffd15',
+                '96dc2e1db751e2639d0c65960b47e3ba6454c5e83d0224daf4cd89e56137e5a3',
+            ],
+            'administrator/components/com_alfa/layouts/editorwindow/filters.php' => [
+                '1434caf0569008a3d9f27c912c22e467b802612c69d80082f9e8745b7d38d86d',
+                '15fe39fc2d70f8298c02a2f95119a90300baff21cfc8565698e95539b2229337',
+                '19d05d9d750b43d103de5aba073fd0a4eb9a73549142d186fccfb9ed06aad6b8',
+            ],
+            'administrator/components/com_alfa/layouts/editorwindow/help.php' => [
+                '300edc848db2c4d9aa7a63de1448ce1f29039af12bb0e6799b2df596a6b8a830',
+                'e6dcb41f78de3ee25f58b493767625ad47a7574cf84baa1e5cfb2530fdf29333',
+            ],
+            'administrator/components/com_alfa/layouts/editorwindow/insert.php' => [
+                '32b11a44016370b53eee2dbfba8e901c6970048d9ce4557402e2524d9a1ade69',
+                '69b6788478b78d44fed3d2de69132af2b4d9f25f13cf49eeaa7cdc24ea1dd653',
+                'fc20bcf8f217bf978d281c4f3fc548b4e9ce8aebead6da30f1d45b5dc5f26f8c',
+            ],
+            'administrator/components/com_alfa/layouts/editorwindow/link.php' => [
+                '36fd92b5736fc3cf2ccafbb963c069ca2478c0fd7eb3548a6459884358f09006',
+                '5a22e93813f237598cef1e2c7986eb7908cdf148138a3cad5a54bf89fdc8913f',
+                'a3eecec2195f14392c560ec5b62042b44b75af043cacc13b0f99d7ef94592ac4',
+            ],
+            'administrator/components/com_alfa/layouts/editorwindow/segments.php' => [
+                '724abc1308b98f922c046a9a5ad1662ccb8264a67b1aa52ac920036a65b2fc8a',
+                'f7c90ed469ebbc2178cf41438a77273ffe45bfe19420b58ea8d58e8af72cb302',
+            ],
+            'administrator/components/com_alfa/layouts/editorwindow/switcher.php' => [
+                '7ffee17dbd752bfe267b6c43ba91c80c3f66e7eccaa5b8787c552f107fec2aa3',
+                'd6a5690ef9fa03d583940079953e3c8962a59f6115bc75e54fccf8d66c2701b1',
+            ],
+            'administrator/components/com_alfa/layouts/editorwindow/tabs.php' => [
+                '15aec077e6569d63b3d97810185992acac3811fc93936f51b1ab31cf2900b00a',
+                '787158f3e2fe40439325650fa6d493f833b2979995e105c7c813f79a8fd65e70',
+                '8f2914839e1fae663e7e52a38ace37adb388d1f5378b2b3b9e0843e6fd75a269',
+            ],
+            'administrator/components/com_alfa/layouts/editorwindow/ticks.php' => [
+                '611b60681766e2560a1ebd6bbccb2ae1007832f230ad48a9d473f6be4ed838f5',
+                'bc0e10f4fc9f5f48c0eb34b14b3327a2821034c2384ecfa8c6fcbeb031081408',
+            ],
+            'administrator/components/com_alfa/src/Helper/EditorButtons.php' => [
+                '2d0c5852781f2ec4393212d520e197e34604f47bf1d17ec8441b8c8c2c75f8aa',
+                '778eb78a959db67c76240652ef1d0d0a0903459fc191ade15a8ce45742333f4d',
+                'ae5d96266225a048d313042c0cbede92c3364697c42ba95a225df0df852a4ab9',
+                'e9e22c2a78d71af1d514cd4a9be77bf5e07e67bff7cbbda0ba2668bd7d36680d',
+            ],
+            'administrator/components/com_alfa/src/Helper/EditorModals.php' => [
+                '68b16350102f7bd771135ab99a7eeddf1521c024a663a17a25061bb0b561f6de',
+                'a486657e95b431b8fed486d1e6393845edd83a151de7dcfb1e34d70896ac182f',
+            ],
+            'administrator/components/com_alfa/src/Helper/EditorWindow.php' => [
+                '22ca74acdac7b0c8350065427d39a350582ee7f95f1ba2caaf06e26ab330ac92',
+                'ff7d715e3e2ec2f99194465f69baedea83a0d8df0a09d43e353d9fb7f3cd40bb',
+            ],
+            'administrator/components/com_alfa/src/Service/Catalog/FilterChoices.php' => [
+                '5e3945a934f4ce6b2b2c30de7db833b7edc72c0ac1a3d59aa6c08c835e2b5886',
+                '70f30ba9c1630618bb7a15a3fd47620d6c61d4f00fde014cb9f174b983a6186f',
+            ],
+            'administrator/components/com_alfa/tmpl/itemfields/modal.php' => [
+                '1e3a76378d96418df3fb8aecc8ee325d484918027167d8c24cb5f0fd129f385c',
+                '24c7d1fdf63662636f8604a3dd185b32dade6a574c627ecfb12c56418af07a63',
+                '96985c256ff1a5b77bafe504f3d52f87c0ffeea408ac7141cf83a23a20458fa3',
+                'a2c8e2aa02e48ce254b428245cd8828262a4f112f1e9d002ce2cbd4c52aeb003',
+                'b022f0eb300adbc7e6cbc5b3c5f17c576b0af2cacd18ff9c8981e25d2351b64d',
+                'de09b44b24f4d375384f6aac26c6df7a407d9c35df2049d7e6d3d8738ff041b3',
+            ],
+            'components/com_alfa/layouts/tokens/acategory.php' => [
+                '3143d56a3256f57505bb6a42ae82151a60d7963045dee84e94f8322a59b56d93',
+                '7d38a648e6f199defb88ac74f3526c7e1ee928ee80e84da112b83835bf57b0ed',
+            ],
+            'components/com_alfa/layouts/tokens/acategory_path.php' => ['20e3e31c2cc3c1860de01e93627b67deed5cfd7b7c5d229e0e5d7fd04625420a'],
+            'components/com_alfa/layouts/tokens/acategory_products.php' => [
+                '3d3bb89a4b7989ce02b1cb8dd3a3daf3785736f30eb92c5316689b6cbb9756ed',
+                'd5984fcf79edcfa89a817a81738b08dc1dd90ab16450cac9b256a86673b9b3a3',
+            ],
+            'components/com_alfa/layouts/tokens/aitem.php' => ['e1f3347782c04844d8b8ddb3da814f988e554a33710f3c59b44b2dfdd5dd88b8'],
+            'components/com_alfa/layouts/tokens/aitem_parts.php' => ['0a5721ddd9f2a52532f48bc7a2a4cb2b03f9e00480608f21cfdffeb32eae3b14'],
+            'components/com_alfa/layouts/tokens/amanufacturer.php' => ['10fd6b31c0f858fda46f08f26e25d2d8c52be4a172b0e7c17a05d6872fdb626b'],
+            'components/com_alfa/layouts/tokens/amanufacturer_products.php' => ['d0bdfd7a7b79487aad743b881cf19cda1b96a79203cdf0856098ea5b2de576ea'],
+            'components/com_alfa/src/Service/Catalog/CategoryCards.php' => ['fca378e1a64f204b5f9e58dfb7c5fad193d078336b57a25811a8d7a3069dbb79'],
+            'components/com_alfa/src/Service/Catalog/ManufacturerCards.php' => ['13a6bb528248d94bfdd4094080dcfbad10792639c864cc50c1aa9b6dd7f6947b'],
+            'components/com_alfa/src/Service/Catalog/ProductCards.php' => [
+                '22b2e217432117807ccc452167b0db7a18cf49698373e0ac4be45c782c65a542',
+                '776892275349ec5b1b25fd1994a0705129dd2a5866300db5ba001c5aff8f1a8e',
+                '80721a95e4b0cac9103f857633db8f34699a3f0f1b0a954a62e12a1d334d994f',
+                'a60036a8c6940b00908d476523057b889e607ab9b65860e366b3bd42d5d41cad',
+                'e4c608ab9b16d8dca74f750b33ac8094853fb1a75d93bf23f2fd9a67bb2c3dba',
+            ],
+            'media/com_alfa/css/admin/editor-window.css' => [
+                '9d6e674469be8c5a0c6a10098145980f0a19e82bff06a110e28d23cbc2f0ccc3',
+                'f6dd1aa8835efcf77a8406339ab811fa7700d7ff4706f070faae8eb34abdaa66',
+            ],
+            'media/com_alfa/css/admin/editor-window.min.css' => [
+                '4151c75d38cd66c0fd1ddd2338ed5c6353b6d152d756150fd3015af250de37b1',
+                '819b89efca7fa6b7ff4a594a6992121d5a6a89b3790243c560aec579ca07b331',
+            ],
+            'media/com_alfa/css/admin/editor-window.min.css.gz' => [
+                '8166bd4fd11a484b049a0e2876ea1bbfcc04a45e58fbcd0852e6b21c868c624c',
+                'e6d2e6b9cd513ce54894be3378bf285c85fbd94aa6de8c2479a1e8ad866dbcb3',
+            ],
+            'media/com_alfa/css/site/variables.css' => [
+                '1dbc20bbc61d60e7b1b5cb587ea1c468bdb6efdc2088335949e758cc44aced0e',
+                'eda4b8a7f6e55486adfa46b354d0ed1adc53ca17fba82232de21665988286356',
+                'fc68136b30895b64b94bcf8cc108830de9ef4e7f331eeaa6a580688afd7f1a97',
+            ],
+            'media/com_alfa/css/site/variables.min.css' => [
+                '1412d5b9d0c37de6d0de126673fc4cdc92c3843bf022c6f6c4b96738aa925cec',
+                '30bdcccc170feb10745f7fbd5f7364a638723c671ab5f4a8e07a4c7a7e83e93b',
+                '75ca10c73b709b1a578064d404e25f714033ff8d867480493ff29e3cd5553285',
+            ],
+            'media/com_alfa/css/site/variables.min.css.gz' => [
+                '78baa4e0951b62862353b78a11412991004f16256c37dcc9bdcaabb21421b8ea',
+                'c05fda7e8982ea579fa8095cb03f58aca427620fac5b41fbe165ad3fd0ee7c21',
+                'fa04b5e5653dda03f7db6edd1673586cd773a59fc490232e3d19bad71a9f5b30',
+            ],
+            'media/com_alfa/js/admin/editor-button.js' => ['cf3ab9702243d5d137cf82473cc32689885e91bec7eab56c4d4849a04adb84ea'],
+            'media/com_alfa/js/admin/editor-button.min.js' => ['eca9596437aecbd494c4438999de29999a280fe1b63444694600ee6fd60c337e'],
+            'media/com_alfa/js/admin/editor-button.min.js.gz' => ['e8f5bea5b8cb21219e7cccd424a975ec60fd00ad76e80fccc47f18b4a656ae43'],
+            'media/com_alfa/js/admin/editor-window.js' => [
+                '846bca2caf0898ff075a743bd102bf7b56ded7b3b8bae56cad47a1a7d57ddcfd',
+                '87cf3d10a018100c968b4a8cf662baa8a5d7566a590be292cdf686ead2a19944',
+                '8ca1fde427a6a925290d7066ad721a1d9bcc02f53a6a99e4e73a3ad8915fa8e9',
+                'd99961b02776fe69b49de79f8dd39f8a423b69e55f6f0e908e8b60d047703a28',
+                'de118a745cde129017c05df509300c4e331fa843fbb0f8e930f310adbebecc0d',
+            ],
+            'media/com_alfa/js/admin/editor-window.min.js' => [
+                '5cd2f8db1d54fa220d64e161a9203949fce422ae683f8fd50f54ae8a353d3f5f',
+                '6f1c159b8e93488cfab86698556fecf3ac8688a1d9936b01f3e5e3076ca6652f',
+                'a530d8cfe4543373e6d1dc79c84ce943577ca732bc939e5dfd92f702f9052fdf',
+                'ba2d76b4674a680bc1b9710ea163bf220821cec1e0f229f935c459e2ae682509',
+                'c9a964fe7af77fcac7a234619619b96243413110f2cd7ca6dbe25455a9019b4d',
+            ],
+            'media/com_alfa/js/admin/editor-window.min.js.gz' => [
+                '6134a60a98fa3452cb9b87bf9099217bef7ecb47a53d5b6520c55ca1dfb8d180',
+                '624a8d543c5805dc95423388ef972387db414524a05be27143fba5a9be7e7581',
+                '7e1f934e7ea7a849713078f72e67c1265e105d38d48638473ab0b22f24f6cf43',
+                'a2b544058ec62d64841fdfc1450e99b1065fec49b650ce410ffdf705328a0e8a',
+                'e64268d73c77a8fecfbee93b8a231c2019d4b32d3d91daecdb6be6ad40e62693',
+            ],
+            'media/com_alfa/js/admin/variable-options.js' => ['4c8a32dbb0eb5d55f17a8deca33748f80ca427d096c521f7654e5ce3a5c6d18b'],
+            'media/com_alfa/js/admin/variable-options.min.js' => ['8a45d39aa44b4581bb0952d795420dd2a5db47cc5a22ef07eea9166f2eba89ae'],
+            'media/com_alfa/js/admin/variable-options.min.js.gz' => ['7e1a62959176ca426941c7e27d61a2dfdb58413c81225f83010bd4d6d6bd6908'],
+            // The names of the countries and regions as files, and their note: the names come with the place list
+            // through the background sync.
+            'administrator/components/com_alfa/files/places/NOTICE.txt' => ['dbd19775dc0fac9f9a9d868904ce3bb5e378c1509e79aeca0772b73d676c97ff'],
+            'administrator/components/com_alfa/files/places/names/el.json' => ['f3b15f7aa0bc96ac9310c5740e89eb3f0157c66e4e9b428ab81299eeb931fba6'],
+            'administrator/components/com_alfa/files/places/names/en.json' => ['00b3fb0665b86921d135947d03363da83ebf9023b6e6425b0ea5876fa40d4358'],
+            'administrator/components/com_alfa/files/places/names/index.html' => ['e1e2d7e16929153c7bc783e348c59ac1b3d6f9b739db026b2ab66e2070ea468e'],
+            'administrator/components/com_alfa/layouts/places/note.php' => ['166feb233f5a7469037b48be26e5619a8d45424f5eaaca1809343a82a6e0ebfc'],
+            // The predefined labels' form: labels are records, with a screen of their own.
+            'administrator/components/com_alfa/forms/label_predefined.xml' => ['671e0e683349a5223eb9aa92c26be19c7fd8d5146162b327ca913fa5cd0839b3'],
+            // The Dashboard's price check card: its findings are a tile of the attention card.
+            'administrator/components/com_alfa/layouts/card/prices.php' => ['926839f6d621c161bbc4dbae622d36d50ec5e19e62b89c8e363120db844cfafd'],
+            // The Background screen's tabs: it is one list, and the outgoing notifications have a screen of their own.
+            'administrator/components/com_alfa/tmpl/tasks/default_outbound.php' => ['b39541a61d3192958889377ca7fc5cb850dbceae9e78bebfd5251f39223049e7'],
+            'media/com_alfa/js/admin/tasks.js' => ['5a6180ecbff6195d02f099004c04acb533f63256ee28ce96f281979d41bfdd2f'],
+            'media/com_alfa/js/admin/tasks.min.js' => ['43b24c432ade0a1aa92b75bc905da3804a9a9b2fb56c170f6a24d591a901f29f'],
+            'media/com_alfa/js/admin/tasks.min.js.gz' => ['3690b28c10a07ad99a94fd94683c6c38498f3381c917b324dd55b3b98feb9f9e'],
+            // The field that chose the status a customer's cancel moves an order to: that is a role of the status.
+            'administrator/components/com_alfa/src/Field/CustomerCancelStatusField.php' => ['58c388a659bba772ce1c373f144dd10f30a4c091ed0b2b64354bc360dbfe434e'],
+            // Page sections as types and keys: a section is a text with variables, and the product page's sections
+            // come from the records.
+            'administrator/components/com_alfa/src/Field/InformationalfieldField.php' => ['c263ec8a7a8d7448fb4af51390c5ee286038d77e524fa17c8384a5c31a3d6da2'],
+            'administrator/components/com_alfa/src/Field/SectionkeysField.php' => ['0ccb2718ee4c03ec629e8dc5485ddf424c2d0512bc6868917c46808e3f9b67df'],
+            'administrator/components/com_alfa/src/Service/Catalog/PageSectionType.php' => ['d8f1ba91437e275e97ba78ad6ca8347062be5eae88a2e4a3f0060d5640f53faa'],
+            'components/com_alfa/layouts/item/section_field.php' => ['3209c1b90ca12e09dba06d5712a0b802cbef4fa5ac4ed2934d274c78b48f4853'],
+            // A field's values for the specifications: the shop's variables in texts are drawn by Alfa Commerce
+            // ({afield}), and a field's placement is a place of the product page.
+            'components/com_alfa/src/Service/Catalog/SpecificationValues.php' => ['03bbadba157a38199e6383b79f2109e7e1cb56e44ab660d342ab11a94879561e'],
+            'plugins/alfa-item-fields/choice/tmpl/spec-values.php' => ['ae76ac6ba571cc7b24612ead1814815fb913605a523a03a0e3673fab3860b028'],
+            // A list's Batch and Check-in over REST, one class each: one class runs a list's buttons (ApiListActions).
+            'administrator/components/com_alfa/src/Service/Api/ApiBatch.php' => ['6a25cea9c6c85ed6cce98112fa402178143b4ce226022a8667475144613a85cb'],
+            'administrator/components/com_alfa/src/Service/Api/ApiCheckin.php' => ['aec3d40ec2687baf08b311a8867390bbff6411e3d87a0328799e205c60b89085'],
+            // The API routes report as a part of Tools: it is a page of its own.
+            'administrator/components/com_alfa/src/View/Tools/_apiroutes.php' => [
+                '37d33a1ff456edd29101bd339e264d973987ecc372dfb92589df8ee92ff657cb',
+                'beef4d0fa4e6428e35972a4e2cd421fa6ad56782251fb59c249f8e91e4d7e96c',
+            ],
+            // The webhook deliveries over REST: the API reads the outgoing notifications (v1/alfa/outbound).
+            'api/components/com_alfa/src/Model/WebhookdeliveryModel.php' => ['0bfaeb909d083741b3d556b9973b452a2ddcc74d823dc138d431bfea78207c27'],
+            'api/components/com_alfa/src/View/Webhookdeliveries/JsonapiView.php' => ['0ababd71d9009598bd828021972645bb9abf08dbdfd8e5ad4964f04c2da2a2a5'],
+            // The script of the products list's price window: the price and the stock windows share one, item-window.js.
+            'media/com_alfa/js/admin/price-window.js' => ['785a4c67070972da2edb73c7771c1cceee8d41380f1292ab3d8368789e7dd5c3'],
+            'media/com_alfa/js/admin/price-window.min.js' => ['e90bf1bf63c21acf13aecfa1cbbd8db883d039eb2b0dce3c20a45ef91b45f4c8'],
+            'media/com_alfa/js/admin/price-window.min.js.gz' => ['86abc1936b0f0cb99b7dd889d6bd10c204f1d974f522329410848c53bd657e67'],
         ],
     ];
 
     /**
-     * The folders those copies made inside the module and plugin folders, deepest first. One is
+     * The folders that held only files of {@see self::OBSOLETE_FILES}, deepest first. One is
      * removed only when this update emptied it ({@see self::removeObsoleteFiles()}).
      *
      * @var array<string, string[]>
@@ -3600,6 +3801,10 @@ class com_alfaInstallerScript extends InstallerScript
     public const OBSOLETE_FOLDERS = [
         '2.3.0' => [
             'administrator/components/com_alfa/layouts/dashboard',
+            // Folders only earlier builds of 2.3.0 made.
+            'administrator/components/com_alfa/files/places/names',
+            'administrator/components/com_alfa/layouts/editorwindow',
+            'api/components/com_alfa/src/View/Webhookdeliveries',
         ],
     ];
 
