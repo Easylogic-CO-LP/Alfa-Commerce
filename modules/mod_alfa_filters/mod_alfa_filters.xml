@@ -433,7 +433,7 @@
 
             </fieldset>
 
-            <fieldset name="styling" label="MOD_ALFAFILTERS_STYLING_LABEL">
+            <fieldset name="styling" label="MOD_ALFAFILTERS_STYLING_LABEL" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
                 <field type="note" name="style_note"
                        label="MOD_ALFAFILTERS_STYLE_NOTE"
@@ -441,7 +441,7 @@
                        class="alert alert-info" />
 
                 <field name="style_surface"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-surface"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_SURFACE_LBL"
@@ -449,7 +449,7 @@
                 />
 
                 <field name="style_surface_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-surface"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_SURFACE_DARK_LBL"
@@ -457,7 +457,7 @@
                 />
 
                 <field name="style_muted"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-text-secondary"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_MUTED_LBL"
@@ -465,7 +465,7 @@
                 />
 
                 <field name="style_muted_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-text-secondary"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_MUTED_DARK_LBL"
@@ -473,7 +473,7 @@
                 />
 
                 <field name="style_hairline"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-border"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_HAIRLINE_LBL"
@@ -481,7 +481,7 @@
                 />
 
                 <field name="style_hairline_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-border"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_HAIRLINE_DARK_LBL"
@@ -489,7 +489,7 @@
                 />
 
                 <field name="style_radius"
-                       type="number"
+                       type="Stylenumber" cssvariables="--alfa-filters-radius-base"
                        min="0"
                        max="80"
                        step="1"
@@ -505,7 +505,7 @@
 
                 <field
                         name="panel_padding"
-                        type="number"
+                        type="Stylenumber" cssvariables="--alfa-filters-panel-padding,--alfa-filters-panel-padding-inline"
                         label="MOD_ALFAFILTERS_PANEL_PADDING_LABEL"
                         description="MOD_ALFAFILTERS_PANEL_PADDING_DESC"
                         min="0"
@@ -525,7 +525,7 @@
 
                 <field
                         name="column_margin"
-                        type="number"
+                        type="Stylenumber" cssvariables="--alfa-filters-column-margin"
                         label="MOD_ALFAFILTERS_COLUMN_MARGIN_LABEL"
                         description="MOD_ALFAFILTERS_COLUMN_MARGIN_DESC"
                         min="0"
@@ -538,7 +538,7 @@
 
                 <field
                         name="column_padding"
-                        type="number"
+                        type="Stylenumber" cssvariables="--alfa-filters-column-padding"
                         label="MOD_ALFAFILTERS_COLUMN_PADDING_LABEL"
                         description="MOD_ALFAFILTERS_COLUMN_PADDING_DESC"
                         min="0"
@@ -555,14 +555,14 @@
 
                 <field
                         name="checkbox_color"
-                        type="color"
+                        type="Stylecolor" cssvariables="--mod-alfa-filters-checkbox-color"
                         label="MOD_ALFAFILTERS_CHECKBOX_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_CHECKBOX_COLOR_DESC"
                         default="#007bff"
                 />
 
                 <field name="checkbox_color_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-filters-checkbox-color"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_CHECKBOX_COLOR_DARK_LBL"
@@ -571,14 +571,14 @@
 
                 <field
                         name="checkbox_color_before"
-                        type="color"
+                        type="Stylecolor" cssvariables="--mod-alfa-filters-checkbox-color-before"
                         label="MOD_ALFAFILTERS_CHECKBOX_COLOR_BEFORE_LABEL"
                         description="MOD_ALFAFILTERS_CHECKBOX_COLOR_BEFORE_DESC"
                         default="#0056b3"
                 />
 
                 <field name="checkbox_color_before_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-filters-checkbox-color-before"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_CHECKBOX_COLOR_BEFORE_DARK_LBL"
@@ -607,14 +607,14 @@
 
                 <field
                         name="submit_color"
-                        type="color"
+                        type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_DESC"
                         default="#007bff"
                 />
 
                 <field name="submit_color_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBMIT_COLOR_DARK_LBL"
@@ -623,14 +623,14 @@
 
                 <field
                         name="submit_color_hover"
-                        type="color"
+                        type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color-hover"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_HOVER_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_HOVER_DESC"
                         default="#0056b3"
                 />
 
                 <field name="submit_color_hover_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color-hover"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBMIT_COLOR_HOVER_DARK_LBL"
@@ -639,14 +639,14 @@
 
                 <field
                         name="submit_color_text"
-                        type="color"
+                        type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color-text"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_TEXT_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_TEXT_DESC"
                         default="#FFFFFF"
                 />
 
                 <field name="submit_color_text_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color-text"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBMIT_COLOR_TEXT_DARK_LBL"
@@ -659,14 +659,14 @@
 
                 <field
                     name="filter_btn_color"
-                    type="color"
+                    type="Stylecolor" cssvariables="--mod-alfa-filters-toggler-color"
                     label="MOD_ALFAFILTERS_FILTER_BTN_COLOR_LABEL"
                     description="MOD_ALFAFILTERS_FILTER_BTN_COLOR_DESC"
                     default="#0056b3"
                 />
 
                 <field name="filter_btn_color_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-filters-toggler-color"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_FILTER_BTN_COLOR_DARK_LBL"
@@ -679,14 +679,14 @@
 
                 <field
                         name="subcategory_toggle_color"
-                        type="color"
+                        type="Stylecolor" cssvariables="--mod-alfa-filters-subcategory-toggle-color"
                         label="MOD_ALFAFILTERS_SUBCATEGORY_TOGGLE_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBCATEGORY_TOGGLE_COLOR_DESC"
                         default="#0056b3"
                 />
 
                 <field name="subcategory_toggle_color_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-filters-subcategory-toggle-color"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBCATEGORY_TOGGLE_COLOR_DARK_LBL"
@@ -695,14 +695,14 @@
 
                 <field
                         name="subcategory_hover_toggle_color"
-                        type="color"
+                        type="Stylecolor" cssvariables="--alfa-filters-toggle-color-hover"
                         label="MOD_ALFAFILTERS_SUBCATEGORY_HOVER_TOGGLE_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBCATEGORY_HOVER_TOGGLE_COLOR_DESC"
                         default="#0056b3"
                 />
 
                 <field name="subcategory_hover_toggle_color_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-toggle-color-hover"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBCATEGORY_HOVER_TOGGLE_COLOR_DARK_LBL"
@@ -715,14 +715,14 @@
 
                 <field
                         name="filter_text_color"
-                        type="color"
+                        type="Stylecolor" cssvariables="--alfa-filters-text"
                         label="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_DESC"
                         default=""
                 />
 
                 <field name="filter_text_color_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-text"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_DARK_LBL"
@@ -731,14 +731,14 @@
 
                 <field
                         name="filter_text_color_hover"
-                        type="color"
+                        type="Stylecolor" cssvariables="--mod-alfa-filters-filter-text-color-hover"
                         label="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_HOVER_LABEL"
                         description="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_HOVER_DESC"
                         default=""
                 />
 
                 <field name="filter_text_color_hover_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-filters-filter-text-color-hover"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_HOVER_DARK_LBL"
@@ -751,14 +751,14 @@
 
                 <field
                         name="slider_color"
-                        type="color"
+                        type="Stylecolor" cssvariables="--alfa-filters-track-active-color"
                         label="MOD_ALFAFILTERS_SLIDER_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SLIDER_COLOR_DESC"
                         default="#1a1a1a"
                 />
 
                 <field name="slider_color_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-filters-track-active-color"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SLIDER_COLOR_DARK_LBL"

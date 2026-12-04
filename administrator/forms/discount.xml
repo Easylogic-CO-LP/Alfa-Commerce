@@ -105,13 +105,13 @@
     />
 
     <!-- Badge appearance: shared across both contexts (one look per discount), the same fields a label has.
-         Colours are optional: empty leaves the layout's own CSS (red badge, white
-         text) in charge; setting both avoids white-on-white. tag_class appends
+         Colours are optional: empty leaves the storefront's sale tag tokens (red badge, white text, item.css) in
+         charge; setting both avoids white-on-white. tag_class appends
          free-form classes so a merchant can theme a discount without a code override.
          tag_corner is the badge's corner of the image when its position is the image, offered only then. -->
     <field
             name="tag_bg"
-            type="color"
+            type="Stylecolor" cssvariables="--alfa-sale-bg"
             format="hex"
             default="#c0392b"
             label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_BG"
@@ -120,7 +120,7 @@
 
     <field
             name="tag_color"
-            type="color"
+            type="Stylecolor" cssvariables="--alfa-sale-color"
             format="hex"
             default="#ffffff"
             label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_COLOR"

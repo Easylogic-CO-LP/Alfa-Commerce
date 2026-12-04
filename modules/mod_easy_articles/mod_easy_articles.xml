@@ -48,7 +48,7 @@
 
             </fieldset>
 
-            <fieldset name="style" label="MOD_EASY_ARTICLES_STYLE_FIELDSET">
+            <fieldset name="style" label="MOD_EASY_ARTICLES_STYLE_FIELDSET" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
                 <field type="note" name="style_note" label="MOD_EASY_ARTICLES_STYLE_NOTE" description="MOD_EASY_ARTICLES_STYLE_NOTE_DESC" class="alert alert-info"/>
 
@@ -57,25 +57,25 @@
                        label="MOD_EASY_ARTICLES_STYLE_GROUP_LOOK" hiddenLabel="true"/>
 
                 <field type="note" name="style_colours" label="MOD_EASY_ARTICLES_STYLE_GROUP_COLOURS" heading="h3"/>
-                <field name="style_surface" type="color" format="hex" default="" hint="#ffffff"
+                <field name="style_surface" type="Stylecolor" cssvariables="--easy-articles-surface" format="hex" default="" hint="#ffffff"
                        label="MOD_EASY_ARTICLES_STYLE_SURFACE_LBL" description="MOD_EASY_ARTICLES_STYLE_SURFACE_DESC"/>
-                <field name="style_surface_dark" type="color" format="hex" default="" hint="#1f2937"
+                <field name="style_surface_dark" type="Stylecolor" cssvariables="--easy-articles-surface" format="hex" default="" hint="#1f2937"
                        label="MOD_EASY_ARTICLES_STYLE_SURFACE_DARK_LBL" description="MOD_EASY_ARTICLES_STYLE_SURFACE_DARK_DESC"/>
-                <field name="style_text" type="color" format="hex" default="" hint="inherit"
+                <field name="style_text" type="Stylecolor" cssvariables="--easy-articles-surface-color" format="hex" default="" hint="inherit"
                        label="MOD_EASY_ARTICLES_STYLE_TEXT_LBL" description="MOD_EASY_ARTICLES_STYLE_TEXT_DESC"/>
-                <field name="style_text_dark" type="color" format="hex" default="" hint="#e5e7eb"
+                <field name="style_text_dark" type="Stylecolor" cssvariables="--easy-articles-surface-color" format="hex" default="" hint="#e5e7eb"
                        label="MOD_EASY_ARTICLES_STYLE_TEXT_DARK_LBL" description="MOD_EASY_ARTICLES_STYLE_TEXT_DARK_DESC"/>
-                <field name="style_muted" type="color" format="hex" default="" hint="#6b7280"
+                <field name="style_muted" type="Stylecolor" cssvariables="--easy-articles-muted" format="hex" default="" hint="#6b7280"
                        label="MOD_EASY_ARTICLES_STYLE_MUTED_LBL" description="MOD_EASY_ARTICLES_STYLE_MUTED_DESC"/>
-                <field name="style_muted_dark" type="color" format="hex" default="" hint="#9ca3af"
+                <field name="style_muted_dark" type="Stylecolor" cssvariables="--easy-articles-muted" format="hex" default="" hint="#9ca3af"
                        label="MOD_EASY_ARTICLES_STYLE_MUTED_DARK_LBL" description="MOD_EASY_ARTICLES_STYLE_MUTED_DARK_DESC"/>
-                <field name="style_hairline" type="color" format="hex" default="" hint="#e2e2e2"
+                <field name="style_hairline" type="Stylecolor" cssvariables="--easy-articles-hairline" format="hex" default="" hint="#e2e2e2"
                        label="MOD_EASY_ARTICLES_STYLE_HAIRLINE_LBL" description="MOD_EASY_ARTICLES_STYLE_HAIRLINE_DESC"/>
-                <field name="style_hairline_dark" type="color" format="hex" default="" hint="#374151"
+                <field name="style_hairline_dark" type="Stylecolor" cssvariables="--easy-articles-hairline" format="hex" default="" hint="#374151"
                        label="MOD_EASY_ARTICLES_STYLE_HAIRLINE_DARK_LBL" description="MOD_EASY_ARTICLES_STYLE_HAIRLINE_DARK_DESC"/>
-                <field name="style_accent" type="color" format="hex" default="" hint="#333333"
+                <field name="style_accent" type="Stylecolor" cssvariables="--mod-easy-articles-accent" format="hex" default="" hint="#333333"
                        label="MOD_EASY_ARTICLES_STYLE_ACCENT_LBL" description="MOD_EASY_ARTICLES_STYLE_ACCENT_DESC"/>
-                <field name="style_accent_dark" type="color" format="hex" default="" hint="#e5e7eb"
+                <field name="style_accent_dark" type="Stylecolor" cssvariables="--mod-easy-articles-accent" format="hex" default="" hint="#e5e7eb"
                        label="MOD_EASY_ARTICLES_STYLE_ACCENT_DARK_LBL" description="MOD_EASY_ARTICLES_STYLE_ACCENT_DARK_DESC"/>
 
             </fieldset>

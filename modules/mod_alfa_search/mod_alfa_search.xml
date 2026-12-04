@@ -180,7 +180,7 @@
                 <!--                </field>-->
                 <!--   description length -->
             </fieldset>
-            <fieldset name="style" label="MOD_ALFA_SEARCH_STYLE_FIELDSET">
+            <fieldset name="style" label="MOD_ALFA_SEARCH_STYLE_FIELDSET" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
                 <field type="note" name="style_note"
                        label="MOD_ALFA_SEARCH_STYLE_NOTE"
@@ -188,7 +188,7 @@
                        class="alert alert-info" />
 
                 <field name="style_surface"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-search-surface"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_SURFACE_LBL"
@@ -196,7 +196,7 @@
                 />
 
                 <field name="style_text"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-search-surface-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_TEXT_LBL"
@@ -204,7 +204,7 @@
                 />
 
                 <field name="style_muted"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-search-muted"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_MUTED_LBL"
@@ -212,7 +212,7 @@
                 />
 
                 <field name="style_muted_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-search-muted"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_MUTED_DARK_LBL"
@@ -220,7 +220,7 @@
                 />
 
                 <field name="style_text_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-search-surface-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_TEXT_DARK_LBL"
@@ -228,7 +228,7 @@
                 />
 
                 <field name="style_surface_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-search-surface"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_SURFACE_DARK_LBL"
@@ -236,7 +236,7 @@
                 />
 
                 <field name="style_hairline"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-search-hairline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_HAIRLINE_LBL"
@@ -244,7 +244,7 @@
                 />
 
                 <field name="style_hairline_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-search-hairline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_HAIRLINE_DARK_LBL"
@@ -252,7 +252,7 @@
                 />
 
                 <field name="style_radius"
-                       type="number"
+                       type="Stylenumber" cssvariables="--alfa-search-radius"
                        min="0"
                        max="80"
                        step="1"
