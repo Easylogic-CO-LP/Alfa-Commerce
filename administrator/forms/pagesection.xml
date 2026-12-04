@@ -3,7 +3,9 @@
      placement on the product page, its body per language with the Variables panel beside it, the categories it applies
      to, whether they reach their subcategories, the categories it is not shown in, how many products that reaches, its
      state, its publishing dates and its access level. The list's order is the order the product page shows the sections
-     in, at each place. -->
+     in, at each place. The edit screen (tmpl/pagesection/edit.php): the title on top; the tab Section with the
+     placement and the products it shows on, state and access beside them; the tab Content with the editor, the
+     Variables panel and the Try on a product button; the key with the publishing options. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset>
         <field name="title" type="MultilingualText"
@@ -42,8 +44,10 @@
         <field name="categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_CATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES"/>
 
-        <!-- Whether the categories reach the products of every category below them (PageSectionRecords::reaches()). -->
+        <!-- Whether the categories reach the products of every category below them (PageSectionRecords::reaches()).
+             Shown once a category is chosen: without one the section is on every product, and this changes nothing. -->
         <field name="with_subcategories" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+               showon="categories!:"
                label="COM_ALFA_FORM_LBL_PAGESECTION_WITH_SUBCATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_WITH_SUBCATEGORIES">
             <option value="0">JNO</option>
             <option value="1">JYES</option>
@@ -56,8 +60,10 @@
              the products list once saved (SectionreachField). -->
         <field name="reach" type="sectionreach" filter="unset" label="COM_ALFA_FORM_LBL_PAGESECTION_REACH"/>
 
-        <!-- Try on a product: a product and a visitor, and the button that asks whether the product's page shows them the
-             section as the form holds it (SectiontrialField, the task pagesection.trial). None of the three is saved. -->
+        <!-- Try on a product: the button above the editor (SectiontrialField) opens a popup (the layout pagesection.try,
+             drawn by edit.php after the form) with a product and a visitor, and asks whether the product's page shows
+             them the section as the form holds it (the task pagesection.trial), in the language of the editor tab
+             that was open. Neither of the two is saved. -->
         <field name="trial_item" type="Modal_Item" filter="unset"
                select="true" new="false" edit="false" clear="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_ITEM" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_ITEM"/>

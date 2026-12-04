@@ -12,9 +12,11 @@
  *   [SW1] the list: a product with variants draws its Stock cell (inventory.stock) as a link into its stock window,
  *         with the total and how many variants hold it; without the right to change the product, text. A product
  *         without variants keeps the list's inline stock editor.
- *   [SW2] the window's cells are the grid's own: one layout, the window's posting under jform[combination_stock_cells]
- *         with the figure it drew as its baseline; a variant that does not track stock and one held at another
- *         location are drawn as the grid draws them, opening nothing.
+ *   [SW2] the window's cells are drawn by the grid's layout: the window's box posting under
+ *         jform[combination_stock_cells] with the figure it drew as its baseline, where the product form's grid shows
+ *         the variant's stock card opening its stock; a variant that does not track stock and one held at another
+ *         location are drawn as the grid draws them, opening nothing, the window's heading saying where stock held at
+ *         several locations is changed.
  *   [SW3] ★ Save converges a changed figure through the stock ledger: one adjustment of the difference, by the item
  *         save (catalog_edit); a figure posted back as drawn moves nothing; nothing else of the variants changes.
  *   [SW4] ★ the stock state guard: a save made on stock that moved since the window read it is refused whole.
@@ -298,13 +300,14 @@ try {
     check('[SW2] ★ a variant\'s cell posts its figure under jform[combination_stock_cells], with the figure it drew as its baseline',
         [$inputValue($windowA, "jform[combination_stock_cells][{$vA}][stock]"), (bool) preg_match('~type="hidden" name="jform\[combination_stock_cells\]\[' . $vA . '\]\[stock_baseline\]"\s+value="10"~', $windowA)],
         ['10', true]);
-    check('[SW2] ★ the same cell the product form\'s grid draws: one layout, only the name it posts under differs',
-        str_replace("jform[combinations][{$vA}]", "jform[combination_stock_cells][{$vA}]", $gridA), $windowA);
+    check('[SW2] ★ the product form\'s grid draws the same variant as its stock card, opening its stock at the one location',
+        [str_contains($gridA, 'class="stock-card is-single"'), str_contains($gridA, '<input'), str_contains($gridA, 'data-open-location="' . $single . '"')],
+        [true, false, true]);
     check('[SW2] a variant that does not track stock, and one held at another location, are drawn as in the grid and open nothing',
         [
             str_contains($windowU, Text::_('COM_ALFA_COMBI_STOCK_NOT_TRACKED')), str_contains($windowU, 'data-open-edit'),
-            str_contains($windowL, 'quick-adjust is-locked'), str_contains($windowL, 'data-open-edit'), str_contains($windowL, '<input'),
-            str_contains($windowL, htmlspecialchars(Text::_('COM_ALFA_STOCK_WINDOW_CELL_LOCKED_DESC'), ENT_QUOTES, 'UTF-8')),
+            str_contains($windowL, 'class="stock-card is-single"'), str_contains($windowL, 'data-open-edit'), str_contains($windowL, '<input'),
+            str_contains((string) file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/stock_variants.php'), "Text::_('COM_ALFA_STOCK_WINDOW_CELL_LOCKED_DESC')"),
         ],
         [true, false, true, false, false, true]);
 

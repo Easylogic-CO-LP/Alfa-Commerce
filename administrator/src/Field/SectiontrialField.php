@@ -20,18 +20,30 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 
 /**
- * A page section's Try on a product (the layout pagesection.try): the button that asks whether the product and the
- * visitor chosen above it are shown the section as the form holds it, and the box its answer is put in (the task
- * pagesection.trial, the layout pagesection.trial). It posts nothing with the section.
+ * A page section's Try on a product, above its editor: the button (the layout pagesection.try_open) that opens the
+ * trial's popup (the layout pagesection.try, which the edit screen draws after its form, with the product and the
+ * visitor in it), as the order status e-mail's Preview opens its own. The popup asks the task pagesection.trial
+ * whether the product's page shows the section as the form holds it, in the language of the editor tab open when the
+ * button was pressed; its answer is the layout pagesection.trial. It posts nothing with the section.
  *
  *   <field name="trial" type="sectiontrial" editor_field="body" filter="unset" ... />
  *
- * editor_field names the form's editor of the section's text, whose texts are posted as each editor holds them.
+ * editor_field names the form's editor of the section's text, whose texts are posted as each editor holds them, and
+ * whose open language tab is the language tried.
+ *
+ *   The editor on its English tab, Try on a product   -> the trial reads the English page
  *
  * @since  2.3.0
  */
 class SectiontrialField extends FormField
 {
+    /**
+     * The popup's id, the edit screen's and the button's.
+     *
+     * @since  2.3.0
+     */
+    public const POPUP = 'alfaSectionTrial';
+
     /**
      * The field type.
      *
@@ -41,7 +53,8 @@ class SectiontrialField extends FormField
     protected $type = 'Sectiontrial';
 
     /**
-     * The button and the answer's box, with the script that asks.
+     * The button that opens the popup, with what the popup's script asks with: the editor, the task's address and
+     * the form's token.
      *
      * @return string
      *
@@ -52,7 +65,8 @@ class SectiontrialField extends FormField
         WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()->useScript('com_alfa.section-trial');
         Text::script('COM_ALFA_PAGESECTION_TRIAL_FAILED');
 
-        return LayoutHelper::render('pagesection.try', [
+        return LayoutHelper::render('pagesection.try_open', [
+            'popup' => self::POPUP,
             'editor' => $this->formControl . '_' . (string) ($this->element['editor_field'] ?? 'body'),
             'address' => Route::_('index.php?option=com_alfa&task=pagesection.trial', false),
             'token' => Session::getFormToken(),
@@ -60,7 +74,7 @@ class SectiontrialField extends FormField
     }
 
     /**
-     * No label of its own: the button says what it does.
+     * No label: the button says what it does.
      *
      * @return string
      *

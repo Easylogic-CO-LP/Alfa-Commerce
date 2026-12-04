@@ -357,6 +357,104 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * The tab of a variant's Edit window each overridable field is on; a scalar not named here is on the Stock tab, and
+     * the name, above the tabs, is on none ('').
+     *
+     * @var array<string, string>
+     *
+     * @since  2.3.0
+     */
+    public const OWN_VALUE_TABS = [
+        'name' => '',
+        'short_desc' => 'combo-general',
+        'full_desc' => 'combo-general',
+        'stock_low_message' => 'combo-logistics',
+        'stock_zero_message' => 'combo-logistics',
+        'discount_rules' => 'combo-pricing',
+    ];
+
+    /**
+     * What a variant holds of its own rather than as its product: the one count the variants table's tags and the
+     * Edit window's tab badges are made from.
+     *
+     * Each overridable field the variant gives a value of its own is one entry, named with its field's label, and a
+     * text is one entry per language it is written in (Name (English)). A quantity rule of exactly 0 follows the
+     * product as a blank one does, so it is not its own. The price rows, the price adjustments and the images are
+     * counted apart, each on its tab.
+     *
+     *   weight 2, width 2, height 2, depth 2   -> 4 fields on the Stock tab: Weight, Width, Height, Depth
+     *   a name in English and in Greek         -> 2 fields above the tabs: Name (English), Name (Ελληνικά)
+     *   2 price rows, 1 adjustment, 3 images   -> prices 2, adjusts 1, images 3; tabs: Prices 3, Images 3
+     *
+     * @param object $combination The variant as the editor reads it (getItemCombinations(), getCombination()).
+     * @param array<string, object> $descriptors The overridable fields (getCombinationOverrideDescriptors()).
+     *
+     * @return array{fields: list<array{field: string, label: string, tab: string}>, prices: int, adjusts: int, images: int, tabs: array<string, int>}
+     *
+     * @since  2.3.0
+     */
+    public static function ownValues(object $combination, array $descriptors): array
+    {
+        $fields = [];
+        $languageTitles = null;
+
+        foreach ($descriptors as $name => $descriptor) {
+            $tab = self::OWN_VALUE_TABS[$name] ?? 'combo-logistics';
+
+            if (!$descriptor->multilingual) {
+                $value = $combination->{$name} ?? null;
+                $own = $value !== null && !(\in_array($name, ['quantity_min', 'quantity_max', 'quantity_step'], true)
+                    && ($rule = QuantityDecimal::parse(value: $value)) !== null && QuantityDecimal::isZero(a: $rule));
+
+                if ($own) {
+                    $fields[] = ['field' => $name, 'label' => (string) $descriptor->label, 'tab' => $tab];
+                }
+
+                continue;
+            }
+
+            foreach ((array) ($combination->translations ?? []) as $key => $row) {
+                if (trim(strip_tags((string) (((array) $row)[$name] ?? ''))) !== '') {
+                    $languageTitles ??= self::languageTitles();
+                    $fields[] = ['field' => $name, 'label' => $descriptor->label . ' (' . ($languageTitles[$key] ?? $key) . ')', 'tab' => $tab];
+                }
+            }
+        }
+
+        $rows = (array) ($combination->price_rows ?? []);
+        $adjusts = \count(array_filter($rows, static fn ($row): bool => (((array) $row)['_mode'] ?? 'price') === 'adjust'));
+        $prices = \count($rows) - $adjusts;
+        $images = (int) ($combination->media_count ?? 0);
+        $tabs = array_count_values(array_filter(array_column($fields, 'tab')));
+        $tabs['combo-pricing'] = ($tabs['combo-pricing'] ?? 0) + $prices + $adjusts;
+        $tabs['combo-media'] = $images;
+
+        return ['fields' => $fields, 'prices' => $prices, 'adjusts' => $adjusts, 'images' => $images, 'tabs' => array_filter($tabs)];
+    }
+
+    /**
+     * Each content language by its own name without its country, by its table key: en_gb => English, el_gr => Ελληνικά.
+     *
+     * @return array<string, string>
+     *
+     * @since  2.3.0
+     */
+    private static function languageTitles(): array
+    {
+        static $titles = null;
+
+        if ($titles === null) {
+            $titles = [];
+
+            foreach (\Joomla\CMS\Language\LanguageHelper::getLanguages('lang_code') as $code => $language) {
+                $titles[strtolower(str_replace('-', '_', (string) $code))] = (string) preg_replace('/\s*\(.*\)$/', '', (string) ($language->title_native ?? $code));
+            }
+        }
+
+        return $titles;
+    }
+
+    /**
      * The value a combination's "inherit the item" option must post.
      *
      * Blank is the natural choice and stays the default. It is only wrong when
@@ -1183,24 +1281,20 @@ class ItemFieldsAdminHelper
                     );
                     $db->execute();
                 } else {
-                    $row = (object) [
-                        'item_id' => $itemId,
-                        'signature' => $signature,
-                        'sku' => '',
-                        'gtin' => '',
-                        'mpn' => '',
-                        'default_on' => 0,
-                        'weight' => null,
-                        'width' => null,
-                        'height' => null,
-                        'depth' => null,
-                        'state' => 1,
-                        'ordering' => $ordering++,
-                        'created_by' => $userId,
-                        'modified_by' => 0,
-                    ];
-                    $db->insertObject('#__alfa_item_combinations', $row, 'id');
-                    $combinationId = (int) $row->id;
+                    // A new variant follows the product in everything it may hold of its own: each override written
+                    // NULL in the statement itself. insertObject() leaves a null out, and the column's default then
+                    // decides, which on a shop installed before 2.0.0 was 0: a weight of 0 in place of the product's.
+                    $overrides = array_keys(self::COMBINATION_OVERRIDE_CASTS);
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->insert($db->qn('#__alfa_item_combinations'))
+                            ->columns($db->qn(['item_id', 'signature', 'sku', 'gtin', 'mpn', 'default_on', 'state', 'ordering', 'created_by', 'modified_by', ...$overrides]))
+                            ->values(implode(', ', [
+                                $itemId, $db->q($signature), $db->q(''), $db->q(''), $db->q(''), 0, 1, $ordering++, $userId, 0,
+                                ...array_fill(0, \count($overrides), 'NULL'),
+                            ])),
+                    )->execute();
+                    $combinationId = (int) $db->insertid();
                 }
 
                 foreach ($tuple as $valueId) {
@@ -3294,6 +3388,106 @@ class ItemFieldsAdminHelper
         }
 
         return $refusals;
+    }
+
+    /**
+     * THE VARIANTS GRID'S BULK STOCK: the figures the window was given, one per enabled stock location (an empty box is
+     * no figure), set for each selected variant that keeps stock. They are a stock window's cells (each figure posted
+     * against the variant's figure there now), so they are judged by the variant's Edit window's own rule
+     * (locationStockRefusals()) and written by its writer (saveLocationStockCells(): an adjustment through the stock
+     * ledger under the product's stock lock, all or nothing), never written into a stock column.
+     *
+     *   2 variants that keep stock, Default 10, Store A 4  -> each converged to 10 and 4: 2 variants at 2 locations
+     *   the same again                                     -> nothing moves: 0 variants
+     *   1 variant that keeps no stock among them           -> passed over and named
+     *
+     * @param int $itemId The product.
+     * @param int[] $combinationIds The selected variants.
+     * @param array<int|string, mixed> $figures location id => figure, as posted.
+     *
+     * @return array{figures: int, variants: int, locations: int, untracked: list<string>} How many figures were
+     *                                                                                       typed, how many variants
+     *                                                                                       had one changed, at how
+     *                                                                                       many locations, and the
+     *                                                                                       variants passed over as
+     *                                                                                       keeping no stock.
+     *
+     * @throws RuntimeException When a figure is not a number or names no enabled location, or a target is refused
+     *                          (the refusals, each naming its variant, as markup); nothing is written.
+     *
+     * @since  2.3.0
+     */
+    public static function bulkLocationStock(int $itemId, array $combinationIds, array $figures): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $enabled = LocationPolicy::enabledIds(db: $db);
+        $targets = [];
+
+        foreach ($figures as $locationId => $figure) {
+            $figure = \is_scalar($figure) ? trim((string) $figure) : '';
+
+            if ($figure === '') {
+                continue;
+            }
+
+            if (!\in_array((int) $locationId, $enabled, true) || !is_numeric($figure)) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
+            }
+
+            $targets[(int) $locationId] = $figure;
+        }
+
+        $report = ['figures' => \count($targets), 'variants' => 0, 'locations' => 0, 'untracked' => []];
+
+        if ($targets === []) {
+            return $report;
+        }
+
+        $labels = self::combinationLabels(itemId: $itemId);
+        $inventory = new InventoryAvailabilityService();
+        $cells = [];
+        $changed = [];
+
+        foreach (array_unique(array_map('intval', $combinationIds)) as $combinationId) {
+            if (!isset($labels[$combinationId])) {
+                continue;
+            }
+
+            if (self::combinationTracks(itemId: $itemId, combinationId: $combinationId) !== true) {
+                $report['untracked'][] = $labels[$combinationId];
+
+                continue;
+            }
+
+            // Each figure against the variant's figure at that location now: one the same moves nothing.
+            $now = [];
+
+            foreach ($inventory->locationBreakdown(itemId: $itemId, combinationId: $combinationId) as $location) {
+                $now[(int) $location['location_id']] = InventoryAvailabilityService::formatQuantity(value: (float) $location['physical']);
+            }
+
+            $cell = ['stock' => $targets, 'stock_baseline' => array_intersect_key($now + array_fill_keys(array_keys($targets), '0'), $targets)];
+            $moves = self::changedLocationFigures(posted: $cell['stock'], baseline: $cell['stock_baseline']);
+
+            if ($moves !== []) {
+                $cells[$combinationId] = $cell;
+                $changed += array_fill_keys(array_keys($moves), true);
+            }
+        }
+
+        if ($cells === []) {
+            return $report;
+        }
+
+        $refusals = self::locationStockRefusals(itemId: $itemId, cells: $cells);
+
+        if ($refusals !== []) {
+            throw new RuntimeException(implode('<br>', $refusals));
+        }
+
+        self::saveLocationStockCells(itemId: $itemId, cells: $cells);
+
+        return ['variants' => \count($cells), 'locations' => \count($changed)] + $report;
     }
 
     /**

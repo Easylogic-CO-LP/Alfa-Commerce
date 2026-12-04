@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\View\Manufacturer;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -104,6 +105,6 @@ class HtmlView extends FormView
 
         // Button for version control
 
-        ToolbarHelper::cancel('manufacturer.cancel', 'JTOOLBAR_CANCEL');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'manufacturer.cancel', isNew: $isNew);
     }
 }

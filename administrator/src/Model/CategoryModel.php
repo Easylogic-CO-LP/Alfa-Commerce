@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
@@ -338,6 +339,11 @@ class CategoryModel extends AlfaAdminModel
             return false;
         }
 
+        // What the products' catalogue data hold of the category (its state, its name and alias in each language), as
+        // it is before the save: its products are rebuilt below only when the save changes it (CatalogueFacts), or
+        // owes them their new days.
+        $factsBefore = $isNew ? null : CatalogueFacts::linked(db: $this->getDatabase(), table: '#__alfa_categories', languageKey: 'id_category', id: $pk);
+
         if (!parent::save($data)) {
             return false;
         }
@@ -414,7 +420,12 @@ class CategoryModel extends AlfaAdminModel
         // than a condition that has to be remembered every time a field is added.
         $this->clearRelatedCache($currentId, $oldParentId, $parentId);
 
-        $assignedNow = $this->resyncAssignedItems($currentId);
+        // Its own products, rebuilt when the save changed what their catalogue data hold of it or owes them their new
+        // days: a description, a picture, a meta text or the layout is read live by the pages, so a save of those alone
+        // queues nothing.
+        $assignedNow = $factsBefore === null || $newDaysOwed || $factsBefore !== CatalogueFacts::linked(db: $this->getDatabase(), table: '#__alfa_categories', languageKey: 'id_category', id: $currentId)
+            ? $this->resyncAssignedItems($currentId)
+            : true;
 
         // The products of the categories below it, owed above, rebuilt by the work policy (its own were rebuilt just
         // above).
@@ -447,8 +458,9 @@ class CategoryModel extends AlfaAdminModel
      * categories alone, so a rename cannot reach an item that does not list this
      * category itself.
      *
-     * Run unconditionally, not only when category names are searchable: with the
-     * setting off the projected text is identical and the indexer's hash comparison
+     * A save asks it only when it changed one of those (CatalogueFacts::linked()) or owes
+     * the products their new days. Run whatever the search setting, not only when category
+     * names are searchable: with the setting off the projected text is identical and the indexer's hash comparison
      * makes the sweep write-free, whereas skipping it would leave a stale index the
      * day the setting is enabled.
      *

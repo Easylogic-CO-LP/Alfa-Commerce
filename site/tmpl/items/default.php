@@ -97,7 +97,13 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
     <?php if ($this->searchPartial) : ?>
     <p class="list-search-notice" data-search-partial><?php echo Text::_('COM_ALFA_ITEMS_SEARCH_PARTIAL'); ?></p>
     <?php endif; ?>
+    <?php // No products: the list's own sentence for none, never Joomla's counter of a range ("1 - 0 / 0 items"),
+          // which its pagination layout prints whatever the total. ?>
+    <?php if ((int) $this->pagination->total === 0) : ?>
+    <p class="list-empty" data-list-empty><?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?></p>
+    <?php else : ?>
     <?php echo $this->pagination->getListFooter(); ?>
+    <?php endif; ?>
     <?php
     // CLICK ATTRIBUTION IS DECLARED, NEVER INFERRED, and only through the view's two calls:
     // resultSetAttributes() on the container (the handle and the shown order, once for
@@ -117,5 +123,7 @@ $titleTag = $this->showPageHeading ? 'h2' : 'h1';
             <?php echo $this->loadTemplate($this->cardTplFor($item)); ?>
         <?php endforeach; ?>
     </div>
+    <?php if ((int) $this->pagination->total > 0) : ?>
     <?php echo $this->pagination->getListFooter(); ?>
+    <?php endif; ?>
 </section>

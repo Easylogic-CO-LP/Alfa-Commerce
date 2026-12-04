@@ -117,9 +117,37 @@ $quantityRuleText = static function (mixed $value): string {
     return ($rule === null || QuantityDecimal::isZero(a: $rule)) ? '' : QuantityDecimal::display(a: $rule);
 };
 
+// What the variant holds of its own, counted as the variants table counts it: a badge on each tab with how many
+// (none at 0), and on each field with its own value a note and a button that gives it back to the product, cleared on
+// Save (combinations.js).
+$own = \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::ownValues(combination: $combination, descriptors: $descriptors);
+$ownLanguages = [];
+
+foreach ($own['fields'] as $ownField) {
+    $ownLanguages[$ownField['field']][] = preg_match('/\(([^()]*)\)$/', $ownField['label'], $m) === 1 ? $m[1] : '';
+}
+
+$tabTitle = static function (string $key, string $tab) use ($own, $view): string {
+    $count = (int) ($own['tabs'][$tab] ?? 0);
+
+    return $view->escape(Text::_($key)) . ($count > 0
+        ? ' <span class="badge bg-secondary studio-own-count" data-own-count="' . $tab . '" title="' . $view->escape(Text::_('COM_ALFA_COMBINATION_TAB_OWN_DESC')) . '">' . $count . '</span>'
+        : '');
+};
+
+// The note and the button of a field with a value of its own: one per field, its languages named for a text.
+$ownNote = static function (string $field, string $tab, bool $text) use ($ownLanguages, $view): string {
+    $languages = array_filter($ownLanguages[$field] ?? []);
+
+    return '<span class="studio-own" data-own-note>'
+        . '<span class="badge bg-info-subtle text-info-emphasis">' . $view->escape($text && $languages ? Text::sprintf('COM_ALFA_COMBINATION_OWN_VALUE_IN', implode(', ', $languages)) : Text::_('COM_ALFA_COMBINATION_OWN_VALUE')) . '</span>'
+        . ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-own-clear data-own-tab="' . $tab . '" data-own-weight="' . max(1, \count($ownLanguages[$field] ?? [])) . '">'
+        . Text::_('COM_ALFA_COMBINATION_AS_PRODUCT') . '</button></span>';
+};
+
 // One override control (select for option fields, number otherwise), blank =
 // inherit the item (its value shows as the placeholder).
-$renderOverride = static function (object $descriptor) use ($base, $view, $combination, $parentPlaceholder, $item, $quantityRules, $quantityRuleText): string {
+$renderOverride = static function (object $descriptor) use ($base, $view, $combination, $parentPlaceholder, $item, $quantityRules, $quantityRuleText, $ownLanguages, $ownNote): string {
     $name = $descriptor->name;
     $current = $combination->{$name};
 
@@ -152,8 +180,13 @@ $renderOverride = static function (object $descriptor) use ($base, $view, $combi
             . ' placeholder="' . $parentPlaceholder($name, Text::_('COM_ALFA_COMBINATION_OVR_INHERIT')) . '">';
     }
 
-    return '<div>' . $label . $control . '</div>';
+    if (!isset($ownLanguages[$name])) {
+        return '<div>' . $label . $control . '</div>';
+    }
+
+    return '<div data-own-value>' . $label . ' ' . $ownNote($name, 'combo-logistics', false) . $control . '</div>';
 };
+
 
 // REAL item-form fields for the text overrides: same MultilingualEditor UX as
 // the item itself. Requiredness/defaults are stripped: blank = inherit.
@@ -176,6 +209,13 @@ foreach ($textFields as $descriptor) {
 // The field loads its saved values from the DB keyed by the form's 'id' (the
 // per-field bind is ignored by setup()), so aim the form at this combination.
 $textForm->bind(['id' => $combinationId]);
+
+// A text field, with its note and button when it has a text of its own in a language.
+$renderText = static function (string $name, string $tab) use ($ownLanguages, $ownNote, $textForm): string {
+    $field = $textForm->renderField($name);
+
+    return isset($ownLanguages[$name]) ? '<div data-own-value>' . $field . $ownNote($name, $tab, true) . '</div>' : $field;
+};
 
 // The variant's discount rules switch, drawn as the product's: the radio buttons of the item form's field, with
 // "As the product" first. That choice posts the inherit value and is chosen while the variant stores none.
@@ -263,14 +303,14 @@ try {
 
     <?php if ($nameDescriptor !== null) : ?>
         <div class="studio-section studio-name form-vertical">
-            <?php echo $textForm->renderField('name'); ?>
+            <?php echo $renderText('name', ''); ?>
         </div>
     <?php endif; ?>
 
     <?php echo HTMLHelper::_('uitab.startTabSet', 'combinationStudioTabs', ['active' => 'combo-general', 'recall' => false]); ?>
 
     <?php // General: identity + descriptions?>
-    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-general', Text::_('COM_ALFA_TAB_ITEM')); ?>
+    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-general', $tabTitle('COM_ALFA_TAB_ITEM', 'combo-general')); ?>
         <div class="studio-section">
             <h5><?php echo Text::_('COM_ALFA_COMBINATION_IDENTITY'); ?></h5>
             <?php // The three codes share the width in thirds, as on the product form, and stack on a phone. ?>
@@ -304,14 +344,14 @@ try {
                 <h5><?php echo Text::_('COM_ALFA_COMBINATION_TEXTS'); ?></h5>
                 <p class="studio-hint"><?php echo Text::_('COM_ALFA_COMBINATION_TEXTS_DESC'); ?></p>
                 <?php foreach ($descFields as $descriptor) : ?>
-                    <?php echo $textForm->renderField($descriptor->name); ?>
+                    <?php echo $renderText($descriptor->name, 'combo-general'); ?>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php // Logistics: stock then dimensions, mirroring the main product?>
-    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-logistics', Text::_('COM_ALFA_TAB_ITEM_LOGISTICS')); ?>
+    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-logistics', $tabTitle('COM_ALFA_TAB_ITEM_LOGISTICS', 'combo-logistics')); ?>
         <div class="studio-section">
             <div class="row">
                 <div class="col-lg-6">
@@ -464,7 +504,7 @@ try {
                         <?php if ($stockMessageFields) : ?>
                             <div class="form-vertical mt-2">
                                 <?php foreach ($stockMessageFields as $descriptor) : ?>
-                                    <?php echo $textForm->renderField($descriptor->name); ?>
+                                    <?php echo $renderText($descriptor->name, 'combo-logistics'); ?>
                                 <?php endforeach; ?>
                             </div>
                         <?php endif; ?>
@@ -474,11 +514,15 @@ try {
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php // Pricing?>
-    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-pricing', Text::_('COM_ALFA_TAB_ITEM_PRICING')); ?>
+    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-pricing', $tabTitle('COM_ALFA_TAB_ITEM_PRICING', 'combo-pricing')); ?>
         <div class="studio-section">
             <p class="studio-hint"><?php echo Text::_('COM_ALFA_COMBINATION_PRICES_DESC'); ?></p>
             <?php if ($rulesForm !== null) : ?>
-                <?php echo $rulesForm->renderField('discount_rules'); ?>
+                <?php if (isset($ownLanguages['discount_rules'])) : ?>
+                    <div data-own-value><?php echo $rulesForm->renderField('discount_rules'); ?><?php echo $ownNote('discount_rules', 'combo-pricing', false); ?></div>
+                <?php else : ?>
+                    <?php echo $rulesForm->renderField('discount_rules'); ?>
+                <?php endif; ?>
             <?php endif; ?>
             <?php echo AlfapricesField::renderPrices(
                 controlBase: 'jform[combination_prices][' . $combinationId . ']',
@@ -490,24 +534,11 @@ try {
         </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
-    <?php // Media: the variant's own gallery?>
+    <?php // Media: the variant's own gallery, as the product's Images tab draws its own?>
     <?php if ($galleryForm !== null) : ?>
-        <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-media', Text::_('COM_ALFA_MEDIA_TAB_ITEM_LABEL')); ?>
-            <div class="studio-section studio-media">
-                <div class="studio-media-zone">
-                    <p class="studio-hint"><?php echo Text::_('COM_ALFA_COMBINATION_GALLERY_DESC'); ?></p>
-                    <?php echo $galleryForm->renderField('medias'); ?>
-                </div>
-                <?php // The selected image as stored, large, with its description: what the merchant set, without leaving
-                      // the window. combinations.js fills it from the card clicked (the first card when the tab opens). ?>
-                <aside class="studio-image-preview" data-studio-image-preview aria-live="polite">
-                    <p class="studio-image-preview-title"><?php echo Text::_('COM_ALFA_COMBINATION_IMAGE_PREVIEW'); ?></p>
-                    <figure class="studio-image-preview-figure" data-studio-image-preview-figure hidden>
-                        <img src="" alt="" data-studio-image-preview-img>
-                        <figcaption data-studio-image-preview-caption></figcaption>
-                    </figure>
-                    <p class="studio-hint" data-studio-image-preview-empty><?php echo Text::_('COM_ALFA_COMBINATION_IMAGE_PREVIEW_NONE'); ?></p>
-                </aside>
+        <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-media', $tabTitle('COM_ALFA_MEDIA_TAB_ITEM_LABEL', 'combo-media')); ?>
+            <div class="row">
+                <?php echo $galleryForm->renderField('medias'); ?>
             </div>
         <?php echo HTMLHelper::_('uitab.endTab'); ?>
     <?php endif; ?>

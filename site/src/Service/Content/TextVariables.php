@@ -38,10 +38,13 @@ use Throwable;
  *                             show=label their names; {apayment 2} method 2 only, show=label its name, show=content its
  *                             description
  *
- * In a text of any other context (an article, a category's description) these codes name no product and print
- * nothing. A field or a detail of another product ({afield 3 item=12}) and any other code in braces are left as typed,
- * in every context: an extension that draws them draws them, and without one they print as typed, as Joomla prints a
- * code no plugin reads.
+ * In a text of any other context (an article, a category's description) there is no product: {afield} and {aproduct}
+ * print nothing, and {apayment} and {ashipping} draw the methods that apply to every product and to the visitor, those
+ * no category, manufacturer or product list of theirs keeps out, whatever their setting for the product page
+ * ({@see ProductMethods::of()} without a product). An article with {ashipping show=label} lists the names of the shipping
+ * methods every product can use; the same article with {afield 3} shows nothing there. A field or a detail of another
+ * product ({afield 3 item=12}) and any other code in braces are left as typed, in every context: an extension that draws
+ * them draws them, and without one they print as typed, as Joomla prints a code no plugin reads.
  *
  * A code with nothing to show prints nothing, its name included, and a line it leaves empty is taken out
  * ({@see TextTokens::replace()}). Each code is drawn by its layout of the component, layouts/tokens/<name>.php
@@ -95,7 +98,8 @@ final class TextVariables
 
     /**
      * The text with each of its codes replaced by what it shows, or taken out: the page's product's in the context of a
-     * product's page, none in any other. A text without a code is returned as it is, at the cost of one search.
+     * product's page; in any other no product's, and the methods that apply to every product. A text without a code is
+     * returned as it is, at the cost of one search.
      *
      * @param string $text The text, HTML.
      * @param string $context Where the text comes from, as the content plugins are told.

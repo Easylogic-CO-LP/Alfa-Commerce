@@ -169,12 +169,8 @@ final class NamedCartEditor
         $cart = $this->cart();
         $cartId = $cart->hydrator->current()->identity()->cartId;
 
-        if ($command->mutates()) {
-            $source = CartTakeover::sourceOf($cartId);
-
-            if ($source === null || !CartTakeover::mayPriceCustom(actor: $actor, cartId: $cartId, source: $source)) {
-                throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_CUSTOMPRICE_DENIED'), 403);
-            }
+        if ($command->mutates() && !CartTakeover::mayPriceCustomCart(actor: $actor, cartId: $cartId)) {
+            throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_CUSTOMPRICE_DENIED'), 403);
         }
 
         [$done, $previous, $next] = $cart->lines->setCustomPrice($lineId, $command);

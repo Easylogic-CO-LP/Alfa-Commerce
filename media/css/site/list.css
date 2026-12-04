@@ -31,6 +31,11 @@
     color: var(--alfa-info-color);
 }
 
+/* A list with no products says so in its own sentence, where the counter of a range stands on a list that has some. */
+:where(.alfa-app) .list-empty {
+    margin: 0 0 1rem;
+}
+
 :where(.alfa-app) .list-item {
     display: flex;
     flex-direction: column;

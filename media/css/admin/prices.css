@@ -14,10 +14,18 @@
   --price-soft: var(--secondary-color, #5a6169);
   --price-line: var(--border-color, #d8dce1);
   --price-line-soft: var(--border-color-translucent, #eceef1);
-  --price-gold: #b3873a;
   --price-canvas: var(--tertiary-bg, #fafbfc);
   /* The admin's own corner (Atum's token) on the card and every joined control. */
   --price-radius: var(--border-radius, 0.25rem);
+  /* The colours, each one of the template's own (its dark mode included): the section captions in the body text;
+     the tags a light badge of Joomla's; hover and pressed in its blue, as its primary buttons; focus its ring. */
+  --price-heading: var(--body-color, #212529);
+  --price-tag-bg: var(--secondary-bg, #e8e8e8);
+  --price-tag-line: var(--border-color, #dee2e6);
+  --price-tag-text: var(--body-color, #212529);
+  --price-accent-fill: var(--btn-primary-bg, var(--primary, #132f53));
+  --price-accent-text: var(--btn-primary-color, #fff);
+  --price-focus: 0 0 0 var(--focus-ring-width, 0.25rem) var(--focus-ring-color, rgba(42, 105, 183, 0.25));
   /* One height for every control of a row, the small Joomla control's (its 0.8rem
      text at line-height 1.5, the padding, the borders): inputs, selects, cycle
      buttons, segments and the calendar fields read as one line. */
@@ -118,7 +126,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.09em;
-  color: var(--price-gold);
+  color: var(--price-heading);
 }
 
 /* Hairlines between the columns. */
@@ -198,10 +206,57 @@
   margin: 0;
 }
 
-:where(.alfa-app) .prices .price-inline .form-select {
+:where(.alfa-app) .prices .price-inline .form-select,
+:where(.alfa-app) .prices .price-inline > joomla-field-fancy-select {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 22rem;
+}
+
+/* The User select is Joomla's fancy select (choices.js), which Atum draws taller than a form control, in the body's
+   font size, its clear button over the end of the name. Beside Currency, Country and Customer group it takes their
+   small select's look (Atum's .form-select-sm): the same border, corners, height, padding and font size, the name
+   stopping before the clear button, the button sized to the text. */
+:where(.alfa-app) .prices .price-inline > joomla-field-fancy-select {
+  display: block;
+}
+
+:where(.alfa-app) .prices .price-inline .choices {
+  margin-bottom: 0;
+  border: var(--border-width, 1px) solid var(--input-border-color, #ced4da);
+  border-radius: var(--border-radius-sm, 0.2rem);
+  font-size: 0.8rem;
+}
+
+:where(.alfa-app) .prices .price-inline .choices .choices__inner {
+  min-block-size: 0;
+  padding: 0.25rem 3rem 0.25rem 0.5rem;
+  border-radius: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+:where(.alfa-app) .prices .price-inline .choices .choices__list--single {
+  /* A block, not choices' inline-block, so no line box under it makes the box taller than the select beside it. */
+  display: block;
+  padding: 0;
+  /* The clear button (1rem) sits 2.75rem from the box's end, over the last 0.75rem of the 3rem kept for the arrow:
+     the name stops 0.75rem before it. */
+  padding-inline-end: 1.5rem;
+}
+
+:where(.alfa-app) .prices .price-inline .choices[data-type*="select-one"] .choices__list--single .choices__item {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(.alfa-app) .prices .price-inline .choices[data-type*="select-one"] .choices__button_joomla {
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin-block-start: -0.5rem;
+  margin-inline-end: 2.75rem;
 }
 
 /* Cells (Amount column) */
@@ -293,19 +348,14 @@
 
 :where(.alfa-app) .prices .chip-line .applied-tax,
 :where(.alfa-app) .prices .chip-line .applied-discount {
-  padding: 0.08rem 0.5rem;
-  border-radius: 999px;
-  border: 1px solid var(--price-line);
+  padding: 0.08rem 0.45rem;
+  border-radius: var(--price-radius);
+  border: 1px solid var(--price-tag-line);
+  background: var(--price-tag-bg);
   font-size: 0.68rem;
-  color: var(--price-soft);
+  color: var(--price-tag-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-:where(.alfa-app) .prices .chip-line .applied-discount {
-  border-color: var(--price-gold);
-  color: var(--warning-text-emphasis, #7d5e23);
-  background: var(--warning-bg-subtle, #fbf7ee);
 }
 
 /* Today's selling price figure. */
@@ -375,18 +425,24 @@
   border-left: 1px solid var(--price-line, var(--alfa-line));
 }
 
+:where(.alfa-app) .prices .seg span:hover,
+:where(.alfa-app) .combi-tools .seg span:hover,
+:where(.alfa-app) .combinations .seg span:hover {
+  color: var(--price-accent-fill, var(--combi-accent-fill));
+}
+
 :where(.alfa-app) .prices .seg input:checked + span,
 :where(.alfa-app) .combi-tools .seg input:checked + span,
 :where(.alfa-app) .combinations .seg input:checked + span {
-  background: var(--price-ink, var(--alfa-ink));
-  color: var(--body-bg, #fff);
+  background: var(--price-accent-fill, var(--combi-accent-fill));
+  color: var(--price-accent-text, var(--combi-accent-text));
 }
 
-:where(.alfa-app) .prices .seg input:focus-visible + span,
-:where(.alfa-app) .combi-tools .seg input:focus-visible + span,
-:where(.alfa-app) .combinations .seg input:focus-visible + span {
-  outline: 2px solid var(--price-gold, var(--alfa-gold));
-  outline-offset: -2px;
+/* The group clips its segments, so the template's focus ring goes round the group. */
+:where(.alfa-app) .prices .seg-group:has(input:focus-visible),
+:where(.alfa-app) .combi-tools .seg-group:has(input:focus-visible),
+:where(.alfa-app) .combinations .seg-group:has(input:focus-visible) {
+  box-shadow: var(--price-focus, var(--combi-focus));
 }
 
 /* Operation cycler: current op as a prefix button, click to cycle */
@@ -415,9 +471,20 @@
 
 :where(.alfa-app) .prices .op-cycle button:hover,
 :where(.alfa-app) .combi-tools .op-cycle button:hover,
-:where(.alfa-app) .combinations .op-cycle button:hover {
-  background: var(--price-gold, var(--alfa-gold));
-  border-color: var(--price-gold, var(--alfa-gold));
+:where(.alfa-app) .combinations .op-cycle button:hover,
+:where(.alfa-app) .prices .op-cycle button:active,
+:where(.alfa-app) .combi-tools .op-cycle button:active,
+:where(.alfa-app) .combinations .op-cycle button:active {
+  background: var(--price-accent-fill, var(--combi-accent-fill));
+  border-color: var(--price-accent-fill, var(--combi-accent-fill));
+  color: var(--price-accent-text, var(--combi-accent-text));
+}
+
+:where(.alfa-app) .prices .op-cycle button:focus-visible,
+:where(.alfa-app) .combi-tools .op-cycle button:focus-visible,
+:where(.alfa-app) .combinations .op-cycle button:focus-visible {
+  outline: 0;
+  box-shadow: var(--price-focus, var(--combi-focus));
 }
 
 /* Every cycle button of a row, joined or standalone, is as tall as the row's inputs. */

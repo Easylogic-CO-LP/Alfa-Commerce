@@ -152,11 +152,12 @@ if ($hasItem) {
                           // table's own cells, re-rendered by the server on change. The
                           // layout decides between the figures and, for a line with no
                           // price applying (its price is null), the sentence that
-                          // it waits for its custom price. ?>
+                          // it waits for its custom price, or, where none may be
+                          // entered, that it has no price for this customer. ?>
                     <?php if ($hasItem) : ?>
                         <div class="col-auto" data-builder-quote aria-live="polite">
                             <div data-builder-quote-figures>
-                                <?php echo LayoutHelper::render('cart.builder_quote', ['price' => $item->price ?? null], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                <?php echo LayoutHelper::render('cart.builder_quote', ['price' => $item->price ?? null, 'customPrice' => $this->builderCustomPrice], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </div>
                             <div class="alert alert-danger small mt-2 mb-0" data-builder-quote-error hidden></div>
                         </div>

@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -131,15 +132,16 @@ class HtmlView extends FormView
             $this->addReachButton(canCheck: $canEdit);
         }
 
-        ToolbarHelper::cancel('discount.cancel', 'JTOOLBAR_CANCEL');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'discount.cancel', isNew: $isNew);
     }
 
     /**
-     * Reach: one split button. Its face opens the products list's Reach layout in the shared modal (Alfa.openActionFrame,
-     * through the link's data-action-frame-link): the published products the saved rule reaches, live, under their
-     * bounded count. Its menu holds Check again, which does the stored reach check the form's card shows (the
+     * Reach: one dropdown button, as Joomla's Actions and the product's Preview, its face (Reach) opening its menu. The
+     * menu's first item, Products it reaches now, opens the products list's Reach layout in the shared modal
+     * (Alfa.openActionFrame, through the link's data-action-frame-link): the published products the saved rule reaches,
+     * live, under their bounded count. Its second, Check again, does the stored reach check the form's card shows (the
      * comparison with the other rules, the products its scope leaves out), for a user who may edit discounts: the
-     * check's action asks that. Without it the face stands alone.
+     * check's action asks that. A user who may not check gets the list alone, in the same one dropdown.
      *
      * @param bool $canCheck Whether the user may ask for the check.
      *
@@ -147,27 +149,21 @@ class HtmlView extends FormView
      */
     private function addReachButton(bool $canCheck): void
     {
-        $toolbar = $this->htmlDocument()->getToolbar();
-        $bar = $toolbar;
-
-        if ($canCheck) {
-            $bar = $toolbar->dropdownButton('reach')
-                ->text('COM_ALFA_DISCOUNT_REACH')
-                ->toggleSplit(true)
-                ->icon('icon-search')
-                ->buttonClass('btn btn-action')
-                ->getChildToolbar();
-        }
-
-        $bar->linkButton('reach-list', 'COM_ALFA_DISCOUNT_REACH')
-            ->url(DiscountReach::listUrl(discountId: (int) $this->item->id))
+        $menu = $this->htmlDocument()->getToolbar()->dropdownButton('reach')
+            ->text('COM_ALFA_DISCOUNT_REACH')
+            ->toggleSplit(false)
             ->icon('icon-search')
             ->buttonClass('btn btn-action')
+            ->getChildToolbar();
+
+        $menu->linkButton('reach-list', 'COM_ALFA_DISCOUNT_REACH_LIST')
+            ->url(DiscountReach::listUrl(discountId: (int) $this->item->id))
+            ->icon('icon-list')
             // The toolbar writes attribute values as given, so the title is escaped here.
-            ->attributes(['data-action-frame-link' => '', 'data-frame-title' => htmlspecialchars(Text::_('COM_ALFA_DISCOUNT_REACH'), ENT_QUOTES, 'UTF-8')]);
+            ->attributes(['data-action-frame-link' => '', 'data-frame-title' => htmlspecialchars(Text::_('COM_ALFA_DISCOUNT_REACH_LIST'), ENT_QUOTES, 'UTF-8')]);
 
         if ($canCheck) {
-            $bar->basicButton('reach-check', 'COM_ALFA_DISCOUNT_REACH_CHECK_AGAIN')
+            $menu->basicButton('reach-check', 'COM_ALFA_DISCOUNT_REACH_CHECK_AGAIN')
                 ->icon('icon-refresh')
                 ->attributes(['data-discount-reach-ask' => '']);
         }

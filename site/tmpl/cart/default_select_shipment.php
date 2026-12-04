@@ -37,10 +37,11 @@ $shipments = $snapshot->offers->shipments;
 		$checked = $snapshot->offers->selectedShipmentId === (int) $shipment->id ? 'checked' : '';
 		$view = $snapshot->offers->viewFor('shipment', (int) $shipment->id);
 		// Each method in the order every method keeps: its radio, then in its label the image the shop set (none
-		// drawn without one) and its title, then the description the shop wrote, then what its plugin adds.
+		// drawn without one) and its title, then the description the shop wrote, then what its plugin adds. The row
+		// is a grid (cart.css .cart-method): the radio in its own column, everything after it under the title.
 		$image = Layout::render('methods.image', ['image' => $snapshot->offers->imageFor('shipment', (int) $shipment->id), 'title' => (string) $shipment->name]);
 		?>
-        <div>
+        <div class="cart-method">
             <input
                     type="radio"
                     required
@@ -54,7 +55,7 @@ $shipments = $snapshot->offers->shipments;
 				<?php echo $image . htmlspecialchars($shipment->name, ENT_QUOTES, 'UTF-8'); ?>
             </label>
 
-            <?php if (trim((string) $shipment->description) !== '') : ?><p><?php echo htmlspecialchars($shipment->description, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+            <?php if (trim((string) $shipment->description) !== '') : ?><p class="cart-method-desc"><?php echo htmlspecialchars($shipment->description, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
 			<?php if ($view !== null) : ?>
 				<?php echo Layout::render($view->layout, $view->layoutData, $view->pluginType, $view->pluginName); ?>

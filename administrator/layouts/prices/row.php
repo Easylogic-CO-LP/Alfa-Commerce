@@ -83,6 +83,13 @@ $baseNet = (float) ($preview['baseNet'] ?? 0.0);
 $decimals = (int) ($preview['decimals'] ?? 2);
 $netDecimals = $decimals + 2;
 $money = static fn (float $amount, int $places): string => number_format($amount, $places, '.', '');
+// A figure the row shows as text (after discounts, the other end of a sale, the price a sale is taken off), as the
+// shop writes the row currency's amounts: its decimal and thousands separators. An input's value stays $money's, the
+// dot it posts. prices.js writes the live figures the same way, from the row's data-decimal-separator and
+// data-thousand-separator.
+$decimalSeparator = (string) ($preview['decimalSeparator'] ?? '.');
+$thousandSeparator = (string) ($preview['thousandSeparator'] ?? '');
+$figure = static fn (float $amount, int $places): string => number_format($amount, $places, $decimalSeparator, $thousandSeparator);
 $stepOf = static fn (int $places): string => $places > 0 ? '0.' . str_repeat('0', $places - 1) . '1' : '1';
 // A stored price or sale is shown and posted as stored, to the catalogue's
 // eight places: the browser never shortens it, the save judges it.
@@ -163,7 +170,7 @@ if ($rulesExcluded) {
     $rulesNote = Text::_('COM_ALFA_PRICES_RULES_EXCLUDED');
 } elseif ($ruleNames !== '') {
     $rulesNote = ($mode === 'price' && $override !== '' && $value !== '')
-        ? Text::sprintf('COM_ALFA_PRICES_SALE_REPLACES_RULES', $ruleNames, $money(max(0.0, ((float) $value * $calcA) + $calcB), $decimals))
+        ? Text::sprintf('COM_ALFA_PRICES_SALE_REPLACES_RULES', $ruleNames, $figure(max(0.0, ((float) $value * $calcA) + $calcB), $decimals))
         : Text::sprintf('COM_ALFA_PRICES_RULES_APPLIED', $ruleNames);
 }
 
@@ -173,9 +180,9 @@ $overrideOn = $override !== '' ? $overrideType : '';
 $overrideHint = '';
 
 if ($overrideOn === 'final') {
-    $overrideHint = Text::_('COM_ALFA_PRICES_PRICE') . ': ' . $money((float) $override / max($taxFactor, 0.000001), $netDecimals);
+    $overrideHint = Text::_('COM_ALFA_PRICES_PRICE') . ': ' . $figure((float) $override / max($taxFactor, 0.000001), $netDecimals);
 } elseif ($overrideOn === 'start') {
-    $overrideHint = Text::_('COM_ALFA_PRICES_FINAL') . ': ' . $money((float) $override * $taxFactor, $decimals);
+    $overrideHint = Text::_('COM_ALFA_PRICES_FINAL') . ': ' . $figure((float) $override * $taxFactor, $decimals);
 }
 
 // The discount a sale gives, as a share of the price it replaces: the net price when the sale pins the net, the
@@ -193,12 +200,12 @@ if (\in_array($overrideOn, ['start', 'final'], true) && $value !== '' && (float)
     $replaced = $overrideOn === 'final' ? (float) $value * $taxFactor : (float) $value;
     $share = (($replaced - (float) $override) / $replaced) * 100;
     $salePercent = $typed(number_format($share, 2, '.', ''));
-    $salePercentLabel = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', $money($replaced, $decimals));
+    $salePercentLabel = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', $figure($replaced, $decimals));
     $salePercentWarns = $share > 50 || $share < 0;
 }
 
 // The figure after the input typed in: a row opens on the amount, so it shows the percent.
-$saleFigure = $salePercent !== '' ? '= ' . $salePercent . '%' : '';
+$saleFigure = $salePercent !== '' ? '= ' . str_replace('.', $decimalSeparator, $salePercent) . '%' : '';
 
 // "After discounts" is the engine's result for the row: a row carrying its own
 // sale is charged the sale, with no regular discount, and a sale below zero is
@@ -209,9 +216,9 @@ $discountedValue = '';
 
 if ($mode === 'price' && $value !== '') {
     $discountedValue = match ($overrideOn) {
-        'final' => $money(max(0.0, (float) $override), $decimals),
-        'start' => $money(max(0.0, (float) $override) * $taxFactor, $decimals),
-        default => $money(max(0.0, ((float) $value * $calcA) + $calcB), $decimals),
+        'final' => $figure(max(0.0, (float) $override), $decimals),
+        'start' => $figure(max(0.0, (float) $override) * $taxFactor, $decimals),
+        default => $figure(max(0.0, ((float) $value * $calcA) + $calcB), $decimals),
     };
 }
 
@@ -239,6 +246,7 @@ $calendarForm = PriceRowDates::form(control: $base, row: $row);
      data-override="<?php echo $override !== '' ? $esc($overrideType) : ''; ?>" data-sale-by="amount"
      data-calc-a="<?php echo $esc($calcA); ?>" data-calc-b="<?php echo $esc($calcB); ?>"
      data-tax-factor="<?php echo $esc($taxFactor); ?>" data-decimals="<?php echo $decimals; ?>"
+     data-decimal-separator="<?php echo $esc($decimalSeparator); ?>" data-thousand-separator="<?php echo $esc($thousandSeparator); ?>"
      data-base-net="<?php echo $esc($baseNet); ?>"
      data-base-sale="<?php echo !empty($preview['baseSale']) ? '1' : '0'; ?>">
     <input type="hidden" name="<?php echo $esc($base); ?>[id]" value="<?php echo (int) ($row['id'] ?? 0); ?>">

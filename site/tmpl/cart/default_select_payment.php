@@ -48,12 +48,13 @@ $emptyKey = match (true) {
 		$checked = $snapshot->offers->selectedPaymentId === (int) $payment->id ? 'checked' : '';
 		$view = $snapshot->offers->viewFor('payment', (int) $payment->id);
 		// Each method in the order every method keeps: its radio, then in its label the image the shop set (none
-		// drawn without one) and its title, then the description the shop wrote, then what its plugin adds.
+		// drawn without one) and its title, then the description the shop wrote, then what its plugin adds. The row
+		// is a grid (cart.css .cart-method): the radio in its own column, everything after it under the title.
 		$image = Layout::render('methods.image', ['image' => $snapshot->offers->imageFor('payment', (int) $payment->id), 'title' => (string) $payment->name]);
 		// The fee the method adds to the order, before it is chosen: the same figure the totals carry once it is.
 		$fee = $snapshot->offers->feeFor((int) $payment->id);
 		?>
-        <div>
+        <div class="cart-method">
             <input
                     type="radio"
                     required
@@ -68,7 +69,7 @@ $emptyKey = match (true) {
 				<?php if ($fee !== null) : ?><span class="cart-method-fee"><?php echo htmlspecialchars(Text::sprintf('COM_ALFA_CART_PAYMENT_FEE', $fee->format()), ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
             </label>
 
-            <?php if (trim((string) $payment->description) !== '') : ?><p><?php echo htmlspecialchars($payment->description, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+            <?php if (trim((string) $payment->description) !== '') : ?><p class="cart-method-desc"><?php echo htmlspecialchars($payment->description, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
 			<?php if ($view !== null) : ?>
 				<?php echo Layout::render($view->layout, $view->layoutData, $view->pluginType, $view->pluginName); ?>

@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Panel\PanelForm;
 use Alfa\Component\Alfa\Administrator\Panel\PanelIdentity;
 use Alfa\Component\Alfa\Administrator\Panel\PanelResolver;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\Toolbar\PanelToolbar;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
@@ -285,7 +286,7 @@ class HtmlView extends BaseHtmlView
             }
 
             if (!$toolbar->isSuppressed(PanelToolbar::NATIVE_CANCEL)) {
-                ToolbarHelper::cancel('panel.cancel');
+                CloseButton::add(toolbar: $bar, task: 'panel.cancel', isNew: RequestScalar::int(Factory::getApplication()->getInput(), 'id') === 0);
             }
         } elseif ($this->screen === 'list') {
             // New opens the edit screen; Delete removes the checked rows through the native

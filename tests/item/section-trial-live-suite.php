@@ -22,6 +22,16 @@
  *   [TL5] ★ the template notice: a save leaves its follow waiting for the commit; followed, a published section at a
  *         place the template's page leaves out raises it once, a second follow with nothing changed raises nothing,
  *         and the section moved under the product withdraws it.
+ *   [TL6] ★ a product only for some: the answer names whose list turns the visitor away and whom it holds, the
+ *         product's own user groups (Super Users), its main category's by the category's name, its own customers by
+ *         name; a Super Users visitor opens the first; for every product and visitor the lists' answer is the
+ *         catalogue's own (CatalogAccessPolicy::itemAudience() admits him exactly when canSeeItem() does).
+ *   [TL7] ★ the language tried (a shop of two languages or more): a section with a text in the default language only,
+ *         tried in another, is left out with "no text in" that language and why the default's does not stand in when
+ *         the Options leave a missing translation empty, shown with the default's text when they show it, shown in the
+ *         default language; a text of variables that show nothing is the only one blamed on its variables; the answer
+ *         names the language; the storefront's reading is put back after; the editor tab's language posted is
+ *         tried, one the site has not, or none, is the shop's default.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the run's template folder is gone.
  *
@@ -245,12 +255,13 @@ try {
         return $data;
     };
 
-    /** The form's task: the section as a save filters it, tried on the product for a visitor (0: not logged in). */
-    $try = static function (array $posted, int $itemId, int $groupId) use ($db, $factory): array {
+    /** The form's task: the section as a save filters it, tried on the product for a visitor (0: not logged in), in a language. */
+    $try = static function (array $posted, int $itemId, int $groupId, string $language = '') use ($db, $factory): array {
         $form = $factory->createModel('Pagesection', 'Administrator', ['ignore_request' => true])->getForm([], false);
         $data = MultilingualHelper::mergeValidatedFormData((array) $form->filter($posted), $posted, $form);
+        $tag = SectionTrial::language(posted: $language);
 
-        return SectionTrial::run(db: $db, section: SectionTrial::sectionOf(data: $data), itemId: $itemId, visitor: SectionTrialVisitor::of(db: $db, groupId: $groupId), visitorName: 'TL');
+        return SectionTrial::run(db: $db, section: SectionTrial::sectionOf(data: $data, language: $tag), itemId: $itemId, visitor: SectionTrialVisitor::of(db: $db, groupId: $groupId), visitorName: 'TL', language: $tag);
     };
 
     /** The run's methods an answer shows, by name. */
@@ -344,6 +355,80 @@ try {
     $movedId = $save($posted('TL notice ' . $run, '<p>TL notice body</p>', ['id' => $sectionId, 'placement' => PageSectionPlacement::Sections->value, 'section_key' => 'tl-notice-' . $run]));
     $follow();
     check('[TL5] ★ the section moved under the product withdraws it', [$movedId, ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [$sectionId, null, false]);
+
+    // [TL6] products only for some: own user groups Super Users; a main category for Super Users; own customers.
+    $superTitle = (string) $db->setQuery("SELECT title FROM `{$p}usergroups` WHERE id = 8")->loadResult();
+    $superUser = (int) $app->getIdentity()->id;
+    $superName = (string) $db->setQuery("SELECT name FROM `{$p}users` WHERE id = {$superUser}")->loadResult();
+    $catS = $fx->category(state: 1);
+    $db->setQuery("INSERT INTO `{$p}alfa_categories_usergroups` (category_id, usergroup_id) VALUES ({$catS}, 8)")->execute();
+    [$ownGroups, $inherits, $ownUsers] = [$product($catA), $product($catS), $product($catA)];
+    $db->setQuery("INSERT INTO `{$p}alfa_items_usergroups` (item_id, usergroup_id) VALUES ({$ownGroups}, 8)")->execute();
+    $db->setQuery("INSERT INTO `{$p}alfa_items_users` (item_id, user_id) VALUES ({$ownUsers}, {$superUser}), ({$ownUsers}, 2147483000)")->execute();
+    $nameS = (string) (CategoryPickerPolicy::names([$catS])[$catS] ?? '');
+    $customers = [$superName, '#2147483000'];
+    sort($customers, SORT_NATURAL | SORT_FLAG_CASE);
+    $plain = $posted('TL access ' . $run, '<p>TL access body</p>');
+    check('[TL6] ★ whose list and whom it holds: its own user groups, its main category\'s by name, its own customers by name', array_map(
+        static fn (int $itemId): array => array_intersect_key($try($plain, $itemId, 0), ['opened' => 0, 'reasons' => 0]),
+        [$ownGroups, $inherits, $ownUsers],
+    ), [
+        ['opened' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_OWN_GROUPS', $superTitle, 'TL')]],
+        ['opened' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS', $nameS, $superTitle, 'TL')]],
+        ['opened' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_OWN_USERS', implode(', ', $customers), 'TL')]],
+    ]);
+    check('[TL6] a Super Users visitor opens the product of its own user groups', $try($plain, $ownGroups, 8)['opened'], true);
+    $parity = [];
+
+    foreach ([0, $group, 8] as $groupId) {
+        $policy = new \Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy(userId: 0, groups: SectionTrialVisitor::of(db: $db, groupId: $groupId)->getAuthorisedGroups(), db: $db);
+
+        foreach ([$inA, $ownGroups, $inherits, $ownUsers] as $itemId) {
+            $audience = $policy->itemAudience($itemId);
+            $parity[] = ($audience['users']['admits'] && $audience['groups']['admits']) === $policy->canSeeItem($itemId, \Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy::CATEGORIES_NOT_ASKED);
+        }
+    }
+
+    check('[TL6] ★ the lists\' answer is the catalogue\'s own: admitted exactly when canSeeItem() admits, 3 visitors x 4 products', array_unique($parity), [true]);
+
+    // [TL7] the language tried.
+    $languages = MultilingualHelper::publishedLanguages();
+    $default = MultilingualHelper::getDefaultLanguageTag();
+    $other = array_values(array_filter($languages, static fn (string $tag): bool => $tag !== $default))[0] ?? null;
+
+    if ($other === null) {
+        echo "  note [TL7] the shop has one language: the language tried is not asked\n";
+    } else {
+        $otherTag = (string) array_search($other, $languages, true);
+        $defaultTag = (string) array_search($default, $languages, true);
+        $params = ComponentHelper::getParams('com_alfa');
+        $option = $params->get(MultilingualHelper::MISSING_TEXT_OPTION);
+        $onlyDefault = $posted('TL language ' . $run, '');
+        $onlyDefault['body_' . $default] = '<p>TL default text ' . $run . '</p>';
+
+        try {
+            $params->set(MultilingualHelper::MISSING_TEXT_OPTION, MultilingualHelper::MISSING_TEXT_EMPTY);
+            $empty = $try($onlyDefault, $inA, 0, $otherTag);
+            $params->set(MultilingualHelper::MISSING_TEXT_OPTION, MultilingualHelper::MISSING_TEXT_DEFAULT);
+            $fallen = $try($onlyDefault, $inA, 0, $otherTag);
+            $inDefault = $try($onlyDefault, $inA, 0, $defaultTag);
+        } finally {
+            $params->set(MultilingualHelper::MISSING_TEXT_OPTION, $option);
+        }
+
+        check('[TL7] ★ no text in the language tried, the default\'s not standing in as the Options say: told so, never its variables', [$empty['shown'], $empty['reasons'], $empty['language']], [false, [
+            Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT', MultilingualHelper::languageName(langCode: $other)),
+            Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT_OPTION', MultilingualHelper::languageName(langCode: $default), Text::_('COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_EMPTY')),
+        ], MultilingualHelper::languageName(langCode: $other)]);
+        check('[TL7] ★ the Options showing the default language: shown with its text; tried in the default language: shown', [
+            $fallen['shown'], str_contains($fallen['body'], 'TL default text ' . $run), $inDefault['shown'], $inDefault['language'],
+        ], [true, true, true, MultilingualHelper::languageName(langCode: $default)]);
+        check('[TL7] a text of variables that show nothing is the one blamed on its variables', $try($posted('TL vars ' . $run, '<p>{afield 2147483000}</p>'), $inA, 0, $otherTag)['reasons'], [Text::_('COM_ALFA_PAGESECTION_TRIAL_EMPTY')]);
+        check('[TL7] the storefront\'s reading is put back: the administrator reads the default language\'s texts again', MultilingualHelper::contentTextFallsBack(), true);
+        check('[TL7] ★ the editor tab\'s language posted (en_gb) is tried when the site has it; one it has not, or none, is the shop\'s default', [
+            SectionTrial::language(posted: $other), SectionTrial::language(posted: $otherTag), SectionTrial::language(posted: 'xx_xx'), SectionTrial::language(posted: ''),
+        ], [$other, $other, $default, $default]);
+    }
 } finally {
     $fx->rollback();
     $pin->setValue(null, null);

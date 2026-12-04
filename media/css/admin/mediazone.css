@@ -212,6 +212,17 @@
     color: var(--secondary-color, #6c757d);
 }
 
+/* A file's path, which the card only shows: its end, the file name, in view (the start, the folders, gives way to an
+   ellipsis), the whole path in its tip. Right to left only for the overflow: a path is one left to right run, so it
+   reads as written, held to the left when it fits.
+     images/commerce/items/2024/red-shoe-final.jpg  ->  ...items/2024/red-shoe-final.jpg
+   An address typed for a picture from elsewhere stays an ordinary box, written from its start. */
+:where(.alfa-app) .media-source-input[readonly] {
+    direction: rtl;
+    text-align: left;
+    text-overflow: ellipsis;
+}
+
 /*
    URL error
    */

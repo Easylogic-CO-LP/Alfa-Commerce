@@ -127,6 +127,8 @@
 
 :where(.alfa-app.cart-added) .cart-added-name {
     font-weight: 600;
+    /* A name of one word longer than the window is wide wraps rather than widen the window. */
+    overflow-wrap: anywhere;
 }
 
 :where(.alfa-app.cart-added) .cart-added-fields {

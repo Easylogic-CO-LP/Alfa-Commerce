@@ -9,15 +9,12 @@
 // No direct access
 defined('_JEXEC') or die;
 
-use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
-use Joomla\CMS\Router\Route;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 
 /**
  * The Combination Studio as an INDEPENDENT popup (order-edit pattern):
@@ -42,10 +39,9 @@ $wa->useStyle('com_alfa.combinations')
     ->useStyle('com_alfa.validate');
 
 $combination = $this->studioCombination ?? null;
-$input = Factory::getApplication()->getInput();
 $itemId = (int) ($this->item->id ?? 0);
-$alfaSaved = RequestScalar::int($input, 'alfasaved', -1);
-$closeAfter = RequestScalar::int($input, 'close_after');
+// The outcome of the save this window is drawn after, read once by the view; null when it was opened, not saved.
+$outcome = $this->studioOutcome;
 
 if (!$combination) : ?>
     <div class="alert alert-warning m-3"><?php echo Text::_('COM_ALFA_COMBINATION_NOT_FOUND'); ?></div>
@@ -61,11 +57,8 @@ $this->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', [
     'baseNet' => \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::baseNet($itemId),
 ]);
 
-$formAction = Route::_(
-    'index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component'
-    . '&id=' . $itemId . '&combination_id=' . $combinationId,
-    false,
-);
+// The address the window was opened with: its save comes back to it, so the tab it shows stays.
+$formAction = $this::studioUrl(itemId: $itemId, combinationId: $combinationId);
 
 $detailLayout = new FileLayout('combinations.detail', null, ['component' => 'com_alfa', 'client' => 1]);
 
@@ -177,13 +170,25 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('change', markDirty, true);
   document.addEventListener('input', markDirty, true);
 
-  // Arriving back after our own save: Apply stays in the dialog (the parent
-  // only marks itself for a DEFERRED reload), Save additionally closes.
-  <?php if ($alfaSaved !== -1) : ?>
+  // The tab the window shows is the one Joomla's tab set remembers for its address, also when it was opened on a
+  // tab by the address's fragment (the previous or next variant opens on the tab the current one showed), which
+  // the tab set shows without remembering: an Apply comes back to the same address and shows the same tab.
+  customElements.whenDefined('joomla-tab').then(() => {
+    const tabset = document.getElementById('combinationStudioTabs');
+    const shown = tabset ? tabset.querySelector(':scope > joomla-tab-element[active]') : null;
+
+    if (shown && typeof tabset.saveState === 'function') {
+      tabset.saveState(shown.id);
+    }
+  });
+
+  // Drawn after a save made here: Apply stays in the dialog (the parent only marks itself for a DEFERRED reload),
+  // Save & Close closes it too.
+  <?php if ($outcome !== null) : ?>
   window.parent.postMessage({
     messageType: 'alfa:combination-action',
-    shouldClose: <?php echo $closeAfter === 1 ? 'true' : 'false'; ?>,
-    saved: <?php echo $alfaSaved === 1 ? 'true' : 'false'; ?>
+    shouldClose: <?php echo $outcome['close'] ? 'true' : 'false'; ?>,
+    saved: <?php echo $outcome['saved'] ? 'true' : 'false'; ?>
   }, window.location.origin);
   <?php endif; ?>
 });

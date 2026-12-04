@@ -176,46 +176,198 @@
         }
     }, 250);
 
-    // The name of a changed field as its screen shows it: its label, the row it sits in, or the grid's tab for a
-    // variant row that is gone.
-    const labelFor = (name) => {
+    // THE NAME OF A CHANGED FIELD as the screen shows it, in the administrator's language, never the name it posts
+    // under. Its own name: its aria-label, the label made for it (not the label of one choice of a group, a radio
+    // button), else the nearest caption around it (a cell's label, a column's heading, the label Joomla hides from
+    // view in a table row, a group's legend). A field in a row of a block of the form (the price rows, a subform's
+    // rows, a table's rows, the pictures) is said with the block's own label and the row's number, a translation
+    // with its language, a row added as new, a row gone as removed. A field of the variants grid is said by the
+    // grid's tab. For example "Prices, row 1: Price", "Description (English)", "Page sections, row 2: new".
+    const ROW = '.price-row, .subform-repeatable-group, tbody > tr, [data-media-id]';
+
+    const say = (key, ...values) => values.reduce(
+        (text, value, index) => text.split('%' + (index + 1) + '$s').join(String(value)),
+        Joomla.Text._(key),
+    );
+
+    // What the screen shows of a caption: innerText leaves out what CSS hides (the words of the price row's other
+    // mode) and is the plain text of a block not drawn (another tab). The star of a required field is left out.
+    const textOf = (node) => node ? String(node.innerText || node.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*$/, '').trim() : '';
+
+    // A choice of a group (a radio button, one box of several) is labelled by its choice: the group's caption names it.
+    const isChoice = (element) => element.type === 'radio' || (element.type === 'checkbox' && /\[\]$/.test(element.name));
+
+    // The caption a block shows for what it holds: a Joomla field's label (shown, or hidden from view), a group's
+    // legend, a cell's own label (one that wraps no field and names no choice), a column's heading.
+    const captionIn = (node) => {
+        if (node.tagName === 'TD' || node.tagName === 'TH') {
+            const table = node.closest('table');
+            const heads = table && table.tHead && table.tHead.rows.length ? table.tHead.rows[0].cells : null;
+
+            return heads && heads[node.cellIndex] ? textOf(heads[node.cellIndex]) : '';
+        }
+
+        if (node.classList.contains('control-group')) {
+            return textOf(node.querySelector(':scope > .control-label, :scope > .visually-hidden'));
+        }
+
+        if (node.tagName === 'FIELDSET') {
+            return textOf(node.querySelector(':scope > legend'));
+        }
+
+        const caption = [...node.children].find((child) => child.classList.contains('price-cell-caption')
+            || (child.tagName === 'LABEL' && !child.querySelector('input, select, textarea') && !(child.control && isChoice(child.control))));
+
+        return textOf(caption);
+    };
+
+    // The nearest caption from a node up to (not including) stop.
+    const captionFrom = (node, stop) => {
+        for (let current = node; current && current !== stop; current = current.parentElement) {
+            const caption = captionIn(current);
+
+            if (caption !== '') {
+                return caption;
+            }
+        }
+
+        return '';
+    };
+
+    const ownName = (element, stop) => {
+        if (!isChoice(element)) {
+            for (const label of element.labels || []) {
+                if (textOf(label) !== '') {
+                    return textOf(label);
+                }
+            }
+        }
+
+        return captionFrom(element.parentElement, stop);
+    };
+
+    // The language of a translation: the flag beside its box, or the tab of its language in a translated editor.
+    const languageOf = (element) => {
+        const item = element.closest('.ml-field-item');
+
+        if (item) {
+            const flag = item.querySelector('.ml-field-flag');
+
+            return flag ? (flag.getAttribute('title') || textOf(flag)) : '';
+        }
+
+        const panel = element.closest('joomla-tab-element');
+        const tabs = panel ? panel.closest('joomla-tab') : null;
+
+        if (tabs && tabs.id.indexOf('mlEditor_') === 0) {
+            return textOf(tabs.querySelector('[aria-controls="' + CSS.escape(panel.id) + '"]'));
+        }
+
+        return '';
+    };
+
+    // The field posted under a name: the one shown when a hidden twin shares it (a box's unchecked value).
+    const fieldNamed = (name) => {
         const form = itemForm();
-        const element = form ? form.querySelector('[name="' + CSS.escape(name) + '"]') : null;
-        const label = element ? element.closest('.control-group')?.querySelector('.control-label label, .control-label') : null;
+        const fields = form ? [...form.querySelectorAll('[name="' + CSS.escape(name) + '"]')] : [];
 
-        if (label && label.textContent.trim() !== '') {
-            return label.textContent.trim().replace(/\s*\*\s*$/, '');
+        return fields.find((field) => field.type !== 'hidden') || fields[0] || null;
+    };
+
+    const rowNumber = (row) => [...row.parentElement.children].filter((sibling) => sibling.matches(ROW)).indexOf(row) + 1;
+
+    // A row none of whose fields the form held when the page was drawn.
+    const isNewRow = (row) => ![...row.querySelectorAll('[name]')].some((field) => formBaseline && formBaseline.has(field.name));
+
+    // The block that held a field gone from the screen: the element its rows are posted under (data-control of the
+    // price rows, name of a Joomla subform), else another row still posted under the same name.
+    const blockHolding = (name) => {
+        const form = itemForm();
+
+        for (let prefix = name.replace(/\[[^[\]]*\]$/, ''); prefix.indexOf('[') !== -1; prefix = prefix.replace(/\[[^[\]]*\]$/, '')) {
+            const holder = form.querySelector('[data-control="' + CSS.escape(prefix) + '"], joomla-field-subform[name="' + CSS.escape(prefix) + '"]');
+
+            if (holder) {
+                return captionFrom(holder, form);
+            }
+
+            const sibling = [...form.querySelectorAll('[name^="' + CSS.escape(prefix + '[') + '"]')].find((field) => field.closest(ROW));
+
+            if (sibling) {
+                return captionFrom(sibling.closest(ROW).parentElement, form);
+            }
         }
 
-        const row = element ? element.closest('tr')?.querySelector('[data-variant-name], .variant-name, th') : null;
+        return '';
+    };
 
-        if (row && row.textContent.trim() !== '') {
-            return row.textContent.trim();
+    const labelFor = (name) => {
+        if (GRID_NAME.test(name)) {
+            return Joomla.Text._('COM_ALFA_TAB_ITEM_COMBINATIONS');
         }
 
-        if (element && element.getAttribute('aria-label')) {
-            return element.getAttribute('aria-label');
+        const form = itemForm();
+        const element = fieldNamed(name);
+
+        if (!element) {
+            const block = blockHolding(name);
+
+            return block !== '' ? say('COM_ALFA_COMBINATION_DIRTY_ROW_REMOVED', block) : Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_OTHER');
         }
 
-        return GRID_NAME.test(name) ? Joomla.Text._('COM_ALFA_TAB_ITEM_COMBINATIONS') : name.replace(/^jform\[|\]$/g, '').replace(/\]\[/g, ' ');
+        const language = languageOf(element);
+        const inLanguage = (text) => (language !== '' && text !== '' ? say('COM_ALFA_COMBINATION_DIRTY_LANGUAGE', text, language) : text);
+        const row = element.closest(ROW);
+
+        // An aria-label is the field's whole name, its row's included (the labels table: "Shown: Sale").
+        if (element.getAttribute('aria-label')) {
+            return inLanguage(element.getAttribute('aria-label').trim());
+        }
+
+        if (!row) {
+            return inLanguage(ownName(element, form)) || Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_OTHER');
+        }
+
+        const block = captionFrom(row.parentElement, form);
+        const number = rowNumber(row);
+
+        if (isNewRow(row)) {
+            return say('COM_ALFA_COMBINATION_DIRTY_ROW_ADDED', block, number);
+        }
+
+        const field = inLanguage(ownName(element, row));
+
+        return field !== '' ? say('COM_ALFA_COMBINATION_DIRTY_ROW_FIELD', block, number, field) : say('COM_ALFA_COMBINATION_DIRTY_ROW', block, number);
     };
 
     const changedFieldLabels = () => {
         const now = formState();
-        const names = new Set([...(formBaseline || new Map()).keys(), ...now.keys()]);
+        const before = formBaseline || new Map();
         const labels = [];
-
-        for (const name of names) {
-            const before = (formBaseline && formBaseline.get(name)) || [];
-            const after = now.get(name) || [];
-
-            if (before.join('\u0001') !== after.join('\u0001')) {
-                const label = labelFor(name);
-
-                if (!labels.includes(label)) {
-                    labels.push(label);
-                }
+        const add = (label) => {
+            if (label !== '' && !labels.includes(label)) {
+                labels.push(label);
             }
+        };
+
+        for (const name of new Set([...before.keys(), ...now.keys()])) {
+            if ((before.get(name) || []).join('\u0001') !== (now.get(name) || []).join('\u0001')) {
+                add(labelFor(name));
+            }
+        }
+
+        // Rows moved and nothing else: the same values in another order (a subform's rows, the pictures), said by the
+        // block whose first field out of place sits in.
+        const kept = (state) => [...state.keys()].filter((name) => before.has(name) && now.has(name));
+        const was = kept(before);
+        const moved = kept(now).find((name, index) => name !== was[index]);
+
+        if (moved !== undefined) {
+            const element = fieldNamed(moved);
+            const row = element ? element.closest(ROW) : null;
+            const block = row ? captionFrom(row.parentElement, itemForm()) : (element ? ownName(element, itemForm()) : '');
+
+            add(block !== '' ? say('COM_ALFA_COMBINATION_DIRTY_ORDER', block) : Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_OTHER'));
         }
 
         return labels;
@@ -1090,6 +1242,17 @@
     const QUICK_COEF = Joomla.getOptions('com_alfa.combinations.priceCoef', { a: 1, b: 0, taxFactor: 1, decimals: 2, baseNet: 0, baseSale: false, discounts: [] });
     const TAX = QUICK_COEF.taxFactor || 1;
 
+    // The after-discounts figure as the shop writes the product currency's amounts (AlfapricesField::figureFormat()),
+    // the same as a price row's: "11,16" where the currency writes a comma, "1.234,50" with a dot between thousands.
+    const quickFigure = (amount) => {
+        const fixed = Math.abs(amount).toFixed(QUICK_COEF.decimals);
+        const [whole, part] = fixed.split('.');
+        const tsep = QUICK_COEF.thousandSeparator ?? '';
+        const grouped = tsep === '' ? whole : whole.replace(/\B(?=(\d{3})+(?!\d))/g, tsep);
+
+        return (amount < 0 && Number(fixed) !== 0 ? '-' : '') + grouped + (part === undefined ? '' : (QUICK_COEF.decimalSeparator ?? '.') + part);
+    };
+
     const applyOp = (base, op, amount) => {
         switch (op) {
             case '-': return base - amount;
@@ -1179,7 +1342,7 @@
         }
 
         if (value) {
-            value.textContent = figure.toFixed(QUICK_COEF.decimals);
+            value.textContent = quickFigure(figure);
         }
 
         after.hidden = false;
@@ -1503,6 +1666,106 @@
         (row) => !row.hidden && row.querySelector('[data-select-row]')?.checked,
     );
 
+    // What the bulk Set stock said, shown once the page is drawn again: its counts as a success, the variants passed
+    // over as a warning.
+    const bulkStockKey = () => 'alfaBulkStock:' + (new URLSearchParams(window.location.search).get('id') || '0');
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const kept = sessionStorage.getItem(bulkStockKey());
+
+        if (kept === null) {
+            return;
+        }
+
+        sessionStorage.removeItem(bulkStockKey());
+
+        const { said, passed } = JSON.parse(kept);
+        const escape = (text) => { const span = document.createElement('span'); span.textContent = text; return span.innerHTML; };
+        const messages = {};
+
+        if (said) {
+            messages.message = [escape(said)];
+        }
+
+        if (passed) {
+            messages.warning = [escape(passed)];
+        }
+
+        Joomla.renderMessages(messages);
+    });
+
+    const setBulkStock = async (button, rows) => {
+        const locations = JSON.parse(button.dataset.bulkStockLocations || '[]');
+        const keeping = rows.filter((row) => row.hasAttribute('data-keeps-stock'));
+        const title = Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_TITLE');
+
+        if (locations.length === 0) {
+            Alfa.alert(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_NO_LOCATION'), { title });
+
+            return;
+        }
+
+        if (keeping.length === 0) {
+            Alfa.alert(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_NONE_TRACKED'), { title });
+
+            return;
+        }
+
+        const figures = await Alfa.prompt(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_PROMPT'), {
+            title,
+            type: 'number',
+            confirm: Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK'),
+            fields: locations.length === 1
+                ? [{ key: String(locations[0].id), label: Joomla.Text._('COM_ALFA_ITEM_COMBINATIONS_STOCK') }]
+                : locations.map((location) => ({ key: String(location.id), label: location.title })),
+        });
+
+        if (figures === null) {
+            return;
+        }
+
+        if (Object.values(figures).every((figure) => String(figure).trim() === '')) {
+            Alfa.alert(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_EMPTY'), { title });
+
+            return;
+        }
+
+        const params = new URLSearchParams();
+        params.set(Joomla.getOptions('csrf.token', ''), '1');
+        params.set('id', new URLSearchParams(window.location.search).get('id') || '0');
+        rows.forEach((row) => params.append('ids[]', row.dataset.combinationId));
+        Object.entries(figures).forEach(([locationId, figure]) => params.set('stock[' + locationId + ']', String(figure).trim()));
+
+        try {
+            const response = await fetch('index.php?option=com_alfa&task=item.bulkStock&format=json', {
+                method: 'POST',
+                body: params,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            const json = await response.json();
+
+            if (refused(json)) {
+                refusedDialog(json.message || '', !!json.data && json.data.markup === true);
+
+                return;
+            }
+
+            const answer = json.data || {};
+
+            // Nothing moved: said here, and the page stays as it is.
+            if (!(answer.variants > 0)) {
+                Alfa.alert([answer.said, answer.passed], { title });
+
+                return;
+            }
+
+            sessionStorage.setItem(bulkStockKey(), JSON.stringify({ said: answer.said, passed: answer.passed }));
+            reloadItemPage();
+        } catch (error) {
+            Alfa.alert(error.message || 'Request failed', { title });
+        }
+    };
+
     const updateBulkBar = () => {
         const trigger = document.querySelector('[data-bulk-trigger]');
 
@@ -1562,6 +1825,28 @@
             updateBulkBar();
         }
     });
+
+    // A row's state as its published button draws it (Joomla's green check or grey cross, its tip naming what a click
+    // does) over the field the row posts; the change is announced as a typed one is, so the form knows it.
+    const setRowState = (row, published) => {
+        const field = row?.querySelector('[data-state-value]');
+        const button = row?.querySelector('[data-state-toggle]');
+
+        if (!field || !button) {
+            return;
+        }
+
+        field.value = published ? '1' : '0';
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+        button.setAttribute('aria-pressed', published ? 'true' : 'false');
+        button.title = published ? button.dataset.titleOn : button.dataset.titleOff;
+
+        const icon = button.querySelector('[aria-hidden="true"]');
+
+        if (icon) {
+            icon.className = published ? 'icon-publish' : 'icon-unpublish';
+        }
+    };
 
     document.addEventListener('click', (event) => {
         if (event.target.closest('[data-generate]')) {
@@ -1668,37 +1953,33 @@
             return;
         }
 
+        // A variant's published button turns its state; the bulk menu sets the selected variants'.
+        const stateToggle = event.target.closest('[data-state-toggle]');
+
+        if (stateToggle) {
+            setRowState(stateToggle.closest('tr'), stateToggle.getAttribute('aria-pressed') !== 'true');
+
+            return;
+        }
+
         const bulkState = event.target.closest('[data-bulk-state]');
 
         if (bulkState) {
             for (const row of selectedRows()) {
-                const state = row.querySelector('input[name$="[state]"]');
-
-                if (state) {
-                    state.checked = bulkState.dataset.bulkState === '1';
-                }
+                setRowState(row, bulkState.dataset.bulkState === '1');
             }
 
             return;
         }
 
-        // The stock asked in the administrator's own popup; cancelling it changes nothing.
-        if (event.target.closest('[data-bulk-stock]')) {
-            const rows = selectedRows();
+        // The stock asked in the administrator's own popup, a box for each enabled stock location (one, labelled
+        // plainly, on a shop with one), then set at once for the selected variants that keep stock through the stock
+        // ledger (item.bulkStock), as the variant's Edit window sets it; the page is drawn again with the outcome.
+        // Cancelling changes nothing, and nothing is ever passed over unsaid.
+        const bulkStock = event.target.closest('[data-bulk-stock]');
 
-            Alfa.prompt(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_PROMPT'), { type: 'number' }).then((stock) => {
-                if (stock === null) {
-                    return;
-                }
-
-                for (const row of rows) {
-                    const input = row.querySelector('input[name$="[stock]"]');
-
-                    if (input) {
-                        input.value = stock;
-                    }
-                }
-            });
+        if (bulkStock) {
+            setBulkStock(bulkStock, selectedRows());
 
             return;
         }
@@ -1890,6 +2171,45 @@
         }
     });
 
+    // A field of the variant's own in the Studio, given back to the product: its control is emptied (a select or the
+    // radio buttons to their first choice, As the product; a box or an editor to nothing in every language), which
+    // its Save stores as no value of its own. Its note goes, and its tab's count drops by what it held.
+    document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-own-clear]');
+        const holder = button ? button.closest('[data-own-value]') : null;
+
+        if (!holder) {
+            return;
+        }
+
+        holder.querySelectorAll('select').forEach((select) => { select.selectedIndex = 0; });
+        holder.querySelectorAll('input[type="radio"]').forEach((radio, index) => { radio.checked = index === 0; });
+        holder.querySelectorAll('input[type="text"], input[type="number"], textarea').forEach((box) => {
+            const editor = window.Joomla && Joomla.editors && Joomla.editors.instances ? Joomla.editors.instances[box.id] : null;
+
+            if (editor) {
+                editor.setValue('');
+            } else {
+                box.value = '';
+            }
+        });
+        holder.querySelector('input, select, textarea')?.dispatchEvent(new Event('change', { bubbles: true }));
+
+        const tab = button.dataset.ownTab || '';
+        const weight = Number(button.dataset.ownWeight || 1);
+
+        button.closest('[data-own-note]')?.remove();
+
+        if (tab) {
+            document.querySelectorAll('[data-own-count="' + tab + '"]').forEach((badge) => {
+                const left = Number(badge.textContent) - weight;
+
+                badge.textContent = String(left);
+                badge.hidden = left <= 0;
+            });
+        }
+    });
+
     // The variant's shipping list in the Studio: the methods select shows while the chosen methods are the choice.
     document.addEventListener('change', (event) => {
         const scope = event.target.closest('[data-studio-shipping-scope]');
@@ -1904,100 +2224,4 @@
             only.hidden = scope.value !== 'only';
         }
     });
-    // THE IMAGES TAB'S PREVIEW, in the Studio's own document: the selected card's image as stored, with its
-    // description. The first card when the tab is drawn, then the card clicked or focused; the description follows
-    // its input as it is typed; a card deleted or a new one dropped picks again. Nothing is drawn here: the aside
-    // and its figure are the layout's, this only fills them.
-    const previewAside = () => document.querySelector('[data-studio-image-preview]');
-
-    const previewCard = (card) => {
-        const aside = previewAside();
-
-        if (!aside) {
-            return;
-        }
-
-        const figure = aside.querySelector('[data-studio-image-preview-figure]');
-        const img = aside.querySelector('[data-studio-image-preview-img]');
-        const caption = aside.querySelector('[data-studio-image-preview-caption]');
-        const empty = aside.querySelector('[data-studio-image-preview-empty]');
-        const source = card ? card.querySelector('.media-preview-img') : null;
-
-        if (!card || !source || !figure || !img) {
-            if (figure) {
-                figure.hidden = true;
-            }
-
-            if (empty) {
-                empty.hidden = false;
-            }
-
-            document.querySelectorAll('.media-card.is-previewed').forEach((other) => other.classList.remove('is-previewed'));
-
-            return;
-        }
-
-        const alt = card.querySelector('input[name$="[alt]"]');
-
-        img.src = source.getAttribute('src') || '';
-        img.alt = alt ? alt.value : (source.getAttribute('alt') || '');
-
-        if (caption) {
-            caption.textContent = alt ? alt.value : '';
-        }
-
-        figure.hidden = false;
-
-        if (empty) {
-            empty.hidden = true;
-        }
-
-        document.querySelectorAll('.media-card.is-previewed').forEach((other) => other.classList.remove('is-previewed'));
-        card.classList.add('is-previewed');
-    };
-
-    const firstCard = () => document.querySelector('[data-media-grid] .media-card:not(.is-deleted)');
-
-    // The script is read in the head, before the tab's markup exists: the aside is looked for once the document
-    // is there, as the grid's other initialisers do.
-    const initImagePreview = () => {
-        if (!previewAside()) {
-            return;
-        }
-
-        previewCard(firstCard());
-
-        ['click', 'focusin'].forEach((type) => document.addEventListener(type, (event) => {
-            const card = event.target.closest('.media-card');
-
-            if (card && !card.classList.contains('is-deleted') && !event.target.closest('.media-btn-delete')) {
-                previewCard(card);
-            }
-        }));
-
-        document.addEventListener('input', (event) => {
-            const alt = event.target.closest('.media-card.is-previewed input[name$="[alt]"]');
-
-            if (alt) {
-                previewCard(alt.closest('.media-card'));
-            }
-        });
-
-        const grid = document.querySelector('[data-media-grid]');
-
-        if (grid) {
-            // A card removed, marked deleted or added: the preview keeps a card that is still shown, else the first.
-            new MutationObserver(() => {
-                const shown = document.querySelector('.media-card.is-previewed:not(.is-deleted)');
-
-                previewCard(shown && grid.contains(shown) ? shown : firstCard());
-            }).observe(grid, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-        }
-    };
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initImagePreview);
-    } else {
-        initImagePreview();
-    }
 })();

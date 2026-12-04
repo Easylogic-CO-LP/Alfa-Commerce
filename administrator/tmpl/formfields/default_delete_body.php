@@ -22,7 +22,6 @@ use Joomla\CMS\Language\Text;
             <span class="icon-warning" aria-hidden="true"></span>
         </div>
         <div>
-            <h4 class="text-danger mb-2"><?php echo Text::_('COM_ALFA_FORMFIELD_DELETE_PERMANENT_HEADER'); ?></h4>
             <p class="mb-0"><?php echo Text::_('COM_ALFA_FORMFIELD_DELETE_PERMANENT_CONFIRM'); ?></p>
         </div>
     </div>

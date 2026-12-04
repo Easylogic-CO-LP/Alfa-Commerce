@@ -99,6 +99,17 @@ $skuCell = static fn (object $combination): string => $skuLayout->render([
     $this->getDocument()->getWebAssetManager()->useStyle('com_alfa.combinations');
 
     $quickStockLayout = new FileLayout('combinations.quickstock', null, ['component' => 'com_alfa', 'client' => 1]);
+
+    // A variant still holding stock at another location than the shop's one has no box, only its card: the heading
+    // says once where such stock is changed.
+    $heldElsewhere = array_filter(
+        $window->combinations,
+        static fn (object $combination): bool => (int) ($combination->manage_stock ?? $window->tracking ?? 0) === 1
+            && \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::gridStockLocation(
+                unitRows: $window->stockByCombination[(int) $combination->id] ?? [],
+                enabledLocationIds: $window->enabledLocationIds,
+            ) === null,
+    );
     ?>
     <div class="table-responsive">
         <table class="table table-sm align-middle mb-0 combinations">
@@ -106,7 +117,13 @@ $skuCell = static fn (object $combination): string => $skuLayout->render([
             <tr>
                 <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT'); ?></th>
                 <th class="w-15"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></th>
-                <th class="w-25"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?></th>
+                <th class="w-25">
+                    <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?>
+                    <?php if ($heldElsewhere) : ?>
+                        <span class="icon-lock quick-info" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_STOCK_WINDOW_CELL_LOCKED_DESC')); ?>"></span>
+                        <span class="visually-hidden"><?php echo Text::_('COM_ALFA_STOCK_WINDOW_CELL_LOCKED_DESC'); ?></span>
+                    <?php endif; ?>
+                </th>
             </tr>
             </thead>
             <tbody>

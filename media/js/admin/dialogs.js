@@ -1,18 +1,23 @@
 /**
  * Alfa Commerce - the administrator's own popup, in place of the browser's confirm(), alert() and prompt(): the
- * layout and buttons of the form fields list's Delete popup. Joomla's dialog element (its header names the question),
- * the warning mark beside the title and the words, then under a line Cancel on the left and the action, red, on the
- * right. Built of Bootstrap's own classes, so it looks the same wherever Joomla places the dialog in the page.
+ * layout and buttons of the form fields list's Delete popup. Joomla's dialog element (its header names the question,
+ * once: the body never repeats it), the warning mark beside the words, then under a line Cancel on the left and the
+ * action, red, on the right. Built of Bootstrap's own classes, so it looks the same wherever Joomla places the dialog
+ * in the page.
  *
  *   Alfa.confirm(message, options) -> Promise<boolean>        true when the action is chosen
  *   Alfa.alert(message, options)   -> Promise<void>           one button, Close, in Cancel's place
- *   Alfa.prompt(message, options)  -> Promise<string|null>    the value typed, null when cancelled
+ *   Alfa.prompt(message, options)  -> Promise<string|null>    the value typed, null when cancelled; with fields,
+ *                                     Promise<object|null>    each field's value by its key
  *
  * message: a text, or a list of texts (one paragraph each). options:
- *   title    the header and the title beside the mark (else "Please confirm", or "Please note" for an alert);
+ *   title    the header (else "Please confirm", or "Please note" for an alert); the message says only what follows;
  *   confirm  the action's label (else "Continue"); icon, its icon class (none by default);
  *   list     texts listed under the words; html: true when message is markup the caller escaped;
- *   value, type   a prompt's starting value and input type.
+ *   value, type   a prompt's starting value and input type;
+ *   fields   a prompt's boxes when it asks more than one thing, each {key, label}, labelled above its box, all of the
+ *            prompt's type: [{key: '1', label: 'Default location'}, {key: '2', label: 'Store A'}] answers
+ *            {1: '10', 2: ''} (a box left empty answers '').
  *
  * An inline handler reaches it as any script does:
  *   onclick="Alfa.confirm('...').then(function (yes) { if (yes) { ... } }); return false;"
@@ -65,7 +70,6 @@
         words.style.overflowWrap = 'anywhere';
         markIcon.setAttribute('aria-hidden', 'true');
         mark.appendChild(markIcon);
-        words.appendChild(node('h4', 'text-danger mb-2', title));
 
         paragraphs.forEach((part, index) => {
             const paragraph = node('p', index === paragraphs.length - 1 && list.length === 0 && kind !== 'prompt' ? 'mb-0' : 'mb-2');
@@ -94,12 +98,31 @@
         }
 
         let input = null;
+        const boxes = [];
 
         if (kind === 'prompt') {
-            input = node('input', 'form-control');
-            input.type = options.type || 'text';
-            input.value = options.value === undefined || options.value === null ? '' : String(options.value);
-            words.appendChild(input);
+            const fields = Array.isArray(options.fields) && options.fields.length > 0 ? options.fields : [null];
+
+            fields.forEach((field, index) => {
+                const box = node('input', 'form-control');
+
+                box.type = options.type || 'text';
+
+                if (field) {
+                    const label = node('label', 'form-label mb-1' + (index > 0 ? ' mt-2' : ''), String(field.label));
+
+                    box.id = 'alfa-prompt-' + Date.now() + '-' + index;
+                    label.htmlFor = box.id;
+                    words.appendChild(label);
+                } else {
+                    box.value = options.value === undefined || options.value === null ? '' : String(options.value);
+                }
+
+                words.appendChild(box);
+                boxes.push([field ? String(field.key) : null, box]);
+            });
+
+            input = boxes[0][1];
         }
 
         row.append(mark, words);
@@ -150,19 +173,18 @@
 
         if (go) {
             go.addEventListener('click', () => {
-                answer = kind === 'prompt' ? input.value : true;
+                answer = kind !== 'prompt' ? true
+                    : (boxes[0][0] === null ? input.value : Object.fromEntries(boxes.map(([key, box]) => [key, box.value])));
                 dialog.close();
             });
         }
 
-        if (input) {
-            input.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter') {
-                    event.preventDefault();
-                    go.click();
-                }
-            });
-        }
+        boxes.forEach(([, box]) => box.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                go.click();
+            }
+        }));
 
         dialog.addEventListener('joomla-dialog:close', () => {
             dialog.destroy();

@@ -9,6 +9,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Field\SectiontrialField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -59,12 +60,10 @@ document.addEventListener('DOMContentLoaded', () => {
 <form action="<?php echo Route::_('index.php?option=com_alfa&layout=edit&id=' . (int) $this->item->id); ?>"
       method="post" enctype="multipart/form-data" name="adminForm" id="pagesection-form" class="form-validate form-horizontal">
 
+    <?php // The title alone on top; the key, a name for the list only, is with the publishing options. ?>
     <div class="row form-vertical mb-3">
         <div class="col-12 col-md-8">
             <?php echo $this->form->renderField('title'); ?>
-        </div>
-        <div class="col-12 col-md-4">
-            <?php echo $this->form->renderField('section_key'); ?>
         </div>
     </div>
 
@@ -72,39 +71,35 @@ document.addEventListener('DOMContentLoaded', () => {
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'pagesection', Text::_('COM_ALFA_TAB_PAGESECTION', true)); ?>
     <div class="row">
         <div class="col-lg-9">
+            <?php // Where the page shows it, with what the product pages would leave out of it, then which products show
+                  // it, with how many that is. ?>
             <fieldset class="adminform">
-                <legend><?php echo Text::_('COM_ALFA_PAGESECTION_FS_CONTENT'); ?></legend>
-                <?php // Where the page shows it first, with what the product pages would leave out of it, then its text with
-                      // the Variables panel beside the editor. ?>
                 <?php echo $this->form->renderField('placement'); ?>
                 <?php echo $this->form->getInput('checks'); ?>
-                <div class="row">
-                    <div class="col-xl-8">
-                        <?php echo $this->form->renderField('body'); ?>
-                    </div>
-                    <div class="col-xl-4">
-                        <?php echo $this->form->getInput('variables'); ?>
-                    </div>
-                </div>
+                <?php echo $this->form->renderField('categories'); ?>
+                <?php echo $this->form->renderField('with_subcategories'); ?>
+                <?php echo $this->form->renderField('excluded_categories'); ?>
+                <?php echo $this->form->renderField('reach'); ?>
             </fieldset>
         </div>
         <div class="col-lg-3">
-            <?php // Beside the content, as a module's status and access are: whether it is published, who sees it and
-                  // which products show it, with how many that is. ?>
+            <?php // Beside them, as a module's status and access are: whether it is published and who sees it. ?>
             <?php echo $this->form->renderField('state'); ?>
             <?php echo $this->form->renderField('access'); ?>
-            <?php echo $this->form->renderField('categories'); ?>
-            <?php echo $this->form->renderField('with_subcategories'); ?>
-            <?php echo $this->form->renderField('excluded_categories'); ?>
-            <?php echo $this->form->renderField('reach'); ?>
-            <?php // Try on a product: whether a product's page shows the section, as it stands here, to a visitor. ?>
-            <fieldset class="options-form">
-                <legend><?php echo Text::_('COM_ALFA_PAGESECTION_TRIAL'); ?></legend>
-                <p class="small text-muted"><?php echo Text::_('COM_ALFA_PAGESECTION_TRIAL_HELP'); ?></p>
-                <?php echo $this->form->renderField('trial_item'); ?>
-                <?php echo $this->form->renderField('trial_visitor'); ?>
-                <?php echo $this->form->getInput('trial'); ?>
-            </fieldset>
+        </div>
+    </div>
+    <?php echo HTMLHelper::_('uitab.endTab'); ?>
+
+    <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'content', Text::_('COM_ALFA_TAB_PAGESECTION_CONTENT', true)); ?>
+    <?php // The text across the tab: Try on a product above the editor, then the editor with its language tabs and the
+          // Variables panel beside it. ?>
+    <?php echo $this->form->getInput('trial'); ?>
+    <div class="row">
+        <div class="col-xl-8">
+            <?php echo $this->form->renderField('body'); ?>
+        </div>
+        <div class="col-xl-4">
+            <?php echo $this->form->getInput('variables'); ?>
         </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
@@ -115,6 +110,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <fieldset id="fieldset-publishingdata" class="options-form">
                 <legend><?php echo Text::_('JGLOBAL_FIELDSET_PUBLISHING'); ?></legend>
                 <div>
+                    <?php echo $this->form->renderField('section_key'); ?>
                     <?php echo $this->form->renderField('publish_up'); ?>
                     <?php echo $this->form->renderField('publish_down'); ?>
                     <?php echo $this->form->renderField('created_by'); ?>
@@ -152,3 +148,10 @@ document.addEventListener('DOMContentLoaded', () => {
     <?php echo $this->form->renderControlFields(); ?>
     <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 </form>
+
+<?php // Try on a product's popup, after the form as the order status e-mail's Preview is: the product's picker opens
+      // over it, and its product and visitor are posted by its script, never by a save. ?>
+<?php echo LayoutHelper::render('pagesection.try', [
+    'popup' => SectiontrialField::POPUP,
+    'fields' => $this->form->renderField('trial_item') . $this->form->renderField('trial_visitor'),
+], null, ['component' => 'com_alfa', 'client' => 1]); ?>

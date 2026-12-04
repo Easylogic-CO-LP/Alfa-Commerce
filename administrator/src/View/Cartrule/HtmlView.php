@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Exception;
 use Joomla\CMS\Factory;
@@ -107,6 +108,6 @@ class HtmlView extends BaseHtmlView
             ToolbarHelper::save2new('cartrule.save2new');
         }
 
-        ToolbarHelper::cancel('cartrule.cancel', $isNew ? 'JTOOLBAR_CANCEL' : 'JTOOLBAR_CLOSE');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'cartrule.cancel', isNew: $isNew);
     }
 }

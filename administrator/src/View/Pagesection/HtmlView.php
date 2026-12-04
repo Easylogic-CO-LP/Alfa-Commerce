@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\View\Pagesection;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -85,6 +86,6 @@ class HtmlView extends FormView
             ToolbarHelper::custom('pagesection.save2copy', 'save-copy.png', 'save-copy_f2.png', 'JTOOLBAR_SAVE_AS_COPY', false);
         }
 
-        ToolbarHelper::cancel('pagesection.cancel', 'JTOOLBAR_CANCEL');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'pagesection.cancel', isNew: $isNew);
     }
 }
