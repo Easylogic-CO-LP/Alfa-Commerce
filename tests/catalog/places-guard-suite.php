@@ -434,11 +434,12 @@ try {
 
 // [PG9] the keys of the place columns, where they are made.
 $formfield = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/FormfieldModel.php');
-$madeAt = strpos($formfield, '($this->pendingUserInfoDdl)();');
-$keyedAt = strpos($formfield, 'AddressPlaces::ensureKeys(', (int) $madeAt);
-$nextAt = strpos($formfield, '$currentId = ', (int) $madeAt);
-check('[PG9] a checkout field\'s save keys the place columns right after it makes its column',
-    [$madeAt !== false, $keyedAt !== false, $keyedAt !== false && $nextAt !== false && $keyedAt < $nextAt], [true, true, true]);
+$save = (string) strstr((string) strstr($formfield, '    public function save($data)'), '    private function takeColumnChange(): array', true);
+$madeAt = strpos($save, '$change();');
+$committedAt = strpos($save, 'TransactionState::commitLevel(db: $db);', (int) $madeAt);
+$keyedAt = strpos($save, 'AddressPlaces::ensureKeys(db: $keys)', (int) $committedAt);
+check('[PG9] a checkout field\'s save keys the place columns once the column it made or renamed is committed',
+    [$madeAt !== false, $committedAt !== false, $keyedAt !== false], [true, true, true]);
 
 $installer = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/script.php');
 $keysAt = strpos($installer, '$this->addMissingKeys();' . "\n" . '        $this->keyPlaceColumns();');

@@ -62,10 +62,9 @@ final class SchemaChange
      */
     public static function apart(string $statement, int $lockWait = self::LOCK_WAIT): void
     {
-        $db = self::connection();
+        $db = self::connection(lockWait: $lockWait);
 
         try {
-            $db->setQuery('SET SESSION lock_wait_timeout = ' . max(1, $lockWait))->execute();
             $db->setQuery($statement)->execute();
         } finally {
             $db->disconnect();
@@ -74,7 +73,10 @@ final class SchemaChange
 
     /**
      * A new connection to the site's database, made with the options Joomla makes its own with (its database service
-     * provider): the same driver, server, account, prefix, encryption and character set.
+     * provider): the same driver, server, account, prefix, encryption and character set. A schema change it runs waits
+     * for its tables at most $lockWait seconds. The caller disconnects it when done.
+     *
+     * @param int $lockWait The longest wait for a table, in seconds (at least 1).
      *
      * @return DatabaseDriver The connection, not shared with anything else.
      *
@@ -82,7 +84,7 @@ final class SchemaChange
      *
      * @since  2.3.0
      */
-    public static function connection(): DatabaseDriver
+    public static function connection(int $lockWait = self::LOCK_WAIT): DatabaseDriver
     {
         $config = Factory::getContainer()->get('config');
         $type = strtolower((string) $config->get('dbtype', 'mysqli'));
@@ -130,6 +132,7 @@ final class SchemaChange
         }
 
         $db->connect();
+        $db->setQuery('SET SESSION lock_wait_timeout = ' . max(1, $lockWait))->execute();
 
         return $db;
     }

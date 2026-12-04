@@ -339,7 +339,7 @@ try {
 
     check(
         '[FD6] ★ refused after the wait, saying the customers\' details were in use, and the field is as it was',
-        [$refused['deleted'], str_contains($refused['error'], Text::sprintf('COM_ALFA_FORMFIELD_DELETE_TABLE_BUSY', SchemaChange::LOCK_WAIT)), $waited >= SchemaChange::LOCK_WAIT - 1 && $waited < SchemaChange::LOCK_WAIT + 30, $left($id, $name)],
+        [$refused['deleted'], str_contains($refused['error'], Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT)), $waited >= SchemaChange::LOCK_WAIT - 1 && $waited < SchemaChange::LOCK_WAIT + 30, $left($id, $name)],
         [false, true, true, $whole()],
     );
     echo '  note [FD6] waited ' . round($waited, 1) . " s\n";
