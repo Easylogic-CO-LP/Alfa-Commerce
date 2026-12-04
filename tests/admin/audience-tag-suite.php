@@ -5,7 +5,7 @@
  * CATALOGUE'S OWN RULE.
  *
  * The Products and the Categories lists did not say which records only some customers or user groups see: the owner
- * found out by opening each product. Now a small tag under the name says it (Joomla's lock icon, the groups by title,
+ * found out by opening each product. Now a small tag under the name says it (Joomla's users icon, the groups by title,
  * the customers by name, two at most, then how many more, the main category when the lists come from it), and the
  * filter Who sees it gives everyone, only some, or one user group.
  *
@@ -18,12 +18,14 @@
  *   [A3] ★ the filter gives exactly what the tags say: everyone, only some, and each user group, for products (the
  *        main category's lists included) and for categories; only some is exactly what a visitor holding nothing
  *        cannot see by the storefront's own query (applyToItems(), applyToCategories()).
- *   [A4] ★ the tag: nothing for everyone; the lock icon hidden from screen readers and the words beside it; the groups
- *        then the customers, two at most then +N; from the category, or partly from it; every name in the title,
- *        list by list, with the both lists line; names escaped; no emoji anywhere in its markup.
+ *   [A4] ★ the tag: nothing for everyone; the users icon hidden from screen readers and the words beside it, never
+ *        the lock, which Joomla's lists show for a record checked out; the groups then the customers, two at most then
+ *        +N; from the category, or partly from it; every name in the title, list by list, with the both lists line;
+ *        names escaped; no emoji anywhere in its markup.
  *   [A5] the lists draw it and filter by it: the models apply the condition and read the tags once for the page, the
  *        templates draw the tag under the name, the filter forms hold Who sees it with its three choices and the
- *        user groups, the words are in the language file, the style in the stylesheet and its minified copy; the
+ *        user groups, the words are in the language file, the style (the users icon's too, no lock's) in the stylesheet
+ *        and its minified copy; the
  *        trial's explanation reads the same lists.
  *
  * Builds its own catalogue in an SQLite database in memory: nothing is written anywhere else.
@@ -318,8 +320,8 @@ namespace {
     }
 
     is_same('[A4] ★ a product for everyone shows nothing', [$tagged[2530], $tagged[103], $tagged[107]], ['', '', '']);
-    is_same('[A4] ★ the demo\'s Super Users product: the lock icon, hidden from screen readers, and the words beside it', [
-        substr_count($tagged[149763], '<span class="icon-lock" aria-hidden="true"></span>'),
+    is_same('[A4] ★ the demo\'s Super Users product: the users icon, hidden from screen readers, and the words beside it', [
+        substr_count($tagged[149763], '<span class="icon-users" aria-hidden="true"></span>'),
         $words($tagged[149763]),
         $title($tagged[149763]),
     ], [1, 'Seen only by: Super Users', "Seen only by:\nUser groups: Super Users"]);
@@ -338,10 +340,11 @@ namespace {
         'Seen only by: Trade, Maria (from the category Pairs)',
     ]);
     $markup = implode('', $tagged) . $draw(['users' => ['from' => 'own', 'names' => ['Anna']], 'groups' => ['from' => 'own', 'names' => ['Trade']], 'category' => '']);
-    is_same('[A4] ★ no emoji anywhere in the tag\'s markup, the icon is Joomla\'s icon font, as the pencil and the trash', [
+    is_same('[A4] ★ no emoji anywhere in the tag\'s markup, the icon is Joomla\'s icon font, as the pencil and the trash: the users icon, never the lock of a checked-out record', [
         (bool) preg_match('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}\x{1F1E6}-\x{1F1FF}]/u', $markup . file_get_contents($files['layout'])),
-        str_contains($markup, 'icon-lock'),
-    ], [false, true]);
+        str_contains($markup, 'icon-users'),
+        str_contains($markup . file_get_contents($files['layout']), 'icon-lock'),
+    ], [false, true, false]);
 
     // [A5] The lists.
     $itemsModel = $read('itemsModel');
@@ -369,11 +372,13 @@ namespace {
     $choices = ['usergrouplist', ['=COM_ALFA_FILTER_AUDIENCE_ANY', 'everyone=COM_ALFA_FILTER_AUDIENCE_EVERYONE', 'restricted=COM_ALFA_FILTER_AUDIENCE_RESTRICTED']];
     is_same('[A5] ★ both lists\' filters hold Who sees it: any, everyone, only some, then each user group', [$filterField($read('itemsFilter')), $filterField($read('categoriesFilter'))], [$choices, $choices]);
     $wanted = ['COM_ALFA_FILTER_AUDIENCE', 'COM_ALFA_FILTER_AUDIENCE_ANY', 'COM_ALFA_FILTER_AUDIENCE_EVERYONE', 'COM_ALFA_FILTER_AUDIENCE_RESTRICTED', 'COM_ALFA_AUDIENCE_ONLY', 'COM_ALFA_AUDIENCE_GROUPS', 'COM_ALFA_AUDIENCE_USERS', 'COM_ALFA_AUDIENCE_FROM_CATEGORY', 'COM_ALFA_AUDIENCE_PARTLY_FROM_CATEGORY', 'COM_ALFA_AUDIENCE_BOTH'];
-    is_same('[A5] the words are in the language file, the style in the stylesheet and its minified copy', [
+    is_same('[A5] the words are in the language file, the style in the stylesheet and its minified copy, the users icon\'s with it and no lock\'s', [
         array_values(array_diff($wanted, array_keys(\Joomla\CMS\Language\Text::$words))),
         str_contains($read('css'), ':where(.alfa-app) .audience-tag {'),
         str_contains($read('cssMin'), '.audience-tag'),
-    ], [[], true, true]);
+        [str_contains($read('css'), '.audience-tag .icon-users'), str_contains($read('cssMin'), '.audience-tag .icon-users')],
+        str_contains($read('css') . $read('cssMin'), '.audience-tag .icon-lock'),
+    ], [[], true, true, [true, true], false]);
     is_same('[A5] the trial\'s explanation reads the same lists', (bool) preg_match('/function itemAudience\(.*?self::audiences\(db: \$this->db, record: self::RECORD_ITEM, ids: \[\$itemId\]\)/s', $read('policy')), true);
 
     echo "  {$pass}/" . ($pass + $fail) . " passed\n";

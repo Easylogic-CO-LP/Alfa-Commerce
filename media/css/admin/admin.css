@@ -245,7 +245,7 @@
     overflow-wrap: anywhere;
 }
 
-:where(.alfa-app) .audience-tag .icon-lock {
+:where(.alfa-app) .audience-tag .icon-users {
     flex: none;
     font-size: .7rem;
 }
