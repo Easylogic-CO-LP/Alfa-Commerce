@@ -501,8 +501,9 @@ class com_alfaInstallerScript extends InstallerScript
 
     /**
      * The plugins earlier builds of this line installed that the release no longer ships, as group => elements: the
-     * shop's variables in texts and the editor's buttons for them are Alfa Commerce's own now, drawn through its layouts
-     * and set up by its system plugin. An update uninstalls each one the site has ({@see self::uninstallRemovedPlugins()}).
+     * shop's variables in texts are Alfa Commerce's own now, drawn through its layouts by its system plugin, and Alfa
+     * Commerce puts no button of its own on the editors. An update uninstalls each one the site has
+     * ({@see self::uninstallRemovedPlugins()}).
      *
      * @var array<string, list<string>>
      * @since 2.3.0

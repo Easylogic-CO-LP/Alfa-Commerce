@@ -20,10 +20,9 @@
                description="COM_ALFA_FORM_DESC_CATEGORY_NAME" hint="COM_ALFA_FORM_LBL_CATEGORY_NAME"/>
 
         <!-- The editor's buttons on, as the product's descriptions have them: the buttons of the editor plugins
-             (an image, a page break, and any extension's own, such as Alfa Commerce Spotlight's) insert here. Alfa
-             Commerce adds no button of its own. The text runs the content plugins on its own page, in the context
-             com_alfa.category; everywhere else it is shown with the shop's codes, Joomla's tags and the codes an extension
-             declares taken out. -->
+             (an image, a page break, and any extension's own) insert here. Alfa Commerce adds no button of its own.
+             The text runs the content plugins on its own page, in the context com_alfa.category; everywhere else it
+             is shown with the shop's codes, Joomla's tags and the codes an extension declares taken out. -->
         <field name="desc" type="MultilingualEditor"
                multilingual_table="#__alfa_categories" multilingual_pk="id_category"
                buttons="true"

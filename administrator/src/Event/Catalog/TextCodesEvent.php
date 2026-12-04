@@ -21,9 +21,9 @@ use Joomla\CMS\Event\AbstractEvent;
  * ({@see \Alfa\Component\Alfa\Site\Helper\PluginTokens}). Asked once in a request, at every loaded listener. A plugin
  * declares its names, the same fluent shape as the access event:
  *
- *   $event->codes('system.alfaspotlight', ['aitem', 'acategory', 'amanufacturer']);
+ *   $event->codes('system.mycodes', ['mycard', 'mylist']);
  *
- * With that declaration a category list shows "Winter {aitem 12} sale" as "Winter  sale", and "{aitems 3}", which is
+ * With that declaration a category list shows "Winter {mycard 12} sale" as "Winter  sale", and "{mycards 3}", which is
  * no code, as typed. The first argument names the contributing plugin (group.element), as every contribution of the
  * family does. A name is lower case letters, digits or underscores, starting with a letter, two or more; any other is
  * not taken.
@@ -44,7 +44,7 @@ final class TextCodesEvent extends AbstractEvent
      * Declare the names of the codes a plugin draws in texts.
      *
      * @param string $contributor The contributing plugin, group.element.
-     * @param list<string> $names The codes' names, for example ['aitem', 'acategory'].
+     * @param list<string> $names The codes' names, for example ['mycard', 'mylist'].
      *
      * @since  2.3.0
      */
