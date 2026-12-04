@@ -91,7 +91,9 @@ if ($prices === '' || $row === '') {
 // ── P1 ──────────────────────────────────────────────────────────────────────
 echo "P1 the User select\n";
 $scope = ':where(.alfa-app) .prices .price-inline';
-$check('[P1] the row\'s User select is Joomla\'s fancy select', str_contains($row, '<joomla-field-fancy-select remote-search'), true);
+// The fancy select's own attributes, each a word of its own: never read by the attribute beside it.
+preg_match('~<joomla-field-fancy-select\b([^>]*)>~', $row, $userSelect);
+$check('[P1] the row\'s User select is Joomla\'s fancy select searching as typed', preg_match('~(?<![\w-])remote-search(?![\w-])~', $userSelect[1] ?? ''), 1);
 $check('[P1] it takes the same place in the row as the selects beside it', $ruleOf($prices, $scope . ' > joomla-field-fancy-select') !== '' && $ruleOf($prices, $scope . ' > joomla-field-fancy-select') === $ruleOf($prices, $scope . ' .form-select'), true);
 $check('[P1] the box has the small select\'s border, corners and font size', $ruleOf($prices, $scope . ' .choices'), 'margin-bottom: 0; border: var(--border-width, 1px) solid var(--input-border-color, #ced4da); border-radius: var(--border-radius-sm, 0.2rem); font-size: 0.8rem;');
 $check('[P1] its inner box the small select\'s padding and one line\'s height', $ruleOf($prices, $scope . ' .choices .choices__inner'), 'min-block-size: 0; padding: 0.25rem 3rem 0.25rem 0.5rem; border-radius: 0; font-size: 0.8rem; line-height: 1.5;');

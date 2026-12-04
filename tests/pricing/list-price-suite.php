@@ -687,10 +687,32 @@ try {
 
         return $values[1];
     };
+    // The attributes of the first element of that name, each read on its own (a bare one is ''), its value unescaped:
+    // never by its place among the others, so a mark added beside them (data-alfa-search) changes nothing here.
+    $attributesOf = static function (string $html, string $element): array {
+        if (!preg_match('~<' . preg_quote($element, '~') . '\b([^>]*)>~', $html, $tag)) {
+            return [];
+        }
+
+        preg_match_all('~([^\s=/>"]+)(?:="([^"]*)")?~', $tag[1], $pairs, PREG_SET_ORDER);
+        $attributes = [];
+
+        foreach ($pairs as $pair) {
+            $attributes[$pair[1]] = html_entity_decode($pair[2] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
+        return $attributes;
+    };
+    $userSearch = $attributesOf($userEditor, 'joomla-field-fancy-select');
     $result['users'] = [
         'held' => $optionsOf($userEditor, 'jform[prices][0][user_id]'),
         'new' => $optionsOf($userEditor, 'jform[prices][__PIDX__][user_id]'),
-        'searchable' => (bool) preg_match('~<joomla-field-fancy-select remote-search term-key="like" min-term-length="2"\s+url="index\.php\?option=com_alfa&amp;task=users\.search&amp;format=json&amp;[0-9a-f]{32}=1"~', $userEditor),
+        'searchable' => [
+            'remote-search' => $userSearch['remote-search'] ?? null,
+            'term-key' => $userSearch['term-key'] ?? null,
+            'min-term-length' => $userSearch['min-term-length'] ?? null,
+            'url' => preg_match('~^index\.php\?option=com_alfa&task=users\.search&format=json&[0-9a-f]{32}=1$~', $userSearch['url'] ?? '') === 1,
+        ],
     ];
 
     // [LU2] [LU3] the search: by name, username or e-mail, a page at most, nothing for a term shorter than two letters.
@@ -887,7 +909,7 @@ if (isset($result['error'])) {
     check('[LU1] ★ an editor names only the accounts its rows hold: the row\'s User offers Any and its own account, a new row Any alone',
         [$result['users']['held'], $result['users']['new']], [['0', (string) $super], ['0']]);
     check('[LU1] the User is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token',
-        $result['users']['searchable'], true);
+        $result['users']['searchable'], ['remote-search' => '', 'term-key' => 'like', 'min-term-length' => '2', 'url' => true]);
     check('[LU2] ★ the search finds an account by its username, as value and text, and nothing for one letter',
         [$result['users']['search']['operator'], $result['users']['search']['shape'], $result['users']['search']['short']], [true, ['value', 'text'], []]);
     check('[LU3] ★ the page bound: of 101 accounts that match, the search answers 100, by name', [$result['users']['search']['page'], $result['users']['search']['ordered']], [AccountSearch::PAGE, true]);
