@@ -55,7 +55,10 @@ if (!is_array($job)) {
     return;
 }
 
-Factory::getApplication()->getDocument()->getWebAssetManager()->useScript('com_alfa.admin.task-progress');
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useScript('com_alfa.admin.task-progress');
 $key = 'COM_ALFA_TASKS_JOB_STATE_' . strtoupper($job['state']);
 // How the job ended, said once and coloured by it, the bar solid in the same colour; the script shows the same when
 // the job ends while the page is open.

@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EmailLayouts;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
@@ -1136,7 +1137,8 @@ class EmailService
 
     /**
      * A staff message as the e-mail's HTML: a whole document whose lang is the language its text is written in, so mail
-     * programs and screen readers read it in that language; the application's when the tag names none.
+     * programs and screen readers read it in that language; the application's when the tag names no installed
+     * administrator language ({@see InstalledLanguage::tag()}).
      *
      * @param string $subject The subject, plain text: the document's title.
      * @param string $text The message, plain text.
@@ -1148,7 +1150,7 @@ class EmailService
     private static function staffMessageHtml(string $subject, string $text, string $link, string $language): string
     {
         $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
-        $tag = self::languageTag(tag: $language) ?? Factory::getApplication()->getLanguage()->getTag();
+        $tag = InstalledLanguage::tag(tag: $language) ?? Factory::getApplication()->getLanguage()->getTag();
 
         return '<!DOCTYPE html><html lang="' . $esc($tag) . '"><head><meta charset="UTF-8"><title>' . $esc($subject) . '</title></head><body>'
             . '<p>' . nl2br($esc($text)) . '</p>'
@@ -1487,7 +1489,7 @@ class EmailService
         // The language the e-mail is said in: the render's own (the order's on a send, the one Preview email or Send
         // test asked for), its words loaded below; the application's when it names none or names no language. The
         // layout writes it as the e-mail's lang, so the words and the lang never come from two places.
-        $emailLangTag = self::languageTag(tag: (string) ($context['langTag'] ?? '')) ?? $language->getTag();
+        $emailLangTag = InstalledLanguage::tag(tag: (string) ($context['langTag'] ?? '')) ?? $language->getTag();
 
         if ($emailLangTag !== $language->getTag()) {
             $language->load(extension: 'com_alfa', basePath: JPATH_ADMINISTRATOR, lang: $emailLangTag);
@@ -1521,19 +1523,6 @@ class EmailService
         );
 
         return self::applyTokens(template: $rendered, tokens: $tokens);
-    }
-
-    /**
-     * A language tag as an e-mail's lang writes it (BCP 47: el-GR, en-GB, sr-Latn-RS), or null for one that names no
-     * language (empty, a path, markup), which is never loaded.
-     *
-     * @param string $tag The tag.
-     *
-     * @since  2.3.0
-     */
-    private static function languageTag(string $tag): ?string
-    {
-        return preg_match('/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/', $tag) === 1 ? $tag : null;
     }
 
     /**

@@ -29,8 +29,10 @@ if ($sections === []) {
     return;
 }
 
-Factory::getApplication()->getDocument()->getWebAssetManager()
-    ->useStyle('com_alfa.site.tabs')
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useStyle('com_alfa.site.tabs')
     ->useScript('com_alfa.site.tabs');
 
 $esc = static fn (mixed $text): string => htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');

@@ -125,7 +125,13 @@ final class NotificationText implements JsonSerializable
      * administrator) and, from Joomla 6.2, fills a language's gaps from its fallback languages; any of these would put
      * another language into a snapshot.
      *
+     * Only an installed administrator language ({@see InstalledLanguage::tag()}): Joomla's Language runs and reads files
+     * named by its tag, so any other tag is refused before one is made. A caller with a tag from a record or a request
+     * checks it first and falls back (English, or the reader's language).
+     *
      * @param string $tag The language tag.
+     *
+     * @throws InvalidArgumentException For a tag that is not an installed administrator language.
      *
      * @since  2.1.4
      */
@@ -137,10 +143,14 @@ final class NotificationText implements JsonSerializable
              *
              * @param string $tag The language tag.
              *
+             * @throws InvalidArgumentException For a tag that is not an installed administrator language.
+             *
              * @since  2.1.4
              */
             public function __construct(string $tag)
             {
+                $tag = InstalledLanguage::tag(tag: $tag)
+                    ?? throw new InvalidArgumentException(\sprintf('"%s" is not an installed administrator language, so no language is made for it.', $tag));
                 parent::__construct($tag, false);
                 $this->strings = [];
                 $this->override = $this->parse(JPATH_ADMINISTRATOR . '/language/overrides/' . $tag . '.override.ini');
@@ -662,7 +672,7 @@ final class NotificationText implements JsonSerializable
 
         foreach (array_unique([self::DOMAIN, $domain]) as $name) {
             if (!isset(self::$languages[$tag]['domains'][$name])) {
-                self::loadDomain(language: $language, domain: $name, tag: null);
+                self::loadDomain(language: $language, domain: $name, own: false);
                 self::$languages[$tag]['domains'][$name] = true;
             }
         }
@@ -673,7 +683,8 @@ final class NotificationText implements JsonSerializable
     /**
      * A language of its own for a tag, with a domain and core's own texts loaded ({@see self::own()}): never the one a
      * request reads in (Joomla's container factory shares one per tag, with English loaded under it), so the text is
-     * said from the language's own files; null for a domain that is not an extension's name.
+     * said from the language's own files; null for a domain that is not an extension's name, and for a tag that is not
+     * an installed administrator language ({@see InstalledLanguage::tag()}), which is never loaded.
      *
      * @param string $tag The language tag.
      * @param string $domain The domain.
@@ -682,7 +693,7 @@ final class NotificationText implements JsonSerializable
      */
     private static function language(string $tag, string $domain): ?Language
     {
-        if (!self::validDomain(domain: $domain)) {
+        if (!self::validDomain(domain: $domain) || InstalledLanguage::tag(tag: $tag) === null) {
             return null;
         }
 
@@ -696,7 +707,7 @@ final class NotificationText implements JsonSerializable
         foreach (array_unique([self::DOMAIN, $domain]) as $name) {
             if (!isset(self::$languages[$tag]['domains'][$name])) {
                 // The language's own file only: a text it lacks is said in English as a whole, never mixed.
-                self::loadDomain(language: self::$languages[$tag]['language'], domain: $name, tag: $tag);
+                self::loadDomain(language: self::$languages[$tag]['language'], domain: $name, own: true);
                 self::$languages[$tag]['domains'][$name] = true;
             }
         }
@@ -707,19 +718,20 @@ final class NotificationText implements JsonSerializable
     /**
      * Load a domain's file into a language the way Joomla loads an extension's strings for its action logs: from the
      * administrator language folder, else from the extension's own folder (a plugin that keeps its language files with
-     * it). With a tag, that language's own file only; without one, as the request loads it.
+     * it). A language of its own ({@see self::own()}) gets its own file only, in its own tag, the one checked when it
+     * was made; the reader's, as the request loads it.
      *
      * @param Language $language The language.
      * @param string $domain The domain, an extension's name ({@see self::validDomain()}).
-     * @param string|null $tag The language's tag, for a language of its own; null for the reader's.
+     * @param bool $own Whether the language is one of its own (true) or the reader's (false).
      *
      * @since  2.1.4
      */
-    private static function loadDomain(Language $language, string $domain, ?string $tag): void
+    private static function loadDomain(Language $language, string $domain, bool $own): void
     {
-        $load = static fn (string $basePath): bool => $tag === null
-            ? $language->load(extension: $domain, basePath: $basePath)
-            : $language->load(extension: $domain, basePath: $basePath, lang: $tag, reload: false, default: false);
+        $load = static fn (string $basePath): bool => $own
+            ? $language->load(extension: $domain, basePath: $basePath, lang: $language->getTag(), reload: false, default: false)
+            : $language->load(extension: $domain, basePath: $basePath);
         $source = self::sourceOf(domain: $domain);
 
         if (!$load(JPATH_ADMINISTRATOR) && $source !== null) {

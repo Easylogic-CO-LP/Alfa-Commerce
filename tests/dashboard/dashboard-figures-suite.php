@@ -794,14 +794,28 @@ try {
         $rows = $stripRows();
         $keys = array_column($rows, 'tile');
         $at = array_search('alfa.suitetile:found', $keys, true);
-        $placeOf = static fn (string $key): int => str_starts_with($key, CoreCardProvider::ID . ':') ? (int) (CoreCardProvider::TILES[substr($key, \strlen(CoreCardProvider::ID) + 1)] ?? 0) : 550;
-        $places = array_map($placeOf, $keys);
+        // Each tile's place as its contributor declared it: core's, this suite's (550, between core's 500 and 600), and
+        // any other plugin's on the site (the Example plugin's, once DF18 has given it a result, is drawn too).
+        $placeOf = [];
+
+        foreach (CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD) as $tile) {
+            $placeOf[$tile->key()] = $tile->place();
+        }
+
+        $places = array_map(static fn (string $key): int => $placeOf[$key] ?? -1, $keys);
         $sorted = $places;
         sort($sorted);
         $check(
             'DF17 ★ the plugin\'s tile is drawn in its place among core\'s, in core\'s shape: its when line and its own Check again',
-            [$at !== false, $places === $sorted, $at === false ? null : ($rows[$at]['when'] ?? null), str_contains((string) ($at === false ? '' : ($rows[$at]['action']['url'] ?? '')), 'tile=' . rawurlencode('alfa.suitetile:found'))],
-            [true, true, Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(60))), true],
+            [
+                $at !== false,
+                $placeOf['alfa.suitetile:found'] ?? null,
+                // The strip's order, named tile by tile when it is not the places' order.
+                $places === $sorted ? true : array_map(static fn (string $key): string => $key . ' ' . ($placeOf[$key] ?? '?'), $keys),
+                $at === false ? null : ($rows[$at]['when'] ?? null),
+                str_contains((string) ($at === false ? '' : ($rows[$at]['action']['url'] ?? '')), 'tile=' . rawurlencode('alfa.suitetile:found')),
+            ],
+            [true, 550, true, Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $ago(60))), true],
         );
         $check('DF17 ★ a tile that fails and a contributor that fails are left out, the strip drawn without them', [\in_array('alfa.suitetile:fails', $keys, true), $rows !== []], [false, true]);
         $html = LayoutHelper::render('card.attention', ['title' => 'COM_ALFA_DASHCARD_ATTENTION', 'data' => ['rows' => $rows]], JPATH_COMPONENT_ADMINISTRATOR . '/layouts');

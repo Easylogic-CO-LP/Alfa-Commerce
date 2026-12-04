@@ -82,16 +82,14 @@ class HtmlView extends FormView
         }
 
         // The type plugin's per-value config (swatch hex, ...), rendered as
-        // extra inputs on every saved row.
+        // extra inputs on every saved row: only a plugin of the group, by its
+        // folder, names that file (the type is the one the form saved).
         $type = (string) ($this->item->type ?? '');
+        $folder = $type !== '' ? AlfaHelper::pluginFolder(group: 'alfa-item-fields', element: $type) : null;
 
-        if ($type !== '') {
-            $path = JPATH_ROOT . '/plugins/alfa-item-fields/' . $type . '/params/value.xml';
-
-            if (is_file($path)) {
-                $this->valueXmlPath = $path;
-                AlfaHelper::loadPluginLanguage(group: 'alfa-item-fields', element: (string) $type);
-            }
+        if ($folder !== null && is_file($folder . '/params/value.xml')) {
+            $this->valueXmlPath = $folder . '/params/value.xml';
+            AlfaHelper::loadPluginLanguage(group: 'alfa-item-fields', element: $type);
         }
     }
 

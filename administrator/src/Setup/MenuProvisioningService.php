@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Setup;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
@@ -224,7 +225,8 @@ final class MenuProvisioningService
     /**
      * A storefront menu item's title in the given language. Joomla's load reads the
      * en-GB strings first and then the language's own, so a key the language has not
-     * translated reads in English.
+     * translated reads in English, and so does every key of a language that is not an
+     * installed administrator language ({@see InstalledLanguage::tag()}), never loaded.
      *
      * @param string $key The title's language key.
      * @param string $language The language tag the item is written in.
@@ -234,6 +236,7 @@ final class MenuProvisioningService
      */
     private static function title(string $key, string $language): string
     {
+        $language = InstalledLanguage::tag(tag: $language) ?? 'en-GB';
         $strings = Factory::getContainer()->get(LanguageFactoryInterface::class)->createLanguage($language);
         $strings->load('com_alfa', JPATH_ADMINISTRATOR, $language);
 

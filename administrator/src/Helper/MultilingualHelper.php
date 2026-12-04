@@ -2344,6 +2344,10 @@ class MultilingualHelper
     /**
      * Translate one key in a specific language, with the untranslated-key
      * guard: a Language that echoes the key back (no .ini entry) yields ''.
+     * A tag that is not an installed administrator language
+     * ({@see InstalledLanguage::tag()}) is never made into a Language, whose
+     * constructor runs files named by the tag: it yields '' too, and the
+     * chain goes on to English.
      *
      * The Language instance is loaded once per tag and cached for the
      * request; seeding touches the same few tags repeatedly.
@@ -2358,6 +2362,10 @@ class MultilingualHelper
     private static function translateInLanguage(string $key, string $langTag): string
     {
         static $cache = [];
+
+        if (InstalledLanguage::tag(tag: $langTag) === null) {
+            return '';
+        }
 
         if (!isset($cache[$langTag])) {
             // LanguageFactory (not the deprecated Language::getInstance):

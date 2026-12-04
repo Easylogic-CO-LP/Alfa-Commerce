@@ -31,7 +31,10 @@ if (!$buttons) {
 $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 
 // The footer's own stylesheet (media/css/admin/action-page.css): pinned at the bottom of the popup.
-Factory::getApplication()->getDocument()->getWebAssetManager()->useStyle('com_alfa.action-page');
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useStyle('com_alfa.action-page');
 ?>
 <div class="action-buttons">
     <?php foreach ($buttons as $btn) : ?>

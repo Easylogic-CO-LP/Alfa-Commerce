@@ -43,8 +43,10 @@
 		'apiBaseUrl' => Uri::base(true) . '/index.php?option=com_media&format=json',
 	]);
 
-	// Load required assets
+	// Load required assets, com_alfa's asset registry read here too: a page of another component, or a raw AJAX
+	// render, has not read it.
 	$wa = $document->getWebAssetManager();
+	$wa->getRegistry()->addExtensionRegistryFile('com_alfa');
 
 	$wa->useStyle('com_alfa.mediazone')
 		->useScript('com_alfa.mediazone')

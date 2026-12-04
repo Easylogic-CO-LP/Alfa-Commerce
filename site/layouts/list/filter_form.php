@@ -35,6 +35,8 @@ if (empty($filterForm)) {
 }
 
 $wa = $view->document->getWebAssetManager();
+// com_alfa's asset registry, read here too: a page of another component (a module's listing) has not read it.
+$wa->getRegistry()->addExtensionRegistryFile('com_alfa');
 
 // The form's own submit behaviour: empty controls never reach the URL, a changed keyword
 // starts a new search. It loads here, beside the form, for the same reason the search widget

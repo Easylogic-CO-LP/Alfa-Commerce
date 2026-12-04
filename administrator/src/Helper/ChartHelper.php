@@ -81,8 +81,11 @@ final class ChartHelper
                 return false;
             }
 
-            $document->getWebAssetManager()
-                ->useScript('com_alfa.charts');
+            // A chart is drawn outside the component too (a dashboard module on Joomla's home page), where the component's
+            // asset registry is not read yet.
+            $assets = $document->getWebAssetManager();
+            $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+            $assets->useScript('com_alfa.charts');
 
             self::attachStyles();
 
@@ -117,7 +120,9 @@ final class ChartHelper
             $document = WebApp::of(Factory::getApplication())->getDocument();
 
             if ($document instanceof HtmlDocument) {
-                $document->getWebAssetManager()->useStyle('com_alfa.charts');
+                $assets = $document->getWebAssetManager();
+                $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+                $assets->useStyle('com_alfa.charts');
             }
         } catch (Throwable) {
             // Same answer as attach(): a context that cannot register assets renders

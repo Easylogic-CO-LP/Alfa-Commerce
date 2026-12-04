@@ -39,8 +39,10 @@ if (!isset($kind, $currency, $submit)) {
     return;
 }
 
-Factory::getApplication()->getDocument()->getWebAssetManager()
-    ->useScript('com_alfa.ledger-fact-form');
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useScript('com_alfa.ledger-fact-form');
 
 $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $scale  = $currency->getDecimalPlaces();

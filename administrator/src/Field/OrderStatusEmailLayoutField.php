@@ -96,8 +96,11 @@ class OrderStatusEmailLayoutField extends FormField
         // the newly-selected layout. FormController::reload rebinds the
         // POSTed data; EmailPositionsField::setup overlays it so unsaved
         // content survives the reload.
-        $app->getDocument()->getWebAssetManager()
-            ->useScript('com_alfa.admin-field-typehaschanged')
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's asset registry is not read yet.
+        $assets = $app->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useScript('com_alfa.admin-field-typehaschanged')
             ->useScript('com_alfa.core-loader');
 
         $class = $this->element['class'] ? (string) $this->element['class'] : 'form-select';

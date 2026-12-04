@@ -811,8 +811,11 @@ class DocumentPositionsField extends EditorField
     {
         $app = WebApp::of(Factory::getApplication());
 
-        $app->getDocument()->getWebAssetManager()
-            ->useStyle('com_alfa.email-positions')
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's asset registry is not read yet.
+        $assets = $app->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.email-positions')
             ->useScript('com_alfa.email-positions');
     }
 }

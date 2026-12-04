@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FreeName;
+use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -965,8 +966,10 @@ class FormfieldModel extends AlfaAdminModel
      */
     public static function columnName(string $name): string
     {
-        // The site's default language as Alfa Commerce has it, the one definition (a published content language).
-        $language = Factory::getContainer()->get(LanguageFactoryInterface::class)->createLanguage(MultilingualHelper::getDefaultLanguageCode());
+        // The site's default language as Alfa Commerce has it, the one definition (a published content language), when
+        // the storefront has it installed; English's letters otherwise, as a language without its files writes them.
+        $tag = InstalledLanguage::tag(tag: MultilingualHelper::getDefaultLanguageCode(), client: InstalledLanguage::SITE) ?? 'en-GB';
+        $language = Factory::getContainer()->get(LanguageFactoryInterface::class)->createLanguage($tag);
 
         // As Joomla's own alias rule, with the underscore kept: a hyphen joins words, so it is read as a space first.
         $text = StringHelper::strtolower(trim((string) $language->transliterate(str_replace('-', ' ', $name))));

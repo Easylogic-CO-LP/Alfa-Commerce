@@ -156,6 +156,8 @@ function skip(string $reason): void
 /**
  * The item controller with the inline editor's JSON body handed in and its JSON answer captured, instead of read from
  * php://input and sent with the application closed. Everything between those two edges is the production controller.
+ * A refusal (no token, no right) is captured the same way and stops the task: sent as production sends it, it would
+ * close the application, and the suite would end there with exit 0 and the refusal as its last line.
  */
 final class VariantsOwnerProbe extends ItemController
 {
@@ -177,6 +179,13 @@ final class VariantsOwnerProbe extends ItemController
     protected function sendInlineJson(bool $success, string $message, ?array $data = null): void
     {
         $this->response = ['success' => $success, 'message' => $message, 'data' => $data];
+    }
+
+    protected function refuseInJson(string $sentence, int $status = 403): void
+    {
+        $this->response = ['success' => false, 'message' => $sentence, 'data' => null];
+
+        throw new \RuntimeException('refused with ' . $status . ': ' . $sentence, $status);
     }
 }
 
@@ -253,9 +262,11 @@ try {
     /** The list's inline editor, as inline-edit.js calls it: the request's token in its header. */
     $inline = static function (string $task, array $query, array $body = []) use ($app, $factory): array {
         $app->getMessageQueue(true);
-        $app->getInput()->server->set('HTTP_X_CSRF_TOKEN', Session::getFormToken());
+        // The request the controller reads: the query, and the header inline-edit.js sends the token in.
+        $request = new Input($query);
+        $request->server->set('HTTP_X_CSRF_TOKEN', Session::getFormToken());
 
-        $probe = new VariantsOwnerProbe(['name' => 'Item', 'base_path' => JPATH_ADMINISTRATOR . '/components/com_alfa'], $factory, $app, new Input($query));
+        $probe = new VariantsOwnerProbe(['name' => 'Item', 'base_path' => JPATH_ADMINISTRATOR . '/components/com_alfa'], $factory, $app, $request);
         $probe->body = $body;
         $thrown = '';
 
@@ -265,7 +276,6 @@ try {
             $thrown = $e::class . ': ' . $e->getMessage();
         }
 
-        $app->getInput()->server->set('HTTP_X_CSRF_TOKEN', null);
         $app->getMessageQueue(true);
 
         return ['response' => $probe->response, 'thrown' => $thrown];
@@ -381,7 +391,7 @@ try {
         [$refused['response']['success'] ?? null, $refused['response']['message'] ?? null, $skuOf($vB)],
         [false, html_entity_decode($inUse, ENT_QUOTES | ENT_HTML5, 'UTF-8'), "VO-{$run}-ELSE"]);
     $foreign = $inline('inlineSave', [], ['id' => $item, 'field' => 'sku', 'values' => [$vA + 999999 => 'X'], 'baselines' => []]);
-    check('[VO6] a box for a variant the editor did not offer is refused', [$foreign['response']['success'] ?? null, $skuOf($vA)], [false, "VO-{$run}-I"]);
+    check('[VO6] a box for a variant the editor did not offer is refused by the editor, not by the token check', [$foreign['response']['success'] ?? null, $foreign['thrown'], $skuOf($vA)], [false, '', "VO-{$run}-I"]);
     $many = $fx->item(columns: []);
 
     for ($n = 1; $n <= ItemListCells::SKU_VARIANTS + 1; $n++) {

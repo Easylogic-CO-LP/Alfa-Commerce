@@ -63,7 +63,11 @@ class SectiontrialField extends FormField
      */
     protected function getInput()
     {
-        WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()->useScript('com_alfa.section-trial');
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's asset registry is not read yet.
+        $assets = WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useScript('com_alfa.section-trial');
         Text::script('COM_ALFA_PAGESECTION_TRIAL_FAILED');
 
         return LayoutHelper::render('pagesection.try_open', [

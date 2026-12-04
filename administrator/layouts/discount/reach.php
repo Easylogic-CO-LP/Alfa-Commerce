@@ -30,7 +30,10 @@ use Joomla\CMS\Layout\LayoutHelper;
 
 $e = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 $stored = \is_array($displayData['stored'] ?? null) ? $displayData['stored'] : null;
-Factory::getApplication()->getDocument()->getWebAssetManager()->useScript('com_alfa.admin.discount-reach');
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useScript('com_alfa.admin.discount-reach');
 ?>
 <fieldset class="adminform" id="discount-reach" data-discount-reach data-id="<?php echo (int) $displayData['id']; ?>" data-url="<?php echo $e((string) $displayData['url']); ?>"
     data-token="<?php echo $e((string) $displayData['token']); ?>" data-failed="<?php echo $e(Text::_('COM_ALFA_DISCOUNT_REACH_FAILED')); ?>"
