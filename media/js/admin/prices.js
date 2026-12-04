@@ -30,7 +30,21 @@
         base: parseFloat(row.dataset.baseNet || '0') || 0,
         // Whether that base is a sale: then the engine runs no regular discount.
         baseSale: row.dataset.baseSale === '1',
+        // The separators the row's currency writes its amounts with (AlfapricesField::figureFormat()).
+        dsep: row.dataset.decimalSeparator ?? '.',
+        tsep: row.dataset.thousandSeparator ?? '',
     });
+
+    // A figure shown as text, as the shop writes the row currency's amounts: "11,16" or "1.234,50" where the currency
+    // writes a comma, the same as the row's figures drawn on the server. An input's value keeps toFixed()'s dot.
+    const figureOf = (amount, places, c) => {
+        const fixed = Math.abs(amount).toFixed(places);
+        const [whole, part] = fixed.split('.');
+        const grouped = c.tsep === '' ? whole : whole.replace(/\B(?=(\d{3})+(?!\d))/g, c.tsep);
+        const sign = amount < 0 && Number(fixed) !== 0 ? '-' : '';
+
+        return sign + grouped + (part === undefined ? '' : c.dsep + part);
+    };
 
     // input step for N decimal places: 2 -> 0.01, 0 -> 1, 8 -> 0.00000001
     const stepOf = (places) => (places > 0 ? '0.' + '0'.repeat(places - 1) + '1' : '1');
@@ -140,7 +154,7 @@
         text.textContent = replaced
             ? Joomla.Text._('COM_ALFA_PRICES_SALE_REPLACES_RULES')
                 .replace('%1$s', names)
-                .replace('%2$s', Math.max(0, (rowNet * c.a) + c.b).toFixed(c.dec))
+                .replace('%2$s', figureOf(Math.max(0, (rowNet * c.a) + c.b), c.dec, c))
             : Joomla.Text._('COM_ALFA_PRICES_RULES_APPLIED').replace('%s', names);
         note.hidden = false;
     };
@@ -156,7 +170,7 @@
         const rowNet = net ?? (rowMode(row) === 'adjust' ? effectiveNet(row, c) : parseFloat(row.querySelector('[data-price-value]')?.value));
         const figure = Number.isNaN(rowNet) ? NaN : afterDiscounts(row, c, rowNet);
 
-        current.textContent = Number.isNaN(figure) ? '-' : figure.toFixed(c.dec);
+        current.textContent = Number.isNaN(figure) ? '-' : figureOf(figure, c.dec, c);
         updateRulesNote(row, rowNet);
     };
 
@@ -277,7 +291,7 @@
         const share = Number.isNaN(base) || Number.isNaN(sale) ? NaN : ((base - sale) / base) * 100;
         const named = Number.isNaN(base)
             ? Joomla.Text._('COM_ALFA_PRICES_SALE_BY_PERCENT')
-            : Joomla.Text._('COM_ALFA_PRICES_SALE_PERCENT_OF').replace('%s', base.toFixed(calc(row).dec));
+            : Joomla.Text._('COM_ALFA_PRICES_SALE_PERCENT_OF').replace('%s', figureOf(base, calc(row).dec, calc(row)));
 
         if (writeValue) {
             percent.value = Number.isNaN(share) ? '' : String(Number(share.toFixed(2)));
@@ -297,7 +311,11 @@
         if (Number.isNaN(share)) {
             figure.textContent = '';
         } else {
-            figure.textContent = saleBy(row) === 'percent' ? '= ' + amount.value : '= ' + Number(share.toFixed(2)) + '%';
+            const c = calc(row);
+
+            figure.textContent = saleBy(row) === 'percent'
+                ? '= ' + amount.value.replace('.', c.dsep)
+                : '= ' + String(Number(share.toFixed(2))).replace('.', c.dsep) + '%';
         }
     };
 
@@ -381,8 +399,8 @@
         const c = calc(row);
         hint.hidden = false;
         hint.textContent = type === 'start'
-            ? Joomla.Text._('COM_ALFA_PRICES_FINAL') + ': ' + (amount * c.tax).toFixed(c.dec)
-            : Joomla.Text._('COM_ALFA_PRICES_PRICE') + ': ' + (amount / (c.tax || 1)).toFixed(c.dec + 2);
+            ? Joomla.Text._('COM_ALFA_PRICES_FINAL') + ': ' + figureOf(amount * c.tax, c.dec, c)
+            : Joomla.Text._('COM_ALFA_PRICES_PRICE') + ': ' + figureOf(amount / (c.tax || 1), c.dec + 2, c);
     };
 
     document.addEventListener('input', (event) => {
@@ -453,6 +471,11 @@
         row.dataset.calcB = preview.b;
         row.dataset.taxFactor = preview.taxFactor;
         row.dataset.decimals = preview.decimals ?? 2;
+
+        if (preview.decimalSeparator !== undefined) {
+            row.dataset.decimalSeparator = preview.decimalSeparator;
+            row.dataset.thousandSeparator = preview.thousandSeparator ?? '';
+        }
         row.dataset.baseNet = preview.baseNet;
         row.dataset.baseSale = preview.baseSale ? '1' : '0';
 

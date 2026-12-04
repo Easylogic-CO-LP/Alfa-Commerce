@@ -345,6 +345,29 @@ class AlfapricesField extends FormField
     }
 
     /**
+     * How a figure the prices tab works out live is written: the separators the row's currency formats its amounts
+     * with (Currency::format()), so "after discounts" reads 11,16 beside a final price of 12,40 in a shop that writes
+     * a comma, and 1.234,50 with a dot between thousands. The shop's default currency's when the row names none; a dot
+     * and no thousands separator when none can be read. A number input keeps the dot it posts.
+     *
+     * @param Currency|null $currency The row's currency, null for the shop's default.
+     *
+     * @return array{decimalSeparator: string, thousandSeparator: string}
+     *
+     * @since  2.3.0
+     */
+    public static function figureFormat(?Currency $currency): array
+    {
+        try {
+            $currency ??= Currency::getDefault();
+
+            return ['decimalSeparator' => $currency->getDecimalSeparator(), 'thousandSeparator' => $currency->getThousandSeparator()];
+        } catch (\Throwable) {
+            return ['decimalSeparator' => '.', 'thousandSeparator' => ''];
+        }
+    }
+
+    /**
      * The coefficients the variants grid's price cells preview with (combinations.js, com_alfa.combinations.priceCoef):
      * the product's any-context set (rowPreview()) with its base net, and one more set for each discount rules switch
      * the variants shown hold (apply, excluded), previewed for a variant that holds it: at most two more previews,
@@ -500,7 +523,8 @@ class AlfapricesField extends FormField
             $loader = PriceDataLoader::forUnsavedItem(item: $unsaved);
             $subject = $unsaved->cacheKey();
         } elseif ($itemId <= 0) {
-            return ['a' => 1.0, 'b' => 0.0, 'taxFactor' => 1.0, 'decimals' => 2, 'taxes' => [], 'discounts' => [], 'baseNet' => 0.0, 'baseSale' => false, 'excluded' => false];
+            return ['a' => 1.0, 'b' => 0.0, 'taxFactor' => 1.0, 'decimals' => 2, 'taxes' => [], 'discounts' => [], 'baseNet' => 0.0, 'baseSale' => false, 'excluded' => false]
+                + self::figureFormat(currency: null);
         }
 
         // The unit's own switch: a variant's (1, 0, or null as the product), the product's own for its rows.
@@ -565,6 +589,7 @@ class AlfapricesField extends FormField
             'b' => round($b, 6),
             'taxFactor' => $engine->taxFactor(taxes: $taxes),
             'decimals' => $rowCurrency->getDecimalPlaces(),
+            ...self::figureFormat(currency: $rowCurrency),
             'taxes' => array_map(
                 static fn ($tax) => ['name' => $tax->name, 'rate' => $tax->rate],
                 $high->getTaxes()->getApplied(),

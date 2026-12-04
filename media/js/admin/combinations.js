@@ -1242,6 +1242,17 @@
     const QUICK_COEF = Joomla.getOptions('com_alfa.combinations.priceCoef', { a: 1, b: 0, taxFactor: 1, decimals: 2, baseNet: 0, baseSale: false, discounts: [] });
     const TAX = QUICK_COEF.taxFactor || 1;
 
+    // The after-discounts figure as the shop writes the product currency's amounts (AlfapricesField::figureFormat()),
+    // the same as a price row's: "11,16" where the currency writes a comma, "1.234,50" with a dot between thousands.
+    const quickFigure = (amount) => {
+        const fixed = Math.abs(amount).toFixed(QUICK_COEF.decimals);
+        const [whole, part] = fixed.split('.');
+        const tsep = QUICK_COEF.thousandSeparator ?? '';
+        const grouped = tsep === '' ? whole : whole.replace(/\B(?=(\d{3})+(?!\d))/g, tsep);
+
+        return (amount < 0 && Number(fixed) !== 0 ? '-' : '') + grouped + (part === undefined ? '' : (QUICK_COEF.decimalSeparator ?? '.') + part);
+    };
+
     const applyOp = (base, op, amount) => {
         switch (op) {
             case '-': return base - amount;
@@ -1331,7 +1342,7 @@
         }
 
         if (value) {
-            value.textContent = figure.toFixed(QUICK_COEF.decimals);
+            value.textContent = quickFigure(figure);
         }
 
         after.hidden = false;
