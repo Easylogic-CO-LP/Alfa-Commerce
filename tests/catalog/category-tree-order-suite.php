@@ -148,10 +148,13 @@ $pathOf = static function (int $id) use ($parentOf, $nameOf): string {
     return implode(' / ', $segments);
 };
 
-/** The category choices of a form's field, as [id, text], in the field's order. */
-$choices = static function (string $file, string $name, ?string $group = null): array {
+/**
+ * The category choices of a form's field, as [id, text], in the field's order. A menu item's layout file is read from
+ * its <metadata> root, as Joomla's menu item form reads it (com_menus ItemModel::preprocessForm()); a form file whole.
+ */
+$choices = static function (string $file, string $name, ?string $group = null, ?string $xpath = null): array {
     $form = new Form('category-tree-' . md5($file . $name));
-    $form->loadFile($file, false);
+    $form->loadFile($file, false, $xpath);
     $field = $form->getField($name, $group);
 
     if ($field === false) {
@@ -171,16 +174,16 @@ $choices = static function (string $file, string $name, ?string $group = null): 
 };
 
 $fields = [
-    'a product\'s Categories' => [JPATH_ADMINISTRATOR . '/components/com_alfa/forms/item.xml', 'categories', null],
-    'a product\'s Default category' => [JPATH_ADMINISTRATOR . '/components/com_alfa/forms/item.xml', 'id_category_default', null],
-    'an Items menu item\'s Category' => [JPATH_SITE . '/components/com_alfa/tmpl/items/default.xml', 'category_id', 'request'],
-    'the catalogue module\'s Categories' => [JPATH_SITE . '/modules/mod_alfa_catalog/forms/tab.xml', 'categories', null],
+    'a product\'s Categories' => [JPATH_ADMINISTRATOR . '/components/com_alfa/forms/item.xml', 'categories', null, null],
+    'a product\'s Default category' => [JPATH_ADMINISTRATOR . '/components/com_alfa/forms/item.xml', 'id_category_default', null, null],
+    'an Items menu item\'s Category' => [JPATH_SITE . '/components/com_alfa/tmpl/items/default.xml', 'category_id', 'request', '/metadata'],
+    'the catalogue module\'s Categories' => [JPATH_SITE . '/modules/mod_alfa_catalog/forms/tab.xml', 'categories', null, null],
 ];
 
 // ── C2, C3 ──────────────────────────────────────────────────────────────────
 echo "C2 the category selects\n";
 
-foreach ($fields as $what => [$file, $name, $group]) {
+foreach ($fields as $what => [$file, $name, $group, $xpath]) {
     if (!is_file($file)) {
         echo "  skip  {$what}: " . basename(\dirname($file)) . '/' . basename($file) . " is not installed\n";
 
@@ -188,7 +191,7 @@ foreach ($fields as $what => [$file, $name, $group]) {
     }
 
     try {
-        $list = $choices($file, $name, $group);
+        $list = $choices($file, $name, $group, $xpath);
         $check("[C2] {$what} lists categories", $list !== [], true);
 
         if (!$hasDepth) {
